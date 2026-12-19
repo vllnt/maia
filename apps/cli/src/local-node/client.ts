@@ -94,18 +94,25 @@ const testRuntimeRootMissing = () =>
   );
 
 /**
- * In test mode, the Node origin to prove the suite over a private-network
- * reach listener (D-230). A release build defines `MAIA_RELEASE_BUILD`,
- * which folds this branch away with the names it reads
+ * Discovery options of every command. The SDK's discovery reads
+ * `runtime.root` of the profile's `config.toml` itself. In test mode the
+ * file must set it, and the options carry the Node origin to prove the suite
+ * over a private-network reach listener (D-230). A release build defines
+ * `MAIA_RELEASE_BUILD`, which folds this branch away with the names it reads
  * (`scripts/lib/release-build.mjs`).
  */
-const testDiscoveryOptions = (
-  runtimeRoot: string | undefined,
+const cliDiscoveryOptions = (
+  profile?: string,
 ): Effect.Effect<NodeApiEffectDiscoveryOptions, unknown> =>
   typeof MAIA_RELEASE_BUILD === "undefined"
     ? Effect.gen(function* () {
         const testMode = yield* Config.option(Config.String("MAIA_TEST_MODE"));
         if (Option.getOrUndefined(testMode) !== "1") return {};
+        const runtimeRoot = yield* Effect.promise(
+          () => import("./runtime-root.js"),
+        ).pipe(
+          Effect.flatMap((module) => module.configuredRuntimeRoot(profile)),
+        );
         if (runtimeRoot === undefined)
           return yield* Effect.fail(testRuntimeRootMissing());
         const origin = yield* Config.option(
@@ -114,26 +121,6 @@ const testDiscoveryOptions = (
         return Option.isSome(origin) ? { origin: origin.value } : {};
       })
     : Effect.succeed({});
-
-/**
- * Discovery options of every command: `runtime.root` of `config.toml`, where
- * the profile's Node keeps its socket, token and descriptor, and the test
- * options of `testDiscoveryOptions`.
- */
-const cliDiscoveryOptions: Effect.Effect<
-  NodeApiEffectDiscoveryOptions,
-  unknown
-> = Effect.promise(() => import("./runtime-root.js")).pipe(
-  Effect.flatMap((module) => module.configuredRuntimeRoot),
-  Effect.flatMap((runtimeRoot) =>
-    Effect.map(testDiscoveryOptions(runtimeRoot), (options) => ({
-      ...options,
-      ...(runtimeRoot === undefined
-        ? {}
-        : { runtimeRootOverride: runtimeRoot }),
-    })),
-  ),
-);
 
 /** The SDK's discovery of this machine's Node. */
 export const connectLocalNode: CliNodeConnector = (options) =>
@@ -650,7 +637,7 @@ const completeOperation = <TValue>(
 const discoveryOptionsOf = (
   source: CliNodeOperationsOptions["discoveryOptions"],
 ): Effect.Effect<NodeApiEffectDiscoveryOptions, unknown> => {
-  if (source === undefined) return cliDiscoveryOptions;
+  if (source === undefined) return cliDiscoveryOptions();
   return Effect.isEffect(source) ? source : Effect.succeed(source);
 };
 
@@ -871,7 +858,7 @@ export const makeCliNodeOperations = (
 export const discoveryOptionsFor = (
   profile: string | undefined,
 ): Effect.Effect<NodeApiEffectDiscoveryOptions, unknown> =>
-  Effect.map(cliDiscoveryOptions, (options) => ({
+  Effect.map(cliDiscoveryOptions(profile), (options) => ({
     ...options,
     ...(profile === undefined ? {} : { profile }),
   }));

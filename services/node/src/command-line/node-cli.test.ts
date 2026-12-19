@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { protocolErrorSchema } from "@maiaos/protocol";
 import { LOCAL_NODE_MAX_PROFILE_LENGTH } from "@maiaos/protocol/node-profile";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
@@ -12,8 +13,12 @@ import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
   isInformationalCommand,
   type NodeCliIo,
+  ownProfileOption,
+  refusesOwnCommandLine,
   runNodeCli,
+  writeInvalidProfile,
 } from "./node-cli.js";
+import { selectProfile } from "./profile-name.js";
 
 const VERSION = "0.0.0";
 
@@ -155,6 +160,94 @@ describe("maia-node start", () => {
     },
   );
 
+  it("takes this process's profile from the start's or state check's --profile, never a command group's target", () => {
+    expect(ownProfileOption(["--profile", "a"])).toBe("a");
+    expect(ownProfileOption(["--desktop", "--profile", "a", "--json"])).toBe(
+      "a",
+    );
+    expect(ownProfileOption(["state", "check", "--profile", "a"])).toBe("a");
+    expect(ownProfileOption([])).toBeUndefined();
+    expect(
+      ownProfileOption(["remote", "install", "--local", "--profile", "a"]),
+    ).toBeUndefined();
+    expect(
+      ownProfileOption(["--json", "release", "status", "--profile", "a"]),
+    ).toBeUndefined();
+    expect(
+      ownProfileOption(["service", "install", "--profile", "a"]),
+    ).toBeUndefined();
+  });
+
+  it("gives an invalid own --profile as typed, so the start refuses it before reading any config", () => {
+    expect(ownProfileOption(["--profile", "../bad"])).toBe("../bad");
+    expect(ownProfileOption(["state", "check", "--profile", "../bad"])).toBe(
+      "../bad",
+    );
+    expect(ownProfileOption(["--profile"])).toBe("");
+    expect(selectProfile(ownProfileOption(["--profile", "../bad"]), "b")).toBe(
+      undefined,
+    );
+    const json = createHarness();
+    writeInvalidProfile(["--json"], json.io);
+    expect(JSON.parse(json.stderr.join(""))).toMatchObject({
+      error: { code: "invalid_argument" },
+      ok: false,
+    });
+    const human = createHarness();
+    writeInvalidProfile([], human.io);
+    expect(human.stderr.join("")).toMatch(/^maia-node: Profile names must/u);
+  });
+
+  it("refuses the start's and state check's malformed command lines before any config read, and leaves groups to parse their own", () => {
+    [
+      ["--profile"],
+      ["--profile", "../bad"],
+      ["--profile", "a", "--profile", "b"],
+      ["--desktop", "--profile", "a", "--profile", "b", "--json"],
+      ["--version", "--profile", "a"],
+      ["state", "check", "--profile", "../bad"],
+      ["--json", "state", "check", "--profile", "a", "--profile", "b"],
+    ].forEach((line) => {
+      expect(refusesOwnCommandLine(line), JSON.stringify(line)).toBe(true);
+    });
+    [
+      [],
+      ["--profile", "a"],
+      ["--desktop", "--profile", "a", "--json"],
+      ["state", "check", "--profile", "a"],
+      ["--json", "--help"],
+      ["remote", "install", "--local", "--profile", "../bad"],
+      ["--json", "release", "status", "--profile", "a"],
+    ].forEach((line) => {
+      expect(refusesOwnCommandLine(line), JSON.stringify(line)).toBe(false);
+    });
+  });
+
+  it("takes the profile from MAIA_PROFILE when --profile is absent, as the CLI does", () => {
+    expect(selectProfile(undefined, "b")).toBe("b");
+    expect(selectProfile("a", "b")).toBe("a");
+    expect(selectProfile()).toBe("default");
+    expect(selectProfile(undefined, "")).toBe("default");
+    expect(selectProfile(undefined, "../b")).toBeUndefined();
+    const starts: RunDesktopNodeOptions[] = [];
+    const exit = Effect.runSync(
+      runNodeCli(["--desktop"], {
+        dependencies: {
+          startDesktop: (options) =>
+            Effect.sync(() => {
+              starts.push(options);
+            }),
+        },
+        io: createHarness().io,
+        profile:
+          selectProfile(ownProfileOption(["--desktop"]), "b") ?? "default",
+        version: VERSION,
+      }),
+    );
+    expect(exit).toBe(0);
+    expect(starts.map(({ profile }) => profile)).toEqual(["b"]);
+  });
+
   it("rejects duplicate, missing, and out-of-context profile options before startup", () => {
     const invalidArguments = [
       ["--desktop", "--profile", "one", "--profile", "two"],
@@ -282,8 +375,12 @@ describe("maia-node error file option", () => {
   const WRITABLE_PACKAGE =
     "The managed Pi worker package is writable by group or others.";
 
-  /** Runs a start whose Node fails with `WRITABLE_PACKAGE`, or succeeds when `fails` is false. */
-  const start = (arguments_: readonly string[], fails = true) => {
+  /** Runs a start whose Node fails with `message`, or succeeds when `fails` is false. */
+  const start = (
+    arguments_: readonly string[],
+    fails = true,
+    message = WRITABLE_PACKAGE,
+  ) => {
     const stderr: string[] = [];
     const starts: RunDesktopNodeOptions[] = [];
     return Effect.runPromise(
@@ -292,9 +389,7 @@ describe("maia-node error file option", () => {
           startDesktop: (options) => {
             starts.push(options);
             return fails
-              ? Effect.fail(
-                  makeNodeRuntimeError("path_invalid", WRITABLE_PACKAGE),
-                )
+              ? Effect.fail(makeNodeRuntimeError("path_invalid", message))
               : Effect.void;
           },
         },
@@ -359,6 +454,64 @@ describe("maia-node error file option", () => {
     } finally {
       await rm(folder, { force: true, recursive: true });
     }
+  });
+
+  /** The error of the line a failed start wrote to `--error-file`, and that of its `--json` stderr line. */
+  const writtenErrors = async (message: string) => {
+    const folder = await mkdtemp(join(tmpdir(), "maia-node-error-file-"));
+    const errorFile = join(folder, "error.json");
+    try {
+      const result = await start(
+        ["--json", "--error-file", errorFile],
+        true,
+        message,
+      );
+      expect(result.code).toBe(70);
+      const line = (text: string) =>
+        (JSON.parse(text) as { error: unknown }).error;
+      return [line(await readFile(errorFile, "utf8")), line(result.stderr)];
+    } finally {
+      await rm(folder, { force: true, recursive: true });
+    }
+  };
+
+  it("cuts a failed start's long message so its error stays one the protocol error schema accepts", async () => {
+    const reason = "The local runtime directory could not be prepared: ";
+    const errors = await writtenErrors(`${reason}${"x".repeat(1100)}`);
+
+    errors.forEach((error) => {
+      const checked = protocolErrorSchema.safeParse(error);
+      expect(checked.success).toBe(true);
+      const { message } = error as { message: string };
+      expect(message).toHaveLength(1024);
+      expect(message.startsWith(reason)).toBe(true);
+      expect(message.endsWith("...")).toBe(true);
+    });
+  });
+
+  it("never cuts a long message between the halves of a surrogate pair", async () => {
+    const errors = await writtenErrors(
+      `${"x".repeat(1020)}${"\u{1F600}".repeat(10)}`,
+    );
+
+    errors.forEach((error) => {
+      expect(protocolErrorSchema.safeParse(error).success).toBe(true);
+      expect((error as { message: string }).message).toBe(
+        `${"x".repeat(1020)}...`,
+      );
+    });
+  });
+
+  it("names the code for a failed start with no message", async () => {
+    const errors = await writtenErrors("");
+
+    errors.forEach((error) => {
+      expect(protocolErrorSchema.safeParse(error).success).toBe(true);
+      expect(error).toMatchObject({
+        code: "path_invalid",
+        message: "path_invalid",
+      });
+    });
   });
 
   it("still reports on stderr when the file cannot be created", async () => {

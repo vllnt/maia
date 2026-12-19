@@ -223,7 +223,7 @@ export const validateTaskDependencyGraph = (
  * The Run ledger's graph: the same Task bounds, edges, acyclicity and depth
  * as a local-v1 graph, without its root and Dispatch Task.
  */
-export const validateOrchestrationTaskSetProjection = (
+const validateOrchestrationTaskSetProjection = (
   tasks: readonly OrchestrationGraphTaskProjection[],
 ): void => {
   if (tasks.length === 0 || tasks.length > MAX_ORCHESTRATION_TASKS_PER_RUN) {

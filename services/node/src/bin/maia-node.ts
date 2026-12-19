@@ -3,11 +3,17 @@
 import { fileURLToPath } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import { Effect } from "effect";
+import { Config, Effect, Option } from "effect";
 
 import { readDevelopmentCheckout } from "../application/index.js";
 import { readHeadlessApprovals } from "../approval/index.js";
-import { isInformationalCommand } from "../command-line/index.js";
+import {
+  isInformationalCommand,
+  ownProfileOption,
+  refusesOwnCommandLine,
+  selectProfile,
+  writeInvalidProfile,
+} from "../command-line/index.js";
 import {
   runDesktopNode,
   type RunDesktopNodeOptions,
@@ -99,33 +105,58 @@ const startDesktopWithProcessHost = (options: RunDesktopNodeOptions) =>
     ),
   );
 
+/** `MAIA_PROFILE`, which stands in for `--profile`; a flag wins. */
+const profileVariable = Effect.map(
+  Effect.orElseSucceed(
+    Config.option(Config.String("MAIA_PROFILE")),
+    Option.none,
+  ),
+  Option.getOrUndefined,
+);
+
+/** `sysexits.h` EX_USAGE, the code of a command line the Node refuses. */
+const EXIT_USAGE = 64;
+
 if (process.versions.node === runtime.nodeVersion) {
-  const main = Effect.gen(function* () {
-    const { root } = yield* CurrentRuntimeSettings;
-    return yield* runNodeCli(process.argv.slice(2), {
-      dependencies: {
-        startDesktop: (options) =>
-          developmentCheckout.pipe(
-            Effect.flatMap((build) =>
-              startDesktopWithProcessHost({ ...options, ...build }),
+  const arguments_ = process.argv.slice(2);
+  const informational = isInformationalCommand(arguments_);
+  const main = (profile: string) =>
+    Effect.gen(function* () {
+      const { root } = yield* CurrentRuntimeSettings;
+      return yield* runNodeCli(arguments_, {
+        dependencies: {
+          startDesktop: (options) =>
+            developmentCheckout.pipe(
+              Effect.flatMap((build) =>
+                startDesktopWithProcessHost({ ...options, ...build }),
+              ),
+              withConfiguredDesktopParent,
             ),
-            withConfiguredDesktopParent,
-          ),
-      },
-      ...(runtime.commit === undefined ? {} : { commit: runtime.commit }),
-      io,
-      ...(root === undefined ? {} : { runtimeRootOverride: root }),
-      version: runtime.version,
+        },
+        ...(runtime.commit === undefined ? {} : { commit: runtime.commit }),
+        io,
+        profile,
+        ...(root === undefined ? {} : { runtimeRootOverride: root }),
+        version: runtime.version,
+      });
     });
+  // Resolve the profile once, here: its config.toml gives the settings, and
+  // the command line runs for it. A refused command line reads no config.
+  const start = Effect.flatMap(profileVariable, (variable) => {
+    if (refusesOwnCommandLine(arguments_)) return main("default");
+    const profile = selectProfile(ownProfileOption(arguments_), variable);
+    if (profile === undefined && !informational)
+      return Effect.sync(() => {
+        writeInvalidProfile(arguments_, io);
+        return EXIT_USAGE;
+      });
+    return withProcessSettings(
+      { informational, profile: profile ?? "default" },
+      io.stderr,
+    )(main(profile ?? "default"));
   });
 
-  runCommand(
-    withProcessSettings(
-      { informational: isInformationalCommand(process.argv.slice(2)) },
-      io.stderr,
-    )(main).pipe(Effect.provide(NodeFileSystem.layer)),
-    process,
-  );
+  runCommand(start.pipe(Effect.provide(NodeFileSystem.layer)), process);
 } else {
   io.stderr(
     `Maia Node requires Node ${runtime.nodeVersion}; received ${process.versions.node}.\n`,

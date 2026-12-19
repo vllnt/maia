@@ -178,7 +178,8 @@ void test("interrupt confirms the exact open turn; wait runs apart and reports s
       const pending = (yield* view.current).pendingInterrupt;
       assert.deepEqual(
         [pending?.turnId, pending?.expectedRevision],
-        ["turn_seed_1", "2"],
+        ["turn_seed_1", "5"],
+        "the Session's revision, not the turn's",
       );
       node.failNext("turn.interrupt", "outcome_unknown");
       yield* view.interrupt;

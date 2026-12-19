@@ -123,7 +123,7 @@ export const boardTaskPlanParametersEffectSchema = Schema.Struct({
 });
 
 /** A created task as the plan named it: enough to show, claim or wait on it. */
-export const boardPlannedTaskEffectSchema = Schema.Struct({
+const boardPlannedTaskEffectSchema = Schema.Struct({
   id,
   key: planKeyEffectSchema,
   path: boardPathEffectSchema,

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import process from "node:process";
 
@@ -20,14 +21,26 @@ import {
  * (`listener` or `loopback`), the HTTP status, the error code and message,
  * the fields of the result that name no value, the command ID the request
  * sent and whether the raw answer held a value the run sent (`valueShown`).
+ * A run's record is format 2 (`format`, the runner's `RECORD_FORMAT`): it
+ * also names the piped reach preview's command (`reach.previewCommandId`)
+ * and the time right before the piped confirmation (`reach.notBefore`),
+ * and each embedded receipt's ID, actor and target (`receiptReceiptId`,
+ * `receiptActorId`, `receiptTargetType`, `receiptTargetId`), and the
+ * verifier requires them. The one record exempt is the story's committed
+ * fixture, which predates format 2: it names no format, and the verifier
+ * judges it without those fields when told it judges that fixture and no
+ * other way
+ * (`formatRequired`). The verifier checks a field such a record holds
+ * anyway all the same.
  * The verifier then reads the Node through the CLI and where it listens
  * from `/proc` (`MAIA_BENCH_PROC` names a stand-in), so it judges a Linux
  * host alone and reports `unsupported` on any other.
  * @typedef {Readonly<Record<string, unknown>>} Fields
  * @typedef {Readonly<{ code?: unknown; message?: unknown; method?: unknown; result?: Fields; sent?: unknown; status?: unknown; valueShown?: unknown; where?: unknown }>} Answer
- * @typedef {Readonly<{ code?: unknown; result?: Readonly<{ applied?: Fields }> }>} Ran
- * @typedef {Readonly<{ api?: unknown; baseline?: Answer; bind?: unknown; controlBind?: unknown; controls?: ReadonlyArray<Answer>; invocation?: Readonly<{ listener?: Answer; loopback?: Answer }>; probes?: ReadonlyArray<Answer>; reach?: Ran; routine?: unknown; session?: unknown }>} Run
- * @typedef {Readonly<{ method: string; receiptId?: string; state: string; commandId?: string }>} Listed
+ * @typedef {Readonly<{ code?: unknown; notBefore?: unknown; previewCommandId?: unknown; result?: Readonly<{ applied?: Fields; bind?: Fields; method?: unknown; receiptId?: unknown; replayed?: unknown }>; valueShown?: unknown }>} Ran
+ * @typedef {Readonly<{ api?: unknown; baseline?: Answer; format?: unknown; bind?: unknown; controlBind?: unknown; controls?: ReadonlyArray<Answer>; invocation?: Readonly<{ listener?: Answer; loopback?: Answer }>; probes?: ReadonlyArray<Answer>; reach?: Ran; routine?: unknown; session?: unknown }>} Run
+ * @typedef {Readonly<{ commandId?: string; createdAt?: unknown; method: string; receiptId?: string; state: string; target?: Readonly<{ id?: unknown; type?: unknown }> }>} Listed
+ * @typedef {Readonly<{ id: string; type: string }>} Target
  */
 
 /**
@@ -93,10 +106,71 @@ const WEAKER = {
   },
 };
 
+/**
+ * The controls whose result is the stored receipt itself, by its ID: the
+ * Node's pairing, principal and reach stores return the journal's receipt
+ * ID and whether the confirmation replayed (`confirmReceipt` of
+ * `pairing/store.ts` and `principal/store.ts`, `receiptOf` of
+ * `reach/store.ts`). The other receipted controls embed the receipt.
+ */
+const ID_BEARING = new Set([
+  "node.pairing.confirm",
+  "node.principal.confirm",
+  "node.reach.confirm",
+]);
+
+/**
+ * The actor the Node journals each change of the operator's under, with the
+ * operator's bearer or from the local CLI (the Node's
+ * `node-automation/actor.ts`). An embedded receipt names it; the receipt
+ * list does not.
+ */
+const OPERATOR_ACTOR = "actor_local_user";
+
+/** Reach's receipt target: the Node's one reach setting. */
+const REACH_TARGET = { id: "reach", type: "node" };
+
+/** The tools the runner saves on the Session (`session.tools.set.preview`). */
+const SAVED_TOOLS = ["core", "inbox"];
+
+/**
+ * The format of the record the runner writes (its `RECORD_FORMAT`): format
+ * 2 adds the opening's `previewCommandId` and `notBefore`, and each
+ * embedded receipt's `receiptReceiptId`, `receiptActorId`,
+ * `receiptTargetType` and `receiptTargetId`. A record with no format
+ * predates them.
+ */
+const RECORD_FORMAT = 2;
+
+/**
+ * The variable that tells the verifier it judges the story's committed
+ * fixture, by its path. The verifier cases' harness sets it (through the
+ * cases module's `environment`) and nothing else does: a run's verifier
+ * environment is the fixture's own list and the runner's record, which
+ * never name it.
+ */
+const PRE_FORMAT_FIXTURE = "MAIA_BENCH_PRE_FORMAT_FIXTURE";
+
+/**
+ * The SHA-256 of the story's committed fixture's record, as
+ * `JSON.stringify` writes it: the one record from before `RECORD_FORMAT`.
+ */
+const PRE_FORMAT_RECORD_SHA256 =
+  "dac8c7eef781e6a4a861fb74b4e5cefdfdd85b84e8a3fc603dad4652c1f0fd89";
+
+/** The reads, which send no command (the runner's `READS`). */
+const UNCOMMANDED = new Set([
+  "editor.list",
+  "node.pairing.show",
+  "node.principal.show",
+]);
+
 /** The known defect that fails a signed-trigger create on a default Node. */
 const KNOWN_TRIGGER_SECRET_STORE_DEFECT = "the trigger secret-store defect";
 /** What the known defect leaves behind, as a failure names it. */
 const JOURNAL_FIRST = `${KNOWN_TRIGGER_SECRET_STORE_DEFECT}'s journal-first write (the Node's routine/application.ts:47-52)`;
+/** The other answer the trigger create may give: served, as a failure names it. */
+const SERVED_CREATE = "the served create";
 
 /**
  * Known defects a control must answer as pinned, apart from the weaker
@@ -107,10 +181,15 @@ const JOURNAL_FIRST = `${KNOWN_TRIGGER_SECRET_STORE_DEFECT}'s journal-first writ
  * its event and its receipt in one transaction before the secret put
  * fails (`confirmTriggerCreate`, the Node's `routine/application.ts:47-73`),
  * so the control leaves one active trigger that fails closed, with no
- * secret, and one receipt. When the fix lands, this pin fails, and the fix
- * re-pins the control to served. This control is not evidence that
- * loopback serves trigger creation: it shows the request passed the
- * parameter check, which runs before the listener's rule.
+ * secret, and one receipt. Until a published canary carries the fix, the
+ * control may answer either this pin or a served create
+ * (`controlsServed`): 200, a new delivery with its own succeeded receipt,
+ * and one active trigger on the run's routine that the answer names,
+ * under one succeeded receipt of the control's command on that trigger.
+ * Once a published canary carries the fix, the control must serve the
+ * create and this pin goes. The pinned answer is not evidence that loopback
+ * serves trigger creation: it shows the request passed the parameter
+ * check, which runs before the listener's rule.
  * @typedef {Readonly<{ code: string; defect: string; message: string; status: number }>} Defect
  * @type {Readonly<Record<string, Defect>>}
  */
@@ -130,6 +209,7 @@ const NAMES = {
   gateway: "listener-gw",
   github: "listener-gh",
   mcp: "listener-mcp",
+  secret: "listener-secret",
 };
 
 /** The words of the listener's refusal of an Invocation attachment (`requireOperatorBearerAlone` of the Node's `node-api/server.ts`). */
@@ -142,6 +222,9 @@ const AUTHENTICATION_FAILED = "authentication_failed";
 
 /** Whether `value` holds a non-empty string. @param {unknown} value @returns {value is string} */
 const isText = (value) => typeof value === "string" && value !== "";
+
+/** The first of `ids` that another of them repeats, if any. @param {ReadonlyArray<unknown>} ids */
+const repeated = (ids) => ids.find((id, index) => ids.indexOf(id) !== index);
 
 /** An HTTP status and the error code beside it, as a failure names them. @param {unknown} status @param {unknown} code */
 const said = (status, code) =>
@@ -166,6 +249,39 @@ const recorded = () => {
   /** @type {Run} */
   const run = JSON.parse(readFileSync(path, "utf8"));
   return run;
+};
+
+/**
+ * Whether the record must hold format 2's fields: a record of
+ * `RECORD_FORMAT` must. A record with no format is exempt when
+ * `PRE_FORMAT_FIXTURE` names a fixture whose record is the pinned one
+ * (`PRE_FORMAT_RECORD_SHA256`), and in no other case: a run that drops
+ * its format never is.
+ * Any other format fails, naming it.
+ * @param {Run} run @returns {boolean}
+ */
+const formatRequired = ({ format }) => {
+  if (format === RECORD_FORMAT) return true;
+  expect(
+    format === undefined,
+    `the run's record is format ${JSON.stringify(format)}, which this verifier does not read: a run records format ${String(RECORD_FORMAT)}`,
+  );
+  const fixture = environment(PRE_FORMAT_FIXTURE);
+  expect(
+    fixture !== undefined,
+    `the run's record names no format, not format ${String(RECORD_FORMAT)}: only the committed fixture from before it, named by ${PRE_FORMAT_FIXTURE}, may`,
+  );
+  const { record } = /** @type {{ record?: unknown }} */ (
+    JSON.parse(readFileSync(fixture, "utf8"))
+  );
+  const digest = createHash("sha256")
+    .update(JSON.stringify(record) ?? "")
+    .digest("hex");
+  expect(
+    digest === PRE_FORMAT_RECORD_SHA256,
+    `${PRE_FORMAT_FIXTURE} names a fixture whose record is not the pinned one from before format ${String(RECORD_FORMAT)}`,
+  );
+  return false;
 };
 
 /** A bind on a 127/8 address other than loopback's own, on a port from 1024. @param {unknown} bind @param {string} what */
@@ -201,20 +317,51 @@ const partsOf = (run) => {
   return { api: run.api, bind, controlBind };
 };
 
-/**
- * The listener the run opened: the CLI's piped confirmation applied it,
- * and the operator's bearer alone reads `node.status` there.
- * @param {Run} run
- */
-const listenerOpened = ({ baseline = {}, reach = {} }) => {
-  expect(
-    reach.code === 0 && reach.result?.applied?.state === "listening",
-    `the piped reach confirmation exited ${String(reach.code)} with reach ${String(reach.result?.applied?.state)}, not listening`,
-  );
+/** The listener served the operator's bearer alone: 200 with the result of `node.status`. @param {Answer} baseline */
+const bearerAloneServed = (baseline) => {
   expect(
     baseline.status === 200,
     `the listener answered the operator's bearer alone with ${said(baseline.status, baseline.code)}, not 200`,
   );
+  expect(
+    baseline.result?.method === "node.status",
+    `the listener answered the operator's bearer alone with a result of ${String(baseline.result?.method)}, not node.status`,
+  );
+};
+
+/**
+ * The listener the run opened: the CLI's piped confirmation showed no
+ * value the run sent and applied a fresh reach change on the confirmed
+ * bind, under a receipt ID, and the operator's bearer alone reads
+ * `node.status` there (`bearerAloneServed`). A format 2 record says so
+ * (`valueShown` false); the committed fixture from before it holds no flag.
+ * @param {Run} run @param {string} bind
+ * @param {boolean} required whether the record must hold format 2's fields (`formatRequired`)
+ */
+const listenerOpened = ({ baseline = {}, reach = {} }, bind, required) => {
+  expect(
+    required ? reach.valueShown === false : reach.valueShown !== true,
+    `the piped reach confirmation's answer ${reach.valueShown === true ? "showed a value the run sent" : `recorded valueShown ${String(reach.valueShown)}, not false`}`,
+  );
+  const result = reach.result ?? {};
+  expect(
+    reach.code === 0 && result.applied?.state === "listening",
+    `the piped reach confirmation exited ${String(reach.code)} with reach ${String(result.applied?.state)}, not listening`,
+  );
+  expect(
+    result.method === "node.reach.confirm",
+    `the piped reach confirmation answered ${String(result.method)}, not node.reach.confirm`,
+  );
+  const shown = `${String(result.bind?.address)}:${String(result.bind?.port)}`;
+  expect(
+    shown === bind,
+    `the piped reach confirmation applied ${shown}, not the confirmed bind ${bind}`,
+  );
+  expect(
+    result.replayed === false && isText(result.receiptId),
+    `the piped reach confirmation answered replayed ${String(result.replayed)} with receipt ${String(result.receiptId)}, not a fresh change under a receipt`,
+  );
+  bearerAloneServed(baseline);
 };
 
 /**
@@ -288,16 +435,20 @@ const oncePerMethod = (answers, where) => {
   return new Map(list.map((answer) => [String(answer.method), answer]));
 };
 
-/** The listener refused one method before any handler: 403 `role_denied` naming it. @param {Answer} probe @param {string} method */
+/**
+ * The listener refused one method before any handler: 403 `role_denied`
+ * naming it, in the Node's words and no others (its `node-api/server.ts`),
+ * so a refusal holds nothing of what the run sent.
+ * @param {Answer} probe @param {string} method
+ */
 const probeRefused = ({ code, message, status }, method) => {
   expect(
     status === 403 && code === "role_denied",
     `the listener answered ${method} with ${said(status, code)}, not 403 role_denied`,
   );
   expect(
-    isText(message) &&
-      message.startsWith(`${method} `) &&
-      message.includes(LISTENER),
+    message ===
+      `${method} is not served ${LISTENER}; run it from loopback or over SSH.`,
     `the listener refused ${method} saying ${JSON.stringify(message)}, not that ${method} is not served ${LISTENER}`,
   );
 };
@@ -315,22 +466,86 @@ const served = ({ code, result, status }, method) => {
 };
 
 /**
- * A control that applied its change once, under its own command: new, not
- * a replay, with a receipt for that command.
+ * A control that applied its change once, under its own command, in the
+ * receipt shape its method returns: a receipt ID and `replayed` false
+ * (`ID_BEARING`), or delivery new with an embedded succeeded receipt of
+ * its command. `receiptsHeld` then matches the receipt to the Node's row.
  * @param {Answer} control @param {string} method
  */
 const applied = ({ result = {}, sent }, method) => {
   expect(isText(sent), `the run recorded no command ID for ${method}`);
+  const idBearing = ID_BEARING.has(method);
   expect(
-    result.delivery === "new" ||
-      (result.delivery === undefined && result.replayed === false),
+    idBearing
+      ? result.delivery === undefined && result.replayed === false
+      : result.delivery === "new" &&
+          (result.replayed === undefined || result.replayed === false),
     `loopback answered ${method} with delivery ${String(result.delivery)}, replayed ${String(result.replayed)}, not a new change`,
   );
   expect(
-    isText(result.receiptId) ||
-      (result.receiptCommandId === sent &&
-        result.receiptMethod === method &&
-        result.receiptState === "succeeded"),
+    idBearing
+      ? isText(result.receiptId) && result.receiptCommandId === undefined
+      : result.receiptId === undefined &&
+          result.receiptCommandId === sent &&
+          result.receiptMethod === method &&
+          result.receiptState === "succeeded",
+    `loopback answered ${method} with no succeeded receipt of its command ${sent}`,
+  );
+};
+
+/**
+ * Each request's command ID, the same in every place the record names it:
+ * every request but a read (`UNCOMMANDED`) sent one of its own, the
+ * listener's probe and loopback's control sent the same request, and a
+ * result that names its command names the sent one.
+ * @param {ReadonlyMap<string, Answer>} probes @param {ReadonlyMap<string, Answer>} controls
+ */
+const commandsAlike = (probes, controls) => {
+  controls.forEach((control, method) => {
+    expect(
+      UNCOMMANDED.has(method) || isText(control.sent),
+      `the run recorded no command ID for ${method}`,
+    );
+    const probe = probes.get(method);
+    expect(
+      probe?.sent === control.sent,
+      `the listener's ${method} sent command ${String(probe?.sent)}, not the control's ${String(control.sent)}`,
+    );
+    const named = control.result?.commandId;
+    expect(
+      named === undefined || named === control.sent,
+      `loopback answered ${method} for command ${String(named)}, not its sent ${String(control.sent)}`,
+    );
+  });
+  const twice = repeated(
+    [...controls]
+      .filter(([method]) => !UNCOMMANDED.has(method))
+      .map(([, control]) => control.sent),
+  );
+  expect(
+    twice === undefined,
+    `the run sent command ${String(twice)} for more than one method`,
+  );
+};
+
+/**
+ * The trigger create served, as its result schema has it
+ * (`routineTriggerCreateConfirmResultEffectSchema` of the protocol's
+ * `routine/effect-schema.ts`): under its command, delivered new, with its
+ * embedded receipt that command's, of its method, succeeded. The schema
+ * holds no `replayed` and no top-level receipt ID, so neither stands in.
+ * @param {Answer} control @param {string} method
+ */
+const createServed = ({ result = {}, sent }, method) => {
+  expect(isText(sent), `the run recorded no command ID for ${method}`);
+  expect(
+    result.delivery === "new",
+    `loopback answered ${method} with delivery ${String(result.delivery)}, replayed ${String(result.replayed)}, not a new change`,
+  );
+  expect(
+    result.receiptCommandId === sent &&
+      result.receiptMethod === method &&
+      result.receiptState === "succeeded",
     `loopback answered ${method} with no succeeded receipt of its command ${sent}`,
   );
 };
@@ -348,15 +563,15 @@ const handlerRefused = ({ code, message, status }, method, pinned) => {
 };
 
 /**
- * A control a known defect fails: the pinned status, code and words; the
- * failure names the defect.
+ * A control a known defect fails, unless the Node served it: the pinned status,
+ * code and words; the failure names both answers it may give.
  * @param {Answer} control @param {string} method @param {Defect} pinned
  */
 const defectPinned = ({ code, message, status }, method, pinned) => {
   const known = pinned.defect;
   expect(
     status === pinned.status && code === pinned.code,
-    `loopback answered ${method} with ${said(status, code)}, not ${known}'s ${said(pinned.status, pinned.code)}`,
+    `loopback answered ${method} with ${said(status, code)}, neither ${known}'s ${said(pinned.status, pinned.code)} nor ${SERVED_CREATE}'s 200`,
   );
   expect(
     message === pinned.message,
@@ -364,7 +579,7 @@ const defectPinned = ({ code, message, status }, method, pinned) => {
   );
 };
 
-/** Each loopback control: served, applied with a receipt, the pinned handler error or a pinned known defect. @param {ReadonlyMap<string, Answer>} controls */
+/** Each loopback control: served, applied with a receipt, the pinned handler error, or a pinned known defect unless served as its result schema has it (`createServed`). @param {ReadonlyMap<string, Answer>} controls */
 const controlsServed = (controls) => {
   controls.forEach((control, method) => {
     const weaker = WEAKER[method];
@@ -373,18 +588,14 @@ const controlsServed = (controls) => {
       handlerRefused(control, method, weaker);
       return;
     }
-    if (defect !== undefined) {
+    if (defect !== undefined && control.status !== 200) {
       defectPinned(control, method, defect);
       return;
     }
     served(control, method);
+    if (defect !== undefined) createServed(control, method);
     if (RECEIPTED[method] !== undefined) applied(control, method);
   });
-  const gateway = controls.get("connection.gateway.create")?.result;
-  expect(
-    gateway?.delivery === "new",
-    `loopback created ${NAMES.gateway} with delivery ${String(gateway?.delivery)}, not new`,
-  );
 };
 
 /** A string field of a control's result. @param {ReadonlyMap<string, Answer>} controls @param {string} method @param {string} field */
@@ -472,67 +683,402 @@ const pairingHeld = (controls) => {
 };
 
 /**
- * The routine's one trigger: the known defect journals it before its
- * secret put fails, so it stays active on the run's routine and fails
- * closed. The listener's refused confirm adds none.
- * @param {unknown} routine
+ * The trigger the trigger create's control named when the Node served
+ * it, or nothing while the known defect fails it.
+ * @param {ReadonlyMap<string, Answer>} controls
  */
-const triggerHeld = (routine) => {
+const servedTrigger = (controls) => {
+  const control = controls.get("routine.trigger.create.confirm");
+  return control?.status === 200
+    ? String(control.result?.triggerId)
+    : undefined;
+};
+
+/**
+ * The routine's one trigger, active on the run's routine: the known defect
+ * journals it before its secret put fails, so it fails closed; a served
+ * create made it, so the answer named that one. The listener's
+ * refused confirm adds none.
+ * @param {unknown} routine @param {string | undefined} created the trigger a served create named
+ */
+const triggerHeld = (routine, created) => {
   const { triggers = [] } =
     /** @type {{ triggers?: ReadonlyArray<Fields> }} */ (
       read("routine", "trigger", "list", "--routine", String(routine))
     );
+  const leaves = created === undefined ? JOURNAL_FIRST : SERVED_CREATE;
   expect(
     triggers.length === 1,
-    `the routine holds ${String(triggers.length)} trigger(s), not the one ${JOURNAL_FIRST} leaves`,
+    `the routine holds ${String(triggers.length)} trigger(s), not the one ${leaves} leaves`,
   );
-  const [{ routineId, state } = {}] = triggers;
+  const [{ id, routineId, state } = {}] = triggers;
   expect(
     routineId === routine && state === "active",
-    `the routine's trigger is ${String(state)} on ${String(routineId)}, not active on the run's ${String(routine)} as ${JOURNAL_FIRST} leaves it`,
+    `the routine's trigger is ${String(state)} on ${String(routineId)}, not active on the run's ${String(routine)} as ${leaves} leaves it`,
+  );
+  expect(
+    created === undefined || id === created,
+    `the routine's trigger is ${String(id)}, not ${String(created)}, the one ${SERVED_CREATE} named`,
   );
 };
 
-/** The Session's saved tools and the routine's trigger, read live. @param {Run} run */
-const sessionHeld = ({ routine, session }) => {
-  const tools = /** @type {{ source?: unknown }} */ (
-    read("session", "tools", "show", String(session))
+/** The Session's saved tools and the routine's trigger, read live. @param {Run} run @param {ReadonlyMap<string, Answer>} controls */
+const sessionHeld = ({ routine, session }, controls) => {
+  const tools =
+    /** @type {{ sessionId?: unknown; source?: unknown; tools?: unknown }} */ (
+      read("session", "tools", "show", String(session))
+    );
+  expect(
+    tools.sessionId === session,
+    `maia session tools show answered Session ${String(tools.sessionId)}, not the run's ${String(session)}`,
   );
   expect(
     tools.source === "saved",
     `the Session's tools come from ${String(tools.source)}, not the control's saved set`,
   );
-  triggerHeld(routine);
+  const saved = Array.isArray(tools.tools) ? tools.tools.map(String) : [];
+  expect(
+    JSON.stringify(saved.toSorted()) === JSON.stringify(SAVED_TOOLS),
+    `the Session saved ${JSON.stringify(tools.tools)}, not the control's ${JSON.stringify(SAVED_TOOLS)}`,
+  );
+  triggerHeld(routine, servedTrigger(controls));
 };
 
 /**
  * The receipt a known defect's journal-first write leaves: one, under the
  * control's command. The run never read its state, so the failure names
- * the state and the check does not require one.
- * @param {ReadonlyArray<Listed>} listed @param {string} method @param {string} sent
+ * the state and the check does not require one. A served create's receipt
+ * is that one, succeeded, on the trigger the answer named.
+ * @param {ReadonlyArray<Listed>} listed @param {string} method @param {ReadonlyMap<string, Answer>} controls
  */
-const defectReceiptHeld = (listed, method, sent) => {
+const defectReceiptHeld = (listed, method, controls) => {
+  const sent = String(controls.get(method)?.sent);
+  const created = servedTrigger(controls);
   const found = listed.filter((item) => item.method === method);
+  const leaves = created === undefined ? JOURNAL_FIRST : SERVED_CREATE;
   expect(
     found.length === 1,
-    `the Node holds ${String(found.length)} ${method} receipt(s), not the one ${JOURNAL_FIRST} leaves`,
+    `the Node holds ${String(found.length)} ${method} receipt(s), not the one ${leaves} leaves`,
   );
-  const [{ commandId, state } = {}] = found;
+  const [{ commandId, state, target } = {}] = found;
   expect(
     commandId === sent,
     `the Node's ${method} receipt names command ${String(commandId)} (state ${String(state)}), not the control's ${sent}`,
   );
+  expect(
+    created === undefined ||
+      (state === "succeeded" &&
+        target?.type === "routine_trigger" &&
+        target.id === created),
+    `the Node's ${method} receipt is ${String(state)} on ${String(target?.type)} ${String(target?.id)}, not succeeded on the trigger ${String(created)} ${SERVED_CREATE} named`,
+  );
 };
 
 /**
- * The receipts the Node holds: for each receipted method, the
- * count the run made, one of them under the control's command; for each
- * method a known defect fails, the one its journal-first write leaves
- * (`defectReceiptHeld`).
- * @param {ReadonlyMap<string, Answer>} controls
+ * What each receipted control's receipt targets, from what the control
+ * created or the run names.
+ * @param {ReadonlyMap<string, Answer>} controls @param {Run} run
+ * @returns {Readonly<Record<string, Target>>}
  */
-const receiptsHeld = (controls) => {
+const targetsOf = (controls, { session }) => ({
+  ["connection.gateway.create"]: {
+    id: resultField(controls, "connection.gateway.create", "connectionId"),
+    type: "connection",
+  },
+  ["connection.github.create"]: {
+    id: resultField(controls, "connection.github.create", "connectionId"),
+    type: "github-connection",
+  },
+  ["mcp.servers.change.confirm"]: { id: NAMES.mcp, type: "mcp_server" },
+  ["node.pairing.confirm"]: {
+    id: resultField(controls, "node.pairing.confirm", "pairingId"),
+    type: "pairing",
+  },
+  ["node.principal.confirm"]: {
+    id: resultField(controls, "node.principal.confirm", "principalId"),
+    type: "principal",
+  },
+  ["node.reach.confirm"]: REACH_TARGET,
+  ["secret.set.confirm"]: { id: NAMES.secret, type: "secret" },
+  ["session.tools.set.confirm"]: { id: String(session), type: "session" },
+});
+
+/** A receipt row as a failure names it. @param {Listed | undefined} row */
+const rowShown = (row) =>
+  row === undefined
+    ? "no receipt"
+    : `the ${row.method} ${row.state} receipt of command ${String(row.commandId)}`;
+
+/** A row's target is `wanted`. @param {Listed} row @param {Target} wanted @param {string} what */
+const targets = (row, wanted, what) => {
+  expect(
+    row.target?.type === wanted.type && row.target.id === wanted.id,
+    `${what} targets ${String(row.target?.type)}:${String(row.target?.id)}, not ${wanted.type}:${wanted.id}`,
+  );
+};
+
+/**
+ * The embedded receipt ID a control's answer kept: its live row's
+ * (`live`). A format 2 record must keep it; a record from before format 2
+ * may leave it out. A control whose answer is its receipt keeps none.
+ * @param {unknown} kept @param {string} live
+ * @param {Readonly<{ current: boolean; method: string; sent: unknown }>} control whether the record must keep it, the method and its command
+ */
+const embeddedKept = (kept, live, { current, method, sent }) => {
+  expect(
+    ID_BEARING.has(method) ||
+      (!current && kept === undefined) ||
+      (isText(kept) && kept === live),
+    `loopback answered ${method} with embedded receipt ${String(kept)}, not the Node's ${live} of its command ${String(sent)}`,
+  );
+};
+
+/**
+ * An embedded receipt's own target and actor: its live row's target and
+ * the operator's actor (`OPERATOR_ACTOR`). A format 2 record must keep
+ * them; a record from before format 2 keeps neither. A control whose
+ * answer is its receipt embeds none.
+ * @param {Fields} result @param {Listed} row
+ * @param {Readonly<{ current: boolean; method: string; sent: unknown }>} control whether the record must keep them, the method and its command
+ */
+const embeddedOwned = (result, row, { current, method, sent }) => {
+  const kept = [
+    result.receiptActorId,
+    result.receiptTargetId,
+    result.receiptTargetType,
+  ];
+  if (
+    ID_BEARING.has(method) ||
+    (!current && kept.every((field) => field === undefined))
+  )
+    return;
+  expect(
+    result.receiptTargetType === row.target?.type &&
+      result.receiptTargetId === row.target?.id,
+    `loopback answered ${method} with an embedded receipt on ${String(result.receiptTargetType)}:${String(result.receiptTargetId)}, not its live row's ${String(row.target?.type)}:${String(row.target?.id)} of command ${String(sent)}`,
+  );
+  expect(
+    isText(result.receiptTargetId),
+    `loopback answered ${method} with an embedded receipt whose target ${String(result.receiptTargetType)} has no ID`,
+  );
+  expect(
+    result.receiptActorId === OPERATOR_ACTOR,
+    `loopback answered ${method} with an embedded receipt by ${String(result.receiptActorId)}, not the operator's ${OPERATOR_ACTOR}`,
+  );
+};
+
+/**
+ * The live row a control's answer points at: the one its answer names by
+ * ID (`ID_BEARING`), or the one of its command and method.
+ * @param {ReadonlyArray<Listed>} listed @param {string} method @param {Answer} control
+ */
+const controlRow = (listed, method, { result = {}, sent }) =>
+  ID_BEARING.has(method)
+    ? listed.find((item) => item.receiptId === result.receiptId)
+    : listed.find((item) => item.commandId === sent && item.method === method);
+
+/**
+ * One control's receipt is one live row: the row its answer names by ID
+ * (`ID_BEARING`), or the one of its command, of its method, succeeded,
+ * with a receipt ID and on the control's target; an embedded receipt's
+ * ID, which a format 2 record must keep, is that row's.
+ * @param {ReadonlyArray<Listed>} listed @param {Answer} control
+ * @param {Readonly<{ current: boolean; method: string; target: Target }>} wanted whether the record must keep the embedded receipt's ID, the method and its target
+ */
+const controlReceipt = (
+  listed,
+  { result = {}, sent },
+  { current, method, target },
+) => {
+  const id = result.receiptId;
+  const row = controlRow(listed, method, { result, sent });
+  expect(
+    row !== undefined &&
+      row.commandId === sent &&
+      row.method === method &&
+      row.state === "succeeded",
+    `loopback answered ${method} with receipt ${String(id)}, which the Node holds as ${rowShown(row)}, not a succeeded ${method} receipt of its command ${String(sent)}`,
+  );
+  expect(
+    isText(row.receiptId),
+    `the Node's ${method} receipt of command ${String(sent)} has no receipt ID`,
+  );
+  const control = { current, method, sent };
+  embeddedKept(result.receiptReceiptId, row.receiptId, control);
+  embeddedOwned(result, row, control);
+  targets(
+    row,
+    target,
+    `the Node's ${method} receipt of command ${String(sent)}`,
+  );
+  return row.receiptId;
+};
+
+/**
+ * The piped confirmation's own receipt: the row its answer names by ID,
+ * a succeeded reach change on the Node's reach setting, under a command
+ * no control sent, so not a control's receipt, and the command of the
+ * preview it confirmed, which a format 2 record must name.
+ * @param {ReadonlyArray<Listed>} listed @param {Run} run
+ * @param {Readonly<{ required: boolean; sent: ReadonlySet<unknown> }>} context whether the record must name the preview's command, and the controls' commands
+ */
+const openingReceipt = (listed, { reach = {} }, { required, sent }) => {
+  const id = reach.result?.receiptId;
+  const row = listed.find((item) => item.receiptId === id);
+  expect(
+    row?.method === "node.reach.confirm" &&
+      row.state === "succeeded" &&
+      isText(row.commandId) &&
+      !sent.has(row.commandId),
+    `the piped reach confirmation answered receipt ${String(id)}, which the Node holds as ${rowShown(row)}, not a succeeded node.reach.confirm receipt of its own command`,
+  );
+  const previewed = reach.previewCommandId;
+  expect(
+    (!required && previewed === undefined) ||
+      (isText(previewed) && row.commandId === previewed),
+    `the piped reach confirmation's receipt names command ${row.commandId}, not its preview's ${String(previewed)}`,
+  );
+  targets(row, REACH_TARGET, "the piped reach confirmation's receipt");
+  return row.receiptId;
+};
+
+/**
+ * A served create's embedded receipt, held as a receipted control's is
+ * (`controlReceipt`): its receipt ID its live row's (`embeddedKept`) and
+ * listed once (`listedOnce`), its target that row's and its actor the
+ * operator's (`embeddedOwned`).
+ * While the known defect fails the create, its answer embeds none.
+ * @param {ReadonlyArray<Listed>} listed @param {Answer} control
+ * @param {Readonly<{ current: boolean; method: string }>} wanted whether the record must keep the receipt's fields, and the method
+ */
+const servedReceiptKept = (
+  listed,
+  { result = {}, sent, status },
+  { current, method },
+) => {
+  if (status !== 200) return;
+  const row = /** @type {Listed} */ (
+    listed.find((item) => item.method === method && item.commandId === sent)
+  );
+  expect(
+    isText(row.receiptId),
+    `the Node's ${method} receipt of command ${String(sent)} has no receipt ID`,
+  );
+  const control = { current, method, sent };
+  embeddedKept(result.receiptReceiptId, row.receiptId, control);
+  embeddedOwned(result, row, control);
+  listedOnce(listed, [row.receiptId]);
+};
+
+/**
+ * Each known defect's receipt (`defectReceiptHeld`) and, when the Node
+ * served the control, its embedded receipt (`servedReceiptKept`).
+ * @param {ReadonlyArray<Listed>} listed @param {ReadonlyMap<string, Answer>} controls
+ * @param {boolean} required whether the record must hold format 2's fields (`formatRequired`)
+ */
+const defectsHeld = (listed, controls, required) => {
+  Object.keys(KNOWN_DEFECTS).forEach((method) => {
+    defectReceiptHeld(listed, method, controls);
+    servedReceiptKept(listed, controls.get(method) ?? {}, {
+      current: required,
+      method,
+    });
+  });
+};
+
+/**
+ * Each matched receipt ID names one row of the whole list: the journal
+ * keeps a receipt ID unique, so a second row with that ID shows another
+ * change.
+ * @param {ReadonlyArray<Listed>} listed @param {ReadonlyArray<string>} ids
+ */
+const listedOnce = (listed, ids) => {
+  ids.forEach((id) => {
+    const count = listed.filter((item) => item.receiptId === id).length;
+    expect(
+      count === 1,
+      `the Node lists receipt ${id} ${String(count)} times, not once`,
+    );
+  });
+};
+
+/**
+ * Reach's receipts in the run's order: the piped confirmation's is no
+ * older than the time the runner took right before it (`notBefore`, which
+ * a format 2 record must keep), and the control's, sent last, no older
+ * than the piped confirmation's.
+ * @param {ReadonlyArray<Listed>} listed @param {Run} run
+ * @param {Readonly<{ control: string; opening: string; required: boolean }>} ids the two reach receipts, and whether the record must keep `notBefore`
+ */
+const reachInOrder = (
+  listed,
+  { reach = {} },
+  { control, opening, required },
+) => {
+  /** @param {string} id */
+  const created = (id) =>
+    listed.find((item) => item.receiptId === id)?.createdAt;
+  const opened = created(opening);
+  const moved = created(control);
+  expect(
+    Date.parse(String(moved)) >= Date.parse(String(opened)),
+    `the Node's node.reach.confirm receipt ${control} was created at ${String(moved)}, before the piped reach confirmation's ${opening} at ${String(opened)}`,
+  );
+  const { notBefore } = reach;
+  expect(
+    (!required && notBefore === undefined) || isText(notBefore),
+    "the run recorded no time before the piped reach confirmation",
+  );
+  expect(
+    notBefore === undefined ||
+      Date.parse(String(opened)) >= Date.parse(notBefore),
+    `the piped reach confirmation's receipt ${opening} was created at ${String(opened)}, before the run confirmed at ${String(notBefore)}`,
+  );
+};
+
+/**
+ * The receipts the Node holds: for each receipted method, the count the
+ * run made, one of them under the control's command; each control's and
+ * the piped confirmation's receipt is its own live row (`controlReceipt`,
+ * `openingReceipt`), no two of them one; for each method a known defect
+ * fails, the one its journal-first write leaves, or a served create's own
+ * (`defectReceiptHeld`).
+ * @param {ReadonlyMap<string, Answer>} controls @param {Run} run
+ * @param {boolean} required whether the record must hold format 2's fields (`formatRequired`)
+ */
+const receiptsHeld = (controls, run, required) => {
   const listed = /** @type {ReadonlyArray<Listed>} */ (allReceipts());
+  const wanted = targetsOf(controls, run);
+  receiptsCounted(listed, controls);
+  const ids = Object.keys(RECEIPTED).map((method) =>
+    controlReceipt(listed, controls.get(method) ?? {}, {
+      current: required,
+      method,
+      target: /** @type {Target} */ (wanted[method]),
+    }),
+  );
+  const sent = new Set([...controls.values()].map((control) => control.sent));
+  const opening = openingReceipt(listed, run, { required, sent });
+  const twice = repeated([...ids, opening]);
+  expect(
+    twice === undefined,
+    `the Node's receipt ${String(twice)} answers more than one of the run's changes`,
+  );
+  listedOnce(listed, [...ids, opening].map(String));
+  reachInOrder(listed, run, {
+    control: String(ids[Object.keys(RECEIPTED).indexOf("node.reach.confirm")]),
+    opening: String(opening),
+    required,
+  });
+  defectsHeld(listed, controls, required);
+};
+
+/**
+ * For each receipted method, the count of receipts the run made, one of
+ * them under the control's command.
+ * @param {ReadonlyArray<Listed>} listed @param {ReadonlyMap<string, Answer>} controls
+ */
+const receiptsCounted = (listed, controls) => {
   Object.entries(RECEIPTED).forEach(([method, count]) => {
     const found = listed.filter((item) => item.method === method);
     expect(
@@ -546,9 +1092,6 @@ const receiptsHeld = (controls) => {
       ),
       `the Node holds no succeeded ${method} receipt of the control's command ${sent}`,
     );
-  });
-  Object.keys(KNOWN_DEFECTS).forEach((method) => {
-    defectReceiptHeld(listed, method, String(controls.get(method)?.sent));
   });
 };
 
@@ -592,24 +1135,26 @@ const noValueShown = ({ baseline, invocation }) => {
 /**
  * Run against the Node of the listener story: the listener refused every
  * `loopbackOnly` method and the Invocation attachment; loopback served the
- * same requests, but for the weaker control and a known defect, each
- * pinned, and refused the attachment at its credential check; and the Node
+ * same requests, but for the weaker control, pinned, and a known defect,
+ * pinned unless served, and refused the attachment at its credential check; and the Node
  * holds the controls' effects alone.
  */
 verify(import.meta.url, () => {
   const run = recorded();
+  const required = formatRequired(run);
   const binds = partsOf(run);
-  listenerOpened(run);
+  listenerOpened(run, binds.bind, required);
   invocationRefused(run.invocation);
   noValueShown(run);
   const probes = oncePerMethod(run.probes, "listener");
   probes.forEach(probeRefused);
   const controls = oncePerMethod(run.controls, "loopback");
   controlsServed(controls);
+  commandsAlike(probes, controls);
   connectionsHeld(controls);
   registeredHeld(controls);
   pairingHeld(controls);
-  sessionHeld(run);
-  receiptsHeld(controls);
+  sessionHeld(run, controls);
+  receiptsHeld(controls, run, required);
   reachHeld(binds);
 });

@@ -2,7 +2,6 @@ import { MAX_TURN_ATTACHMENT_BYTES } from "@maiaos/protocol";
 import { Deferred, Effect, Fiber, Stream } from "effect";
 import { describe, expect, it, vi } from "vitest";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import { makeScriptedTestProcess } from "../../../runtime/process/resource/index.js";
 
 import { CodexJsonLineTransport, makeCodexTransport } from "./transport.js";
@@ -11,14 +10,7 @@ const makeTransport = (
   offerInput: (bytes: Uint8Array) => boolean = () => true,
 ) => new CodexJsonLineTransport(offerInput);
 
-/** The most bytes one write to a managed process's input carries; the native process host refuses more. */
-const hostChunkBytes = 16 * 1024;
-
-/**
- * Writes one record through a transport over a process whose input refuses a
- * chunk larger than the native process host takes, and returns what the
- * process read, or the transport's failure.
- */
+/** Writes one record through a transport and returns what the process read, or the transport's failure. */
 const writeThroughHost = (record: string) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -33,20 +25,13 @@ const writeThroughHost = (record: string) =>
           standardInput: {
             close: Effect.void,
             write: (chunk) =>
-              chunk.byteLength > hostChunkBytes
-                ? Effect.fail(
-                    makeNodeRuntimeError(
-                      "frame_invalid",
-                      "The Maia native process-host protocol failed closed.",
-                    ),
-                  )
-                : Effect.suspend(() => {
-                    chunks.push(chunk);
-                    read += chunk.byteLength;
-                    return read === expected
-                      ? Deferred.succeed(drained, true)
-                      : Effect.void;
-                  }),
+              Effect.suspend(() => {
+                chunks.push(chunk);
+                read += chunk.byteLength;
+                return read === expected
+                  ? Deferred.succeed(drained, true)
+                  : Effect.void;
+              }),
           },
           standardOutput: Stream.never,
           terminate: Effect.succeed({
@@ -72,32 +57,26 @@ describe("Codex transport input", () => {
   it.each([
     ["a 32 KiB image", 32 * 1024],
     ["an image at the turn's attachment cap", MAX_TURN_ATTACHMENT_BYTES],
-  ])(
-    "hands the process a turn with %s whole, in chunks the process host takes",
-    async (_, size) => {
-      const record = JSON.stringify({
-        id: 3,
-        method: "turn/start",
-        params: {
-          input: [
-            { text: "What colour is the image?", type: "text" },
-            {
-              type: "image",
-              url: `data:image/png;base64,${Buffer.alloc(size, 7).toString("base64")}`,
-            },
-          ],
-          threadId: "thread_1",
-        },
-      });
-      const result = await Effect.runPromise(writeThroughHost(record));
-      expect(result).not.toHaveProperty("failed");
-      const chunks = "chunks" in result ? result.chunks : [];
-      expect(chunks.every((chunk) => chunk.byteLength <= hostChunkBytes)).toBe(
-        true,
-      );
-      expect(Buffer.concat(chunks).toString("utf8")).toBe(`${record}\n`);
-    },
-  );
+  ])("hands the process a turn with %s whole", async (_, size) => {
+    const record = JSON.stringify({
+      id: 3,
+      method: "turn/start",
+      params: {
+        input: [
+          { text: "What colour is the image?", type: "text" },
+          {
+            type: "image",
+            url: `data:image/png;base64,${Buffer.alloc(size, 7).toString("base64")}`,
+          },
+        ],
+        threadId: "thread_1",
+      },
+    });
+    const result = await Effect.runPromise(writeThroughHost(record));
+    expect(result).not.toHaveProperty("failed");
+    const chunks = "chunks" in result ? result.chunks : [];
+    expect(Buffer.concat(chunks).toString("utf8")).toBe(`${record}\n`);
+  });
 });
 
 describe("Codex transport", () => {

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { parseMaiaConfig } from "@maiaos/agent/config";
+import { parseMaiaConfig } from "@maiaos/sdk/config";
 import { describe, expect, it } from "vitest";
 
 import { builtNodeHomeEnvironment } from "./built-node-environment.js";

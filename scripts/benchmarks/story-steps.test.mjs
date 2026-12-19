@@ -30,6 +30,23 @@ import {
 } from "./onboarding-drive.mjs";
 
 /**
+ * The stand-in `maia`: it logs each call to `log`, and `node start` prints
+ * the file `said` on stderr and exits `startCode`.
+ * @param {string} log @param {string} said
+ * @param {Readonly<{ pid: number; startCode: number }>} behaviour
+ */
+const loggedCli = (log, said, { pid, startCode }) =>
+  [
+    "#!/bin/sh\ncat > /dev/null",
+    `echo "maia $*" >> '${log}'`,
+    'case "$*" in',
+    `  "node start") cat '${said}' >&2; exit ${String(startCode)} ;;`,
+    `  "--json status") echo '{"ok":true,"result":{"pid":${String(pid)}}}' ;;`,
+    "esac",
+    "",
+  ].join("\n");
+
+/**
  * Installed programs that log each call: `maia node start` exits with
  * `startCode`, `maia --json status` names `pid`, and `maia-node` itself
  * logs and exits 1, so a story that spawns it in place of `maia node start` shows
@@ -37,27 +54,27 @@ import {
  * pipe stays open until the runner's write of the empty input lands: a
  * shell that exits at once can close it first, and the write then fails
  * with EPIPE.
+ * `startText` is what `maia node start` prints on stderr.
  * @param {import("node:test").TestContext} context
- * @param {Readonly<{ pid: number; startCode: number }>} behaviour
+ * @param {Readonly<{ pid: number; startCode: number; startText?: string }>} behaviour
  */
-const loggedProduct = (context, { pid, startCode }) => {
+const loggedProduct = (
+  context,
+  { pid, startCode, startText = "the Node did not answer ready\n" },
+) => {
   const folder = mkdtempSync(join(tmpdir(), "story-steps-"));
   context.after(() => {
     rmSync(folder, { force: true, recursive: true });
   });
   const log = join(folder, "calls.log");
+  const said = join(folder, "start.txt");
+  writeFileSync(said, startText);
   writeFileSync(
     join(folder, "maia"),
-    [
-      "#!/bin/sh\ncat > /dev/null",
-      `echo "maia $*" >> '${log}'`,
-      'case "$*" in',
-      `  "node start") echo "the Node did not answer ready" >&2; exit ${String(startCode)} ;;`,
-      `  "--json status") echo '{"ok":true,"result":{"pid":${String(pid)}}}' ;;`,
-      "esac",
-      "",
-    ].join("\n"),
-    { mode: 0o700 },
+    loggedCli(log, said, { pid, startCode }),
+    {
+      mode: 0o700,
+    },
   );
   writeFileSync(
     join(folder, "maia-node"),
@@ -101,6 +118,35 @@ void test("a story fails, naming the step, when maia node start fails, and never
   );
   assert.deepEqual(calls(), ["maia node start"]);
   assert.deepEqual(stoppedBy(refused), { failed: refused.message });
+});
+
+void test("a failed maia node start gives the story its first line, cut to 400 characters, not the tail", async (context) => {
+  const reason =
+    "maia: The Node did not start: Could not prepare the local runtime directory.";
+  const { product } = loggedProduct(context, {
+    pid: 1,
+    startCode: 69,
+    startText: `\n${reason}\n${"detail line\n".repeat(60)}`,
+  });
+  const refused = await readyNode({ product }).catch(
+    (/** @type {unknown} */ error) => error,
+  );
+  assert.ok(refused instanceof StoryFailure, String(refused));
+  assert.equal(refused.message, `maia node start exited 69: ${reason}`);
+
+  const long = loggedProduct(context, {
+    pid: 1,
+    startCode: 69,
+    startText: `${reason} ${"x".repeat(600)}\n`,
+  });
+  const cut = await readyNode({ product: long.product }).catch(
+    (/** @type {unknown} */ error) => error,
+  );
+  assert.ok(cut instanceof StoryFailure, String(cut));
+  const given = cut.message.slice("maia node start exited 69: ".length);
+  assert.equal(given.length, 400);
+  assert.ok(given.startsWith(reason), given);
+  assert.ok(given.endsWith("..."), given);
 });
 
 const FAILING_FLOW = [

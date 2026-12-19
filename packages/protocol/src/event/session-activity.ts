@@ -23,9 +23,6 @@ export type SessionActivity = InferRuntimeSchema<typeof sessionActivitySchema>;
 export const sessionActivityChangedSchema = makeEffectRuntimeSchema(
   sessionActivityChangedEffectSchema,
 );
-export type SessionActivityChanged = InferRuntimeSchema<
-  typeof sessionActivityChangedSchema
->;
 
 /**
  * The subject kind of `session.status.changed`: the subject ID is the Session
@@ -42,6 +39,3 @@ export type SessionStatus = InferRuntimeSchema<typeof sessionStatusSchema>;
 export const sessionStatusChangedSchema = makeEffectRuntimeSchema(
   sessionStatusChangedEffectSchema,
 );
-export type SessionStatusChanged = InferRuntimeSchema<
-  typeof sessionStatusChangedSchema
->;

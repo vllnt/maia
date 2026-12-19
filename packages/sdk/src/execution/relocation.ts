@@ -9,13 +9,7 @@ import type {
   ExecutionRelocationShowResult,
 } from "@maiaos/protocol/execution-candidate";
 
-import { fromPromiseRequester, toPromiseClient } from "../request/effect.js";
-import type {
-  LocalNodeRequester,
-  LocalNodeRequestOptions,
-} from "../request/index.js";
-
-import { makeExecutionRelocationOperations } from "./effect.js";
+import type { LocalNodeRequestOptions } from "../request/index.js";
 
 export type ExecutionRelocationClient = {
   readonly applyExecutionRelocation: (
@@ -35,10 +29,3 @@ export type ExecutionRelocationClient = {
     options: LocalNodeRequestOptions,
   ) => Promise<ExecutionRelocationShowResult>;
 };
-
-export const makeExecutionRelocationClient = (
-  request: LocalNodeRequester,
-): ExecutionRelocationClient =>
-  toPromiseClient<ExecutionRelocationClient>(
-    makeExecutionRelocationOperations(fromPromiseRequester(request)),
-  );

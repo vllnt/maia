@@ -1,4 +1,1 @@
-export {
-  type ExecutionRelocationClient,
-  makeExecutionRelocationClient,
-} from "./relocation.js";
+export { type ExecutionRelocationClient } from "./relocation.js";

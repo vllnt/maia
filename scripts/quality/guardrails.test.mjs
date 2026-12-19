@@ -320,7 +320,7 @@ void test("the owners file names an owner for each path that gates or ships a ch
       "/tools/native/",
       "/services/host-prototype/pnpm-workspace.yaml",
       "/services/model-proxy-prototype/pnpm-workspace.yaml",
-      "/SECURITY.md",
+      "/.github/SECURITY.md",
       "/packages/protocol/",
     ],
   );

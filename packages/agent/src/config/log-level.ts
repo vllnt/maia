@@ -1,6 +1,5 @@
+import type { MaiaConfig } from "@maiaos/sdk/config";
 import type { LogLevel } from "effect/LogLevel";
-
-import type { MaiaConfig } from "./schema.js";
 
 const MINIMUM_LOG_LEVEL = {
   debug: "Debug",

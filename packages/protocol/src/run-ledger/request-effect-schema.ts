@@ -22,15 +22,16 @@ export const MAX_RUN_LEDGER_LIST_PAGE_SIZE = 100;
 
 const utf8 = new TextEncoder();
 
-export const runLedgerRevisionEffectSchema =
-  aggregateRevisionEffectSchema.check(Schema.isPattern(/^[1-9]\d*$/u));
+const runLedgerRevisionEffectSchema = aggregateRevisionEffectSchema.check(
+  Schema.isPattern(/^[1-9]\d*$/u),
+);
 const ordinalEffectSchema = Schema.Int.check(
   Schema.isBetween({ maximum: MAX_RUN_LEDGER_FAILED_DISPATCHES, minimum: 1 }),
 );
 const countEffectSchema = Schema.Int.check(
   Schema.isBetween({ maximum: MAX_ORCHESTRATION_TASKS_PER_RUN, minimum: 0 }),
 );
-export const runLedgerEvidenceEffectSchema = Schema.String.check(
+const runLedgerEvidenceEffectSchema = Schema.String.check(
   Schema.makeFilter(
     (value) => {
       const length = utf8.encode(value).byteLength;
@@ -45,7 +46,7 @@ export const runLedgerEvidenceEffectSchema = Schema.String.check(
 );
 
 /** Derived from the dispatches and the dependencies; never stored. */
-export const runLedgerTaskStateEffectSchema = Schema.Literals([
+const runLedgerTaskStateEffectSchema = Schema.Literals([
   "blocked",
   "ready",
   "active",

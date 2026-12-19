@@ -8,7 +8,11 @@ import { copied } from "../verifier-cases.mjs";
  * The setup-confirm-scripts verifier's cases. Its record and world
  * (`scripts/fixtures/bench-stories/setup-confirm-scripts.json`) are the
  * redacted record and replies of a `canary-verify` run with recording on,
- * against 0.1.0-canary.453. The failures change the fields the verifier
+ * against 0.1.0-canary.453. That run predates the verifier's
+ * `receipt show` of each confirm's command, so the world adds those two
+ * replies by hand: each the receipt its confirm printed, as
+ * `receipt.get` answers it, with the result the Node stores for a
+ * confirm (its Session and digest). The failures change the fields the verifier
  * reads and no other, and take the Session IDs and digests from the
  * record, so they hold on whatever a later run records.
  *
@@ -23,7 +27,7 @@ import { copied } from "../verifier-cases.mjs";
  * @typedef {{ kind: string; payload: Record<string, unknown>; subject: Record<string, unknown>; v: number }} Outcome
  */
 
-const { record: healthy, world } =
+const { record: healthy, world: replied } =
   /** @type {Readonly<{ record: Run; world: World }>} */ (
     JSON.parse(
       readFileSync(
@@ -35,8 +39,6 @@ const { record: healthy, world } =
       ),
     )
   );
-
-export { world };
 
 /** The record the setup-confirm-scripts verifier passes on. */
 export const record = healthy;
@@ -60,6 +62,36 @@ const resultOf = (key) => {
 const DIGEST_A = String(resultOf("previewA").setupDigest);
 const DIGEST_B = String(resultOf("previewB").setupDigest);
 const OTHER_DIGEST = "f".repeat(64);
+
+/**
+ * `receipt show`'s reply for a confirm: its receipt and stored result.
+ * @param {Record<string, unknown>} receipt @param {Record<string, unknown>} result @returns {readonly [string, Reply]}
+ */
+const storedReply = (receipt, result) => [
+  `receipt show ${String(receipt.commandId)}`,
+  {
+    body: {
+      ok: true,
+      result: {
+        command: "receipt.show",
+        result: { method: "receipt.get", receipt, result },
+      },
+    },
+  },
+];
+
+/** A confirm step's `receipt show` reply, as the Node stores its receipt. @param {"confirmedA" | "confirmedB"} key @param {Record<string, unknown>} [result] */
+const storedOf = (key, result) => {
+  const { receipt, sessionId, setupDigest } = resultOf(key);
+  return storedReply(receipt, result ?? { sessionId, setupDigest });
+};
+
+/** The fake CLI's replies the verifier passes on: the recorded ones and each confirm's stored receipt. @type {World} */
+export const world = [
+  ...replied,
+  storedOf("confirmedA"),
+  storedOf("confirmedB"),
+];
 
 /** The record with `change` applied to a copy. @param {(run: Run) => void} change */
 const changed = (change) => {
@@ -317,6 +349,8 @@ const receiptFailures = (key, { id, what }) => [
         "target",
         { id, type: "workspace" },
       ],
+      [`${what}'s receipt names no command`, "commandId", undefined],
+      [`${what}'s receipt has no receipt ID`, "receiptId", undefined],
     ],
     true,
   ),
@@ -411,13 +445,30 @@ const sessionFailures = [
 
 const COMMAND_A = String(resultOf("previewA").commandId);
 
+const RECEIPT_A = resultOf("confirmedA").receipt;
+
 /**
- * The piped confirm's receipt under another command than its preview's
- * (#638 review): the record's `--yes` receipt names a command of its
- * own, so the check holds the piped confirm alone.
+ * The piped confirm's receipt under another command than its preview's:
+ * the record's `--yes` receipt names a command of its own, so the check
+ * holds the piped confirm alone. Then the `--yes` receipt under the piped
+ * confirm's command or receipt ID: one approval told twice.
  * @type {ReadonlyArray<Failure>}
  */
 const commandFailures = [
+  resultFailure(
+    "confirmedB",
+    `${YES}'s receipt names the first's command ${String(RECEIPT_A.commandId)}`,
+    (result) => {
+      result.receipt.commandId = RECEIPT_A.commandId;
+    },
+  ),
+  resultFailure(
+    "confirmedB",
+    `${YES}'s receipt is the first's receipt ${String(RECEIPT_A.receiptId)}`,
+    (result) => {
+      result.receipt.receiptId = RECEIPT_A.receiptId;
+    },
+  ),
   resultFailure(
     "confirmedA",
     `${PIPED}'s receipt names command command_other, not the piped preview's ${COMMAND_A}`,
@@ -597,6 +648,166 @@ const shownFailures = [
   ],
 ];
 
+const RECEIPT_B = resultOf("confirmedB").receipt;
+const COMMAND_B = String(RECEIPT_B.commandId);
+/**
+ * Another change's receipt, written by hand from the reach story's
+ * recorded list row of its control (ID, command, method, state, target and
+ * time); the revision and event cursor hold made-up values.
+ */
+const REACH = {
+  actorId: "actor_local_user",
+  aggregateRevision: "2",
+  commandId: "listener-reach-1",
+  createdAt: "2026-12-18T05:40:35.847Z",
+  eventCursor: "40",
+  method: "node.reach.confirm",
+  receiptId: "receipt_dfad4006c2e3496c8493595c5ce2e9b7",
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: "reach", type: "node" },
+  updatedAt: "2026-12-18T05:40:35.847Z",
+};
+const BEFORE = "2026-12-17T00:00:00.000Z";
+
+/** The Node's stored receipt of `--yes`'s command, against a printed one changed. @param {string} text @param {(receipt: Record<string, unknown>) => void} change @param {World} [replies] @returns {Failure} */
+const printedFailure = (text, change, replies = []) => [
+  literally(text),
+  replies,
+  changed((run) => {
+    const body = /** @type {{ result: { result: Result } }} */ (
+      JSON.parse(String(run.confirmedB.stdout))
+    );
+    change(body.result.result.receipt);
+    run.confirmedB.stdout = JSON.stringify(body);
+  }),
+];
+
+/**
+ * A printed receipt the Node does not hold under its command: another
+ * change's receipt ID or command, another actor or older timestamps,
+ * each with the stored reply as the Node holds it; then a stored receipt
+ * under another command, of another method or in another state, on
+ * another target or with another stored result; a receipt with no actor
+ * or no creation or update time on both sides; and none at all.
+ * @type {ReadonlyArray<Failure>}
+ */
+const storedFailures = [
+  printedFailure(
+    `the Node's receipt of command ${COMMAND_B} holds receiptId ${String(RECEIPT_B.receiptId)}, not ${YES}'s ${REACH.receiptId}`,
+    (receipt) => {
+      receipt.receiptId = REACH.receiptId;
+    },
+  ),
+  printedFailure(
+    `the Node's receipt of command ${REACH.commandId} holds receiptId ${REACH.receiptId}, not ${YES}'s ${String(RECEIPT_B.receiptId)}`,
+    (receipt) => {
+      receipt.commandId = REACH.commandId;
+    },
+    [storedReply(REACH, { delivery: "new" })],
+  ),
+  printedFailure(
+    `the Node's receipt of command ${COMMAND_B} holds actorId actor_local_user, not ${YES}'s actor_other`,
+    (receipt) => {
+      receipt.actorId = "actor_other";
+    },
+  ),
+  printedFailure(
+    `the Node's receipt of command ${COMMAND_B} holds createdAt ${String(RECEIPT_B.createdAt)}, not ${YES}'s ${BEFORE}`,
+    (receipt) => {
+      receipt.createdAt = BEFORE;
+      receipt.updatedAt = BEFORE;
+    },
+  ),
+  printedFailure(
+    `the Node's receipt of command ${COMMAND_B} holds updatedAt ${String(RECEIPT_B.updatedAt)}, not ${YES}'s ${BEFORE}`,
+    (receipt) => {
+      receipt.updatedAt = BEFORE;
+    },
+  ),
+  [
+    literally(
+      `the Node's receipt of command ${String(RECEIPT_A.commandId)} stores Session ${A} under digest ${OTHER_DIGEST}, not ${PIPED}'s ${A} under ${DIGEST_A}`,
+    ),
+    [storedOf("confirmedA", { sessionId: A, setupDigest: OTHER_DIGEST })],
+  ],
+  [
+    literally(
+      `the Node's receipt of command ${COMMAND_B} stores Session ${A} under digest ${DIGEST_B}, not ${YES}'s ${B} under ${DIGEST_B}`,
+    ),
+    [storedOf("confirmedB", { sessionId: A, setupDigest: DIGEST_B })],
+  ],
+  [
+    literally(
+      `the Node's receipt of command ${String(RECEIPT_A.commandId)} targets session:${B}, not ${PIPED}'s session:${A}`,
+    ),
+    [
+      storedReply(
+        { ...RECEIPT_A, target: { id: B, type: "session" } },
+        { sessionId: A, setupDigest: DIGEST_A },
+      ),
+    ],
+  ],
+  ...[
+    ["commandId", "command_other", COMMAND_B],
+    ["method", "session.setup.preview", "session.setup.confirm"],
+    ["state", "failed", "succeeded"],
+  ].map(
+    ([field = "", stored = "", printed = ""]) =>
+      /** @type {Failure} */ ([
+        literally(
+          `the Node's receipt of command ${COMMAND_B} holds ${field} ${stored}, not ${YES}'s ${printed}`,
+        ),
+        [
+          [
+            `receipt show ${COMMAND_B}`,
+            storedReply(
+              { ...RECEIPT_B, [field]: stored },
+              { sessionId: B, setupDigest: DIGEST_B },
+            )[1],
+          ],
+        ],
+      ]),
+  ),
+  ...[
+    ["actorId", "names no actor"],
+    ["createdAt", "has no creation time"],
+    ["updatedAt", "has no update time"],
+  ].map(
+    ([field = "", words = ""]) =>
+      /** @type {Failure} */ ([
+        literally(`${YES}'s receipt ${words}`),
+        [
+          storedReply(
+            Object.fromEntries(
+              Object.entries(RECEIPT_B).filter(([key]) => key !== field),
+            ),
+            { sessionId: B, setupDigest: DIGEST_B },
+          ),
+        ],
+        changed((run) => {
+          const body = /** @type {{ result: { result: Result } }} */ (
+            JSON.parse(String(run.confirmedB.stdout))
+          );
+          Reflect.deleteProperty(body.result.result.receipt, field);
+          run.confirmedB.stdout = JSON.stringify(body);
+        }),
+      ]),
+  ),
+  [
+    literally(`maia receipt show ${COMMAND_B} did not answer`),
+    [
+      [
+        `receipt show ${COMMAND_B}`,
+        {
+          body: { error: { code: "resource_not_found" }, ok: false },
+          status: 66,
+        },
+      ],
+    ],
+  ],
+];
+
 /** Each change that must fail the verifier, with the reason it must give. @type {ReadonlyArray<Failure>} */
 export const failures = [
   ...beforeFixFailures,
@@ -609,4 +820,5 @@ export const failures = [
   ...commandFailures,
   ...eventFailures,
   ...shownFailures,
+  ...storedFailures,
 ];

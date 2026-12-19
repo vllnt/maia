@@ -6,7 +6,6 @@ export {
   type SourceControlRepositoriesListResult,
   sourceControlRepositoriesListResultSchema,
   type SourceControlRepository,
-  type SourceControlRequestPayload,
   type SourceControlResult,
   type SourceControlState,
   type SourceControlStatusParameters,

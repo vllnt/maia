@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import console from "node:console";
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import process from "node:process";
 
 import { repositoryRoot } from "../dev/environment.mjs";
@@ -47,7 +48,7 @@ import { runHook, timeStep } from "./hook.mjs";
  * tell gets a note, since CI checks it too). Then the public-data rules of
  * outgoing.mjs and the genericity scan read every commit and annotated tag
  * the push sends (a scan without terms gives a note, since CI fails
- * closed), then the
+ * closed), then the pull request draft the branch names, if any, then the
  * quick checks (`pnpm check:changed --quick`): format of the changed files,
  * the lint, documentation and growth policies, and the tooling lint and
  * typecheck when a script changed. They build no package, run no test and
@@ -501,6 +502,54 @@ export const describeStamps = (stamps) =>
     )
     .join(", ")}`;
 
+/** @param {string} path */
+const readDraft = (path) => {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    return { problems: [`cannot read the draft: ${reason}`] };
+  }
+};
+
+/**
+ * The checks CI runs on a pull request's title and description
+ * (`pre-critic.mjs` in its text mode), on the draft the pushed branch names:
+ * `git config branch.<name>.pullRequestBodyFile <file>`, and
+ * `branch.<name>.pullRequestTitle` for its title. A branch that names no
+ * draft has no step, and a draft the hook cannot read refuses the push.
+ * @param {string} root @param {string} base
+ * @param {Readonly<NodeJS.ProcessEnv>} environment
+ * @returns {Promise<import("./hook.mjs").StepResult> | undefined}
+ */
+export const draftStep = (root, base, environment) => {
+  const branch = git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+  /** @param {string} key */
+  const setting = (key) =>
+    git(root, [
+      "config",
+      "--get",
+      `branch.${branch.stdout.trim()}.${key}`,
+    ]).stdout.trim();
+  const file = branch.status === 0 ? setting("pullRequestBodyFile") : "";
+  if (file === "") return;
+  const title = setting("pullRequestTitle");
+  const fix = `edit the draft, or the setting that names it (branch.${branch.stdout.trim()}.pullRequestBodyFile), and push again`;
+  return timeStep("Pull request draft", async () => {
+    const description = readDraft(resolve(root, file));
+    if (typeof description !== "string") return { fix, ...description };
+    const { textFindings } = await import("../quality/pre-critic.mjs");
+    const { findings, unverified } = textFindings({
+      base,
+      description,
+      environment,
+      root,
+      ...(title === "" ? {} : { title }),
+    });
+    return { fix, notes: unverified, problems: findings };
+  });
+};
+
 /**
  * The growth budget depends on commit messages (a `Growth-Accepted` trailer),
  * which a tree does not fix, so a push that skips the gate still checks it.
@@ -679,6 +728,7 @@ export const trailersStep = (
 /**
  * @typedef {Readonly<{
  *   base: string;
+ *   draft?: (base: string) => Promise<import("./hook.mjs").StepResult> | undefined;
  *   gate: (since: string | undefined) => Promise<import("./hook.mjs").StepResult>;
  *   genericity?: (base: string, outgoing?: Outgoing) => Promise<import("./hook.mjs").StepResult>;
  *   historyRoot?: string;
@@ -793,7 +843,7 @@ const contentSteps = async (
  * @returns {Promise<import("./hook.mjs").HookOutcome>}
  */
 export const prePushOutcome = async (context) => {
-  const { historyRoot, input, remote, root } = context;
+  const { base, historyRoot, input, remote, root } = context;
   if (!gateNeeded(input)) {
     return { steps: [], summary: "nothing to check (deletions only)" };
   }
@@ -810,9 +860,14 @@ export const prePushOutcome = async (context) => {
     return { steps: [signatures, ...roots], summary: "foreign history" };
   }
   const content = await contentSteps(context, updates);
-  const steps = [signatures, ...roots, ...content.steps];
+  const checked = [signatures, ...roots, ...content.steps];
   if (content.summary !== undefined) {
-    return { steps, summary: content.summary };
+    return { steps: checked, summary: content.summary };
+  }
+  const draft = await context.draft?.(base);
+  const steps = draft === undefined ? checked : [...checked, draft];
+  if (draft !== undefined && refused([draft])) {
+    return { steps, summary: "the pull request draft fails a check CI runs" };
   }
   return withTrailers(context, await gatedOutcome(context, updates, steps));
 };
@@ -822,6 +877,7 @@ export const runPrePush = ([remote]) =>
   runHook("pre-push", () =>
     prePushOutcome({
       base: defaultBase(repositoryRoot),
+      draft: (base) => draftStep(repositoryRoot, base, process.env),
       gate: quickChecksStep,
       genericity: (base, outgoing) =>
         genericityStep(repositoryRoot, base, {

@@ -189,9 +189,12 @@ never the baseline. A new baseline file passes. When the scriptc version
 in `tools/native/package.json` changed since the merge base, the native
 program and package counts re-seed, as `pnpm native:gate --write` allows;
 a scriptc version written in the baseline alone changes nothing, and the
-accepted blockers stay checked. `pnpm check:static` and the quick checks
-run it, with the base the known host failures use. The known host failures
-and the instruction budgets keep their own base checks. The gap lists of
+accepted blockers stay checked. A lint rule that the merge base neither
+lists in a rule ledger nor names under `scripts/eslint` seeds its first
+counts once; when the base's rule sources cannot be read, the rule counts
+as known and its entries fail as new. `pnpm check:static` and the quick
+checks run it, with the base the known host failures use. The known host
+failures and the instruction budgets keep their own base checks. The gap lists of
 the headless surface, the add-harness check and the protocol's surface gaps
 are not covered: they grow by design when an executor or an operation
 lands.
@@ -308,8 +311,8 @@ Desktop's `src-tauri/src` and the Node launcher; not test files, `testing` or
 any name (`process.env.X`, `process.env["X"]`, `Config.*("X")`, Rust
 `env::var("X")` and C `getenv("X")`). It compares each with the lists in the
 script. A finding names the file, the line and the rule, and an unclassified
-read names the fix: add a config key in `packages/agent/src/config/schema.ts`
-and read it with `readMaiaConfig`.
+read names the fix: add a config key in `packages/sdk/src/config/schema.ts`
+and read it with `readProfileConfig`.
 
 | Rule                | What the check requires                                                                                                                                                                                                                                           |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1217,6 +1220,18 @@ On a pull request, CI also counts a `Growth-Accepted` line in the last
 paragraph of its description, which it reads from the GitHub API on each
 run. The pre-push hook has no description to read, so a branch over the
 budget still needs the trailer in a commit to push.
+
+A branch can name its pull request draft:
+`git config branch.<name>.pullRequestBodyFile <file>`, and
+`branch.<name>.pullRequestTitle <title>` for its title. Before the quick
+checks, pre-push then runs
+`node scripts/quality/pre-critic.mjs <file> --text` on the draft and
+refuses the push on what CI's checks of a pull request's text would fail: the title as the subject that lands on main,
+the public-data rules, an acceptance paragraph Git reads differently and
+an acceptance trailer of the commits that the last paragraph lacks. A
+branch that names no draft pushes as before. Editing a description runs
+no Git hook, so run the same command before `gh pr create` or
+`gh pr edit --body-file`.
 
 Bytes have one gate of their own: the CI Metrics job budgets the growth of
 the CLI executable and of each package's pack per change, and a
@@ -3229,6 +3244,11 @@ helper unit ended it.
   of the managed Pi worker package is writable by group or others:** run
   `pnpm dev:worktree adopt` in that checkout
   ([a worktree another tool made](#a-worktree-another-tool-made)).
+- **A hook fails "node_modules links to …, another checkout's
+  dependencies":** pnpm in that worktree would rewrite or remove the other
+  checkout's dependencies. Run `node scripts/dev/worktree.mjs adopt` in it:
+  it removes only the link, never the directory behind it, and installs the
+  worktree's own dependencies offline from the shared store.
 - **A built Node stops with "no longer matches the fingerprint this Node
   recorded when it was built":** the build records a fingerprint of the
   agent package's `package.json`, `README.md` and `dist/`. A later change

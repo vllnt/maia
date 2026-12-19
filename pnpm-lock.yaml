@@ -409,6 +409,12 @@ importers:
       '@earendil-works/pi-tui':
         specifier: 'catalog:'
         version: 1.0.0
+      '@effect/platform-node-shared':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)
+      '@maiaos/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -490,6 +496,9 @@ importers:
 
   packages/sdk:
     dependencies:
+      '@effect/platform-node-shared':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)
       '@maiaos/protocol':
         specifier: workspace:*
         version: link:../protocol
@@ -3848,6 +3857,7 @@ packages:
 
   fontfaceobserver@2.3.0:
     resolution: {integrity: sha512-6FPvD/IVyT4ZlNe7Wcn5Fb/4ChigpucKYSvD6a+0iMoLn2inpo711eyIcKjmDtE5XNcgAkSH9uN/nfAeZzHEfg==}
+    deprecated: No longer maintained. All modern browsers support the CSS Font Loading API (document.fonts and FontFace); use that instead.
 
   for-each@0.3.5:
     resolution: {integrity: sha512-dKx12eRCVIzqCxFGplyFKJMPvLEWgmNtUrpTiJIR5u97zEhRG8ySrtboPHZXx7daLxQVrl643cTzbab2tkQjxg==}

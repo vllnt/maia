@@ -30,6 +30,10 @@ import { SecretStore, type SecretStoreService } from "./service.js";
 /** Where a profile on owner-private files keeps the platform store for secrets set by name. */
 const NAMED_DIRECTORY = "named-secrets";
 
+/** The one place that names where a profile on owner-private files keeps each trigger's signing secret. */
+export const triggerSecretsDirectory = (stateDirectory: string): string =>
+  join(stateDirectory, "trigger-secrets");
+
 /** The keychain a new managed profile pins: the user's login keychain. */
 export const loginKeychainPath = (): string =>
   join(homedir(), "Library", "Keychains", "login.keychain-db");
@@ -84,21 +88,33 @@ const requestedMode = Effect.map(
 const isNotFound = (error: PlatformError.PlatformError): boolean =>
   error.reason._tag === "NotFound";
 
-const requireFreshProfile = (accountsDirectory: string) =>
+/** The owner roots in one directory of owner-private keys; none when it does not exist. */
+const ownerRoots = (directory: string) =>
   FileSystem.FileSystem.pipe(
-    Effect.flatMap((fileSystem) => fileSystem.readDirectory(accountsDirectory)),
+    Effect.flatMap((fileSystem) => fileSystem.readDirectory(directory)),
     Effect.catchIf(isNotFound, () => Effect.succeed([])),
     Effect.mapError(() =>
       makeNodeRuntimeError(
         "storage_failed",
-        "The Connection roots could not be listed, so the secret store was not chosen.",
+        "The Connection and trigger roots could not be listed, so the secret store was not chosen.",
       ),
     ),
+  );
+
+/**
+ * A profile whose owner-private files hold no key: no Connection root and no
+ * trigger root. Managed storage would strand a key the files hold.
+ */
+const requireFreshProfile = (input: SecretStoreSelection) =>
+  Effect.forEach(
+    [input.accountsDirectory, triggerSecretsDirectory(input.stateDirectory)],
+    ownerRoots,
+  ).pipe(
     Effect.filterOrFail(
-      (roots) => roots.length === 0,
+      (roots) => roots.every((names) => names.length === 0),
       () =>
         invalid(
-          "The managed secret store starts on a fresh profile with no Connection. This profile has one, and converting it is not supported yet.",
+          "The managed secret store starts on a fresh profile with no Connection and no trigger. This profile has one, and converting it is not supported yet.",
         ),
     ),
   );
@@ -199,7 +215,7 @@ const chooseManaged = (
 > =>
   Effect.gen(function* () {
     yield* requireManagedPlatform(input.platform);
-    yield* requireFreshProfile(input.accountsDirectory);
+    yield* requireFreshProfile(input);
     const marker = yield* newMarker(input);
     const store = yield* openManaged(input.managed, marker, "activate");
     yield* createSecretStoreMarker(input.stateDirectory, marker);
@@ -303,8 +319,9 @@ const namedOnce = (input: SecretStoreSelection) =>
   });
 
 /**
- * Owner-private files for every secret they hold, and the platform store for
- * secrets set by name, opened at their first use.
+ * Owner-private files for every secret they hold, Connection keys and trigger
+ * signing secrets, and the platform store for secrets set by name, opened at
+ * their first use.
  */
 const withNamedStore = (
   input: SecretStoreSelection,
@@ -339,8 +356,8 @@ const withNamedStore = (
  * marker fails closed. A marker on a host without its backend fails the same
  * way. A profile without a marker keeps owner-private files unless
  * `node.secret_store = "managed"` asks for the platform's store: the Keychain on
- * macOS, systemd-creds on Linux. That works once, on a profile with no
- * Connection, and the marker lands before the first secret. Secrets set by
+ * macOS, systemd-creds on Linux. That works once, on a profile whose files
+ * hold no Connection or trigger roots, and the marker lands before the first secret. Secrets set by
  * name always live in the platform's store: a profile on owner-private files
  * opens one for them alone, and fails closed with a reason where the host has
  * none.

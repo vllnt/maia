@@ -1,7 +1,7 @@
 import * as http from "node:http";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
 
-import type { MaiaConfig } from "@maiaos/agent/config";
+import type { MaiaConfig } from "@maiaos/sdk/config";
 import { Config, Effect, FileSystem, Option } from "effect";
 
 import {

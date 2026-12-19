@@ -32,7 +32,7 @@ These are the design rules every change follows. The
 - **One operation contract.** `packages/protocol` is the registry of every
   operation: its ID, schemas, risk, authorization scope, errors and
   receipt. The SDK, CLI, Node handlers and MCP and agent tools come from it
-  or are checked against it.
+  or are checked against it (`scripts/quality/registry-parity.mjs`).
 - **Preview, confirm, receipt.** A consequential change shows a preview,
   waits for an explicit confirmation, applies once with an idempotency key
   and leaves a receipt.
@@ -65,8 +65,15 @@ These are the design rules every change follows. The
      each Session in its own Git worktree
 ```
 
-[`ARCHITECTURE.md`](./ARCHITECTURE.md) explains how these pieces fit
-together and who owns state.
+The Node alone validates, authorizes, stores and orders; a cached client
+value never overwrites newer Node state. Versioned intent (rules, Skills,
+routines) lives in `.maia` folders; runtime state and secrets never do.
+The [architecture page](https://maia-os.vllnt.com/en/docs/architecture)
+has the full design, with the
+[Node](https://maia-os.vllnt.com/en/docs/maia-node/architecture),
+[agent](https://maia-os.vllnt.com/en/docs/maia-agent/architecture),
+[swarm](https://maia-os.vllnt.com/en/docs/maia-swarm/architecture) and
+[clients](https://maia-os.vllnt.com/en/docs/clients/architecture) pages.
 
 ## Status
 
@@ -122,6 +129,9 @@ Code or Codex, see the
 | [`packages/web-ui`](./packages/web-ui/README.md)           | `@maiaos/web-ui`: shared web screens                                    |
 | [`services/node`](./services/node/README.md)               | `@maiaos/node`: Maia Node, the local authority                          |
 | [`plugins/maia`](./plugins/maia)                           | Claude Code and Codex plugin: `maia-orchestration` Skill and `maia mcp` |
+| [`crates/maia-screen`](./crates/maia-screen)               | Rust terminal screen engine                                             |
+| [`docs`](./docs/index.mdx)                                 | The public documentation, as MDX pages                                  |
+| [`scripts`](./scripts/README.md)                           | Repository tooling, quality checks and release scripts                  |
 
 ## Documentation
 
@@ -143,7 +153,7 @@ the Maia site per release tag:
 
 ## Security
 
-Report vulnerabilities as described in [`SECURITY.md`](./SECURITY.md), which
+Report vulnerabilities as described in [`SECURITY.md`](./.github/SECURITY.md), which
 also lists the security guarantees and known limits. Workers run as your
 operating-system user: a worktree is not a sandbox.
 
@@ -154,8 +164,8 @@ network segment.
 
 ## Contributing
 
-For questions and bug reports, see [`SUPPORT.md`](./SUPPORT.md).
-Read [`CONTRIBUTING.md`](./CONTRIBUTING.md) and [`AGENTS.md`](./AGENTS.md) first.
+For questions and bug reports, see [`SUPPORT.md`](./.github/SUPPORT.md).
+Read [`CONTRIBUTING.md`](./.github/CONTRIBUTING.md) and [`AGENTS.md`](./AGENTS.md) first.
 To run Maia from a source checkout, follow
 [Run Maia from a source checkout](./docs/contributing/development.mdx#run-maia-from-a-source-checkout)
 in the development guide, which also covers the daily loop, local gates, CI and
