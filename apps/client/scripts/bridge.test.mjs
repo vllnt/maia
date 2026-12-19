@@ -678,15 +678,16 @@ void test("home Maestro flow pairs again only when a validation alert proves the
   );
 });
 
-/** The send-state fields: the subflow prints these and no other text. */
 /** What would put a value, UI text or a picture in the public job log. */
 const SEND_STATE_FORBIDDEN =
   /MAIA_|takeScreenshot|inputText|evalScript|runScript|copyTextFrom/u;
+/** The send-state fields: the subflow prints these and no other text. */
 const SEND_STATE_FIELDS = [
   "Send or Steer button present",
   "Send or Steer button enabled",
   "Message field present",
   "keyboard shown",
+  "Inbox button present",
 ];
 
 /**
@@ -728,6 +729,9 @@ void test("send-message Maestro flow logs fixed send-state fields after input an
     SEND_STATE_FIELDS.map((field) => `send state \${SEND_STATE_AT}: ${field}`),
   );
   assert.doesNotMatch(subflow, SEND_STATE_FORBIDDEN);
+  // The top bar's bell, which stays when a panel replaces the centre; its
+  // label is "Inbox" or "Inbox, <n> unread" (topbar/notifications.ts).
+  assert.match(subflow, /visible: "Inbox\(, \[0-9\]\+ unread\)\?"/u);
 });
 
 void test("maestro-node.mjs probes the Node directly each minute and appends the host reading to the relay line", () => {
