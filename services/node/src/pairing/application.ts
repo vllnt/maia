@@ -1,11 +1,11 @@
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
-import { normalizePanelOrigin } from "@maiaos/sdk/config";
 import type {
   InvocationContextShowResult,
   LocalNodeRequestPayload,
   LocalNodeSuccessResult,
 } from "@maiaos/protocol";
+import { normalizePanelOrigin } from "@maiaos/sdk/config";
 import { Effect } from "effect";
 
 import {
