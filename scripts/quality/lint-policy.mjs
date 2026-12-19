@@ -422,14 +422,16 @@ const usesSharedProfile = (content) => {
   );
 };
 
-/** @param {string} content */
-const unsupportedIgnores = (content) =>
+/** @param {string} content @returns {Array<string>} */
+const ignoreValues = (content) =>
   [...content.matchAll(ignoreBlockPattern)]
     .flatMap((block) => [...(block[1] ?? "").matchAll(quotedValuePattern)])
     .map((match) => match[1])
-    .filter(
-      (value) => typeof value === "string" && !allowedIgnorePattern.test(value),
-    );
+    .filter((value) => typeof value === "string");
+
+/** @param {string} content */
+const unsupportedIgnores = (content) =>
+  ignoreValues(content).filter((value) => !allowedIgnorePattern.test(value));
 
 /**
  * The repository's own ESLint configs, which every ESLint config composes:
@@ -1237,18 +1239,52 @@ const unreadableManifests = (packages) =>
  * @typedef {Readonly<{ inlineComments: ReadonlyMap<string, number>; unlintedEntryFiles: ReadonlySet<string> }>} CoverageBaseline
  */
 
+const eslintConfigPattern = /(?:^|\/)eslint\.config\.[cm]?[jt]s$/u;
+const outputIgnorePattern = new RegExp(
+  String.raw`^(?:\*\*\/)?(?:${outputDirectories})\/\*\*$`,
+  "u",
+);
+
+/**
+ * Whether an ESLint config in the path's directory or above may ignore it:
+ * an ignore whose last part names the file or is a glob other than a build
+ * output folder, or an `ignores` lint:policy cannot read, which fails closed.
+ * @param {string} path @param {ReadonlyArray<PolicyEntry>} configs
+ */
+const configMayIgnore = (path, configs) =>
+  configs
+    .filter((config) => {
+      const directory = posix.dirname(config.path);
+      return directory === "." || path.startsWith(`${directory}/`);
+    })
+    .some(({ content }) => {
+      const readable = [...content.matchAll(ignoreBlockPattern)].length;
+      const written = content.match(/\b(?:globalI|i)gnores\b/gu)?.length ?? 0;
+      return (
+        written > readable ||
+        ignoreValues(content).some((value) => {
+          const last = value.split("/").at(-1) ?? "";
+          return (
+            last === posix.basename(path) ||
+            (/[*?[{]/u.test(value) && !outputIgnorePattern.test(value))
+          );
+        })
+      );
+    });
+
 /**
  * The path, with its uncovered reason, that no required lint run reaches;
  * a listed tool entry file passes, and any other unlinted entry file fails.
  * @param {ReadonlyArray<string>} paths tracked paths
  * @param {ReadonlyArray<PolicyEntry>} manifests the root and workspace package.json files
- * @param {ReadonlySet<string>} [unlintedEntryFiles] the listed tool entry files
+ * @param {Readonly<{ configs?: ReadonlyArray<PolicyEntry>; unlintedEntryFiles?: ReadonlySet<string> }>} [options]
+ *   the tracked ESLint configs and the listed tool entry files
  * @returns {Array<string>}
  */
 export const inspectLintCoverage = (
   paths,
   manifests,
-  unlintedEntryFiles = new Set(),
+  { configs = [], unlintedEntryFiles = new Set() } = {},
 ) => {
   const packages = lintPackages(manifests);
   const files = paths
@@ -1256,25 +1292,19 @@ export const inspectLintCoverage = (
     .flatMap((path) => {
       const { linted, manifest, readable } = lintOwner(path, packages);
       if (readable === false) return [];
-      if (unlintedEntryPattern.test(path)) {
-        return [
-          finding(
-            path,
-            `a tool entry file that no lint run reaches; lint it through the lint script in ${manifest} and a tsconfig.json there (the unlintedEntryFiles list in ${coverageBaselinePath} only shrinks)`,
-          ),
-        ];
-      }
-      return linted
+      const entry = unlintedEntryPattern.test(path);
+      return linted && !(entry && configMayIgnore(path, configs))
         ? []
-        : [
-            finding(
-              path,
-              `no required lint run covers this file; add its directory to the lint script in ${manifest} and to a tsconfig.json there, or move it under a linted directory`,
-            ),
-          ];
+        : [finding(path, uncoveredReason(manifest, entry))];
     });
   return [...unreadableManifests(packages), ...files];
 };
+
+/** @param {string} manifest @param {boolean} entry a tool entry file */
+const uncoveredReason = (manifest, entry) =>
+  entry
+    ? `a tool entry file that no lint run reaches, or that an ESLint config in its scope may ignore; lint it through the lint script in ${manifest} and a tsconfig.json there, and ignore it in no eslint.config (the unlintedEntryFiles list in ${coverageBaselinePath} only shrinks)`
+    : `no required lint run covers this file; add its directory to the lint script in ${manifest} and to a tsconfig.json there, or move it under a linted directory`;
 
 /**
  * Coverage baseline entries that no longer hold: a listed entry file that is
@@ -1349,17 +1379,30 @@ const trackedPaths = (root) =>
     .split("\0")
     .filter((path) => path.length > 0 && existsSync(resolve(root, path)));
 
+/**
+ * @param {string} root @param {ReadonlyArray<string>} paths
+ * @param {(path: string) => boolean} include @returns {Array<PolicyEntry>}
+ */
+const readEntries = (root, paths, include) =>
+  paths.filter(include).map((path) => ({
+    content: readFileSync(resolve(root, path), "utf8"),
+    path,
+  }));
+
+/** @param {string} path */
+const isManifest = (path) =>
+  path === "package.json" || manifestPattern.test(path);
+/** @param {string} path */
+const isEslintConfig = (path) => eslintConfigPattern.test(path);
+
 /** @param {string} root @param {CoverageBaseline} baseline */
 export const checkLintCoverage = (root, baseline) => {
   const paths = trackedPaths(root);
-  const manifests = paths
-    .filter((path) => path === "package.json" || manifestPattern.test(path))
-    .map((path) => ({
-      content: readFileSync(resolve(root, path), "utf8"),
-      path,
-    }));
   const findings = [
-    ...inspectLintCoverage(paths, manifests, baseline.unlintedEntryFiles),
+    ...inspectLintCoverage(paths, readEntries(root, paths, isManifest), {
+      configs: readEntries(root, paths, isEslintConfig),
+      unlintedEntryFiles: baseline.unlintedEntryFiles,
+    }),
     ...staleCoverageEntries(baseline, new Set(paths), (path) =>
       readFileSync(resolve(root, path), "utf8"),
     ),

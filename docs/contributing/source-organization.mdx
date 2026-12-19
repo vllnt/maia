@@ -284,9 +284,12 @@ fails with its fix, and no file of that package counts as linted: put
 exclusions in `eslint.config` ignores, which lint:policy checks. The tool entry
 files a config may ignore (`eslint.config.mjs`,
 `vitest.config.mjs`, `vitest.runner.mjs` and the generated `expo-env.d.ts` and
-`next-env.d.ts`) count as unlinted, and only those in the baseline's
-`unlintedEntryFiles` list pass. `pnpm lint:policy` names each uncovered file and
-the `package.json` whose lint script must reach it. It fails a stale entry,
+`next-env.d.ts`) pass when a lint run reaches them and no `eslint.config` in
+their directory or above may ignore them (an ignore naming the file, a glob
+other than a build output folder, or ignores lint:policy cannot read); any
+other one passes only from the baseline's `unlintedEntryFiles` list.
+`pnpm lint:policy` names each uncovered file and the `package.json` whose lint
+script must reach it. It fails a stale entry,
 and, like `node scripts/quality/shrink-only.mjs`, an entry or count the merge
 base lacks: both lists [never grow](./development.mdx#baselines-never-grow).
 

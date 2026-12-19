@@ -165,6 +165,7 @@ const coverageProbePaths = [
   "packages/sdk/src/index.ts",
   "packages/sdk/scripts/build.mjs",
   "packages/sdk/vitest.config.mjs",
+  "packages/sdk/vitest.runner.mjs",
   "packages/sdk/README.md",
   "packages/web/app/page.tsx",
   "packages/web/vitest.runner.mjs",
@@ -179,29 +180,78 @@ const coverageProbeManifests = [
 ];
 
 void test("names each tracked source that no lint run covers", () => {
+  // No list holds either runner: `eslint .` reaches packages/web's, so it
+  // passes, and no lint run reaches packages/sdk's, so it fails.
   const findings = inspectLintCoverage(
     coverageProbePaths,
     coverageProbeManifests,
-    new Set(["packages/sdk/vitest.config.mjs"]),
+    { unlintedEntryFiles: new Set(["packages/sdk/vitest.config.mjs"]) },
   );
   assert.deepEqual(
     findings.map((message) => message.split(":")[0]),
     [
       "packages/sdk/scripts/build.mjs",
-      "packages/web/vitest.runner.mjs",
+      "packages/sdk/vitest.runner.mjs",
       "packages/web/dist/index.js",
       "docs/example.ts",
     ],
   );
   assert.match(
     findings[1] ?? "",
-    /a tool entry file that no lint run reaches; .* only shrinks/u,
+    /a tool entry file that no lint run reaches, or that an ESLint config in its scope may ignore; .* only shrinks/u,
   );
   assert.match(
     findings[0] ?? "",
     /no required lint run covers this file; add its directory to the lint script in packages\/sdk\/package\.json/u,
   );
   assert.match(findings[3] ?? "", /the lint script in package\.json/u);
+});
+
+const reachedEntry = "packages/web/vitest.config.mjs";
+
+/**
+ * The findings for a tool entry file that `eslint .` reaches, under configs.
+ * @param {ReadonlyArray<readonly [string, string]>} configs path and content
+ */
+const reachedEntryFindings = (configs) =>
+  inspectLintCoverage(
+    [reachedEntry],
+    [lintManifest("packages/web/package.json", "eslint . --max-warnings 0")],
+    { configs: configs.map(([path, content]) => ({ content, path })) },
+  ).map((message) => message.split(":")[0]);
+
+void test("passes a reached tool entry file that no ESLint config in its scope ignores", () => {
+  assert.deepEqual(reachedEntryFindings([]), []);
+  assert.deepEqual(
+    reachedEntryFindings([
+      ["eslint.config.mjs", 'export default [{ ignores: ["**/dist/**"] }];'],
+      [
+        "packages/other/eslint.config.mjs",
+        'export default [{ ignores: ["vitest.config.mjs"] }];',
+      ],
+    ]),
+    [],
+  );
+});
+
+void test("names a reached tool entry file that an ESLint config in its scope may ignore", () => {
+  /** @type {ReadonlyArray<readonly [string, string]>} */
+  const mayIgnore = [
+    [
+      "packages/web/eslint.config.mjs",
+      'export default [{ ignores: ["vitest.config.mjs"] }];',
+    ],
+    ["eslint.config.mjs", 'export default [{ ignores: ["**/*.mjs"] }];'],
+    ["eslint.config.mjs", "export default [{ ignores }];"],
+    [
+      "packages/web/eslint.config.mjs",
+      'export default [globalIgnores(["x"])];',
+    ],
+  ];
+  assert.deepEqual(
+    mayIgnore.map((config) => reachedEntryFindings([config])),
+    mayIgnore.map(() => [reachedEntry]),
+  );
 });
 
 const lintRunProbePaths = [
