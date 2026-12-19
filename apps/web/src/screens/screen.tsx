@@ -2,6 +2,7 @@
 
 import { type ReactNode, Suspense, useEffect, useState } from "react";
 
+import { ActiveExtension, BOARD_EXTENSION } from "../extensions";
 import {
   CentreSkeleton,
   ChatView,
@@ -72,6 +73,29 @@ export const SettingsPage = ({ page }: { readonly page: SettingsScreen }) => {
 
 type Route = Extract<Screen, { readonly kind: "route" }>["route"];
 
+/** A Workspace's Tasks board, while the Board extension is active. */
+const BoardScreen = ({
+  query,
+  workspaceId,
+}: {
+  readonly query: URLSearchParams;
+  readonly workspaceId: string;
+}) => {
+  const project = query.get("project");
+  return (
+    <ActiveExtension
+      fallback={<NotFoundPanel homeHref={HOME} />}
+      id={BOARD_EXTENSION}
+    >
+      <LiveGoals
+        creating={query.get("new") === "1"}
+        {...(project === null ? {} : { initialProject: project })}
+        workspaceId={workspaceId}
+      />
+    </ActiveExtension>
+  );
+};
+
 /** A Workspace's page; the query names a list's tab, filter or new line. */
 const RouteScreen = ({
   query,
@@ -87,16 +111,8 @@ const RouteScreen = ({
       return <LiveAgents workspaceId={route.workspaceId} />;
     case "new":
       return <LiveNewSession workspaceId={route.workspaceId} />;
-    case "goals": {
-      const project = query.get("project");
-      return (
-        <LiveGoals
-          creating={query.get("new") === "1"}
-          {...(project === null ? {} : { initialProject: project })}
-          workspaceId={route.workspaceId}
-        />
-      );
-    }
+    case "goals":
+      return <BoardScreen query={query} workspaceId={route.workspaceId} />;
     case "goal":
       return <GoalPage goalId={route.goalId} workspaceId={route.workspaceId} />;
     case "inbox": {

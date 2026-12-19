@@ -1,0 +1,33 @@
+{
+  "name": "@maiaos/extensions",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Maia's default extensions: each one a declared, static set of UI specs over the protocol's catalog.",
+  "license": "MIT",
+  "packageManager": "pnpm@11.20.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./maia/board/extension.json": "./maia/board/extension.json",
+    "./maia/board/views/board.json": "./maia/board/views/board.json"
+  },
+  "scripts": {
+    "lint": "eslint maia --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content",
+    "test": "vitest run --maxWorkers=1 --coverage maia",
+    "typecheck": "tsc --project tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo"
+  },
+  "engines": {
+    "node": "24.22.1"
+  },
+  "devDependencies": {
+    "@maiaos/protocol": "workspace:*",
+    "@types/node": "catalog:",
+    "@typescript/native": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "@vllnt/typescript": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -17,6 +17,7 @@ const importantFolders = [
   ".github",
   ".githooks",
   "apps",
+  "extensions",
   "packages",
   "scripts",
   "services",
@@ -442,5 +443,14 @@ void test("rejects registered unsafe directory names without echoing them", () =
       "apps: registered immediate component has an unsupported directory name; use 1-128 ASCII letters, digits, dot, underscore, or hyphen",
     ]);
     assert.ok(!findings[0]?.includes(unsafeName));
+  });
+});
+
+void test("the extensions folder needs its navigation README like the other containers", () => {
+  withRepository((root) => {
+    rmSync(join(root, "extensions", "README.md"));
+    assert.deepEqual(checkDocumentationPolicy({ root }), [
+      "extensions/README.md: required navigation README is missing; document purpose, ownership, child shape, navigation, verification, and canonical links",
+    ]);
   });
 });

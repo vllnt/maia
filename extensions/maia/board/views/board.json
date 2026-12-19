@@ -1,0 +1,69 @@
+{
+  "catalog": "maia.ui-spec.catalog/v1",
+  "elements": {
+    "board": {
+      "actions": ["board.task.create"],
+      "children": [
+        "lane-triage",
+        "lane-backlog",
+        "lane-in-progress",
+        "lane-in-review",
+        "lane-done",
+        "lane-cancelled"
+      ],
+      "props": {},
+      "query": "board.task.list",
+      "type": "TaskBoard"
+    },
+    "lane-triage": {
+      "actions": ["board.task.update"],
+      "children": [],
+      "props": {
+        "lane": "triage"
+      },
+      "type": "TaskLane"
+    },
+    "lane-backlog": {
+      "actions": ["board.task.update"],
+      "children": [],
+      "props": {
+        "lane": "backlog"
+      },
+      "type": "TaskLane"
+    },
+    "lane-in-progress": {
+      "actions": ["board.task.update"],
+      "children": [],
+      "props": {
+        "lane": "in-progress"
+      },
+      "type": "TaskLane"
+    },
+    "lane-in-review": {
+      "actions": ["board.task.update"],
+      "children": [],
+      "props": {
+        "lane": "in-review"
+      },
+      "type": "TaskLane"
+    },
+    "lane-done": {
+      "actions": ["board.task.update"],
+      "children": [],
+      "props": {
+        "lane": "done"
+      },
+      "type": "TaskLane"
+    },
+    "lane-cancelled": {
+      "actions": ["board.task.update"],
+      "children": [],
+      "props": {
+        "lane": "cancelled"
+      },
+      "type": "TaskLane"
+    }
+  },
+  "root": "board",
+  "slot": "navigation.page"
+}

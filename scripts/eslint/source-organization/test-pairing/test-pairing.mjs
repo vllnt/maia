@@ -1,6 +1,7 @@
 import { policyLink } from "../policy/index.mjs";
 import {
   fileKey,
+  isExtensionSource,
   unreadableMessage,
   violation,
   withSiblings,
@@ -23,7 +24,8 @@ const scopeWide = (source) =>
 /** @param {RuleInput} input @returns {ReadonlyArray<Violation>} */
 const check = (input) => {
   const { source } = input;
-  if (!source.name.test || scopeWide(source)) return [];
+  if (!source.name.test || scopeWide(source) || isExtensionSource(source))
+    return [];
   return withSiblings(input, (siblings) => {
     const paired = siblings.some(
       ({ name }) =>

@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { ActiveExtensionsProvider } from "../../extensions";
 import { PREVIEW_DATA } from "../testing/workspace";
 
 import { countOf, OrgNav } from "./org-nav";
@@ -39,5 +40,23 @@ describe("the rail's Agents and Routines counts", () => {
     expect(html).toContain(`>${String(AGENTS.length)}+</span>`);
     expect(html).toContain(`>${String(ROUTINES.length)}+</span>`);
     expect(countOf(1000, true)).toBe("1000+");
+  });
+});
+
+describe("the rail's Tasks row", () => {
+  const tasks = <OrgNav nav={{}} sections={["goals"]} />;
+
+  it("shows while the Board extension is active", () => {
+    expect(renderToStaticMarkup(tasks)).toContain(">Tasks</span>");
+  });
+
+  it("goes once the Board extension is off", () => {
+    expect(
+      renderToStaticMarkup(
+        <ActiveExtensionsProvider active={[]}>
+          {tasks}
+        </ActiveExtensionsProvider>,
+      ),
+    ).not.toContain("Tasks");
   });
 });
