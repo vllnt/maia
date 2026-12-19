@@ -178,6 +178,9 @@ const removeWebhook = (
   write.database
     .prepare("DELETE FROM webhook_approvals WHERE webhook_id = ?")
     .run(current.id);
+  write.database
+    .prepare("DELETE FROM webhook_session_running WHERE webhook_id = ?")
+    .run(current.id);
   advance(write, current, "removed");
   return { webhookId: current.id };
 };

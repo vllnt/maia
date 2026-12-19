@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import console from "node:console";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -469,6 +471,40 @@ void test("runRelatedTests preserves exit statuses across empty, missing-base, e
     writeFileSync(join(root, "scripts/bad.mjs"), "export const bad = 2;\n");
     assert.equal(runRelatedTests({ base: "main", root }), 1);
   });
+});
+
+const remoteHostFixture = {
+  "scripts/quality/known-test-failures.json": '{"entries":[]}\n',
+  "services/node/src/remote/host/script.ts": "export const a = 1;\n",
+  "services/node/src/remote/install/install.integration.test.ts":
+    'import "../host/script.js";\n',
+  "services/node/src/remote/install/plan.test.ts":
+    'import "../host/script.js";\n',
+  "services/node/src/session/start.integration.test.ts":
+    'import "../remote/host/script.js";\n',
+};
+
+void test("a change to a remote host script prints the built command that runs its integration tests, and builds nothing", (t) => {
+  const printed = t.mock.method(console, "info", t.mock.fn());
+  withRepository(remoteHostFixture, (root) => {
+    initializeFixtureRepository(root);
+    runIsolatedGit({ arguments: ["branch", "-M", "main"], cwd: root });
+    runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
+    runIsolatedGit({ arguments: ["commit", "-qm", "base"], cwd: root });
+    writeFileSync(
+      join(root, "services/node/src/remote/host/script.ts"),
+      "export const a = 2;\n",
+    );
+    runRelatedTests({ base: "main", root });
+    assert.ok(!existsSync(join(root, "services/node/dist")));
+  });
+  const lines = printed.mock.calls.map((call) => String(call.arguments[0]));
+  assert.ok(
+    lines.includes(
+      "Before pushing, run the built tests of this remote host script change: pnpm --filter @maiaos/node... build && pnpm --dir services/node exec vitest run --maxWorkers=2 src/remote/install/install.integration.test.ts",
+    ),
+    lines.join("\n"),
+  );
 });
 
 void test("a change to a file the CLI's generator names runs the CLI script tests, so a stale generated row blocks", () => {

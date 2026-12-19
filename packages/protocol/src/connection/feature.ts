@@ -28,7 +28,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "Detect the installed Claude Code and Codex CLIs on this Node: binary path and version, sign-in kind (vendor-login, custom-endpoint with its host, none or unknown), the system-default account and whether the executable is approved. Reads nothing secret; a person runs maia setup to use them.",
+          "Detect this Node's Claude Code and Codex CLIs, and pi with includeIntegrations: path, version, sign-in kind (vendor-login, custom-endpoint and host, none, unknown), system-default account, executable approval. No secrets; people run maia setup.",
         destructive: false,
         readOnly: true,
       },

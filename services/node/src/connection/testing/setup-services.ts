@@ -108,6 +108,7 @@ const integrationOver = (
       database,
       installedHarnesses: yield* scannerOver(options.path ?? fakes.bin),
       manager: neverSpawns,
+      searchPath: options.path ?? fakes.bin,
     };
     return (
       request: Parameters<SystemSetupServices["integration"]>[0],
@@ -119,7 +120,7 @@ const integrationOver = (
 /**
  * A real Node database, integration application and vendor CLI reader over
  * the fakes. Claude approval snapshots a native fake (`claude: false` leaves
- * it out); Codex approval resolves the fake detection runs.
+ * it out); Codex and pi approval resolve the fakes detection finds.
  */
 export const openSetup = (fakes: VendorFakes, options: SetupOptions = {}) =>
   Effect.gen(function* () {

@@ -287,11 +287,11 @@ it.
   operation, following the [testing policy](./docs/contributing/testing.mdx).
 - Use deterministic clocks, IDs, transports and worker layers in tests.
 - Before handoff, run the lint, typecheck and tests of the packages you
-  changed, `pnpm check:changed --quick` (the pre-push checks) and
-  `pnpm check:architecture`. CI runs every check the change can affect and is
-  the merge gate; never skip a hook. `pnpm check` runs everything
-  ([development](./docs/contributing/development.mdx)). Net source growth stays
-  within the [growth budget](./docs/contributing/development.mdx#growth-budget)
+  changed, `pnpm check:changed --quick` (the pre-push checks), the built tests
+  it prints for a remote host script change, and `pnpm check:architecture`.
+  CI runs every check the change can affect and is the merge gate; never skip
+  a hook. `pnpm check` runs everything ([development](./docs/contributing/development.mdx)).
+  Net source growth stays within the [growth budget](./docs/contributing/development.mdx#growth-budget)
   or the commit says why. Each `AGENTS.md` has a line budget that only goes
   down ([instruction budgets](./docs/contributing/development.mdx#instruction-budgets)).
 - Run the web app's dev server with `pnpm --silent dev:web start --json` and end it with
