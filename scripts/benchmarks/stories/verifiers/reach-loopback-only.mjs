@@ -858,6 +858,10 @@ const embeddedOwned = (result, row, { current, method, sent }) => {
     `loopback answered ${method} with an embedded receipt on ${String(result.receiptTargetType)}:${String(result.receiptTargetId)}, not its live row's ${String(row.target?.type)}:${String(row.target?.id)} of command ${String(sent)}`,
   );
   expect(
+    isText(result.receiptTargetId),
+    `loopback answered ${method} with an embedded receipt whose target ${String(result.receiptTargetType)} has no ID`,
+  );
+  expect(
     result.receiptActorId === OPERATOR_ACTOR,
     `loopback answered ${method} with an embedded receipt by ${String(result.receiptActorId)}, not the operator's ${OPERATOR_ACTOR}`,
   );
@@ -940,8 +944,9 @@ const openingReceipt = (listed, { reach = {} }, { required, sent }) => {
 
 /**
  * A served create's embedded receipt, held as a receipted control's is
- * (`controlReceipt`): its receipt ID its live row's (`embeddedKept`),
- * its target that row's and its actor the operator's (`embeddedOwned`).
+ * (`controlReceipt`): its receipt ID its live row's (`embeddedKept`) and
+ * listed once (`listedOnce`), its target that row's and its actor the
+ * operator's (`embeddedOwned`).
  * While the known defect fails the create, its answer embeds none.
  * @param {ReadonlyArray<Listed>} listed @param {Answer} control
  * @param {Readonly<{ current: boolean; method: string }>} wanted whether the record must keep the receipt's fields, and the method
@@ -962,6 +967,7 @@ const servedReceiptKept = (
   const control = { current, method, sent };
   embeddedKept(result.receiptReceiptId, row.receiptId, control);
   embeddedOwned(result, row, control);
+  listedOnce(listed, [row.receiptId]);
 };
 
 /**

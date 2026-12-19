@@ -1704,7 +1704,9 @@ const servedTwoFailure = (text, fields, replies = []) => [
 /**
  * A served create whose embedded receipt names another change: the reach
  * control's receipt ID, another actor, another trigger, or, in format 2,
- * no receipt ID at all; and a live row of the served create with none.
+ * no receipt ID at all; a live row of the served create with none; its
+ * receipt ID on the routine create's row too; and a trigger with no ID
+ * that the live trigger and row share.
  * @type {ReadonlyArray<Failure>}
  */
 const servedOwnerFailures = [
@@ -1732,6 +1734,36 @@ const servedOwnerFailures = [
         item.method === DEFECT.method ? { ...item, receiptId: "" } : item,
       ),
     ),
+  ),
+  servedTwoFailure(
+    `the Node lists receipt ${TRIGGER_LIVE} 2 times, not once`,
+    {},
+    itemsChanged(RECEIPTS_KEY, "items", (items) =>
+      items.map((item) =>
+        item.method === "routine.create.confirm"
+          ? { ...item, receiptId: TRIGGER_LIVE }
+          : item,
+      ),
+    ),
+  ),
+  servedTwoFailure(
+    `loopback answered ${DEFECT.method} with an embedded receipt whose target routine_trigger has no ID`,
+    { receiptTargetId: "", triggerId: "" },
+    [
+      ...itemsChanged(TRIGGERS_KEY, "triggers", (triggers) =>
+        triggers.map((trigger) => ({ ...trigger, id: "" })),
+      ),
+      ...itemsChanged(RECEIPTS_KEY, "items", (items) =>
+        items.map((item) =>
+          item.method === DEFECT.method
+            ? {
+                ...item,
+                target: { .../** @type {Fields} */ (item.target), id: "" },
+              }
+            : item,
+        ),
+      ),
+    ],
   ),
 ];
 
