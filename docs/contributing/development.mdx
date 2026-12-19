@@ -1004,7 +1004,7 @@ People read a package's `README.md` on the registry and in `node_modules`,
 away from the repository, so `npm-packages.mjs verify` also refuses a packed
 README with a link that resolves in a source checkout alone, such as
 `../../docs/...`: each link is an absolute URL or an anchor on the page, and
-a link in fenced code is not checked. Its test holds the six source READMEs to
+a link in fenced or inline code is not checked. Its test holds the six source READMEs to
 the same rule.
 
 ## Git hooks

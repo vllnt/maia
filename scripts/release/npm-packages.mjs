@@ -224,29 +224,40 @@ export const assertPublicMarkdown = (markdown, label, terms = []) => {
   }
 };
 
-const fencedCode = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[^\n]*$/gmu;
+// A backtick fence's info string holds no backtick, and a closing fence is
+// fence characters alone, so "```text" inside a fence does not close it.
+const fencedCode =
+  /^ {0,3}(?:(`{3,})[^`\n]*\n[\s\S]*?^ {0,3}\1`*[ \t]*\r?$|(~{3,})[^\n]*\n[\s\S]*?^ {0,3}\2~*[ \t]*\r?$)/gmu;
+// A code span: a backtick run, then text with no blank line, then a run of
+// the same length.
+const inlineCode = /(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)/gu;
 const linkTargets =
-  /\]\(\s*<?([^\s)>]+)|^ {0,3}\[[^\]\n]+\]:\s*<?([^\s>]+)|\b(?:href|src)\s*=\s*["']([^"']+)["']/gmu;
+  /\]\(\s*<?([^\s)>]+)|^ {0,3}\[[^\]\n]+\]:\s*<?([^\s>]+)|\b(?:href|src)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))/gimu;
 const portableTarget = /^(?:[a-z][a-z0-9+.-]*:|#)/iu;
+/** @param {string} code */
+const blankKeepingLines = (code) => code.replaceAll(/[^\n]/gu, "");
+/** @param {RegExpMatchArray} match */
+const targetOf = (match) =>
+  match.slice(1).find((group) => group !== undefined) ?? "";
 
 /**
  * Refuses a package README link that resolves in a source checkout alone:
  * people read the README on the registry and in `node_modules`, so each link
- * is an absolute URL or an anchor on the page. Fenced code holds no link.
+ * is an absolute URL or an anchor on the page. Fenced and inline code hold no
+ * link.
  * @param {string} markdown @param {string} label
  */
 export const assertPortableLinks = (markdown, label) => {
-  const prose = markdown.replaceAll(fencedCode, (block) =>
-    block.replaceAll(/[^\n]/gu, ""),
-  );
+  const prose = markdown
+    .replaceAll(fencedCode, blankKeepingLines)
+    .replaceAll(inlineCode, blankKeepingLines);
   const local = [...prose.matchAll(linkTargets)].find(
-    (match) => !portableTarget.test(match[1] ?? match[2] ?? match[3] ?? ""),
+    (match) => !portableTarget.test(targetOf(match)),
   );
   if (local === undefined) return;
-  const target = local[1] ?? local[2] ?? local[3] ?? "";
   const line = prose.slice(0, local.index).split("\n").length;
   throw new Error(
-    `${label} links to ${target} (line ${String(line)}), which resolves in a source checkout alone; link its public page (https://github.com/vllnt/maia/blob/main/...) instead.`,
+    `${label} links to ${targetOf(local)} (line ${String(line)}), which resolves in a source checkout alone; link its public page (https://github.com/vllnt/maia/blob/main/...) instead.`,
   );
 };
 

@@ -975,7 +975,7 @@ void test("rejects a packed README link that resolves in a source checkout alone
   });
 });
 
-void test("accepts a README link that is absolute or an anchor, and skips fenced code", () => {
+void test("accepts a README link that is absolute or an anchor, and skips fenced and inline code", () => {
   const portable = [
     "[site](https://maia-os.vllnt.com/en/docs)",
     "[mail](mailto:security@example.com)",
@@ -983,6 +983,11 @@ void test("accepts a README link that is absolute or an anchor, and skips fenced
     "[ref]: https://github.com/vllnt/maia",
     '<a href="https://github.com/vllnt/maia">repo</a>',
     "```md\n[local](./docs/index.mdx)\n```",
+    "```md\n```text\n[local](./docs/index.mdx)\n```",
+    "Write `[guide](./x.md)` in local docs only.",
+    "Call `handlers[key](value)` here.",
+    'Avoid `<a href="./x.md">` in a package README.',
+    "Quote ``a `[b](./c)` d`` whole.",
   ].join("\n\n");
   assertPortableLinks(portable, "portable");
 });
@@ -995,6 +1000,12 @@ void test("names a README link that resolves in a source checkout alone, and its
     ['<img src="assets/logo.png">', "assets/logo.png", 3],
     ["[spaced]( <../README.md> )", "../README.md", 3],
     ["```sh\na\nb\n```\n\n[after](./LICENSE)", "./LICENSE", 8],
+    ["<a href=./x.md>x</a>", "./x.md", 3],
+    ["<a HREF='./x.md'>x</a>", "./x.md", 3],
+    ['<IMG SRC="./logo.png">', "./logo.png", 3],
+    [`<a href="./it's.md">x</a>`, "./it's.md", 3],
+    ["`[a](./b)`\n\n[after](./LICENSE)", "./LICENSE", 5],
+    ["``` `a` ```\n\n[between](./x.md)\n\n``` `b` ```", "./x.md", 5],
   ];
   local.forEach(([markdown, target, line]) => {
     assert.throws(
