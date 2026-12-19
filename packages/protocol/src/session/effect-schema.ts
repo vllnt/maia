@@ -813,7 +813,7 @@ const spawnCapBounded = (bounds: {
 }) => Schema.Int.check(Schema.isBetween(bounds));
 
 /** The three numbers a Node holds every spawned child to (CAP). */
-export const sessionSpawnCapsEffectSchema = Schema.Struct({
+const sessionSpawnCapsEffectSchema = Schema.Struct({
   concurrency: spawnCapBounded(SESSION_SPAWN_CAP_BOUNDS.concurrency),
   depth: spawnCapBounded(SESSION_SPAWN_CAP_BOUNDS.depth),
   fanOut: spawnCapBounded(SESSION_SPAWN_CAP_BOUNDS.fanOut),
@@ -847,7 +847,7 @@ const childCount = Schema.Int.check(
 );
 
 /** A parent's children: every one it spawned (`total`), and those that have not ended (`live`). */
-export const sessionSpawnChildrenEffectSchema = Schema.Struct({
+const sessionSpawnChildrenEffectSchema = Schema.Struct({
   live: childCount,
   total: childCount,
 }).check(
@@ -857,7 +857,7 @@ export const sessionSpawnChildrenEffectSchema = Schema.Struct({
 );
 
 /** A Session's spawn depth: the spawns between it and the Session at the root of its tree, which has depth 0. */
-export const sessionSpawnDepthEffectSchema = Schema.Int.check(
+const sessionSpawnDepthEffectSchema = Schema.Int.check(
   Schema.isBetween({ maximum: MAX_SESSION_SPAWN_DEPTH, minimum: 0 }),
 );
 
@@ -870,7 +870,7 @@ export const sessionSpawnCapsShowParametersEffectSchema = Schema.Struct({
  * depth and role when this Node holds it. A client adds the children of every
  * Node; an orchestrator's children all live on its own Node (D-346).
  */
-export const sessionSpawnStandingEffectSchema = Schema.Struct({
+const sessionSpawnStandingEffectSchema = Schema.Struct({
   children: sessionSpawnChildrenEffectSchema,
   depth: Schema.optional(sessionSpawnDepthEffectSchema),
   role: Schema.optional(sessionRoleEffectSchema),

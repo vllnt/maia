@@ -9,3 +9,18 @@ export const INVALID_PROFILE_MESSAGE = `Profile names must be 1-${String(LOCAL_N
 export const isProfileName = (profile: string): boolean =>
   profile.length <= LOCAL_NODE_MAX_PROFILE_LENGTH &&
   PROFILE_PATTERN.test(profile);
+
+/**
+ * The profile a `maia-node` process runs for, resolved once at start and
+ * passed down: `given`, its own `--profile` (`ownProfileOption`), else
+ * `MAIA_PROFILE` (`variable`), else `default`. Undefined when the selected
+ * name breaks the naming rule.
+ */
+export const selectProfile = (
+  given?: string,
+  variable?: string,
+): string | undefined => {
+  const selected =
+    given ?? (variable === undefined || variable === "" ? "default" : variable);
+  return isProfileName(selected) ? selected : undefined;
+};

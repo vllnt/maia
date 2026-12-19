@@ -77,7 +77,9 @@ export type CliDependencyResolver = (
 type CliDependencySource = CliDependencies | CliDependencyResolver;
 
 /** Where a Node-backed command finds its `log.level`; a CLI without one keeps the default level. */
-type LogLevelSource = Effect.Effect<ConfiguredLogLevel>;
+type LogLevelSource = (
+  profile: string | undefined,
+) => Effect.Effect<ConfiguredLogLevel>;
 
 type CliInvocation = {
   readonly arguments_: readonly string[];
@@ -135,12 +137,13 @@ const readEnvironment = (leaf: TreeNode): Effect.Effect<EnvironmentOptions> =>
     : Effect.succeed(NO_ENVIRONMENT);
 
 /**
- * Runs a Node-backed command at the `log.level` of `config.toml`. An invalid
- * file ends the run with configuration_invalid (exit 70) before the command
- * starts. Without a source, the program keeps the default level.
+ * Runs a Node-backed command at the `log.level` of the profile's
+ * `config.toml`. An invalid file ends the run with configuration_invalid
+ * (exit 70) before the command starts. Without a source, the program keeps
+ * the default level.
  */
 const atConfiguredLogLevel = (
-  source: LogLevelSource | undefined,
+  source: Effect.Effect<ConfiguredLogLevel> | undefined,
   context: ErrorContext,
   program: Effect.Effect<number, CliArgumentError>,
 ): Effect.Effect<number, CliArgumentError> =>
@@ -545,7 +548,7 @@ const runParsed = (
         runGated(leaf, rest, commandContext(invocation, resolved, scope)),
       );
     return yield* atConfiguredLogLevel(
-      isNodeBacked(leaf) ? input.logLevel : undefined,
+      isNodeBacked(leaf) ? input.logLevel?.(resolved.profile) : undefined,
       { io: input.io, json: parsed.json },
       Effect.scoped(Effect.flatMap(Effect.scope, run)),
     );
@@ -1503,9 +1506,10 @@ export const makeCliDependencies =
         };
   };
 
-/** `log.level` of `config.toml`; the module loads with the first Node-backed command, never for `help` or `version`. */
-const loadConfiguredLogLevel: LogLevelSource = Effect.promise(
-  () => import("./log-level.js"),
-).pipe(Effect.flatMap((module) => module.configuredLogLevel));
+/** `log.level` of the profile's `config.toml`; the module loads with the first Node-backed command, never for `help` or `version`. */
+const loadConfiguredLogLevel: LogLevelSource = (profile) =>
+  Effect.promise(() => import("./log-level.js")).pipe(
+    Effect.flatMap((module) => module.configuredLogLevel(profile)),
+  );
 
 export const runCli = makeCli(makeCliDependencies(), loadConfiguredLogLevel);

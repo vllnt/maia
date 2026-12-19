@@ -14,7 +14,7 @@ import { pathToFileURL } from "node:url";
  * a runner's record (`MAIA_BENCH_EXPECTED`), `record`, the one it passes
  * on, and `passes`, any other records it must pass on.
  *
- * @typedef {{ body: object | string; status?: number }} Reply a reply's JSON, or the text a person reads or `curl` prints
+ * @typedef {{ body: object | string; status?: number; stderr?: string }} Reply a reply's JSON, or the text a person reads or `curl` prints, and any error output it prints besides
  * @typedef {ReadonlyArray<readonly [string, Reply]>} World the fake CLI's replies by arguments joined with spaces
  * @typedef {{ id: string; type: string }} Target
  * @typedef {{ method: string; receiptId: string; target: Target }} Listed

@@ -70,7 +70,7 @@ export const textAt = (value, path) => {
 /**
  * The `result` of one CLI body: the inner `result` when the CLI nests one.
  * A non-zero exit, a refusal or text that is not JSON throws the CLI's
- * message.
+ * message, with its error's code as the error's `code`.
  * @param {string} name @param {number | null} code @param {string} text
  * @returns {Record<string, unknown>}
  */
@@ -92,19 +92,67 @@ export const resultOf = (name, code, text) => {
     typeof result !== "object" ||
     result === null
   )
-    throw new Error(
-      `${name} exited ${String(code)}: ${String(at(body, ["error", "message"]) ?? text.slice(0, 400))}`,
+    throw Object.assign(
+      new Error(
+        `${name} exited ${String(code)}: ${String(at(body, ["error", "message"]) ?? text.slice(0, 400))}`,
+      ),
+      { code: at(body, ["error", "code"]) },
     );
   return /** @type {Record<string, unknown>} */ (result);
+};
+
+/** What watches a fixture's CLI calls (`watchCli`). @type {WeakMap<Fixture, (texts: ReadonlyArray<string>) => void>} */
+const watchers = new WeakMap();
+
+/**
+ * Has `watch` see each later CLI call of `fixture`: its arguments and its
+ * environment's values before it starts, then both streams it printed
+ * once it ends. A throw fails the call with that error.
+ * @param {Fixture} fixture @param {(texts: ReadonlyArray<string>) => void} watch
+ */
+export const watchCli = (fixture, watch) => {
+  watchers.set(fixture, watch);
+};
+
+/**
+ * A fixture's watch (`watchCli`), once it saw a call's arguments and its
+ * environment's values, or nothing when no watch runs; a watch that
+ * throws stops the call before it starts.
+ * @param {Fixture} fixture @param {ReadonlyArray<string>} arguments_
+ */
+const launched = (fixture, arguments_) => {
+  const watch = watchers.get(fixture);
+  watch?.([
+    ...arguments_,
+    ...Object.values(fixture.environment).flatMap((value) =>
+      value === undefined ? [] : [value],
+    ),
+  ]);
+  return watch;
 };
 
 /**
  * `maia --json <arguments>` against a fixture's Node. The CLI prints its
  * body on standard output, or on standard error when it has none there.
+ * A watched fixture's call (`watchCli`) fails as its watch does.
  * @param {Fixture} fixture @param {ReadonlyArray<string>} arguments_ @param {string} [input]
  * @returns {Promise<Record<string, unknown>>}
  */
-export const cli = (fixture, arguments_, input) => {
+export const cli = (fixture, arguments_, input) =>
+  Promise.resolve().then(() =>
+    cliCall(fixture, arguments_, {
+      input,
+      watch: launched(fixture, arguments_),
+    }),
+  );
+
+/**
+ * One CLI call of `cli`, whose watch, if any, sees both streams it printed.
+ * @param {Fixture} fixture @param {ReadonlyArray<string>} arguments_
+ * @param {Readonly<{ input: string | undefined; watch: ((texts: ReadonlyArray<string>) => void) | undefined }>} call
+ * @returns {Promise<Record<string, unknown>>}
+ */
+const cliCall = (fixture, arguments_, { input, watch }) => {
   const name = `maia ${arguments_.join(" ")}`;
   const child = spawn(...cliCommand(fixture, arguments_), {
     cwd: fixture.repository,
@@ -120,13 +168,9 @@ export const cli = (fixture, arguments_, input) => {
       Promise.all([stdout, stderr])
         .then(([out, error]) => {
           const text = Buffer.concat(out).toString("utf8");
-          resolve(
-            resultOf(
-              name,
-              code,
-              text.trim() === "" ? Buffer.concat(error).toString("utf8") : text,
-            ),
-          );
+          const errorText = Buffer.concat(error).toString("utf8");
+          watch?.([text, errorText]);
+          resolve(resultOf(name, code, text.trim() === "" ? errorText : text));
         })
         .catch(reject);
     });
@@ -398,12 +442,15 @@ export const answerOf =
 /**
  * Follows a Session's stream (`maia --json session attach`) until a record
  * matches, and resolves with the Node's own `recordedAt` of that record, so
- * the time the reader takes to see the record does not count.
+ * the time the reader takes to see the record does not count. A watched
+ * fixture's stream (`watchCli`) fails as its watch does, on its arguments
+ * and environment before it starts and on both streams it printed.
  * @param {Fixture} fixture @param {string} session @param {(record: unknown) => boolean} matches
  * @returns {Promise<number>}
  */
 export const recordTime = async (fixture, session, matches) => {
-  const record = await firstAnswer(session, fixture, matches);
+  const watch = launched(fixture, ["session", "attach", session]);
+  const record = await firstAnswer(session, fixture, { matches, watch });
   const time = Date.parse(String(at(record, ["recordedAt"])));
   if (Number.isNaN(time)) throw new Error("a stream record without recordedAt");
   return time;
@@ -610,11 +657,29 @@ export const runProgram = (
   return printed;
 };
 
+/** The longest reason a failed command's first line gives a story. */
+const MAX_REASON = 400;
+
+/**
+ * The first line of `text` with words on it, cut to `MAX_REASON` with
+ * `...`: a CLI states its reason first, so a long one keeps its start.
+ * @param {string} text
+ */
+const firstLine = (text) => {
+  const line = (
+    text.split("\n").find((each) => each.trim() !== "") ?? ""
+  ).trim();
+  return line.length > MAX_REASON
+    ? `${line.slice(0, MAX_REASON - 3)}...`
+    : line;
+};
+
 /**
  * Starts the fixture's Node the documented way, `maia node start`, which
  * returns once the Node answers ready, and keeps the PID its status names;
  * `profile` starts that profile's Node instead of the default one.
- * A non-zero exit fails the story with the command's own words.
+ * A non-zero exit fails the story with the first line of the command's
+ * own words (`firstLine`).
  * @param {Guarded} fixture @param {string} [profile] @returns {Promise<RunningNode>}
  */
 export const startDocumented = async (fixture, profile) => {
@@ -628,7 +693,7 @@ export const startDocumented = async (fixture, profile) => {
   ]);
   if (code !== 0)
     throw new StoryFailure(
-      `maia node start exited ${String(code)}: ${`${stderr}${stdout}`.trim().slice(-400)}`,
+      `maia node start exited ${String(code)}: ${firstLine(`${stderr}\n${stdout}`)}`,
     );
   const pid = at(await cli(fixture, [...chosen, "status"]), ["pid"]);
   if (typeof pid !== "number")

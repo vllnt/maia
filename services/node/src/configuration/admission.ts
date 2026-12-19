@@ -1,4 +1,4 @@
-import type { NodeSettings } from "@maiaos/agent/config";
+import type { NodeSettings } from "@maiaos/sdk/config";
 import { Effect } from "effect";
 
 import { CurrentNodeSettings, defaultNodeSettings } from "../settings/index.js";

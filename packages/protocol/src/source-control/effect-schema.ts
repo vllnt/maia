@@ -24,7 +24,7 @@ const boundedText = (maximumBytes: number, expected: string) =>
   );
 
 /** The providers Maia reads. A new one is a new literal and a Node adapter; clients render the list as data. */
-export const sourceControlProviderIdEffectSchema = Schema.Literals(["github"]);
+const sourceControlProviderIdEffectSchema = Schema.Literals(["github"]);
 
 /**
  * Where a supported provider stands on this Node: `ready` (its CLI is
@@ -33,7 +33,7 @@ export const sourceControlProviderIdEffectSchema = Schema.Literals(["github"]);
  * `tool_outdated` (the CLI cannot report its sign-in) and `unavailable`
  * (the CLI did not answer in time).
  */
-export const sourceControlStateEffectSchema = Schema.Literals([
+const sourceControlStateEffectSchema = Schema.Literals([
   "ready",
   "tool_missing",
   "signed_out",
@@ -92,7 +92,7 @@ const notSupportedEffectSchema = Schema.Struct({
   support: Schema.Literal("not_supported"),
 });
 
-export const sourceControlProviderEffectSchema = Schema.Union([
+const sourceControlProviderEffectSchema = Schema.Union([
   supportedEffectSchema,
   notSupportedEffectSchema,
 ]);
@@ -116,7 +116,7 @@ export const sourceControlStatusResultEffectSchema = Schema.Struct({
  * the status states a read can meet, and `rate_limited` while the
  * provider asks the CLI to wait.
  */
-export const sourceControlListStateEffectSchema = Schema.Literals([
+const sourceControlListStateEffectSchema = Schema.Literals([
   "ready",
   "tool_missing",
   "signed_out",
@@ -126,7 +126,7 @@ export const sourceControlListStateEffectSchema = Schema.Literals([
 ]);
 
 /** One repository the provider answered, by `owner/name`; never a credential. */
-export const sourceControlRepositoryEffectSchema = Schema.Struct({
+const sourceControlRepositoryEffectSchema = Schema.Struct({
   description: Schema.optional(
     boundedText(1024, "a description of up to 1024 bytes"),
   ),

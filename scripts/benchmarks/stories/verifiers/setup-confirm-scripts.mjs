@@ -152,8 +152,9 @@ const checkPreview = (printed, { id, what }) => {
 
 /**
  * A confirm's receipt (`commandReceiptEffectSchema`): succeeded, of
- * `session.setup.confirm`, for the Session, naming its command and its own
- * ID, both of which the schema requires.
+ * `session.setup.confirm`, for the Session, naming its command, its own
+ * ID, its actor and its creation and update times, each of which the
+ * schema requires.
  * @param {Reading} reading @param {Coder} coder
  */
 const expectReceipt = ({ receipt }, { id, what }) => {
@@ -172,6 +173,9 @@ const expectReceipt = ({ receipt }, { id, what }) => {
   );
   expect(named(receipt.commandId), `${what}'s receipt names no command`);
   expect(named(receipt.receiptId), `${what}'s receipt has no receipt ID`);
+  expect(named(receipt.actorId), `${what}'s receipt names no actor`);
+  expect(named(receipt.createdAt), `${what}'s receipt has no creation time`);
+  expect(named(receipt.updatedAt), `${what}'s receipt has no update time`);
 };
 
 /**

@@ -163,7 +163,7 @@ export const routineTemplateEffectSchema = Schema.Struct({
  * for example `["/bin/sh", "scripts/precheck.sh"]`. The Node stops it after
  * `timeoutSeconds` and fails that fire.
  */
-export const routinePrecheckEffectSchema = Schema.Struct({
+const routinePrecheckEffectSchema = Schema.Struct({
   command: Schema.Array(
     Schema.String.check(
       Schema.isMinLength(1),

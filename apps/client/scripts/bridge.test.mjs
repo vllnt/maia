@@ -637,6 +637,47 @@ void test("Maestro YAML flows never mix ${...} interpolation with extra braces",
   });
 });
 
+/** What the pairing form shows after sending a code: it never pairs again. */
+const SENT_PAIRING_SCREENS = [
+  "Pairing code",
+  "Pair",
+  "Pairing…",
+  "The shell did not answer the pairing in time.",
+];
+
+/** The SDK's validation alerts: the page refused the code before sending it. */
+const PAIRING_VALIDATION_ALERTS = [
+  "The Node address must be an HTTP origin on loopback or a private IPv4 address, or an HTTPS origin on a DNS name.",
+  "A pairing code has 43 letters, digits, - or _.",
+];
+
+void test("home Maestro flow pairs again only when a validation alert proves the single-use code was never sent", () => {
+  const flow = readFileSync(
+    join(CLIENT, "maestro", "subflows", "home.yaml"),
+    "utf8",
+  );
+  const afterFirstPair = flow.slice(flow.indexOf("runFlow: pair.yaml"));
+  // Maestro matches a pattern against an element's whole text.
+  const retries = [
+    ...afterFirstPair.matchAll(
+      /when:\n\s+visible: "([^"]+)"\n\s+commands:\n\s+- launchApp/gu,
+    ),
+  ].map((match) => new RegExp(`^(?:${match[1] ?? ""})$`, "u"));
+  assert.equal(retries.length, 1, "expected one relaunch retry after Pair");
+  const [retry] = retries;
+  SENT_PAIRING_SCREENS.forEach((screen) => {
+    assert.doesNotMatch(screen, retry, `"${screen}" must not pair again`);
+  });
+  PAIRING_VALIDATION_ALERTS.forEach((alert) => {
+    assert.match(alert, retry, "a validation alert retries the pairing");
+  });
+  assert.match(
+    afterFirstPair,
+    /timeout: 60000\n\s+optional: true/u,
+    "expected a 60 s wait for Sessions after Pair",
+  );
+});
+
 void test("open-session Maestro flow targets the Workspace Home row and excludes the sidebar Machine Health card", () => {
   const flow = readFileSync(
     join(CLIENT, "maestro", "open-session.yaml"),

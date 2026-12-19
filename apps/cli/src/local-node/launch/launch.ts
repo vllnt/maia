@@ -210,6 +210,21 @@ const serviceAnswer = (
   );
 };
 
+/** The pipes of the `service start` probe. */
+const SERVICE_PIPES = {
+  extendEnv: true,
+  stderr: "pipe",
+  stdin: "ignore",
+  stdout: "pipe",
+} as const;
+
+/**
+ * The probe's environment: the group's `--profile` names its target, so
+ * `MAIA_PROFILE` names the profile whose settings `maia-node` reads.
+ */
+const serviceEnvironment = (profile: string | undefined) =>
+  profile === undefined ? {} : { env: { ["MAIA_PROFILE"]: profile } };
+
 /**
  * Asks `maia-node service start` to start the profile's background service,
  * and reads its answer with `serviceAnswer`.
@@ -219,7 +234,7 @@ const startedService = (profile: string | undefined) =>
     const handle = yield* ChildProcess.make(
       NODE_EXECUTABLE,
       serviceStartArguments(profile),
-      { extendEnv: true, stderr: "pipe", stdin: "ignore", stdout: "pipe" },
+      { ...SERVICE_PIPES, ...serviceEnvironment(profile) },
     );
     return yield* Effect.all(
       [

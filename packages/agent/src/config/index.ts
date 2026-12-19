@@ -1,9 +1,13 @@
-export { MaiaConfigError, parseMaiaConfig } from "./config.js";
-export { readMaiaConfig } from "./load.js";
 export { minimumLogLevel } from "./log-level.js";
-export { normalizePanelOrigin } from "./panel-origin.js";
 export {
+  DEFAULT_PROFILE,
   type MaiaConfig,
+  MaiaConfigError,
   maiaConfigJsonSchema,
   type NodeSettings,
-} from "./schema.js";
+  normalizePanelOrigin,
+  parseMaiaConfig,
+  type ProfileConfig,
+  profileFallbackWarning,
+  readProfileConfig,
+} from "@maiaos/sdk/config";

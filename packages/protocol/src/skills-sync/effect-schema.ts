@@ -50,7 +50,7 @@ const skillPin = Schema.Struct({
   name: slug,
 });
 /** What a Node pins: names and digests, never content. */
-export const skillsSyncPinEffectSchema = Schema.Struct({
+const skillsSyncPinEffectSchema = Schema.Struct({
   digest,
   skills: Schema.Array(skillPin).check(Schema.isMaxLength(LIMITS.skills)),
   source,
@@ -93,7 +93,7 @@ const skillsSet = Schema.Struct({
 );
 
 /** Apply a set, or restore the set this Node pinned before its current one. */
-export const skillsSyncChangeEffectSchema = Schema.Union([
+const skillsSyncChangeEffectSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("apply"), set: skillsSet }),
   Schema.Struct({ kind: Schema.Literal("rollback") }),
 ]);

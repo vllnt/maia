@@ -124,7 +124,7 @@ export const webhookRecordEffectSchema = Schema.Struct({
   updatedAt: recordedAtEffectSchema,
 });
 
-export const deliveryStateEffectSchema = Schema.Literals([
+const deliveryStateEffectSchema = Schema.Literals([
   "dead",
   "delivered",
   "denied",

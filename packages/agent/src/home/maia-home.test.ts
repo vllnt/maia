@@ -3,23 +3,11 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 
-import {
-  resolveMaiaAgentDirectory,
-  resolveMaiaAuthPath,
-  resolveMaiaConfigPath,
-  resolveMaiaHome,
-} from "./maia-home.js";
+import { resolveMaiaAgentDirectory, resolveMaiaAuthPath } from "./maia-home.js";
 
-void test("the Maia home is MAIA_HOME, else ~/.maia, and holds the files", () => {
-  const environment = Object.fromEntries([["MAIA_HOME", "/srv/maia"]]);
-  assert.equal(resolveMaiaHome(environment), resolve("/srv/maia"));
-  assert.equal(resolveMaiaHome({}), join(homedir(), ".maia"));
+void test("the auth file is auth.json in the Maia home", () => {
   assert.equal(
-    resolveMaiaConfigPath(environment),
-    join(resolve("/srv/maia"), "config.toml"),
-  );
-  assert.equal(
-    resolveMaiaAuthPath(environment),
+    resolveMaiaAuthPath(Object.fromEntries([["MAIA_HOME", "/srv/maia"]])),
     join(resolve("/srv/maia"), "auth.json"),
   );
 });

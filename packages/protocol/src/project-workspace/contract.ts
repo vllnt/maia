@@ -657,7 +657,7 @@ export const codeHostIssueSchema = makeEffectRuntimeSchema(
 export type CodeHostIssue = InferRuntimeSchema<typeof codeHostIssueSchema>;
 
 /** How fresh a cached code host answer is. */
-export type CodeHostFreshness = {
+type CodeHostFreshness = {
   readonly observedAt: string;
   readonly refreshError?: "rate_limited" | "unavailable" | undefined;
   readonly refreshing: boolean;

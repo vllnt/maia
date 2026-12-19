@@ -36,7 +36,7 @@ export const BROWSER_ACTIONS = ["click", "press", "select", "type"] as const;
 export type BrowserAction = (typeof BROWSER_ACTIONS)[number];
 
 /** The schemes a navigation may name; it refuses every other. */
-export const BROWSER_URL_SCHEMES = ["http:", "https:"] as const;
+const BROWSER_URL_SCHEMES = ["http:", "https:"] as const;
 const URL_SCHEMES: readonly string[] = BROWSER_URL_SCHEMES;
 
 /**
