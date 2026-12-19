@@ -274,6 +274,32 @@ const shimScript = async (root: string, command: string, script: string) => {
   await chmod(path, 0o755);
 };
 
+/**
+ * Writes the test home's `ls`: at the draft's first identity check it puts a
+ * file of its own at the draft's name, once, and with `mine` a `config.toml`
+ * too, then lists the name.
+ */
+const replaceDraftAtFirstCheck = (root: string, mine: boolean) =>
+  shimScript(
+    root,
+    "ls",
+    `#!/bin/sh
+for last; do :; done
+case "$1 $last" in
+"-di "*/config.toml.maia-new) if [ ! -e "\${0%/*}/ls.replaced" ]; then
+  : > "\${0%/*}/ls.replaced"; /bin/rm -f "$last"; printf 'theirs\\n' > "$last"${mine ? `; printf 'mine\\n' > "\${last%.maia-new}"` : ""}
+fi ;;
+esac
+exec /bin/ls "$@"
+`,
+  );
+
+/** The file at the draft's name, or `absent`. */
+const draftText = (_root: string, profile: string) =>
+  readFile(join(profile, "config.toml.maia-new"), "utf8").catch(
+    whenMissing("absent"),
+  );
+
 /** Writes `script` as the test home's `ln`, first on its PATH. */
 const shimLn = (root: string, script: string) => shimScript(root, "ln", script);
 
@@ -596,6 +622,34 @@ exit $linked
         ),
     );
     expect(outcome).toEqual({
+      ...refused(DRAFT_FOREIGN, "mine\n"),
+      drafts: ["config.toml.maia-new"],
+      inspected: "theirs\n",
+    });
+  });
+
+  it("on a disk file system, a file put at the draft's name before its first identity check is kept, and refuses", async () => {
+    expect(
+      await firstInstallIn(DISK)(
+        (root) => replaceDraftAtFirstCheck(root, false),
+        undefined,
+        draftText,
+      ),
+    ).toEqual({
+      ...refused(DRAFT_FOREIGN),
+      drafts: ["config.toml.maia-new"],
+      inspected: "theirs\n",
+    });
+  });
+
+  it("on a disk file system, a file put at the draft's name before its first identity check, with a config.toml made meanwhile, keeps both, and refuses", async () => {
+    expect(
+      await firstInstallIn(DISK)(
+        (root) => replaceDraftAtFirstCheck(root, true),
+        undefined,
+        draftText,
+      ),
+    ).toEqual({
       ...refused(DRAFT_FOREIGN, "mine\n"),
       drafts: ["config.toml.maia-new"],
       inspected: "theirs\n",
