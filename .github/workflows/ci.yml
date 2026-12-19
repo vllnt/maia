@@ -69,6 +69,7 @@ jobs:
     outputs:
       base: ${{ steps.base.outputs.base }}
       cli: ${{ steps.scope.outputs.cli }}
+      desktop: ${{ steps.scope.outputs.desktop }}
       journey: ${{ steps.scope.outputs.journey }}
       native: ${{ steps.scope.outputs.native }}
       node: ${{ steps.scope.outputs.node }}
@@ -120,6 +121,7 @@ jobs:
           node scripts/quality/change-scope.mjs --include @maiaos/web --github-output web plan
           node scripts/quality/change-scope.mjs --include @maiaos/web --include @maiaos/node --include @maiaos/cli --path 'scripts/quality/test-diff.mjs' --path 'scripts/quality/fixtures/**' --path services/node/scripts/test-diff-probe.mjs --github-output journey plan
           node scripts/quality/change-scope.mjs --path 'apps/cli/**' --path 'scripts/quality/test-diff.mjs' --path 'scripts/quality/fixtures/**' --path services/node/scripts/test-diff-probe.mjs --path scripts/dev/environment.mjs --path scripts/lib/process.mjs --path scripts/lib/temporary-directory.mjs --path scripts/lib/git-fixture-environment.mjs --path packages/protocol/src/local-node/profile-location.ts --path .github/workflows/ci.yml --github-output cli plan
+          node scripts/quality/change-scope.mjs --path 'apps/desktop/src-tauri/**' --path rust-toolchain.toml --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output desktop plan
           node scripts/quality/change-scope.mjs --path 'Cargo.toml' --path 'Cargo.lock' --path 'rust-toolchain.toml' --path 'crates/**' --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path services/node/src/runtime/process/resource/native-host/artifact/platform.ts --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path 'services/node/src/terminal/screen/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/kill-restart.integration.test.ts --path services/node/src/testing/kill-restart.ts --path services/node/src/remote/host/plan.ts --path services/node/src/remote/host/unit.integration.test.ts --path services/node/src/remote/host/unit.ts --path services/node/src/runtime/process/resource/tree/containment.ts --path services/node/src/runtime/process/resource/integration-authorization-manager.ts --path 'services/node/src/runtime/process/resource/integration-authorization/**' --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan
       - name: Say what a pull request from a fork does not run
         if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
@@ -1009,6 +1011,53 @@ jobs:
       - name: Run process-resource, ACP Seatbelt and Keychain secret-store tests
         run: pnpm --filter @maiaos/node exec vitest run --maxWorkers=2 --testTimeout=30000 src/runtime/process/resource src/harness/acp/seatbelt.integration.test.ts src/secret-store
 
+  # The Desktop crate's own tests, on macOS, where its build script also
+  # compiles the Objective-C helpers Linux skips. The root Cargo workspace
+  # excludes the crate, so no other job builds it before a release. It runs
+  # when the crate, the Rust toolchain or this file change.
+  desktop-native:
+    name: Desktop crate tests (macOS)
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.desktop != 'false' && needs.scope.outputs.tested != 'true')) }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          set-safe-directory: false
+      - name: Say whether the scope is known
+        uses: ./.github/actions/unknown-scope
+        with:
+          result: ${{ needs.scope.result }}
+      - name: Install pnpm
+        uses: ./.github/actions/install-pnpm
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          node-version-file: .node-version
+      # The web app, what it builds from, and Desktop for its script.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter . --filter "@maiaos/web..." --filter @maiaos/desktop
+      # The crate embeds the real export (apps/desktop/AGENTS.md), which
+      # must exist before Cargo expands tauri::generate_context!.
+      - name: Build the web export the crate embeds
+        run: pnpm --filter @maiaos/desktop build:renderer
+      # From the root, so rustup takes the root rust-toolchain.toml. Each
+      # listed profile_config.rs test must pass; none may be ignored.
+      - name: Test the Desktop crate
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/desktop-tests.log"
+          cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml 2>&1 | tee "$log"
+          ! grep -E '^test profile_config::.* ignored' "$log" || { echo "::error::A profile_config test was ignored."; exit 1; }
+          for name in an_upgraded_channel_keeps_its_settings_in_a_private_copy a_fresh_channel_gets_an_empty_file an_existing_file_stays_untouched_even_when_invalid stable_and_a_chosen_profile_are_not_provisioned an_unlisted_build_is_not_provisioned_even_on_its_own_profile a_relative_or_empty_home_is_not_provisioned a_linked_profile_folder_is_refused; do
+            grep -qxF "test profile_config::tests::$name ... ok" "$log" || { echo "::error::profile_config test $name did not pass."; exit 1; }
+          done
+
   # The differential suite (docs/contributing/testing.mdx#differential-suite)
   # against the JavaScript Node and CLI build, the build that ships, on macOS
   # on Apple silicon. Linux x64 runs it in the primitives part of the web E2E
@@ -1269,6 +1318,7 @@ jobs:
       - web-e2e
       - native-host-linux
       - native-host-macos
+      - desktop-native
       - cli-diff
       - release-tarballs
       - metrics
@@ -1440,6 +1490,21 @@ jobs:
     name: Cancel the run if macOS process host fails
     needs: native-host-macos
     if: ${{ failure() && needs.native-host-macos.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the run
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" || echo "::notice::The run was not cancelled; the token cannot cancel it."
+
+  cancel-after-desktop-native:
+    name: Cancel the run if Desktop crate tests (macOS) fails
+    needs: desktop-native
+    if: ${{ failure() && needs.desktop-native.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
