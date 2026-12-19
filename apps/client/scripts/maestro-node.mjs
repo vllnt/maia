@@ -13,7 +13,7 @@ if (!existsSync(NODE_BIN)) throw new Error("Build @maiaos/node first.");
  * @typedef {{ close: () => Promise<void>; origin: string; stats: unknown }} RelayTap
  * @typedef {{ code: string; node: { client: { status: (options: { readonly messageId: string }) => Promise<unknown> }; exited: () => Promise<void>; root: string; stop: () => Promise<void> }; tap: RelayTap }} SeededNode
  * @typedef {{ arguments_: readonly string[]; command: string; custom: boolean; expectedTurns: number; verifyRelay: boolean }} Target
- * @typedef {{ BOOT_MAESTRO_ENV: NodeJS.ProcessEnv; SEEDED_MAESTRO_ENV: { readonly MAIA_EXPECT_REPLY: string; readonly MAIA_SEND_TEXT: string; readonly MAIA_SESSION_TITLE: string }; parseSeededMaestroCommand: (argv: readonly string[], script: string) => Target; spawnSeededCommand: (target: Target, environment: NodeJS.ProcessEnv, onChild: (child: ChildProcess) => void) => Promise<number>; fenceCauseOf: (root: string) => Promise<string>; hostReading: (status: (options: { readonly messageId: string }) => Promise<unknown>, messageId: string) => Promise<string>; startSeededMobileNode: (title: string) => Promise<SeededNode>; verifySeededRelay: (stats: unknown, expectedTurns: number) => { ok: boolean; summary: string } }} RelayHarness
+ * @typedef {{ BOOT_MAESTRO_ENV: NodeJS.ProcessEnv; SEEDED_MAESTRO_ENV: { readonly MAIA_EXPECT_REPLY: string; readonly MAIA_SEND_TEXT: string; readonly MAIA_SESSION_TITLE: string }; parseSeededMaestroCommand: (argv: readonly string[], script: string) => Target; spawnSeededCommand: (target: Target, environment: NodeJS.ProcessEnv, onChild: (child: ChildProcess) => void) => Promise<number>; fenceCauseOf: (root: string) => Promise<string>; watchExit: (exited: () => Promise<void>, onExit: () => void) => Promise<unknown>; hostReading: (status: (options: { readonly messageId: string }) => Promise<unknown>, messageId: string) => Promise<string>; startSeededMobileNode: (title: string) => Promise<SeededNode>; verifySeededRelay: (stats: unknown, expectedTurns: number) => { ok: boolean; summary: string } }} RelayHarness
  */
 const harness = /** @type {RelayHarness} */ (
   await import(pathToFileURL(join(ROOT, "apps/web/e2e/relay-tap.ts")).href)
@@ -46,15 +46,18 @@ const runChild = (environment) =>
  * @param {number} started
  */
 const watchNodeExit = (seeded, started) => {
-  void seeded.node.exited().then(() => {
-    state.nodeExited = true;
-    clearInterval(state.heartbeat);
-    if (state.stopped) return;
-    const seconds = Math.round((Date.now() - started) / 1000);
-    process.stdout.write(
-      `maestro-node.mjs: seeded Node exited at ${String(seconds)}s\n`,
-    );
-  });
+  void harness.watchExit(
+    () => seeded.node.exited(),
+    () => {
+      state.nodeExited = true;
+      clearInterval(state.heartbeat);
+      if (state.stopped) return;
+      const seconds = Math.round((Date.now() - started) / 1000);
+      process.stdout.write(
+        `maestro-node.mjs: seeded Node exited at ${String(seconds)}s\n`,
+      );
+    },
+  );
 };
 /** @param {"SIGINT" | "SIGTERM"} signal */
 const onSignal = (signal) => {
@@ -71,8 +74,11 @@ const onSignal = (signal) => {
     process.exitCode = signal === "SIGINT" ? 130 : 143;
   });
 };
-process.once("SIGINT", onSignal);
-process.once("SIGTERM", onSignal);
+// Held until the cleanup below, not once: a once handler leaves on entry,
+// and the temporary-directory handler would then end the process before the
+// stop finishes.
+process.on("SIGINT", onSignal);
+process.on("SIGTERM", onSignal);
 try {
   // Run boot-not-paired before minting the 10-minute pairing code so cold boots never expire it.
   const bootStatus = target.custom
@@ -145,7 +151,7 @@ try {
     }
   }
 } finally {
+  await stopAll();
   process.off("SIGINT", onSignal);
   process.off("SIGTERM", onSignal);
-  await stopAll();
 }

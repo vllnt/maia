@@ -11,10 +11,12 @@ import {
   fenceCause,
   fenceCauseOf,
   hostReading,
+  orStop,
   parseSeededMaestroCommand,
   relayFrameDigest,
   startRelayTap,
   verifySeededRelay,
+  watchExit,
 } from "./relay-tap.ts";
 
 /** Builds an unmasked RFC 6455 server-to-client text frame. */
@@ -122,6 +124,23 @@ const envelope = (method: string) =>
   JSON.stringify({
     messageId: "req_failure",
     payload: { method, parameters: { text: "kept out" } },
+  });
+
+const thrown = () => {
+  throw new Error("watch unavailable");
+};
+
+/** An error answer in the Node's own shape (`localNodeErrorResponse`). */
+const errorAnswer = (code: string, extra: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    ...extra,
+    kind: "response",
+    messageId: "response_failure",
+    payload: {
+      error: { code, message: "kept out", retryable: false },
+      ok: false,
+    },
+    protocolVersion: "1.0.0",
   });
 
 /** One Node log record line as the run log keeps it: a timestamp, then the Node's JSON record. */
@@ -286,6 +305,7 @@ describe("the loopback relay tap", () => {
     // registry does not hold must print as "?".
     const fakeToken = ["tok", "FAKE", "9A8B"].join("_");
     const answers = new Map([
+      ["connection.models.list", 429],
       ["presentation.session-list.show", 429],
       ["private.note", 429],
       ["session.list", 429],
@@ -300,17 +320,36 @@ describe("the loopback relay tap", () => {
       incoming.once("end", () => {
         const text = Buffer.concat(chunks).toString("utf8");
         if (text.includes("private.note")) {
-          // The envelope's own error code counts, never a nested one.
+          // The envelope's own error code counts, never one nested elsewhere.
           response.writeHead(429, { "content-type": "application/json" });
           response.end(
-            '{"details":{"code":"private_note"},"error":{"code":"saturated"}}',
+            errorAnswer("saturated", {
+              details: { error: { code: "internal_error" } },
+            }),
+          );
+          return;
+        }
+        if (text.includes("connection.models.list")) {
+          // An unknown own code prints "?", even beside a known nested one.
+          response.writeHead(429, { "content-type": "application/json" });
+          response.end(
+            JSON.stringify({
+              kind: "response",
+              payload: {
+                details: { error: { code: "saturated" } },
+                error: { code: "private_note", message: "kept out" },
+                ok: false,
+              },
+            }),
           );
           return;
         }
         if (text.includes("session.history.read")) {
           // An answer cut off before its end still names its code.
-          response.writeHead(504, { "content-length": "100" });
-          response.write('{"error":{"code":"deadline_exceeded"');
+          response.writeHead(504, { "content-length": "200" });
+          response.write(
+            '{"kind":"response","messageId":"response_cut","payload":{"error":{"code":"deadline_exceeded"',
+          );
           setTimeout(() => {
             response.destroy();
           }, 20);
@@ -320,11 +359,7 @@ describe("the loopback relay tap", () => {
           [...answers].find(([method]) => text.includes(method))?.[1] ?? 200;
         const code = status === 429 ? "saturated" : "deadline_exceeded";
         response.writeHead(status, { "content-type": "application/json" });
-        response.end(
-          status === 200
-            ? '{"ok":true}'
-            : JSON.stringify({ error: { code, message: "kept out" } }),
-        );
+        response.end(status === 200 ? '{"ok":true}' : errorAnswer(code));
       });
     });
     await new Promise<void>((resolve) => {
@@ -350,6 +385,7 @@ describe("the loopback relay tap", () => {
       await post(envelope("presentation.session-list.show"));
       await post(envelope(fakeToken));
       await post(envelope("private.note"));
+      await post(envelope("connection.models.list"));
       const cutOff = post(envelope("session.history.read"), cut.signal).catch(
         () => "cut off",
       );
@@ -357,7 +393,7 @@ describe("the loopback relay tap", () => {
       await expect
         .poll(() => verifySeededRelay(tap.stats, 0).summary)
         .toContain(
-          "failures=[?/429/saturated:3,presentation.session-list.show/429/saturated:1,session.history.read/504/deadline_exceeded:1,session.list/429/saturated:2,turn.send/504/deadline_exceeded:1]",
+          "failures=[?/429/saturated:3,connection.models.list/429/?:1,presentation.session-list.show/429/saturated:1,session.history.read/504/deadline_exceeded:1,session.list/429/saturated:2,turn.send/504/deadline_exceeded:1]",
         );
       const { summary } = verifySeededRelay(tap.stats, 0);
       // The tap settles the cut-off answer when the Node closes it, before the client gives up.
@@ -574,6 +610,44 @@ describe("the loopback relay tap", () => {
       "host_cleanup_unresolved",
     );
     await expect(fenceCauseOf("/no/such/node-root")).resolves.toBe("?");
+  });
+
+  it("watches a Node's exit without ever throwing or leaving a rejection, when the watch throws, rejects or its callback throws", async () => {
+    const calls: string[] = [];
+    const onExit = () => {
+      calls.push("exit");
+    };
+    // A watch that throws while it starts must not throw at the caller.
+    const fromThrow = watchExit(thrown, onExit);
+    const fromReject = watchExit(
+      () => Promise.reject(new Error("watch unavailable")),
+      onExit,
+    );
+    const fromCallback = watchExit(() => Promise.resolve(), thrown);
+    await Promise.all([fromThrow, fromReject, fromCallback]);
+    expect(calls).toStrictEqual([]);
+
+    await watchExit(() => Promise.resolve(), onExit);
+    expect(calls).toStrictEqual(["exit"]);
+  });
+
+  it("stops what a failing seeding started, keeps the first failure, and stops nothing when it succeeds", async () => {
+    const stops: string[] = [];
+    const stop = () => {
+      stops.push("stop");
+      return Promise.resolve();
+    };
+    const failed = new Error("seeding failed");
+    await expect(orStop(Promise.reject(failed), stop)).rejects.toBe(failed);
+    expect(stops).toStrictEqual(["stop"]);
+
+    // A stop that fails too leaves the seeding's failure standing.
+    await expect(
+      orStop(Promise.reject(failed), () => Promise.reject(new Error("stop"))),
+    ).rejects.toBe(failed);
+
+    await expect(orStop(Promise.resolve("code"), stop)).resolves.toBe("code");
+    expect(stops).toStrictEqual(["stop"]);
   });
 
   it("parses seeded Maestro device targets and custom commands", () => {

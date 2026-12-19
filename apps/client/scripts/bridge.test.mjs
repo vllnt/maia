@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   existsSync,
   mkdirSync,
@@ -11,7 +12,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import process from "node:process";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 
 /**
  * The shell's Swift bridge speaks the names `@maiaos/sdk/shell` declares,
@@ -765,9 +768,9 @@ void test("maestro-node.mjs stops a Node seeded during a signal, runs no flow af
     /if \(!state\.seeded\) return Promise\.resolve\(\);\s*return \(state\.stopped \?\?=/u,
     "a stop before seeding is not cached, so the finally stops the seeded Node",
   );
+  const guard = script.indexOf("state.signaled ? undefined : state.seeded");
   assert.ok(
-    script.indexOf("state.signaled ? undefined : state.seeded") <
-      script.indexOf("setInterval("),
+    guard >= 0 && guard < script.indexOf("setInterval("),
     "no heartbeat or flow after a signal during seeding",
   );
   assert.match(
@@ -784,9 +787,81 @@ void test("maestro-node.mjs ends the heartbeat when the seeded Node exits on its
   );
   assert.match(
     script,
-    /seeded\.node\.exited\(\)\.then\(\(\) => \{\s*state\.nodeExited = true;\s*clearInterval\(state\.heartbeat\);\s*if \(state\.stopped\) return;[^]*?seeded Node exited at \$\{String\(seconds\)\}s/u,
+    /harness\.watchExit\(\s*\(\) => seeded\.node\.exited\(\),\s*\(\) => \{\s*state\.nodeExited = true;\s*clearInterval\(state\.heartbeat\);\s*if \(state\.stopped\) return;[^]*?seeded Node exited at \$\{String\(seconds\)\}s/u,
     "an exit with the flows still running stops the probes and prints one fixed line",
   );
+});
+
+/**
+ * A process that registers its SIGTERM handler the way maestro-node.mjs does,
+ * makes a folder with the real temporary-directory helper while it seeds, as
+ * startNode makes its roots, and takes 200 ms to stop, as a Node does.
+ * @param {string} registration `on` or `once`
+ */
+const signalFixtureOf = (registration) =>
+  [
+    `import { makeTemporaryDirectory } from ${JSON.stringify(
+      pathToFileURL(
+        join(CLIENT, "..", "..", "scripts", "lib", "temporary-directory.mjs"),
+      ).href,
+    )};`,
+    "const seeding = setTimeout(Boolean, 10_000);",
+    `process.${registration}("SIGTERM", () => {`,
+    "  clearTimeout(seeding);",
+    "  setTimeout(() => {",
+    "    process.stdout.write('stopped\\n');",
+    "    process.exitCode = 143;",
+    "  }, 200);",
+    "});",
+    `const folder = makeTemporaryDirectory(${JSON.stringify(join(tmpdir(), "m-signal-"))});`,
+    "process.stdout.write(`ready ${folder.path}\\n`);",
+  ].join("\n");
+
+/**
+ * Runs `fixture`, sends SIGTERM once it first writes, and reads how it ended.
+ * @param {string} fixture
+ */
+const terminatedRun = async (fixture) => {
+  const child = spawn(
+    process.execPath,
+    ["--input-type=module", "--eval", fixture],
+    { stdio: ["ignore", "pipe", "inherit"] },
+  );
+  /** @type {string[]} */
+  const chunks = [];
+  child.stdout.on("data", (chunk) => {
+    chunks.push(String(chunk));
+    if (chunks.length === 1) child.kill("SIGTERM");
+  });
+  const [code, signal] = await once(child, "exit");
+  return { code, output: chunks.join(""), signal: signal ?? "none" };
+};
+
+void test("maestro-node.mjs holds its SIGTERM handler until its stop ends, with the real temporary-directory handler armed during seeding", async () => {
+  const script = readFileSync(
+    join(CLIENT, "scripts", "maestro-node.mjs"),
+    "utf8",
+  );
+  const registration = /process\.(on|once)\("SIGTERM", onSignal\);/u.exec(
+    script,
+  )?.[1];
+  assert.ok(registration, "maestro-node.mjs registers its SIGTERM handler");
+  assert.match(
+    script,
+    /\} finally \{\s*await stopAll\(\);\s*process\.off\("SIGINT", onSignal\);\s*process\.off\("SIGTERM", onSignal\);\s*\}/u,
+    "the handler stays until the last stop ends",
+  );
+  const { code, output, signal } = await terminatedRun(
+    signalFixtureOf(registration),
+  );
+  const folder = /ready (\S+)/u.exec(output)?.[1];
+  assert.ok(folder, "the fixture made its folder before the signal");
+  assert.deepEqual(
+    { code, signal, stopped: output.includes("stopped") },
+    { code: 143, signal: "none", stopped: true },
+    "the stop ends and sets 143 before the process exits",
+  );
+  assert.equal(existsSync(folder), false, "the folder is removed");
 });
 
 void test("open-session Maestro flow targets the Workspace Home row and excludes the sidebar Machine Health card", () => {

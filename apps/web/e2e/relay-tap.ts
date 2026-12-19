@@ -285,17 +285,59 @@ const operationOf = (body: string) => {
   }
 };
 
-const ENVELOPE_ERROR_CODE =
-  /"error"\s*:\s*\{[^{}]*?"code"\s*:\s*"([a-z]+(?:_[a-z]+)*)"/u;
+/**
+ * The Node error codes that say why a relayed request failed. The tap prints
+ * no other code: any other value, even a valid one, prints "?".
+ */
+const DIAGNOSTIC_CODES: ReadonlySet<string> = new Set([
+  "authentication_failed",
+  "command_not_implemented",
+  "deadline_exceeded",
+  "internal_error",
+  "mailbox_saturated",
+  "outcome_unknown",
+  "resource_not_found",
+  "saturated",
+  "transport_failed",
+]);
 
 /**
- * The error envelope's own `error.code`, a snake_case word of at most 64
- * characters, or "?". A code nested deeper, such as under `details`, never
- * counts. It also reads an answer cut off after its code.
+ * The start of a cut-off error answer. The Node writes `payload` with
+ * `error` first and `code` first in the error (`localNodeErrorResponse`), so the
+ * envelope's own code is the first `"payload":{"error":{"code":` in the body.
+ */
+const CUT_OFF_ERROR_CODE = /"payload":\{"error":\{"code":"([a-z_]{1,64})"/u;
+
+const codeOfEnvelope = (envelope: unknown): unknown => {
+  const payload: unknown =
+    typeof envelope === "object" && envelope !== null
+      ? Reflect.get(envelope, "payload")
+      : undefined;
+  const error: unknown =
+    typeof payload === "object" && payload !== null
+      ? Reflect.get(payload, "error")
+      : undefined;
+  return typeof error === "object" && error !== null
+    ? Reflect.get(error, "code")
+    : undefined;
+};
+
+const parsedCodeOf = (body: string): unknown => {
+  try {
+    return codeOfEnvelope(JSON.parse(body));
+  } catch {
+    return CUT_OFF_ERROR_CODE.exec(body)?.[1];
+  }
+};
+
+/**
+ * The envelope's own `payload.error.code` if a known diagnostic
+ * code, or "?". A code anywhere else in the body, such as under `details`,
+ * never counts. An answer cut off after its code still names it.
  */
 const errorCodeOf = (body: string) => {
-  const code = ENVELOPE_ERROR_CODE.exec(body)?.[1];
-  return code !== undefined && code.length <= 64 ? code : "?";
+  const code = parsedCodeOf(body);
+  return typeof code === "string" && DIAGNOSTIC_CODES.has(code) ? code : "?";
 };
 
 const bump = (counts: Map<string, number>, key: string) => {
@@ -686,12 +728,34 @@ export const fenceCauseOf = (root: string) =>
     .catch(() => "?");
 
 /** Starts a seeded loopback test Node, creates a running stand-in Codex Session, and mints an operator pairing code. */
-export const startSeededMobileNode = async (title: string) => {
-  const node: TestNode = await startNode("https://127.0.0.1:4380", {
-    codexDriver: CODEX_DRIVER_SOURCE,
-    nodeSettings: ["compile_cache = false", "headroom_enabled = false"],
-  });
-  const tap = await startRelayTap(node.origin);
+/**
+ * Calls `onExit` once `exited` resolves. A watch that throws or rejects, and
+ * an `onExit` that throws, end with no text and never reach the caller.
+ */
+export const watchExit = (
+  exited: () => Promise<void>,
+  onExit: () => void,
+): Promise<unknown> =>
+  Promise.resolve().then(exited).then(onExit).catch(Boolean);
+
+/**
+ * `work`, or its failure after `stop` has run, so a seeding that fails part
+ * way, such as on a signal, stops what it had started. A failing `stop`
+ * leaves the first failure standing.
+ */
+export const orStop = <T>(
+  work: Promise<T>,
+  stop: () => Promise<unknown>,
+): Promise<T> =>
+  work.catch((error: unknown) =>
+    stop()
+      .catch(Boolean)
+      .then(() => {
+        throw error;
+      }),
+  );
+
+const mintPairingCode = async (node: TestNode, title: string) => {
   await seedMobileSession(node, title);
   const { method: _method, ...confirm } = await node.client.previewPairing(
     { change: { kind: "create", role: "operator" }, commandId: "cmd_pair" },
@@ -703,6 +767,18 @@ export const startSeededMobileNode = async (title: string) => {
   );
   if (code === undefined)
     throw new Error("Seeded Node minted no pairing code.");
+  return code;
+};
+
+export const startSeededMobileNode = async (title: string) => {
+  const node: TestNode = await startNode("https://127.0.0.1:4380", {
+    codexDriver: CODEX_DRIVER_SOURCE,
+    nodeSettings: ["compile_cache = false", "headroom_enabled = false"],
+  });
+  const tap = await orStop(startRelayTap(node.origin), () => node.stop());
+  const code = await orStop(mintPairingCode(node, title), () =>
+    Promise.all([tap.close(), node.stop()]),
+  );
   return { code, node, tap };
 };
 
