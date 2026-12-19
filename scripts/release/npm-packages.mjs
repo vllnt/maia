@@ -224,6 +224,32 @@ export const assertPublicMarkdown = (markdown, label, terms = []) => {
   }
 };
 
+const fencedCode = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[^\n]*$/gmu;
+const linkTargets =
+  /\]\(\s*<?([^\s)>]+)|^ {0,3}\[[^\]\n]+\]:\s*<?([^\s>]+)|\b(?:href|src)\s*=\s*["']([^"']+)["']/gmu;
+const portableTarget = /^(?:[a-z][a-z0-9+.-]*:|#)/iu;
+
+/**
+ * Refuses a package README link that resolves in a source checkout alone:
+ * people read the README on the registry and in `node_modules`, so each link
+ * is an absolute URL or an anchor on the page. Fenced code holds no link.
+ * @param {string} markdown @param {string} label
+ */
+export const assertPortableLinks = (markdown, label) => {
+  const prose = markdown.replaceAll(fencedCode, (block) =>
+    block.replaceAll(/[^\n]/gu, ""),
+  );
+  const local = [...prose.matchAll(linkTargets)].find(
+    (match) => !portableTarget.test(match[1] ?? match[2] ?? match[3] ?? ""),
+  );
+  if (local === undefined) return;
+  const target = local[1] ?? local[2] ?? local[3] ?? "";
+  const line = prose.slice(0, local.index).split("\n").length;
+  throw new Error(
+    `${label} links to ${target} (line ${String(line)}), which resolves in a source checkout alone; link its public page (https://github.com/vllnt/maia/blob/main/...) instead.`,
+  );
+};
+
 /** @param {unknown} value @returns {value is JsonObject} */
 const isObject = (value) =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -1159,11 +1185,10 @@ const assertPackedDocumentation = (entries, tarballName, terms) => {
     throw new TypeError(`${tarballName} has no regular package README.`);
   }
   markdown.forEach((entry) => {
-    assertPublicMarkdown(
-      decodePackedMarkdown(entry, tarballName),
-      `${tarballName} ${entry.path}`,
-      terms,
-    );
+    const text = decodePackedMarkdown(entry, tarballName);
+    const label = `${tarballName} ${entry.path}`;
+    assertPublicMarkdown(text, label, terms);
+    if (entry.path === "package/README.md") assertPortableLinks(text, label);
   });
 };
 

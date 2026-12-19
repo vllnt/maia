@@ -23,6 +23,7 @@ import { NODE_PACKAGE_EXECUTABLE_FILES } from "../t0/schema.mjs";
 
 import {
   ambientCredentials,
+  assertPortableLinks,
   assertPublicMarkdown,
   describeNodeProcessHosts,
   expectedPackedEntryPoints,
@@ -946,9 +947,66 @@ void test("rejects each class of private data in a packed README, naming the cla
 
 void test("accepts the six current canary package READMEs", () => {
   RELEASE_PACKAGES.forEach(({ directory, id }) => {
-    assertPublicMarkdown(
-      readFileSync(join(repositoryRoot, directory, "README.md"), "utf8"),
-      `${id} README`,
+    const readme = readFileSync(
+      join(repositoryRoot, directory, "README.md"),
+      "utf8",
+    );
+    assertPublicMarkdown(readme, `${id} README`);
+    assertPortableLinks(readme, `${id} README`);
+  });
+});
+
+void test("rejects a packed README link that resolves in a source checkout alone", () => {
+  withTemporary((directory) => {
+    makeCanaryTarballs(directory, (id) =>
+      id === "@maiaos/node"
+        ? (packageDirectory) => {
+            writeFileSync(
+              join(packageDirectory, "README.md"),
+              "# Node\n\nSee [install](../../docs/getting-started/install.mdx).\n",
+            );
+          }
+        : undefined,
+    );
+    assert.throws(
+      () => verifyNpmTarballs({ directory, version: canaryVersion }),
+      /package\/README\.md links to \.\.\/\.\.\/docs\/getting-started\/install\.mdx \(line 3\), which resolves in a source checkout alone/u,
+    );
+  });
+});
+
+void test("accepts a README link that is absolute or an anchor, and skips fenced code", () => {
+  const portable = [
+    "[site](https://maia-os.vllnt.com/en/docs)",
+    "[mail](mailto:security@example.com)",
+    "[below](#links)",
+    "[ref]: https://github.com/vllnt/maia",
+    '<a href="https://github.com/vllnt/maia">repo</a>',
+    "```md\n[local](./docs/index.mdx)\n```",
+  ].join("\n\n");
+  assertPortableLinks(portable, "portable");
+});
+
+void test("names a README link that resolves in a source checkout alone, and its line", () => {
+  /** @type {ReadonlyArray<readonly [string, string, number]>} */
+  const local = [
+    ["[guide](./AGENTS.md)", "./AGENTS.md", 3],
+    ["[docs]: docs/index.mdx", "docs/index.mdx", 3],
+    ['<img src="assets/logo.png">', "assets/logo.png", 3],
+    ["[spaced]( <../README.md> )", "../README.md", 3],
+    ["```sh\na\nb\n```\n\n[after](./LICENSE)", "./LICENSE", 8],
+  ];
+  local.forEach(([markdown, target, line]) => {
+    assert.throws(
+      () => {
+        assertPortableLinks(`# Title\n\n${markdown}\n`, "local");
+      },
+      (error) =>
+        error instanceof Error &&
+        error.message.startsWith(
+          `local links to ${target} (line ${String(line)})`,
+        ),
+      markdown,
     );
   });
 });
