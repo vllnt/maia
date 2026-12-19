@@ -377,6 +377,8 @@ void test("the reader finds names in an extension's folder and skips its tests a
       ["extensions/maia/board/views/read.test.ts", '"MAIA_EXTENSION_TEST"\n'],
       ["extensions/coverage/lcov/report.js", '"MAIA_COVERAGE"\n'],
       ["extensions/node_modules/dep/index.js", '"MAIA_DEPENDENCY"\n'],
+      ["extensions/maia/board.ts", '"MAIA_BESIDE_EXTENSION"\n'],
+      ["extensions/scripts/tools/helper.mjs", '"MAIA_PACKAGE_TOOLING"\n'],
     ],
     (root) => {
       assert.deepEqual(

@@ -24,8 +24,11 @@ import { comparisonBase } from "./known-test-failures.mjs";
  * sections that tool measures: when the pin differs from the merge base's,
  * an upgrade re-seeded those sections and the check skips them. The pin
  * lives outside the baseline, so an edit to the baseline alone never
- * skips anything.
- * @typedef {Readonly<{ dependency: string; pin: string; sections: ReadonlyArray<string> }>} Reseed
+ * skips anything. `formerPin` is where the pin lived before a move: when the
+ * base has no file at `pin`, the check reads the base's version there, so a
+ * move alone is no upgrade. A version that either side lacks is no upgrade either, so a
+ * missing pin re-seeds nothing.
+ * @typedef {Readonly<{ dependency: string; formerPin?: string; pin: string; sections: ReadonlyArray<string> }>} Reseed
  *
  * `rules` names the sections keyed by lint rule and the directory that
  * defines the rules. A rule is new when the merge base neither lists it in
@@ -54,7 +57,8 @@ export const baselines = [
     // the accepted blockers stay a reviewed list.
     reseed: {
       dependency: "scriptc",
-      pin: "tools/native/package.json",
+      formerPin: "tools/native/package.json",
+      pin: "scripts/quality/native/package.json",
       sections: ["packages", "programs"],
     },
   },
@@ -137,6 +141,21 @@ const pinnedVersion = (text, dependency) => {
 };
 
 /**
+ * Whether the pinned version differs from the base's, both sides naming one.
+ * @param {Reseed} reseed
+ * @param {(path: string) => string | undefined} atBase
+ * @param {(path: string) => string | undefined} inTree
+ */
+const upgradedSince = (reseed, atBase, inTree) => {
+  const based =
+    atBase(reseed.pin) ??
+    (reseed.formerPin === undefined ? undefined : atBase(reseed.formerPin));
+  const before = pinnedVersion(based, reseed.dependency);
+  const after = pinnedVersion(inTree(reseed.pin), reseed.dependency);
+  return before !== undefined && after !== undefined && before !== after;
+};
+
+/**
  * A document without the top-level sections an upgrade re-seeded.
  * @param {unknown} document @param {ReadonlyArray<string>} sections
  * @returns {unknown}
@@ -198,9 +217,7 @@ const findingsOf = (baseline, base, inTree) => {
   const after = inTree(path);
   if (before === undefined || after === undefined) return [];
   const upgraded =
-    reseed !== undefined &&
-    pinnedVersion(atBase(reseed.pin), reseed.dependency) !==
-      pinnedVersion(inTree(reseed.pin), reseed.dependency);
+    reseed !== undefined && upgradedSince(reseed, atBase, inTree);
   const skipped = upgraded ? reseed.sections : [];
   const old = /** @type {unknown} */ (JSON.parse(before));
   return growthOf(

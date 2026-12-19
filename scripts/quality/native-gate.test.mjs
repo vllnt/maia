@@ -970,9 +970,9 @@ const cliScratch = (options, setup = {}) => {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       copyFileSync(join(repositoryRoot, path), join(root, path));
     });
-    mkdirSync(join(root, "tools/native"), { recursive: true });
+    mkdirSync(join(root, "scripts/quality/native"), { recursive: true });
     writeFileSync(
-      join(root, "tools/native/package.json"),
+      join(root, "scripts/quality/native/package.json"),
       JSON.stringify({ devDependencies: { scriptc: version } }),
     );
     writeCompiler(root, setup);
@@ -985,7 +985,7 @@ const cliScratch = (options, setup = {}) => {
 /** @param {string} root @param {CliOptions} setup */
 const writeCompiler = (root, { compiler = true, manifest }) => {
   if (manifest === undefined) return;
-  const bin = join(root, "tools/native/node_modules/scriptc/bin");
+  const bin = join(root, "scripts/quality/native/node_modules/scriptc/bin");
   mkdirSync(bin, { recursive: true });
   if (compiler) {
     writeFileSync(join(bin, "scriptc.exe"), "#!/bin/sh\nexit 9\n");

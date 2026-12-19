@@ -66,7 +66,7 @@ export const isRewritten = (path) =>
 
 const workspacePattern = /^((?:apps|packages|services)\/[\w.-]+)\//u;
 const pathCharacters = String.raw`[\w.@\-/*?{},\[\]]`;
-const rootedPath = String.raw`(?:(?:apps|packages|services)/[\w.-]+/src|extensions/[\w.-]+/[\w.-]+|scripts/(?:lib|fixtures))(?:/${pathCharacters}*|(?![\w.-]))`;
+const rootedPath = String.raw`(?:(?:apps|packages|services)/[\w.-]+/src|extensions/(?!(?:coverage|dist|node_modules|scripts)/)[\w-]+/[\w-]+|scripts/(?:lib|fixtures))(?:/${pathCharacters}*|(?![\w.-]))`;
 const repositoryPath = new RegExp(
   String.raw`(?<![\w./-])(?:\./)?(${rootedPath})`,
   "gu",

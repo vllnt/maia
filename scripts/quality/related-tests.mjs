@@ -313,7 +313,7 @@ export const testsOf = ({ directory, roots }, tests) =>
     }),
   );
 
-/** @typedef {ReadonlyMap<string, Readonly<{ directory: string; needs: ReadonlyArray<string> }>>} Manifests */
+/** @typedef {ReadonlyMap<string, Readonly<{ builds: boolean; directory: string; needs: ReadonlyArray<string> }>>} Manifests */
 
 /** The workspace packages `names` reach, `names` included. @param {Manifests} manifests @param {ReadonlyArray<string>} names @param {ReadonlySet<string>} seen @returns {ReadonlySet<string>} */
 const closure = (manifests, names, seen) => {
@@ -339,14 +339,19 @@ const workspaceManifests = (root, trackedPaths) =>
         });
         return [
           manifest.name ?? path,
-          { directory: posix.dirname(path), needs },
+          {
+            builds: typeof manifest.scripts?.build === "string",
+            directory: posix.dirname(path),
+            needs,
+          },
         ];
       }),
   );
 
 /**
- * The workspace packages a package depends on, directly or not, whose
- * `dist` is missing or older than a file in their `src` or their manifest.
+ * The workspace packages a package depends on, directly or not, that build
+ * and whose `dist` is missing or older than a file in their `src` or their
+ * manifest. Its consumers read a package without a build script directly.
  * @param {string} root @param {string} directory @param {ReadonlyArray<string>} trackedPaths
  * @returns {ReadonlyArray<string>} their names
  */
@@ -358,7 +363,9 @@ export const staleDependencies = (root, directory, trackedPaths) => {
   const modified = (/** @type {string} */ path) =>
     statSync(join(root, path)).mtimeMs;
   return [...closure(manifests, own?.needs ?? [], new Set())].filter((name) => {
-    const folder = manifests.get(name)?.directory ?? "";
+    const entry = manifests.get(name);
+    if (entry?.builds === false) return false;
+    const folder = entry?.directory ?? "";
     const output = join(root, folder, "dist");
     if (!existsSync(output)) return true;
     const built = statSync(output).mtimeMs;
