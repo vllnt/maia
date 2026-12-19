@@ -14,10 +14,10 @@ export const MCP_SERVER_AGGREGATE_TYPE = "mcp_server";
 export const MAX_MCP_SERVERS = 32;
 /** The most servers one Agent or Session selects. */
 export const MAX_SESSION_MCP_SERVERS = 8;
-export const MAX_MCP_SERVER_ARGS = 32;
-export const MAX_MCP_SERVER_ARG_LENGTH = 1024;
-export const MAX_MCP_SERVER_COMMAND_LENGTH = 1024;
-export const MAX_MCP_SERVER_URL_LENGTH = 2048;
+const MAX_MCP_SERVER_ARGS = 32;
+const MAX_MCP_SERVER_ARG_LENGTH = 1024;
+const MAX_MCP_SERVER_COMMAND_LENGTH = 1024;
+const MAX_MCP_SERVER_URL_LENGTH = 2048;
 
 const revision = aggregateRevisionEffectSchema.check(
   Schema.isPattern(/^[1-9]\d*$/u),
@@ -31,7 +31,7 @@ const digest = Schema.String.check(Schema.isPattern(/^sha256:[a-f0-9]{64}$/u));
  * worker server is `maia_worker`), and a harness sees the server as
  * `maia_mcp_<name>`, so it never meets a server the person configured.
  */
-export const mcpServerNameEffectSchema = Schema.String.check(
+const mcpServerNameEffectSchema = Schema.String.check(
   Schema.isPattern(/^[a-z][a-z0-9_-]{0,31}$/u),
   Schema.makeFilter((value) => !value.startsWith("maia"), {
     expected: "a name that does not start with maia",
@@ -66,7 +66,7 @@ const isLoopbackHost = (hostname: string): boolean =>
  * An HTTP server's address: https, or http to a loopback host; no
  * credentials, query or fragment, since a record holds no secret.
  */
-export const isMcpServerUrl = (value: string): boolean => {
+const isMcpServerUrl = (value: string): boolean => {
   if (!/^[!-~]+$/u.test(value) || !URL.canParse(value)) return false;
   const url = new URL(value);
   return (

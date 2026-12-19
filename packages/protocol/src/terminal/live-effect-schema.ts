@@ -538,7 +538,7 @@ const programArgumentEffectSchema = Schema.String.check(
 );
 
 /** The protocol bounds the shape; the Node's Terminal policy lists the names. */
-export const liveTerminalProgramEffectSchema = Schema.Struct({
+const liveTerminalProgramEffectSchema = Schema.Struct({
   argv: Schema.Array(programArgumentEffectSchema).check(
     Schema.isMaxLength(MAX_TERMINAL_PROGRAM_ARGUMENTS),
   ),

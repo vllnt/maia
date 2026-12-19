@@ -30,7 +30,7 @@ export const inboxItemIdEffectSchema = id.check(
  * `goal_drift` is a goal holder whose work stalled or drifted (D-353), and
  * `must_read` is a text a Session posts for its person to read (MUSTREAD-1).
  */
-export const inboxKindEffectSchema = Schema.Literals([
+const inboxKindEffectSchema = Schema.Literals([
   "approval",
   "confirmation",
   "failed_turn",
@@ -44,7 +44,7 @@ const stateEffectSchema = Schema.Literals(["open", "settled", "snoozed"]);
 
 /** How long a bot's proposal waits for its person; after that no one can confirm it (B4). */
 export const BOT_CONFIRMATION_TTL_MILLISECONDS = 24 * 60 * 60 * 1000;
-export const MAX_BOT_CONFIRMATION_TARGETS = 16;
+const MAX_BOT_CONFIRMATION_TARGETS = 16;
 
 const hexDigest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
 const requestDigest = Schema.String.check(
@@ -123,7 +123,7 @@ export const inboxConfirmationEffectSchema = Schema.Struct({
 const utf8 = new TextEncoder();
 
 /** One line of text: no control character, no bidirectional override, not blank. */
-export const inboxTitleEffectSchema = Schema.String.check(
+const inboxTitleEffectSchema = Schema.String.check(
   Schema.isBetweenLength(1, MAX_INBOX_TITLE_LENGTH),
   Schema.isPattern(/^[^\p{Cc}\u202A-\u202E\u2066-\u2069]*$/u),
   Schema.isPattern(/\S/u),
@@ -146,7 +146,7 @@ const holdsNoControlButTabsAndLines = (value: string): boolean =>
  * terminal escape, and no bidirectional override, so a terminal prints what
  * the Session wrote.
  */
-export const inboxMarkdownEffectSchema = Schema.String.check(
+const inboxMarkdownEffectSchema = Schema.String.check(
   Schema.isBetweenLength(1, MAX_INBOX_MARKDOWN_BYTES),
   Schema.makeFilter(holdsNoControlButTabsAndLines, {
     expected:

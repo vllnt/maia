@@ -46,7 +46,7 @@ const listCursor = Schema.String.check(
  * What the person the Node reads as may do in the repository, from the code
  * host's own answer (GitHub's `viewerPermission`).
  */
-export const codeHostPermissionEffectSchema = Schema.Literals([
+const codeHostPermissionEffectSchema = Schema.Literals([
   "read",
   "triage",
   "write",

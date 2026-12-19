@@ -55,7 +55,7 @@ export const approvalGrantsEffectSchema = Schema.Struct({
   coordinator: Schema.Literals(COORDINATOR_APPROVAL_GRANTS),
 });
 /** A change names the grants it moves; the others stay as they are. */
-export const approvalGrantsChangeEffectSchema = Schema.Struct({
+const approvalGrantsChangeEffectSchema = Schema.Struct({
   coordinator: Schema.optional(approvalGrantsEffectSchema.fields.coordinator),
 });
 

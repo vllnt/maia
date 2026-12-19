@@ -58,7 +58,7 @@ const text = (maximumBytes: number) =>
     ),
   );
 
-export const approvalDigestEffectSchema = Schema.String.check(
+const approvalDigestEffectSchema = Schema.String.check(
   Schema.isPattern(/^sha256:[a-f0-9]{64}$/u),
 );
 export const approvalKindEffectSchema = Schema.Literals([
@@ -75,13 +75,13 @@ export const approvalStatusEffectSchema = Schema.Literals([
   "expired",
   "pending",
 ]);
-export const approvalDecisionEffectSchema = Schema.Literals([
+const approvalDecisionEffectSchema = Schema.Literals([
   "answer",
   "approve",
   "approve_for_session",
   "deny",
 ]);
-export const approvalOptionEffectSchema = Schema.Struct({
+const approvalOptionEffectSchema = Schema.Struct({
   label: text(MAX_APPROVAL_OPTION_LABEL_BYTES),
   optionId: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,31}$/u)),
 });
@@ -90,7 +90,7 @@ const optionsEffectSchema = Schema.optional(
 );
 
 /** One answer a question offers, with the worker's own description of it. */
-export const approvalQuestionOptionEffectSchema = Schema.Struct({
+const approvalQuestionOptionEffectSchema = Schema.Struct({
   description: Schema.optional(text(MAX_APPROVAL_QUESTION_BYTES)),
   label: text(MAX_APPROVAL_OPTION_LABEL_BYTES),
   optionId: approvalOptionEffectSchema.fields.optionId,
@@ -105,7 +105,7 @@ export const approvalQuestionOptionEffectSchema = Schema.Struct({
  * share the summary's budget, as a single question always did: the summary
  * holds every one of them.
  */
-export const approvalQuestionEffectSchema = Schema.Struct({
+const approvalQuestionEffectSchema = Schema.Struct({
   header: Schema.optional(text(MAX_APPROVAL_SUMMARY_BYTES)),
   multiSelect: Schema.optional(Schema.Literal(true)),
   options: Schema.optional(
@@ -134,7 +134,7 @@ const questionsEffectSchema = Schema.optional(
  * order: the labels they picked, or their own words. An answer to a
  * single-select question holds one entry.
  */
-export const approvalAnswersEffectSchema = Schema.Array(
+const approvalAnswersEffectSchema = Schema.Array(
   Schema.Array(text(MAX_APPROVAL_QUESTION_BYTES)).check(
     Schema.isBetweenLength(1, 8),
   ),

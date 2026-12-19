@@ -96,7 +96,7 @@ export const turnInputEffectSchema = Schema.Struct({
 });
 
 /** A file name for display: the Node never opens a path from it, so it holds no separator or control character. */
-export const turnAttachmentNameEffectSchema = Schema.String.check(
+const turnAttachmentNameEffectSchema = Schema.String.check(
   Schema.isBetweenLength(1, MAX_TURN_ATTACHMENT_NAME_LENGTH),
   Schema.makeFilter(isPlainTurnAttachmentName, {
     expected: "a file name with no path separator or control character",
@@ -108,7 +108,7 @@ const turnAttachmentSizeEffectSchema = Schema.Int.check(
 );
 
 /** The SHA-256 digest of an attachment's bytes, as lowercase hex. */
-export const turnAttachmentDigestEffectSchema = Schema.String.check(
+const turnAttachmentDigestEffectSchema = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{64}$/u),
 );
 
@@ -255,7 +255,7 @@ const MAX_INTERRUPTING_COMMAND_ID_LENGTH = 118;
  * interrupts the turn and runs the message next, ahead of the queue. With no
  * turn running, both start the message at once.
  */
-export const turnDeliveryModeEffectSchema = Schema.Literals(["queue", "now"]);
+const turnDeliveryModeEffectSchema = Schema.Literals(["queue", "now"]);
 export const turnSendParametersEffectSchema = Schema.Struct({
   /** Files for the turn, within the limits `turn.attachment.policy` reports. */
   attachments: Schema.optional(

@@ -23,11 +23,7 @@ const matchText = (
   );
 
 /** What a matching rule does: approve, keep the request for a person, or decline. */
-export const toolRuleActionEffectSchema = Schema.Literals([
-  "allow",
-  "ask",
-  "deny",
-]);
+const toolRuleActionEffectSchema = Schema.Literals(["allow", "ask", "deny"]);
 
 /**
  * One rule. A `command` rule matches a shell command that starts with its
