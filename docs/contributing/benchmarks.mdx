@@ -2109,8 +2109,8 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
 
   Its cases (`stories/cases/webhook-loopback.mjs`) replay the record of
   0.1.0-canary.466 and plant the mistakes they list, including each input
-  the reviews traced through the verifier, but the two named below; they
-  do not plant a change to every recorded field. They also plant the same
+  the reviews traced through the verifier, except the five inputs named
+  below; they do not plant a change to every recorded field. They also plant the same
   runner's record on 0.1.0-canary.461, published before #646, where the
   receiver took all three tests and the operator's preview and
   confirmation both succeeded, which added its webhook; it fails the
@@ -2120,8 +2120,8 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   `maia node reach show`, so another run's reach and redeem origin
   together pass; and whether each test's confirmation is its own, so an
   add and its test that swap their whole confirmations, a test answer
-  without a receipt ID, or a test that reuses another test's command and
-  receipt pass. The clock (`webhook-loopback`) runs from when both Nodes
+  without a receipt ID, or a test that reuses another test's command ID
+  and receipt ID pass. The clock (`webhook-loopback`) runs from when both Nodes
   are ready, before the receiver starts, to the verifier's pass.
 
 The verified stories share their runner (`verified-story.mjs`): a
