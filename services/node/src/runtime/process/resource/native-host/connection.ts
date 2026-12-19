@@ -1,4 +1,13 @@
-import { Clock, Deferred, Effect, FiberSet, Semaphore, Stream } from "effect";
+import {
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  FiberSet,
+  Option,
+  Semaphore,
+  Stream,
+} from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -160,8 +169,11 @@ export class NativeProcessHostConnection {
    * granted: the helper refuses an attach without a live lease.
    */
   #lease: "granted" | "kept" | "none";
-  /** When the one wait for the helper's cleanup proof ends, once it started. */
-  #cleanupWaitDeadline?: number;
+  /**
+   * When the one wait for the helper's cleanup proof ends, on the monotonic
+   * clock, once it started.
+   */
+  #cleanupWaitDeadline?: bigint;
   #pendingTerminal?: Deferred.Deferred<
     ProcessHostTerminalAcknowledgement,
     NodeRuntimeError
@@ -382,7 +394,7 @@ export class NativeProcessHostConnection {
           }),
         ),
       ),
-      Effect.tapError(() => this.#transport.abortHelper),
+      Effect.tapError(() => this.#giveUpOnHelper),
     );
   }
 
@@ -397,11 +409,29 @@ export class NativeProcessHostConnection {
           type: processHostMessageType.terminate,
         }).pipe(
           Effect.andThen(this.#transport.closeInput),
-          Effect.andThen(this.cleanup.pipe(Effect.timeoutOption(waitLeft))),
+          Effect.andThen(this.cleanup),
+          Effect.timeoutOption(waitLeft),
         ),
       ),
-      Effect.andThen(this.#transport.abortHelper),
+      Effect.flatMap((proof) =>
+        Option.isSome(proof)
+          ? this.#transport.abortHelper
+          : this.#giveUpOnHelper,
+      ),
+      Effect.catch(() => this.#giveUpOnHelper),
       Effect.ignore,
+    );
+  }
+
+  /**
+   * Ends a stop that has no proof by its deadline: every outcome still
+   * pending fails before the Node aborts the helper, so none waits on output
+   * the helper may end after the reader has ended, and a proof that comes
+   * later releases nothing.
+   */
+  get #giveUpOnHelper(): Effect.Effect<void> {
+    return this.#failClosed(protocolError()).pipe(
+      Effect.andThen(this.#transport.abortHelper),
     );
   }
 
@@ -411,12 +441,15 @@ export class NativeProcessHostConnection {
    * close that interrupted a stop, or a later stop, waits out the rest of it,
    * so an outer deadline never adds a second wait.
    */
-  get #cleanupWaitLeft(): Effect.Effect<number> {
-    return Effect.flatMap(Clock.currentTimeMillis, (now) =>
+  get #cleanupWaitLeft(): Effect.Effect<Duration.Duration> {
+    return Effect.flatMap(Clock.monotonicTimeNanos, (now) =>
       Effect.sync(() => {
         this.#cleanupWaitDeadline ??=
-          now + processResourcePolicy.hostCleanupWaitMilliseconds;
-        return Math.max(0, this.#cleanupWaitDeadline - now);
+          now +
+          BigInt(processResourcePolicy.hostCleanupWaitMilliseconds) *
+            1_000_000n;
+        const left = this.#cleanupWaitDeadline - now;
+        return Duration.nanos(left > 0n ? left : 0n);
       }),
     );
   }

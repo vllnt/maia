@@ -29,7 +29,10 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError as NodeRuntimeErrorType,
 } from "../../runtime/errors/index.js";
-import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
+import {
+  type ProcessResourceManagerService,
+  processResourcePolicy,
+} from "../../runtime/process/resource/contract/index.js";
 import type { ResolvedManagedPiWorkerArtifact } from "../../runtime/process/resource/launch/index.js";
 import {
   makeSessionRuntimeAdmission,
@@ -931,7 +934,9 @@ const schedule = (
   );
 
 /** How long a stop waits for the worker's teardown before it answers. */
-const STOP_TEARDOWN_DEADLINE = Duration.seconds(3);
+const STOP_TEARDOWN_DEADLINE = Duration.millis(
+  processResourcePolicy.sessionStopWaitMilliseconds,
+);
 
 /**
  * Ends one live Session's worker: interrupting its activation fiber closes

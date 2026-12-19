@@ -7,6 +7,10 @@ import { join } from "node:path";
 import { Duration, Effect, Schedule } from "effect";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
+import {
+  type ProcessResourceManagerService,
+  processResourcePolicy,
+} from "../../runtime/process/resource/contract/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 
 import { makeCodexProbe } from "./probe.js";
@@ -76,7 +80,9 @@ if (mode === "incomplete-utf8-eof") {
         process.stdout.write(encoded.subarray(0, boundary));
         setImmediate(() => process.stdout.write(encoded.subarray(boundary), () => { responseFlushed = true; }));
       } else {
-        process.stdout.write(encoded, () => { responseFlushed = true; });
+        const reply = () => process.stdout.write(encoded, () => { responseFlushed = true; });
+        if (mode === "slow") setTimeout(reply, Number(fixturePath));
+        else reply();
       }
     }
   });
@@ -247,6 +253,40 @@ describe("Codex App Server probe", () => {
     if (result.status !== "ready") throw new Error("Expected a ready probe.");
     expect(result.handshakeMilliseconds).toBeLessThanOrEqual(2000);
   });
+
+  it("times the handshake without the process tree's release", async () => {
+    const { manager } = makeTestProcessResourceManager();
+    // A tree whose release takes the helper's whole cleanup wait.
+    const slowRelease: ProcessResourceManagerService = {
+      ...manager,
+      spawn: (request) =>
+        manager
+          .spawn(request)
+          .pipe(
+            Effect.tap(() =>
+              Effect.addFinalizer(() =>
+                Effect.sleep(processResourcePolicy.hostCleanupWaitMilliseconds),
+              ),
+            ),
+          ),
+    };
+    const result = await Effect.runPromise(
+      makeCodexProbe(slowRelease, {
+        commandId: "command_probe_slow_release",
+        executable: process.execPath,
+        prefixArguments: [driverPath, "slow", "1500"],
+        testAllowUnsupportedPlatform: true,
+        version: "0.0.0-test",
+        workingDirectory: directory,
+      }),
+    );
+
+    if (result.status !== "ready") throw new Error("Expected a ready probe.");
+    expect(result.handshakeMilliseconds).toBeGreaterThanOrEqual(1500);
+    expect(result.handshakeMilliseconds).toBeLessThan(
+      processResourcePolicy.hostCleanupWaitMilliseconds,
+    );
+  }, 10_000);
 
   it("reports a missing executable without leaking process authority", async () => {
     const missing = await Effect.runPromise(
