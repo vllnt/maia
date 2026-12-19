@@ -269,6 +269,44 @@ export const bindingScopes = (tree) => {
   return scopes;
 };
 
+/** @typedef {Readonly<{ declaration: ts.Node; scope: ts.Node }>} Binding */
+
+/**
+ * Every declaration in the file (variables, parameters, functions, classes,
+ * catch), grouped by the name it binds; imports are not included.
+ * @param {ts.SourceFile} tree @returns {ReadonlyMap<string, ReadonlyArray<Binding>>}
+ */
+export const bindingsByName = (tree) => {
+  /** @type {Map<string, Array<Binding>>} */
+  const byName = new Map();
+  nodesOf(tree).forEach((declaration) => {
+    declarations(declaration).forEach(([name, scope]) => {
+      if (scope !== undefined)
+        byName.set(name, [...(byName.get(name) ?? []), { declaration, scope }]);
+    });
+  });
+  return byName;
+};
+
+/**
+ * The declaration the name at `use` resolves to, through the nearest scope
+ * that declares it; none when no scope declares it or the nearest one
+ * declares it twice.
+ * @param {ts.Identifier} use @param {ReadonlyMap<string, ReadonlyArray<Binding>>} byName
+ * @returns {Binding | undefined}
+ */
+export const nearestBinding = (use, byName) => {
+  const candidates = byName.get(use.text) ?? [];
+  /** @param {ts.Node | undefined} scope @returns {Binding | undefined} */
+  const resolve = (scope) => {
+    if (scope === undefined) return;
+    const here = candidates.filter((binding) => binding.scope === scope);
+    if (here.length === 0) return resolve(scope.parent);
+    return here.length === 1 ? here[0] : undefined;
+  };
+  return resolve(use.parent);
+};
+
 /**
  * Whether `name` at `node` resolves to a binding of the file rather than a
  * global: some scope around the node binds it.
