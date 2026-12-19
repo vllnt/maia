@@ -87,7 +87,7 @@ void test("documentation outside packages selects no package", () => {
 void test("Markdown that no task reads or ships selects no package", () => {
   const documentation = [
     "apps/README.md",
-    "third-party/README.md",
+    "scripts/release/notices/README.md",
     ".github/README.md",
     "packages/protocol/AGENTS.md",
     "packages/protocol/src/session-guard/README.md",
@@ -292,6 +292,32 @@ const filesNaming = (glob) => {
   assert.equal(found.status <= 1, true, found.stderr);
   return found.stdout.split("\n").filter((path) => path.length > 0);
 };
+
+void test("a retained license or provenance notice selects and invalidates the CLI and Node builds that package it", () => {
+  const notice = "scripts/release/notices/pi/1.0.0/LICENSE";
+  // The build reads it by a joined path, so the turbo input carries it.
+  assert.deepEqual(
+    rootInputs
+      .filter(({ glob }) => matchesRootInput(notice, glob))
+      .map(({ packageName }) => packageName),
+    ["@maiaos/cli", "@maiaos/node"],
+  );
+  const workspace = listWorkspacePackages(repositoryRoot, []);
+  const scope = classifyChanges({
+    changedPaths: [notice],
+    packages: workspace,
+    rootInputs,
+    scriptReach: readScriptReach({
+      packages: workspace,
+      root: repositoryRoot,
+      rootInputs,
+    }),
+  });
+  assert.deepEqual(scope.kind === "packages" ? scope.names : scope, [
+    "@maiaos/cli",
+    "@maiaos/node",
+  ]);
+});
 
 void test("no package file, task input or script that a package task reaches names a repository file that selects the tooling alone", () => {
   const reach = readScriptReach({

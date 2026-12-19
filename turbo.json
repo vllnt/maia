@@ -88,6 +88,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/lib/**",
+        "$TURBO_ROOT$/scripts/release/notices/**",
         "$TURBO_ROOT$/scripts/release/version.mjs"
       ],
       "outputs": ["dist/**"]
@@ -104,6 +105,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/lib/**",
+        "$TURBO_ROOT$/scripts/release/notices/**",
         "$TURBO_ROOT$/scripts/release/version.mjs"
       ],
       "outputs": ["dist/**"]
