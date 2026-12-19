@@ -1,0 +1,216 @@
+//! Gives the channel's own named profile its `config.toml` before Desktop
+//! runs any Node command. A named profile reads only
+//! `<MAIA_HOME>/profiles/<name>/config.toml`, and its Node refuses to start
+//! without one. Nightly and Dev read their home's `config.toml` before
+//! that, so the new file starts as a copy of it, which keeps their
+//! effective settings (`runtime.root` among them); a fresh install gets an
+//! empty file, the defaults. The file is created private to the user and
+//! only while absent: an existing one, valid or not, stays as it is, for
+//! the Node to read or to report.
+
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+/// What `ensure_channel_profile` did.
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum ProfileFile {
+    /// The profile is not a listed channel's own named profile: Stable's
+    /// `default` reads the home's file, and a profile `MAIA_PROFILE` chose,
+    /// or an unlisted build's (a worktree's `pnpm dev:desktop`), is the
+    /// user's own to set up.
+    NotManaged,
+    /// The file was there already and stays untouched.
+    Kept(PathBuf),
+    /// The file was created, as a copy of the home's (`copied`) or empty.
+    Created { path: PathBuf, copied: bool },
+}
+
+/// Creates `<home>/profiles/<channel_profile>/config.toml` when Desktop is a
+/// listed channel (`listed`), the profile it serves (`served`) is that
+/// channel's own named profile, and the file does not exist yet.
+pub(crate) fn ensure_channel_profile(
+    home: &Path,
+    channel_profile: &str,
+    served: Option<&str>,
+    listed: bool,
+) -> io::Result<ProfileFile> {
+    if !listed || channel_profile == "default" || served != Some(channel_profile) {
+        return Ok(ProfileFile::NotManaged);
+    }
+    let folder = home.join("profiles").join(channel_profile);
+    let path = folder.join("config.toml");
+    // A link or anything else at the name counts as there: never replaced.
+    if fs::symlink_metadata(&path).is_ok() {
+        return Ok(ProfileFile::Kept(path));
+    }
+    private_folder(&folder)?;
+    let (text, copied) = match fs::read(home.join("config.toml")) {
+        Ok(text) => (text, true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => (Vec::new(), false),
+        Err(error) => return Err(error),
+    };
+    let draft = folder.join(format!(
+        ".config.toml.{}.{}.draft",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos())
+    ));
+    if let Err(error) = write_private(&draft, &text) {
+        let _ = fs::remove_file(&draft);
+        return Err(error);
+    }
+    // Linking fails when the name was taken meanwhile, so a file another
+    // process wrote first is kept, never overwritten.
+    let linked = fs::hard_link(&draft, &path);
+    let _ = fs::remove_file(&draft);
+    match linked {
+        Ok(()) => Ok(ProfileFile::Created { path, copied }),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(ProfileFile::Kept(path)),
+        Err(error) => Err(error),
+    }
+}
+
+fn private_folder(folder: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(folder)
+}
+
+fn write_private(path: &Path, text: &[u8]) -> io::Result<()> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(text)?;
+    file.sync_all()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("maia-profile-config-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    fn own(home: &Path, profile: &str) -> PathBuf {
+        home.join("profiles").join(profile).join("config.toml")
+    }
+
+    #[test]
+    fn an_upgraded_channel_keeps_its_settings_in_a_private_copy() {
+        let home = scratch("upgrade");
+        let shared = "[runtime]\nroot = \"/srv/maia-nightly\"\n";
+        fs::write(home.join("config.toml"), shared).unwrap();
+        let done = ensure_channel_profile(&home, "nightly", Some("nightly"), true).unwrap();
+        assert_eq!(
+            done,
+            ProfileFile::Created {
+                path: own(&home, "nightly"),
+                copied: true
+            }
+        );
+        assert_eq!(fs::read_to_string(own(&home, "nightly")).unwrap(), shared);
+        assert_eq!(
+            fs::read_to_string(home.join("config.toml")).unwrap(),
+            shared
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&own(&home, "nightly")), 0o600);
+            assert_eq!(mode(&home.join("profiles").join("nightly")), 0o700);
+        }
+        let left: Vec<_> = fs::read_dir(home.join("profiles").join("nightly"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(
+            left,
+            vec![std::ffi::OsString::from("config.toml")],
+            "no draft stays"
+        );
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_fresh_channel_gets_an_empty_file() {
+        let home = scratch("fresh");
+        let done = ensure_channel_profile(&home, "dev", Some("dev"), true).unwrap();
+        assert_eq!(
+            done,
+            ProfileFile::Created {
+                path: own(&home, "dev"),
+                copied: false
+            }
+        );
+        assert_eq!(fs::read_to_string(own(&home, "dev")).unwrap(), "");
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn an_existing_file_stays_untouched_even_when_invalid() {
+        let home = scratch("kept");
+        fs::write(home.join("config.toml"), "[log]\nlevel = \"warn\"\n").unwrap();
+        fs::create_dir_all(home.join("profiles").join("nightly")).unwrap();
+        fs::write(own(&home, "nightly"), "not toml [").unwrap();
+        let done = ensure_channel_profile(&home, "nightly", Some("nightly"), true).unwrap();
+        assert_eq!(done, ProfileFile::Kept(own(&home, "nightly")));
+        assert_eq!(
+            fs::read_to_string(own(&home, "nightly")).unwrap(),
+            "not toml ["
+        );
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn stable_and_a_chosen_profile_are_not_provisioned() {
+        let home = scratch("unmanaged");
+        fs::write(home.join("config.toml"), "").unwrap();
+        assert_eq!(
+            ensure_channel_profile(&home, "default", Some("default"), true).unwrap(),
+            ProfileFile::NotManaged
+        );
+        assert_eq!(
+            ensure_channel_profile(&home, "nightly", Some("work"), true).unwrap(),
+            ProfileFile::NotManaged,
+            "MAIA_PROFILE chose another profile: the user's own"
+        );
+        assert_eq!(
+            ensure_channel_profile(&home, "nightly", None, true).unwrap(),
+            ProfileFile::NotManaged
+        );
+        assert!(!home.join("profiles").exists());
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn an_unlisted_build_is_not_provisioned_even_on_its_own_profile() {
+        let home = scratch("unlisted");
+        fs::write(home.join("config.toml"), "").unwrap();
+        assert_eq!(
+            ensure_channel_profile(&home, "dev-alpha-0a1b2c", Some("dev-alpha-0a1b2c"), false)
+                .unwrap(),
+            ProfileFile::NotManaged,
+            "a worktree build serves MAIA_PROFILE as its channel profile"
+        );
+        assert!(!home.join("profiles").exists());
+        let _ = fs::remove_dir_all(&home);
+    }
+}

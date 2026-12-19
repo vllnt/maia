@@ -10,6 +10,7 @@ mod node_remote;
 mod node_setup;
 mod observation_bridge;
 mod os_microphone;
+mod profile_config;
 mod profile_setting;
 mod release_channel;
 mod renderer_origin;
@@ -22,6 +23,47 @@ mod sync_probe;
 mod voice_bridge;
 
 use tauri::Manager;
+
+/// Gives a listed channel's own named profile its `config.toml` before any
+/// Node command runs (`profile_config`). A failure is logged, never fatal:
+/// the Node then reports the missing file itself.
+fn provision_profile(
+    channel: &release_channel::Channel,
+    profile: &node_bridge::DesktopNodeProfile,
+    instance_profile: &str,
+) {
+    let Some(home) = std::env::var_os("MAIA_HOME") else {
+        node_setup::log(
+            instance_profile,
+            "no MAIA_HOME: the profile's config.toml was not checked",
+        );
+        return;
+    };
+    match profile_config::ensure_channel_profile(
+        std::path::Path::new(&home),
+        &channel.profile,
+        profile.name.as_deref(),
+        !channel.home.is_empty(),
+    ) {
+        Ok(profile_config::ProfileFile::Created { path, copied }) => node_setup::log(
+            instance_profile,
+            &format!(
+                "created {} ({})",
+                path.display(),
+                if copied {
+                    "a copy of the home's config.toml"
+                } else {
+                    "empty"
+                }
+            ),
+        ),
+        Ok(_) => {}
+        Err(error) => node_setup::log(
+            instance_profile,
+            &format!("could not create the profile's config.toml: {error}"),
+        ),
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -59,6 +101,7 @@ pub fn run() {
     let Some(instance) = claim_instance(&identifier, &instance_profile) else {
         return;
     };
+    provision_profile(&channel, &profile, &instance_profile);
     let builder = tauri::Builder::default();
     // macOS: the native menu bar replaces the default one; the page adds its
     // commands when it binds (`shell_menu`). Other platforms keep none.

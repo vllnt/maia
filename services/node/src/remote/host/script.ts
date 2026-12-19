@@ -17,6 +17,7 @@ import {
   CLI_FILE,
   CLI_LAUNCHER,
   CURRENT_LINK,
+  DEFAULT_INSTALL_PROFILE,
   type FileTree,
   type InstallPlan,
   LAUNCH_FILE,
@@ -629,14 +630,39 @@ const unitLocation = (service: ServiceLocation): readonly string[] => [
 ];
 
 /**
+ * Gives a new named profile its own empty `config.toml`, private to the
+ * user (the prologue's umask). A profile is new while its state folder is
+ * empty and the home has no `config.toml` whose settings, such as another
+ * `runtime.root`, the profile could be reading: an upgrade, a reinstall, a
+ * rollback or a profile that ever ran gets nothing, and a retry after an
+ * interruption still finds the profile new. The link in fails when a file
+ * holds the name, so an existing one is never replaced.
+ */
+const profileConfig = (
+  service: ServiceLocation,
+  profile: string,
+): readonly string[] =>
+  profile === DEFAULT_INSTALL_PROFILE
+    ? []
+    : [
+        `config=${shellQuote(`${service.workingDirectory}/config.toml`)}`,
+        'no_link "$config" "$config.maia-new"',
+        `if [ ! -e "$config" ] && [ ! -e "$root/config.toml" ] && [ -z "$(ls -A ${shellQuote(`${service.workingDirectory}/state`)})" ]; then rm -f "$config.maia-new"; : > "$config.maia-new"; ln "$config.maia-new" "$config" 2>/dev/null || true; rm -f "$config.maia-new"; fi`,
+      ];
+
+/**
  * `.restart-pending` in the profile directory marks a change that needs a
  * restart. It stays until a restart succeeds, so a retry after a failure
  * between the change and the restart still restarts the Node.
  */
-const restartState = (service: ServiceLocation): readonly string[] => [
+const restartState = (
+  service: ServiceLocation,
+  profile: string,
+): readonly string[] => [
   `no_link "$root/profiles" ${shellQuote(service.workingDirectory)} ${shellQuote(`${service.workingDirectory}/state`)} "$root/run"`,
   `mkdir -p ${shellQuote(`${service.workingDirectory}/state`)} "$root/run"`,
   `chmod 700 ${shellQuote(service.workingDirectory)} "$root/run"`,
+  ...profileConfig(service, profile),
   `pending=${shellQuote(`${service.workingDirectory}/.restart-pending`)}`,
   `ledger=${shellQuote(`${service.workingDirectory}/${CRASH_LEDGER}`)}`,
   'no_link "$pending"',
@@ -758,7 +784,7 @@ export const renderActivateScript = (
     ...verifyInstalled(release),
     ...guardPointer(knownReleases(step.manifest, running.id)),
     ...unitLocation(step.service),
-    ...restartState(step.service),
+    ...restartState(step.service, step.manifest.profile),
     ...writeHelperUnit(step.service, step.description),
     ...writeReleaseLaunch(running.service, running.id),
     ...startLink(running.id),

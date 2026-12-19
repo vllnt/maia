@@ -226,10 +226,16 @@ port_range = "47200-47209"
 root = "/srv/maia-dev2"
 ```
 
-For this canary only, a profile with no file of its own reads
-`<home>/config.toml`, and its Node warns once at start, naming the file to
-create; a later canary removes the fallback and stops such a profile, so
-create the file now. A file that exists but cannot be
+A profile with no file of its own still reads `<home>/config.toml`, and its
+Node warns once at start, naming the file to create; a later release stops
+such a profile, so create the file now. The managed creators write their
+own profiles' files, private to you and only while absent, never replacing
+one: the Desktop app writes Nightly's and Dev's at each launch, as a copy of
+the home's `config.toml` (empty on a fresh install); `pnpm dev:worktree`
+and the lab scripts write each worktree's and lab Node's, as such a copy;
+`maia remote install` writes an empty one for a new named profile, one with
+no state on a host whose install has no `config.toml`. A file that exists
+but cannot be
 read, or that the schema refuses, stops that profile's Node and commands at
 start with exit code 70 and a message that names the file; other profiles
 keep working. `maia-node` and `maia` choose the profile the same way, at
