@@ -108,6 +108,13 @@ const CODEX_DRIVER_MODEL_ENTRIES = [
  *   stand-in pages a filled thread as Codex pages a current one, through
  *   `thread/turns/list`, two items a turn: one record of a whole long
  *   thread (over 256 KiB) ends the Node's read process today.
+ * - `Edit: <JSON plan>` carries out a scripted change, as a coding agent
+ *   would: the plan names a file (`path`, inside the Session's folder), its
+ *   new `content`, and a `check` command as an argument list. It writes the
+ *   file in the folder the Node opened the thread in, runs the check there,
+ *   and reports a file change, then the command with its real exit code and
+ *   output, then "Edited <path>; <check> exited <code>". A plan it cannot
+ *   read gets "Edited: error: ..." and changes nothing.
  *
  * A turn whose input carries images keeps them on its user message, as
  * Codex does, and its reply names their media types after the words
@@ -136,8 +143,9 @@ if (process.argv[2] === "--version") {
   process.stdout.write("codex-cli ${CODEX_DRIVER_VERSION}\\n");
   process.exit(0);
 }
-const { existsSync, readFileSync, renameSync, writeFileSync } = require("node:fs");
-const { join } = require("node:path");
+const { spawnSync } = require("node:child_process");
+const { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } = require("node:fs");
+const { dirname, isAbsolute, join, relative, resolve } = require("node:path");
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 const fileOf = (threadId) => join(__dirname, "thread-" + threadId.replaceAll(/[^a-z0-9_]/gu, "") + ".json");
 const stateOf = (threadId) => existsSync(fileOf(threadId)) ? JSON.parse(readFileSync(fileOf(threadId), "utf8")) : { items: [], total: 0, turnOf: [] };
@@ -290,6 +298,43 @@ const fill = (threadId, turnId, words) => {
 const imagesOf = (params) => (params.input ?? []).filter((part) => part.type === "image" && typeof part.url === "string");
 const modelNoteOf = (model) => model === undefined ? "" : " [model: " + model + "]";
 const heardOf = (words, images, files = [], model = launchModel) => (images.length === 0 ? "Heard: " + words : "Heard: " + words + " [images: " + images.map((part) => part.url.slice(5, part.url.indexOf(";"))).join(", ") + "]") + (files.length === 0 ? "" : " [files: " + files.join(", ") + "]") + modelNoteOf(model);
+/** An \`Edit:\` turn's plan when it names a file inside \`folder\`, its content and a check; otherwise nothing. */
+const planOf = (json, folder) => {
+  let plan;
+  try {
+    plan = JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+  if (typeof plan?.path !== "string" || typeof plan.content !== "string" || !Array.isArray(plan.check)) return undefined;
+  if (plan.check.length === 0 || !plan.check.every((part) => typeof part === "string")) return undefined;
+  const target = resolve(folder, plan.path);
+  const inside = relative(folder, target);
+  return inside === "" || inside === ".." || inside.startsWith("../") || isAbsolute(inside) ? undefined : { ...plan, target };
+};
+const diffLines = (text, sign) => text.split("\\n").filter((line) => line !== "").map((line) => sign + line);
+/** Writes the plan's file in the thread's folder, runs its check there, and reports both as Codex does. */
+const edit = (threadId, turnId, json) => {
+  const folder = stateOf(threadId).cwd ?? process.cwd();
+  const plan = planOf(json, folder);
+  if (plan === undefined) {
+    reply(threadId, turnId, "Edited: error: the plan needs a path inside the Session's folder, its content and a check command.");
+    return;
+  }
+  const existed = existsSync(plan.target);
+  const before = existed ? readFileSync(plan.target, "utf8") : "";
+  mkdirSync(dirname(plan.target), { recursive: true });
+  writeFileSync(plan.target, plan.content);
+  const diff = [...diffLines(before, "-"), ...diffLines(plan.content, "+")].join("\\n");
+  item(threadId, turnId, { changes: [{ diff, kind: { type: existed ? "update" : "add" }, path: plan.path }], id: nextId("item"), status: "completed", type: "fileChange" });
+  const [program, ...args] = plan.check;
+  const ran = spawnSync(program, args, { cwd: folder, encoding: "utf8" });
+  const exitCode = typeof ran.status === "number" ? ran.status : 127;
+  const output = (ran.stdout ?? "") + (ran.stderr ?? "") + (ran.error === undefined ? "" : ran.error.message + "\\n");
+  const command = plan.check.join(" ");
+  item(threadId, turnId, { aggregatedOutput: output, command, exitCode, id: nextId("item"), status: exitCode === 0 ? "completed" : "failed", type: "commandExecution" });
+  reply(threadId, turnId, "Edited " + plan.path + "; " + command + " exited " + String(exitCode));
+};
 const run = (turnId, { threadId, ...params }) => {
   const words = wordsOf(params);
   const images = imagesOf(params);
@@ -327,6 +372,10 @@ const run = (turnId, { threadId, ...params }) => {
     callTool(name, input).then((message) => reply(threadId, turnId, "Called " + name + ": " + outcomeOf(message)));
     return;
   }
+  if (words.startsWith("Edit:")) {
+    edit(threadId, turnId, words.slice(5).trim());
+    return;
+  }
   if (words.startsWith("Hold:")) {
     held.set(turnId, threadId);
     return;
@@ -352,6 +401,10 @@ const run = (turnId, { threadId, ...params }) => {
   if (words.startsWith("Fill:")) fill(threadId, turnId, words);
   if (words.startsWith("Wait:")) setTimeout(finish, 20000);
   else finish();
+};
+/** Keeps the folder the Node opened a thread in, where an \`Edit:\` turn works. */
+const keepFolder = (threadId, cwd) => {
+  if (typeof threadId === "string" && typeof cwd === "string") save(threadId, { ...stateOf(threadId), cwd });
 };
 const answerOf = (result) => {
   const answers = Object.values(result?.answers ?? {}).map((answer) => (answer?.answers ?? []).join(" + "));
@@ -392,8 +445,11 @@ const take = (message) => {
     run(turnId, message.params ?? {});
     return;
   }
-  if (Object.hasOwn(answers, message.method)) send({ id: message.id, result: answers[message.method](message.params ?? {}) });
-  else send({ error: { code: -32601, message: "Method not found: " + message.method }, id: message.id });
+  if (Object.hasOwn(answers, message.method)) {
+    const result = answers[message.method](message.params ?? {});
+    keepFolder(result?.thread?.id, message.params?.cwd);
+    send({ id: message.id, result });
+  } else send({ error: { code: -32601, message: "Method not found: " + message.method }, id: message.id });
 };
 let buffer = "";
 process.stdin.setEncoding("utf8");
