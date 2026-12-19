@@ -1,4 +1,5 @@
 export {
+  bindingsByName,
   bindingScopes,
   declarations,
   functionName,
@@ -14,6 +15,7 @@ export {
   isTestCode,
   isTestSource,
   isTypeOnlyClause,
+  nearestBinding,
   nodesOf,
   parseSyntax,
   readsGlobal,
