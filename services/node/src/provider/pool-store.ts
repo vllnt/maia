@@ -20,6 +20,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
+import { CurrentAgentSettings } from "../settings/index.js";
 
 import {
   isOwnedPrivatePoolFile,
@@ -186,3 +187,9 @@ export const makeProviderPoolStore = (
     try: () => listAuthPools(userRootPath, configuredModel),
   }),
 });
+
+/** The user's store, with the model the profile's `agent.model` names. */
+export const configuredProviderPoolStore = Effect.map(
+  CurrentAgentSettings,
+  ({ model }) => makeProviderPoolStore(undefined, model),
+);

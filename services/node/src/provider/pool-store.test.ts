@@ -12,9 +12,12 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Effect } from "effect";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { CurrentAgentSettings } from "../settings/index.js";
 
 import {
+  configuredProviderPoolStore,
   defaultProviderPoolUserRoot,
   makeProviderPoolStore,
 } from "./pool-store.js";
@@ -49,6 +52,7 @@ const fixture = async () => {
 };
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(
     roots.splice(0).map((root) => rm(root, { force: true, recursive: true })),
   );
@@ -154,6 +158,21 @@ describe("provider pool store from Maia auth.json", () => {
     );
     const pools = await Effect.runPromise(
       makeProviderPoolStore(target.userRoot, "openai-codex/gpt-5.6-luna").list,
+    );
+    expect(pools.map(({ model }) => model)).toEqual([
+      "openai-codex/gpt-5.6-luna",
+    ]);
+  });
+
+  it("the configured store takes agent.model from the profile's settings", async () => {
+    const target = await fixture();
+    vi.stubEnv("MAIA_HOME", target.userRoot);
+    const pools = await Effect.runPromise(
+      Effect.flatMap(configuredProviderPoolStore, (store) => store.list).pipe(
+        Effect.provideService(CurrentAgentSettings, {
+          model: "openai-codex/gpt-5.6-luna",
+        }),
+      ),
     );
     expect(pools.map(({ model }) => model)).toEqual([
       "openai-codex/gpt-5.6-luna",
