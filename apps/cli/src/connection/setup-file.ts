@@ -41,8 +41,14 @@ export type SetupFile = typeof setupFileSchema.Type;
 const stepSchema = Schema.Struct({
   /** The command a person runs for a step the run cannot do, where one exists. */
   command: Schema.optional(Schema.String),
-  /** The CLI of the step; a `project` step has none. */
-  executor: Schema.optional(executor),
+  /** The CLI of the step, pi's approval included; a `project` step has none. */
+  executor: Schema.optional(
+    Schema.Literals([
+      EXECUTOR_IDS.claudeCode,
+      EXECUTOR_IDS.codex,
+      EXECUTOR_IDS.pi,
+    ]),
+  ),
   /**
    * `change`: the run does it; `done`: already so; `needs-person`: a CLI the
    * file lists that setup must leave alone; `skipped`: one it does not list.
@@ -93,6 +99,11 @@ export type SetupProject =
   | { readonly skipped: string };
 
 type SetupItem = ConnectionSystemPreviewResult["items"][number];
+type IntegrationItem = NonNullable<
+  ConnectionSystemPreviewResult["integrations"]
+>[number];
+/** Why setup leaves an item alone, in a person's words. */
+type Describe = (item: IntegrationItem | SetupItem) => string;
 
 /** The resume command names no path: the caller knows its own file. */
 const resumeOf = (file: SetupFile | undefined): string =>
@@ -210,7 +221,7 @@ const personCommand = (item: SetupItem): string | undefined => {
 const leftAlone = (
   file: SetupFile | undefined,
   item: SetupItem,
-  describe: (item: SetupItem) => string,
+  describe: Describe,
 ): SetupStep => {
   const command = personCommand(item);
   return {
@@ -229,7 +240,7 @@ const leftAlone = (
 const stepsOf = (
   file: SetupFile | undefined,
   item: SetupItem,
-  describe: (item: SetupItem) => string,
+  describe: Describe,
 ): readonly SetupStep[] => {
   const { connection, executable, executor: name } = item;
   if (connection === undefined || executable === undefined)
@@ -250,6 +261,25 @@ const stepsOf = (
     },
   ];
 };
+
+/** pi's one step, its approval: it signs in through a gateway account, which setup leaves to a person. */
+const integrationStep = (
+  item: IntegrationItem,
+  describe: Describe,
+): SetupStep =>
+  item.executable === undefined
+    ? {
+        executor: item.executor,
+        state: "skipped",
+        step: "executable",
+        text: describe(item),
+      }
+    : {
+        executor: item.executor,
+        state: item.executable.action === "approve" ? "change" : "done",
+        step: "executable",
+        text: `approve the installed build ${item.executable.version ?? "(version unknown)"}`,
+      };
 
 type FoundProject = Extract<SetupProject, { readonly path: string }>;
 
@@ -320,13 +350,16 @@ export const planSetup = (
     project,
   }: { readonly file?: SetupFile; readonly project: SetupProject },
   preview: ConnectionSystemPreviewResult,
-  describe: (item: SetupItem) => string,
+  describe: Describe,
 ): SetupPlan => {
   const plan = {
     ...(file === undefined ? {} : { file }),
     ...projectOf(project),
     steps: [
       ...preview.items.flatMap((item) => stepsOf(file, item, describe)),
+      ...(preview.integrations ?? []).map((item) =>
+        integrationStep(item, describe),
+      ),
       ...("skipped" in project ? [] : projectSteps(project, preview)),
     ],
   };

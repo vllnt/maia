@@ -35,6 +35,8 @@ maia integration status pi
 maia integration remove pi
 ```
 
+`maia setup` plans the same approval: when it finds `pi` first on the Node's `PATH`, its plan shows `pi: approve <path>`, and confirming applies `integration.apply.pi` with the setup's other steps. Setup creates no account for `pi`, because the model comes from a gateway Connection; add one with `maia login gateway`. `maia connection detect` lists `pi` and whether its executable is approved. A setup run from a `--config` file leaves `pi` alone, since the file lists only vendor CLIs.
+
 Each launch runs under the `pi-session` process owner and carries a permit that expires at most 15 seconds after it was issued. The process manager selects the containment tier as it does for the vendor executors. The approval vouches for the entry file's bytes; it does not vouch for the interpreter that runs it or for the extension file, which ships with the Node's own `@maiaos/agent`. The tier states the same cooperative, non-malicious assumption as the vendor executors and gives no survivor guarantee.
 
 ## Where it is registered

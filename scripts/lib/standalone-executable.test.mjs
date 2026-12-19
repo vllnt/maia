@@ -501,8 +501,8 @@ const preparePiNotices = (root) => {
   );
   rmSync(join(dependency, "LICENSE"));
   cpSync(
-    new URL("../../third-party", import.meta.url),
-    join(root, "third-party"),
+    new URL("../release/notices", import.meta.url),
+    join(root, "scripts/release/notices"),
     { recursive: true },
   );
 };
@@ -518,14 +518,17 @@ void test("retains exact Pi license and provenance in generated notices", async 
     );
     assert.ok(
       notices.includes(
-        readFileSync(join(root, "third-party/pi/1.0.0/LICENSE"), "utf8").trim(),
+        readFileSync(
+          join(root, "scripts/release/notices/pi/1.0.0/LICENSE"),
+          "utf8",
+        ).trim(),
       ),
     );
     assert.match(
       notices,
       /npm gitHead and tag commit: a13d35a742c6ef8462812a28fbe1d8c8b7431c32/u,
     );
-    assert.match(notices, /third-party\/pi\/1\.0\.0\/LICENSE/u);
+    assert.match(notices, /scripts\/release\/notices\/pi\/1\.0\.0\/LICENSE/u);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
