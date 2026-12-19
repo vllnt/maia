@@ -373,3 +373,6 @@ void test("a watched run's Session stream fails the story when two consecutive f
 
 void test("a watched run's Session stream fails the story when two consecutive JSON lines split a value", () =>
   failsWhenPrinted(splitLines((text) => ({ text, type: "debug.event" }))));
+
+void test("a watched run's Session stream fails the story when two consecutive JSON string lines split a value", () =>
+  failsWhenPrinted(splitLines((part) => part)));

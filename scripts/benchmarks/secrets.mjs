@@ -125,13 +125,16 @@ const labelled = (label, step, fails = false) =>
   });
 
 /**
- * `text` as one JSON object or list, or nothing.
+ * `text` as one JSON object, list or string, or nothing.
  * @param {string} text @returns {unknown[]}
  */
-const parsedObject = (text) => {
+const parsedJson = (text) => {
   try {
     const value = /** @type {unknown} */ (JSON.parse(text));
-    return value !== null && typeof value === "object" ? [value] : [];
+    return typeof value === "string" ||
+      (value !== null && typeof value === "object")
+      ? [value]
+      : [];
   } catch {
     return [];
   }
@@ -145,9 +148,9 @@ const parsedObject = (text) => {
  * @param {string} text @returns {unknown[]}
  */
 const printedValues = (text) => {
-  const whole = parsedObject(text);
+  const whole = parsedJson(text);
   if (whole.length > 0) return whole;
-  const lines = text.split("\n").flatMap(parsedObject);
+  const lines = text.split("\n").flatMap(parsedJson);
   const records = lines.flatMap((line) => {
     const frame = at(line, ["data", "records"]);
     return Array.isArray(frame) ? /** @type {unknown[]} */ (frame) : [];
