@@ -78,12 +78,32 @@ const syntaxEscapes = (source) => {
  * `@ts-nocheck` pragma. Reading them, not the comment text, counts what
  * the compiler applies, wherever the comment sits and whatever its form.
  * A directive's `type` is TypeScript's internal CommentDirectiveType: 0
- * for `@ts-expect-error`, 1 for `@ts-ignore`.
+ * for `@ts-expect-error`, 1 for `@ts-ignore`. The parser records a
+ * directive again each time it rescans the code after it while looking
+ * ahead, so a directive counts once per position.
  * @typedef {Readonly<{
  *   checkJsDirective?: Readonly<{ enabled: boolean }>;
- *   commentDirectives?: ReadonlyArray<Readonly<{ type: number }>>;
+ *   commentDirectives?: ReadonlyArray<
+ *     Readonly<{ range: Readonly<{ pos: number }>; type: number }>
+ *   >;
  * }>} ParsedDirectives
  */
+
+/** @type {ReadonlyMap<number, Kind>} */
+const directiveKinds = new Map([
+  [0, "@ts-expect-error"],
+  [1, "@ts-ignore"],
+]);
+
+/** @param {number} type @returns {Kind} */
+const directiveKind = (type) => {
+  const kind = directiveKinds.get(type);
+  if (kind === undefined)
+    throw new Error(
+      `type-escapes: TypeScript ${ts.version} records a comment directive of unknown type ${String(type)}; update directiveKinds in scripts/quality/type-escapes.mjs before counting`,
+    );
+  return kind;
+};
 
 /** @param {ts.SourceFile} source @returns {ReadonlyArray<Kind>} */
 const directiveEscapes = (source) => {
@@ -94,11 +114,12 @@ const directiveEscapes = (source) => {
     ...(parsed.checkJsDirective?.enabled === false
       ? [/** @type {const} */ ("@ts-nocheck")]
       : []),
-    ...(parsed.commentDirectives ?? []).map(({ type }) =>
-      type === 0
-        ? /** @type {const} */ ("@ts-expect-error")
-        : /** @type {const} */ ("@ts-ignore"),
-    ),
+    ...new Map(
+      (parsed.commentDirectives ?? []).map(({ range, type }) => [
+        range.pos,
+        directiveKind(type),
+      ]),
+    ).values(),
   ];
 };
 

@@ -95,6 +95,30 @@ void test("every directive the compiler obeys counts, wherever it sits", () => {
   });
 });
 
+void test("a directive counts once where the parser looks ahead past it", () => {
+  /** @type {ReadonlyArray<readonly [string, string, string]>} */
+  const lookahead = [
+    [
+      "k.tsx",
+      "export const C = () => <div\n  // @ts-ignore\n  title={1}\n/>;\n",
+      "@ts-ignore",
+    ],
+    [
+      "l.ts",
+      "export const f = (\n  // @ts-ignore\n  a: number,\n) => a;\n",
+      "@ts-ignore",
+    ],
+    [
+      "m.ts",
+      "export const g = () => ({\n  // @ts-expect-error\n  a: 1,\n});\n",
+      "@ts-expect-error",
+    ],
+  ];
+  lookahead.forEach(([path, source, kind]) => {
+    assert.deepEqual(escapesIn(path, source), { [kind]: 1 }, path);
+  });
+});
+
 void test("a directive the compiler ignores does not count", () => {
   assert.deepEqual(escapesIn("h.ts", `// @TS-IGNORE\n${failing}\n`), {});
   assert.deepEqual(
