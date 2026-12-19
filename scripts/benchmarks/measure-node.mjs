@@ -662,7 +662,8 @@ const MAX_REASON = 400;
 
 /**
  * The first line of `text` with words on it, cut to `MAX_REASON` with
- * `...`: a CLI states its reason first, so a long one keeps its start.
+ * `...`, never between the halves of a surrogate pair: a CLI states its
+ * reason first, so a long one keeps its start.
  * @param {string} text
  */
 const firstLine = (text) => {
@@ -670,7 +671,7 @@ const firstLine = (text) => {
     text.split("\n").find((each) => each.trim() !== "") ?? ""
   ).trim();
   return line.length > MAX_REASON
-    ? `${line.slice(0, MAX_REASON - 3)}...`
+    ? `${line.slice(0, MAX_REASON - 3).replace(/[\uD800-\uDBFF]$/u, "")}...`
     : line;
 };
 
