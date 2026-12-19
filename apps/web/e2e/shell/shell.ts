@@ -160,6 +160,14 @@ export const whenHydrated = async (page: Page) => {
 /** Console errors and page errors; the shell starts in an empty browser, so nothing leaks between tests. */
 export const watchErrors = (page: Page) => collectErrors(page);
 
+/** The browser's line for a Node read a signed-out window makes: the Node answers 401. */
+const SIGNED_OUT_READ =
+  /^Failed to load resource: the server responded with a status of 401 \(Unauthorized\) \(https:\/\/127\.0\.0\.1:\d+\/panel\/api\/operations\)$/u;
+
+/** The console errors other than a signed-out window's refused reads. */
+export const beyondSignedOutReads = (errors: readonly string[]) =>
+  errors.filter((error) => !SIGNED_OUT_READ.test(error));
+
 /** How long `settleAnimations` waits at most, in milliseconds. */
 const SETTLE_LIMIT = 5000;
 
