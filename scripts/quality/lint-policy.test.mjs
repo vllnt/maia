@@ -18,7 +18,6 @@ import { runCommand, runIsolatedGit } from "../lib/process.mjs";
 import {
   checkLintCoverage,
   checkLintPolicy,
-  eslintTargets,
   inspectLintCoverage,
   inspectLintPolicy,
   sourceSizeLimitExceptions,
@@ -151,17 +150,6 @@ void test("fails a legacy file that gains an inline ESLint comment", () => {
       "src/example.ts: 2 inline ESLint comments, more than the 1 scripts/quality/lint-coverage-baseline.json records; remove the new one",
     ],
   );
-});
-
-void test("reads the directories each ESLint command of a lint script targets", () => {
-  assert.deepEqual(
-    eslintTargets(
-      "NODE_OPTIONS=--max-old-space-size=4096 eslint src scripts --ignore-pattern '**/*.test.*' --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content && eslint 'src/**/*.test.*' --max-warnings 0",
-    ),
-    ["src", "scripts", "src"],
-  );
-  assert.deepEqual(eslintTargets("eslint . --max-warnings 0"), [""]);
-  assert.deepEqual(eslintTargets("pnpm lint:policy && turbo run lint"), []);
 });
 
 /** @param {string} path @param {string} lint */

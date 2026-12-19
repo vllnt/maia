@@ -53,7 +53,8 @@ void test("lints a staged file exactly when CI lints it", () => {
     ["apps/cli/src/bin/maia.ts", true],
     ["apps/client/app.config.ts", true],
     ["packages/protocol/src/index.ts", true],
-    ["packages/agent/scripts/build-managed-worker.mjs", false],
+    ["packages/agent/scripts/build-managed-worker.mjs", true],
+    ["packages/protocol/vitest.config.mjs", false],
     ["apps/desktop/src/main.ts", false],
     ["eslint.config.mjs", false],
   ];

@@ -22,6 +22,7 @@ import {
   listSourcePaths,
 } from "../eslint/source-organization/index.mjs";
 import { checkTestQuality } from "../eslint/test-quality/index.mjs";
+import { eslintTargets } from "../hooks/lint-coverage.mjs";
 import { readStagedFiles } from "../hooks/staged-files.mjs";
 import { runChecked } from "../lib/process.mjs";
 
@@ -122,13 +123,6 @@ const unlintedEntryPattern = new RegExp(
   "u",
 );
 const coverageBaselinePath = "scripts/quality/lint-coverage-baseline.json";
-/** The ESLint options whose value is the next argument, not a lint target. */
-const eslintValueOptions = new Set([
-  "--cache-location",
-  "--cache-strategy",
-  "--ignore-pattern",
-  "--max-warnings",
-]);
 
 /**
  * @typedef {Readonly<{
@@ -1169,37 +1163,6 @@ export const checkLintPolicy = ({
   );
 
 /**
- * The directories one lint script passes to ESLint, relative to its package;
- * a glob target counts from its fixed leading directories.
- * @param {string} script
- * @returns {Array<string>}
- */
-export const eslintTargets = (script) =>
-  script.split(/&&|\|\||;/u).flatMap((command) => {
-    const words = command
-      .trim()
-      .split(/\s+/u)
-      .map((word) => word.replaceAll(/^["']|["']$/gu, ""));
-    const start = words.indexOf("eslint");
-    if (start === -1) return [];
-    return words
-      .slice(start + 1)
-      .filter(
-        (word, index, rest) =>
-          !word.startsWith("-") &&
-          !eslintValueOptions.has(rest[index - 1] ?? ""),
-      )
-      .map((target) => {
-        const fixed = target.split("/");
-        const glob = fixed.findIndex((part) => /[*?[{]/u.test(part));
-        const directory = (glob === -1 ? fixed : fixed.slice(0, glob))
-          .filter((part) => part !== "." && part.length > 0)
-          .join("/");
-        return directory;
-      });
-  });
-
-/**
  * @typedef {Readonly<{ manifest: string; prefix: string; targets: ReadonlyArray<string> }>} LintedPackage
  */
 
@@ -1217,7 +1180,7 @@ const lintOwner = (path, packages) => {
     owner !== undefined &&
     !outputDirectoryPattern.test(local) &&
     owner.targets.some(
-      (target) => target === "" || local.startsWith(`${target}/`),
+      (target) => target === "." || local.startsWith(`${target}/`),
     );
   return { linted, manifest: owner?.manifest ?? "package.json" };
 };

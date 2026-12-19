@@ -4,7 +4,7 @@ import { dirname, join, normalize, relative } from "node:path";
 /**
  * The pre-commit hook lints the staged files CI lints: those inside a
  * directory that the `lint` script of the file's package passes to ESLint.
- * A file CI never lints (a package script outside `src`, for example) would
+ * A file CI never lints (a Vitest config outside `src`, for example) would
  * otherwise fail on rules CI does not apply to it.
  */
 
