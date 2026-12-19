@@ -17,7 +17,7 @@ import {
   watchCli,
 } from "./measure-node.mjs";
 import { at, standInAgentOf, StoryFailure } from "./onboarding-drive.mjs";
-import { formsOf, holdsAny, partOfValue } from "./secret-forms.mjs";
+import { formsOf, holdsAny, partOfValue, valueHolds } from "./secret-forms.mjs";
 import { verifiedKpi } from "./verified-story.mjs";
 
 /**
@@ -125,14 +125,36 @@ const labelled = (label, step, fails = false) =>
   });
 
 /**
+ * Each JSON object or list a stream printed: the whole stream, or each of
+ * its lines, as a reply or a Session record.
+ * @param {string} text @returns {unknown[]}
+ */
+const printedValues = (text) =>
+  [text, ...text.split("\n")].flatMap((part) => {
+    try {
+      const value = /** @type {unknown} */ (JSON.parse(part));
+      return value !== null && typeof value === "object" ? [value] : [];
+    } catch {
+      return [];
+    }
+  });
+
+/**
  * Has each later CLI call of the run fail the story when its arguments,
- * its environment or either stream it printed holds a value in any form.
+ * its environment or either stream it printed holds a value in any form,
+ * or a reply or record it printed holds one split over its fields.
  * @param {Readonly<{ fixture: Fixture }>} ready @param {ReadonlyArray<string>} values
  */
 export const watchValues = (ready, values) => {
   const forms = formsOf(values);
   watchCli(ready.fixture, (texts) => {
-    if (texts.some((text) => holdsAny(Buffer.from(text), forms)))
+    if (
+      texts.some(
+        (text) =>
+          holdsAny(Buffer.from(text), forms) ||
+          printedValues(text).some((value) => valueHolds(value, forms)),
+      )
+    )
       throw Object.assign(
         new StoryFailure("a CLI call of the run held a secret's value"),
         { step: "a CLI call of the run held a secret's value" },

@@ -301,3 +301,48 @@ void test("a watched run's CLI call fails the story when its reply holds a value
     }),
   );
 });
+
+/** A value's random part split over two adjacent messages of a reply, beside its normal result. */
+const SPLIT_REPLY = {
+  ok: true,
+  result: {
+    command: "secret set",
+    messages: [{ text: VALUE.slice(0, -10) }, { text: VALUE.slice(-10) }],
+    result: { set: true },
+  },
+};
+
+void test("a watched run's CLI call fails the story when its reply splits a value over adjacent fields", async () => {
+  const fixture = loudFixture("warning: slow disk");
+  const reply = join(fixture.root, "split.json");
+  writeFileSync(reply, `${JSON.stringify(SPLIT_REPLY)}\n`);
+  writeFileSync(
+    join(fixture.root, "maia"),
+    `#!/bin/sh\ncat > /dev/null\ncat '${reply}'\n`,
+    { mode: 0o700 },
+  );
+  watchValues({ fixture }, [VALUE]);
+  await assert.rejects(
+    cli(fixture, ["secret", "set", "--confirm-stdin"]),
+    (error) => error instanceof StoryFailure,
+  );
+});
+
+void test("a watched run's Session stream fails the story when its records split a value over adjacent fields", async () => {
+  const stream = attachFixture(
+    "warning: slow disk",
+    JSON.stringify({
+      data: {
+        records: [
+          { text: VALUE.slice(0, -10), type: "debug.event" },
+          { text: VALUE.slice(-10), type: "debug.event" },
+        ],
+      },
+    }),
+  );
+  watchValues({ fixture: stream }, [VALUE]);
+  await assert.rejects(
+    recordTime(stream, "s1", isAnswer),
+    (error) => error instanceof StoryFailure,
+  );
+});

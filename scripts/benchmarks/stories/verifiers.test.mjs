@@ -3596,6 +3596,15 @@ const withLinks = (home, links) => {
 const FORM_FEED_SPLIT = `${HEADER_VALUE.slice(0, 20)}\f${HEADER_VALUE.slice(20)}`;
 /** The same split with the form feed percent-encoded. */
 const PERCENT_FEED_SPLIT = `${HEADER_VALUE.slice(0, 20)}%0C${HEADER_VALUE.slice(20)}`;
+/** The header value in uppercase, as base64 behind a scheme. */
+const UPPER_BASE64 = Buffer.from(
+  `Bearer ${HEADER_VALUE.toUpperCase()}`,
+).toString("base64");
+/** The header value as UTF-16 of each byte order, as base64. */
+const WIDE_BASE64 = Buffer.from(HEADER_VALUE, "utf16le").toString("base64");
+const WIDE_BIG_BASE64 = Buffer.from(HEADER_VALUE, "utf16le")
+  .swap16()
+  .toString("base64");
 /** The header value with its random part's first letter percent-encoded. */
 const PERCENT_ESCAPED = `${HEADER_VALUE.slice(0, 12)}%${HEADER_RANDOM.codePointAt(0)?.toString(16) ?? ""}${HEADER_RANDOM.slice(1)}`;
 /** A file outside every folder the verifier searches, holding the header value. @param {string} name */
@@ -3674,6 +3683,21 @@ const LEAK_FAILURES = [
   [
     /the transcript of s1 shows a secret's value/u,
     s1Saying([`id ${HEADER_RANDOM.toUpperCase()}`]),
+    echoState,
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    s1Saying([`token ${UPPER_BASE64} end`]),
+    echoState,
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    s1Saying([`wide ${WIDE_BASE64} end`]),
+    echoState,
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    s1Saying([`wide ${WIDE_BIG_BASE64} end`]),
     echoState,
   ],
   [
@@ -3971,6 +3995,17 @@ void test("the secrets verifier passes a clean home whose record and values are 
     ["secrets-run.json", "run-data.json"],
     ["secrets-values.json", "values-data.json"],
   ]);
+  const { reason, status } = verify("secrets-echo", {
+    state: home,
+    world: SECRET_ECHO_WORLD,
+  });
+  assert.equal(status, 0, reason);
+});
+
+void test("the secrets verifier passes a clean home whose record's file name starts with two dots", () => {
+  const home = secretsHome("home-dotted-record");
+  renameSync(join(home, "secrets-run.json"), join(home, "..run-data.json"));
+  withLinks(home, [["secrets-run.json", "..run-data.json"]]);
   const { reason, status } = verify("secrets-echo", {
     state: home,
     world: SECRET_ECHO_WORLD,
