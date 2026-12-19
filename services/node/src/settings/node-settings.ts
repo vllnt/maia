@@ -21,6 +21,18 @@ export class CurrentNodeSettings extends Context.Reference<NodeSettings>(
   { defaultValue: () => defaultNodeSettings },
 ) {}
 
+/** The `[agent]` table of `config.toml`. */
+export type AgentSettings = MaiaConfig["agent"];
+
+/**
+ * The `[agent]` settings of this process, provided by `withProcessSettings`
+ * like `CurrentNodeSettings`: `model` is the model a provider pool prefers.
+ */
+export class CurrentAgentSettings extends Context.Reference<AgentSettings>(
+  "@maiaos/node/settings/AgentSettings",
+  { defaultValue: () => ({}) },
+) {}
+
 /** The `[runtime]` table of `config.toml`. */
 export type RuntimeSettings = MaiaConfig["runtime"];
 

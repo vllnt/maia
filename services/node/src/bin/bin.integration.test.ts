@@ -161,22 +161,39 @@ const walkAbsolute = async (root: string): Promise<string[]> => {
   return files.map((file) => join(root, file));
 };
 
-/** Starts the built Node with `environment` alone and waits for its readiness record. */
+/**
+ * Starts the built Node with `environment` alone and waits for its readiness
+ * record; `via` names the profile with `--profile` or with `MAIA_PROFILE`.
+ */
 const startOnly = async (
   environment: Readonly<Record<string, string>>,
   profile: string,
+  via: "flag" | "variable" = "flag",
 ) => {
   const node = spawn(
     process.execPath,
-    [NODE_BIN_PATH, "--profile", profile, "--json"],
-    { env: environment, stdio: ["ignore", "pipe", "pipe"] },
+    via === "flag"
+      ? [NODE_BIN_PATH, "--profile", profile, "--json"]
+      : [NODE_BIN_PATH, "--json"],
+    {
+      env:
+        via === "flag"
+          ? environment
+          : { ...environment, ["MAIA_PROFILE"]: profile },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
   );
   others.push(node);
+  const stderr: string[] = [];
+  node.stderr?.on("data", (chunk: Buffer) => {
+    stderr.push(chunk.toString("utf8"));
+  });
   const ready = JSON.parse(await readReadiness(node)) as {
+    readonly endpoint: { readonly origin: string };
     readonly instanceId: string;
     readonly profile: string;
   };
-  return { node, ready };
+  return { node, ready, stderr };
 };
 
 /** `maia --profile <profile> --json status` with `environment` alone. */
@@ -255,6 +272,60 @@ describe.runIf(process.platform === "linux")(
           started[1 - index]?.ready.instanceId,
         );
       });
+    }, 60_000);
+
+    it("two profiles started at once each read their own config.toml: own root, own port, own Node", async () => {
+      home = await mkdtemp(join(tmpdir(), "m-"));
+      const environment = { ["HOME"]: home, ["PATH"]: process.env.PATH ?? "" };
+      const profiles = [freshProfile("a"), freshProfile("b")] as const;
+      const roots = profiles.map((_, index) =>
+        join(home ?? "", `r${String(index)}`),
+      );
+      // The home's own file, which neither profile may read.
+      await mkdir(join(home, ".maia"), { recursive: true });
+      await writeFile(
+        join(home, ".maia", "config.toml"),
+        `[runtime]\nroot = ${JSON.stringify(join(home, "shared"))}\n`,
+      );
+      await Promise.all(
+        profiles.map(async (profile, index) => {
+          const folder = join(home ?? "", ".maia", "profiles", profile);
+          await mkdir(folder, { recursive: true });
+          await writeFile(
+            join(folder, "config.toml"),
+            `[runtime]\nroot = ${JSON.stringify(roots[index])}\n`,
+          );
+        }),
+      );
+      // The first profile comes from --profile, the second from MAIA_PROFILE.
+      const started = await Promise.all([
+        startOnly(environment, profiles[0], "flag"),
+        startOnly(environment, profiles[1], "variable"),
+      ]);
+
+      await Promise.all(
+        profiles.map(async (profile, index) => {
+          const { ready, stderr } = started[index] ?? {
+            ready: undefined,
+            stderr: [],
+          };
+          expect(ready?.profile).toBe(profile);
+          expect(await readdir(roots[index] ?? "")).toContain(
+            profileHash(profile),
+          );
+          expect(stderr.join("")).not.toMatch(/does not exist/u);
+          expect(statusOf(environment, profile)).toMatchObject({
+            instanceId: ready?.instanceId,
+            profile,
+          });
+        }),
+      );
+      const [first, second] = started.map(({ ready }) => ready);
+      expect(first?.instanceId).not.toBe(second?.instanceId);
+      expect(new URL(first?.endpoint.origin ?? "").port).not.toBe(
+        new URL(second?.endpoint.origin ?? "").port,
+      );
+      expect(existsSync(join(home, "shared"))).toBe(false);
     }, 60_000);
 
     it("with runtime.root, the Node writes every file of its profile under <root>/<hash>/", async () => {

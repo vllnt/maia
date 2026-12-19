@@ -956,14 +956,6 @@
         ]
       },
       {
-        "packages/sdk/src/execution/effect.ts": [
-          "type packages/sdk/src/execution/relocation.ts"
-        ],
-        "packages/sdk/src/execution/relocation.ts": [
-          "static packages/sdk/src/execution/effect.ts"
-        ]
-      },
-      {
         "packages/sdk/src/hold/effect.ts": [
           "type packages/sdk/src/hold/hold.ts"
         ],
@@ -1028,14 +1020,6 @@
         ]
       },
       {
-        "packages/sdk/src/provider-pool/effect.ts": [
-          "type packages/sdk/src/provider-pool/provider-pool.ts"
-        ],
-        "packages/sdk/src/provider-pool/provider-pool.ts": [
-          "static packages/sdk/src/provider-pool/effect.ts"
-        ]
-      },
-      {
         "packages/sdk/src/remote-node/effect.ts": [
           "type packages/sdk/src/remote-node/remote-node.ts"
         ],
@@ -1060,14 +1044,6 @@
         ]
       },
       {
-        "packages/sdk/src/session/effect.ts": [
-          "type packages/sdk/src/session/mailbox.ts"
-        ],
-        "packages/sdk/src/session/mailbox.ts": [
-          "static packages/sdk/src/session/effect.ts"
-        ]
-      },
-      {
         "packages/sdk/src/team-workspace/effect.ts": [
           "type packages/sdk/src/team-workspace/team-workspace.ts"
         ],
@@ -1077,11 +1053,7 @@
       },
       {
         "packages/sdk/src/voice/effect.ts": [
-          "type packages/sdk/src/voice/managed-turn.ts",
           "type packages/sdk/src/voice/pi-relay.ts"
-        ],
-        "packages/sdk/src/voice/managed-turn.ts": [
-          "static packages/sdk/src/voice/effect.ts"
         ],
         "packages/sdk/src/voice/pi-relay.ts": [
           "static packages/sdk/src/voice/effect.ts"

@@ -8,9 +8,11 @@ import {
 } from "@maiaos/sdk";
 import { Deferred, Effect, Layer } from "effect";
 
-import type { PortfolioProject } from "../portfolio/index.js";
-
-import { makeProjectListView, type ProjectListState } from "./project-view.js";
+import {
+  makeProjectListView,
+  type PortfolioProject,
+  type ProjectListState,
+} from "./project-view.js";
 import {
   PresentationApi,
   PresentationError,
