@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { isTestFile } from "../../testing/source-tree.js";
+
 import { activityOf, type ActivityState } from "./activity.js";
 
 const STOPPED: readonly ActivityState[] = [
@@ -75,7 +77,7 @@ const sourceFiles = (directory: string): readonly string[] =>
         ? []
         : sourceFiles(path);
     }
-    return path.endsWith(".ts") && !path.endsWith(".test.ts") ? [path] : [];
+    return path.endsWith(".ts") && !isTestFile(path) ? [path] : [];
   });
 
 // This guard is a heuristic over source text. The behavioural tests in
@@ -101,10 +103,14 @@ const declarationsOf = (
 const UNMARKED_WRITERS = new Map<string, string>([
   ["session/activity/settle.ts#settleActivity", "the checkpoint column"],
   ["session/activity/settle.ts#settleStatus", "the checkpoint columns"],
-  ["session/storage/executor/switch.ts#fenceTx", "the stop_revision column"],
+  [
+    "session/storage/executor/switch.ts#fenceTx",
+    "the stop_revision and switch_fence columns",
+  ],
+  ["session/storage/executor/switch.ts#release", "the switch_fence column"],
   [
     "session/storage/record/transition.ts#markSessionStopped",
-    "the stop_revision column",
+    "the stop_revision and switch_fence columns",
   ],
   [
     "session/storage/tool-selection/tool-selection.ts#makeToolSelectionDatabaseOperations",

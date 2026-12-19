@@ -37,6 +37,7 @@ export type InPlaceSwitchDeps = {
   readonly openQuestionSql: (column: string) => string;
   readonly pendingApprovalSql: (column: string) => string;
   readonly readSession: (db: Db, id: string) => SS;
+  readonly refuseHeldSwitchFence: (db: Db, id: string) => void;
   readonly requireActiveCapacity: (db: Db) => void;
   readonly requireBindableConnection: (
     db: Db,
@@ -95,11 +96,18 @@ export type InPlaceSwitchInput = {
   };
   readonly targetSupportsAttachments: boolean;
 };
-type CommitInput = InPlaceSwitchInput & {
+type FenceInput = InPlaceSwitchInput & { readonly commandId: string };
+type CommitInput = FenceInput & {
   readonly actorId: string;
-  readonly commandId: string;
   readonly expectedRevision: string;
   readonly requestDigest: string;
+  readonly stopRevision: string;
+};
+/** One switch's hold on a Session's fence: its command ID and the stop epoch it set. */
+export type FenceTarget = {
+  readonly commandId: string;
+  readonly sessionId: string;
+  readonly stopRevision: string;
 };
 type ReplayInput = Pick<
   CommitInput,
@@ -158,6 +166,13 @@ const stopRevOf = (db: Db, id: string) => {
   );
   return typeof row?.v === "string" ? row.v : "0";
 };
+const SQL_HOLDS =
+  "SELECT 1 FROM sessions WHERE session_id=? AND switch_fence=? AND CAST(COALESCE(stop_revision,0) AS TEXT)=?";
+const holds = (db: Db, target: FenceTarget) =>
+  q1(db, SQL_HOLDS, target.sessionId, target.commandId, target.stopRevision) !==
+  undefined;
+const release = (db: Db, id: string) =>
+  exec(db, "UPDATE sessions SET switch_fence=NULL WHERE session_id=?", [id]);
 const readAct = (db: Db, id: string) => {
   const row = q1(
     db,
@@ -451,22 +466,27 @@ const writeSwitch = (db: Db, input: CommitInput, ctx: Context) => {
   return journal.commitCommandInCurrentTransaction(db, record, ctx.at);
 };
 
-const fenceTx = (db: Db, input: InPlaceSwitchInput, ctx: Context) =>
+/**
+ * Takes the Session's one fence for this switch: it names the switch as its
+ * owner, moves the stop epoch so older launches end, and stops a live
+ * activation while the Session stays live. Another switch's fence refuses
+ * it, before it drains anything.
+ */
+const fenceTx = (db: Db, input: FenceInput, ctx: Context) =>
   ctx.deps.inTransaction(db, () => {
     const { act, s } = validate(db, input, ctx);
+    ctx.deps.refuseHeldSwitchFence(db, s.id);
     const prior = BigInt(stopRevOf(db, s.id));
     const rev = BigInt(s.revision);
     const stop = prior >= rev ? prior + 1n : rev;
-    exec(db, "UPDATE sessions SET stop_revision=? WHERE session_id=?", [
-      stop,
-      s.id,
-    ]);
+    exec(
+      db,
+      "UPDATE sessions SET stop_revision=?, switch_fence=? WHERE session_id=?",
+      [stop, input.commandId, s.id],
+    );
     if (act && act.status !== "stopped" && act.status !== "failed")
       exec(db, SQL_FENCE_A, [ctx.at, s.id]);
-    return {
-      hadActivation: act !== undefined,
-      stopRevision: stop.toString(),
-    };
+    return { stopRevision: stop.toString() };
   });
 
 const stopEvent = (
@@ -482,29 +502,49 @@ const stopEvent = (
   expectedRevision: BigInt(s.revision),
 });
 
+const isLive = (s: SS) =>
+  s.state === "running" || s.state === "starting" || s.state === "recovering";
+
+/** Releases the fence and stops the live Session it fenced, which no runtime serves now. */
+const settleFence = (db: Db, s: SS, ctx: Pick<Context, "at" | "deps">) => {
+  const { at, deps } = ctx;
+  release(db, s.id);
+  const act = readAct(db, s.id);
+  if (!act || !isLive(s)) return;
+  exec(db, SQL_FENCE_A, [at, s.id]);
+  const next = deps.nextSession(s, { recordedAt: at, state: "stopped" });
+  journal.appendFollowUpEventWithMutation({
+    database: db,
+    event: stopEvent(s, next, { commandId: act.cid, deps }),
+    mutate: () => {
+      deps.updateSessionState(db, next, at);
+    },
+    recordedAt: at,
+  });
+};
+
+/** An abort settles the fence while its switch still holds it; a stale one never stops a replacement. */
 const stopFencedTx = (
   db: Db,
-  target: { readonly sessionId: string; readonly stopRevision: string },
+  target: FenceTarget,
   ctx: Pick<Context, "at" | "deps">,
 ) => {
-  const { at, deps } = ctx;
-  deps.inTransaction(db, () => {
-    const s = deps.readSession(db, target.sessionId);
-    const act = readAct(db, s.id);
-    const live =
-      s.state === "running" ||
-      s.state === "starting" ||
-      s.state === "recovering";
-    if (!act || stopRevOf(db, s.id) !== target.stopRevision || !live) return;
-    const next = deps.nextSession(s, { recordedAt: at, state: "stopped" });
-    journal.appendFollowUpEventWithMutation({
-      database: db,
-      event: stopEvent(s, next, { commandId: act.cid, deps }),
-      mutate: () => {
-        deps.updateSessionState(db, next, at);
-      },
-      recordedAt: at,
-    });
+  ctx.deps.inTransaction(db, () => {
+    if (!holds(db, target)) return;
+    settleFence(db, ctx.deps.readSession(db, target.sessionId), ctx);
+  });
+};
+
+/** At startup no switch runs: every fence left held is an orphan its owner never settled. */
+const settleOrphansTx = (db: Db, ctx: Pick<Context, "at" | "deps">) => {
+  ctx.deps.inTransaction(db, () => {
+    db.prepare(
+      "SELECT session_id id FROM sessions WHERE switch_fence IS NOT NULL",
+    )
+      .all()
+      .forEach((row) => {
+        settleFence(db, ctx.deps.readSession(db, String(row.id)), ctx);
+      });
   });
 };
 
@@ -516,24 +556,28 @@ const findCommand = (db: Db, input: ReplayInput) =>
     requestDigest: input.requestDigest,
   });
 
+/** A retry replays its receipt first; a fresh commit needs its own fence, which it releases. */
+const commitHeld = (db: Db, input: CommitInput, ctx: Context) => {
+  if (!holds(db, input))
+    fail("storage_conflict", "The switch no longer holds the Session's fence.");
+  const written = writeSwitch(db, input, ctx);
+  release(db, input.sessionId);
+  return written;
+};
+
 const commitTx = (db: Db, input: CommitInput, ctx: Context) =>
   toResult(
     input.commandId,
     input.sessionId,
     ctx.deps.inTransaction(
       db,
-      () => findCommand(db, input) ?? writeSwitch(db, input, ctx),
+      () => findCommand(db, input) ?? commitHeld(db, input, ctx),
     ),
   );
 
 const replayTx = (db: Db, input: ReplayInput) => {
   const found = findCommand(db, input);
   return found ? toResult(input.commandId, input.sessionId, found) : undefined;
-};
-
-type StopTarget = {
-  readonly sessionId: string;
-  readonly stopRevision: string;
 };
 
 type RunSwitch = <T>(
@@ -551,9 +595,11 @@ export const makeInPlaceSwitchOps = (store: SwitchStore, run: RunSwitch) => {
   return {
     commit: (input: CommitInput) =>
       run("Switch commit failed.", (at) => commitTx(db, input, ctx(at))),
-    fence: (input: InPlaceSwitchInput) =>
+    fence: (input: FenceInput) =>
       run("Switch fence failed.", (at) => fenceTx(db, input, ctx(at))),
-    markStopped: (target: StopTarget) =>
+    holds: (target: FenceTarget) =>
+      run("Switch fence read failed.", () => holds(db, target)),
+    markStopped: (target: FenceTarget) =>
       run("Switch fence stop failed.", (at) => {
         stopFencedTx(db, target, { at, deps });
       }),
@@ -561,7 +607,15 @@ export const makeInPlaceSwitchOps = (store: SwitchStore, run: RunSwitch) => {
       run("Switch preview failed.", (at) => ({
         goalCarried: hasGoal(db, validate(db, input, ctx(at)).s.id),
       })),
+    refuseHeld: (sessionId: string) =>
+      run("Switch fence read failed.", () => {
+        deps.refuseHeldSwitchFence(db, sessionId);
+      }),
     replay: (input: ReplayInput) =>
       run("Switch replay failed.", () => replayTx(db, input)),
+    settleOrphans: () =>
+      run("Switch fence settle failed.", (at) => {
+        settleOrphansTx(db, { at, deps });
+      }),
   };
 };

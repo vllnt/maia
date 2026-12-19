@@ -50,6 +50,7 @@ import {
   openQuestionSql,
   pendingApprovalSql,
   readSession,
+  refuseHeldSwitchFence,
   requireSessionAdmission,
   requireWorkAdmission,
   SESSION_AGGREGATE_TYPE,
@@ -384,6 +385,7 @@ const requireStartableSession = (
     );
   }
   requireNotArchived(database, current.id);
+  refuseHeldSwitchFence(database, current.id);
   return current;
 };
 
@@ -433,6 +435,7 @@ const commitSessionStart = (
     database,
     input: makeStartCommand({ command, session }),
     mutate: () => {
+      refuseHeldSwitchFence(database, current.id);
       requireStartCapacity(database, current, capacity);
       insertActivation({
         commandId: parameters.commandId,
@@ -496,6 +499,7 @@ const inPlaceSwitchDeps = {
   openQuestionSql,
   pendingApprovalSql,
   readSession,
+  refuseHeldSwitchFence,
   requireBindableConnection,
   requireExecutorCapacity,
   requireHostAccount,

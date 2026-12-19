@@ -7,11 +7,14 @@ import { parseMaiaConfig } from "@maiaos/agent/config";
 import { describe, expect, it } from "vitest";
 
 import { builtNodeHomeEnvironment } from "./built-node-environment.js";
+import { isTestFile } from "./source-tree.js";
 
 /** Test sources that resolve the built Node and pass an argument that starts it. */
 const builtNodeBundle = "dist/bin/maia-node.mjs";
 const startsNode = /["'`]--desktop["'`]/u;
-const testSource = /(?:\.test\.ts|(?:^|\/)testing\/[^/]+\.ts)$/u;
+const testingSource = /(?:^|\/)testing\/[^/]+\.ts$/u;
+const testSource = (path: string) =>
+  isTestFile(path) || testingSource.test(path);
 
 /** The import names the helper once; a spawn site names it again to pass it on. */
 const passesHelper = (text: string) =>
@@ -50,7 +53,7 @@ describe("built Node test environment", () => {
       encoding: "utf8",
       recursive: true,
     })
-      .filter((path) => testSource.test(path))
+      .filter((path) => testSource(path))
       .map((path) => ({
         path,
         text: readFileSync(`${sourceDirectory}${path}`, "utf8"),

@@ -4,7 +4,7 @@ import {
   type Session,
   type SessionResult,
 } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { Effect, Exit } from "effect";
 
 import { canonicalJson, hash } from "../../canonical-json/index.js";
 import {
@@ -60,16 +60,19 @@ type InPlaceCommitInput = InPlacePlanInput & {
   readonly requestDigest: string;
 };
 type FenceTarget = {
+  readonly commandId: string;
   readonly sessionId: string;
   readonly stopRevision: string;
 };
 type SwitchDatabase = {
   readonly inPlaceSwitch: {
-    readonly commit: (input: InPlaceCommitInput) => Fx<SwitchConfirmResult>;
-    readonly fence: (input: InPlacePlanInput) => Fx<{
-      readonly hadActivation: boolean;
-      readonly stopRevision: string;
-    }>;
+    readonly commit: (
+      input: InPlaceCommitInput & Pick<FenceTarget, "stopRevision">,
+    ) => Fx<SwitchConfirmResult>;
+    readonly fence: (
+      input: InPlacePlanInput & Pick<FenceTarget, "commandId">,
+    ) => Fx<{ readonly stopRevision: string }>;
+    readonly holds: (target: FenceTarget) => Fx<boolean>;
     readonly markStopped: (target: FenceTarget) => Fx<void>;
     readonly preview: (
       input: InPlacePlanInput,
@@ -82,14 +85,14 @@ type SwitchDatabase = {
     ) => Fx<SwitchConfirmResult | undefined>;
   };
   readonly launches: {
-    readonly cancel: (sessionId: string, stillWanted: Fx<boolean>) => Fx<void>;
+    readonly cancel: (
+      sessionId: string,
+      stillWanted: Fx<boolean>,
+    ) => Fx<number>;
   };
   readonly readConnection: (
     connectionId: string,
   ) => Fx<{ readonly executor?: string }>;
-  readonly readSessionStopRevision: (
-    sessionId: string,
-  ) => Fx<string | undefined>;
   readonly showSession: (
     sessionId: string,
   ) => Fx<{ readonly session: Session }>;
@@ -333,7 +336,10 @@ const resolveInPlacePlan = Effect.fn("Session.resolveInPlacePlan")(function* (
   };
 });
 
-/** Drains a runtime under `stillWanted` and fails retryably if teardown times out. */
+/**
+ * Drains a runtime under `stillWanted` and fails retryably if teardown times
+ * out; answers the count of launches in flight it ended.
+ */
 export const drainRuntimeUnder = Effect.fn("Session.drainRuntimeUnder")(
   function* (
     database: Pick<SwitchDatabase, "launches">,
@@ -346,7 +352,10 @@ export const drainRuntimeUnder = Effect.fn("Session.drainRuntimeUnder")(
       readonly stillWanted: Effect.Effect<boolean, NodeRuntimeError>;
     },
   ) {
-    yield* database.launches.cancel(options.sessionId, options.stillWanted);
+    const cancelled = yield* database.launches.cancel(
+      options.sessionId,
+      options.stillWanted,
+    );
     if (!(yield* stopRuntime(options.stillWanted)))
       return yield* Effect.fail(
         makeNodeRuntimeError(
@@ -355,6 +364,7 @@ export const drainRuntimeUnder = Effect.fn("Session.drainRuntimeUnder")(
           true,
         ),
       );
+    return cancelled;
   },
 );
 
@@ -375,30 +385,54 @@ export const previewInPlaceSwitch = Effect.fn("Session.previewInPlaceSwitch")(
   },
 );
 
+/**
+ * Fences the Session for this switch, drains its runtime while the switch
+ * still holds the fence, and commits. Taking the fence and arming its abort
+ * are one uninterruptible step, so any failure or interruption after the
+ * fence aborts, and the abort stops the Session while this switch still
+ * holds the fence, never after.
+ */
+/** Takes the Session's fence for this switch and names what the switch holds. */
+const takeFence = (
+  services: InPlaceSwitchServices,
+  source: Session,
+  input: InPlaceCommitInput,
+) =>
+  services.database.inPlaceSwitch.fence(input).pipe(
+    Effect.map(({ stopRevision }) => ({
+      commandId: input.commandId,
+      sessionId: source.id,
+      stopRevision,
+    })),
+  );
+
 const commitFencedSwitch = Effect.fn("Session.commitFencedSwitch")(function* (
   services: InPlaceSwitchServices,
   source: Session,
   input: InPlaceCommitInput,
 ) {
   const { inPlaceSwitch } = services.database;
-  const fenced = yield* inPlaceSwitch.fence(input);
-  const fenceTarget = {
-    sessionId: source.id,
-    stopRevision: fenced.stopRevision,
-  };
-  const onAbort = () =>
-    fenced.hadActivation
-      ? inPlaceSwitch.markStopped(fenceTarget).pipe(Effect.ignore)
-      : Effect.void;
-  const stillWanted = services.database
-    .readSessionStopRevision(source.id)
-    .pipe(Effect.map((current) => current === fenced.stopRevision));
-  yield* drainRuntimeUnder(
-    services.database,
-    (wanted) => services.stopRuntime(source, wanted),
-    { noun: "switch", sessionId: source.id, stillWanted },
-  ).pipe(Effect.tapError(onAbort));
-  return yield* inPlaceSwitch.commit(input).pipe(Effect.tapError(onAbort));
+  return yield* Effect.acquireUseRelease(
+    takeFence(services, source, input),
+    (held) =>
+      drainRuntimeUnder(
+        services.database,
+        (wanted) => services.stopRuntime(source, wanted),
+        {
+          noun: "switch",
+          sessionId: source.id,
+          stillWanted: inPlaceSwitch.holds(held),
+        },
+      ).pipe(
+        Effect.andThen(
+          inPlaceSwitch.commit({ ...input, stopRevision: held.stopRevision }),
+        ),
+      ),
+    (held, exit) =>
+      Exit.isFailure(exit)
+        ? inPlaceSwitch.markStopped(held).pipe(Effect.ignore)
+        : Effect.void,
+  );
 });
 
 const launchCommittedSwitch = Effect.fn("Session.launchCommittedSwitch")(

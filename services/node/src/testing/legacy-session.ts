@@ -51,6 +51,7 @@ import {
   migrationOneHundredFortyThreeSql,
 } from "../storage/migrations/v140-v149/index.js";
 import {
+  migrationOneHundredFiftyEightSql,
   migrationOneHundredFiftyThreeSql,
   sessionCurrentBindingViewSql,
   turnAttributionColumnsSql,
@@ -116,6 +117,10 @@ export const dropSessionLabelsSql =
 /** Removes migration 80's archive time, for fixtures that restore an older shape. */
 export const dropSessionArchivedAtSql =
   "ALTER TABLE sessions DROP COLUMN archived_at;";
+
+/** Removes migration 158's switch fence, for fixtures that restore an older shape. */
+export const dropSessionSwitchFenceSql =
+  "ALTER TABLE sessions DROP COLUMN switch_fence;";
 
 /** Removes migration 122's parent-wake opt-in, for fixtures that restore an older shape. */
 export const dropSessionWakeOptInSql =
@@ -282,7 +287,8 @@ const writerRelationsSql =
   migrationOneHundredFortyNineSql +
   seedTriggersTableSql +
   migrationOneHundredFiftyThreeSql +
-  addSessionBindingSequenceSql;
+  addSessionBindingSequenceSql +
+  migrationOneHundredFiftyEightSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
@@ -329,6 +335,7 @@ const restoreSessionTablesSql = `
     ${dropSessionStartDirectoryColumnSql}
     ${dropEventRowStateSql} ${dropHostAuthoritySql} ${dropSessionLabelsSql} ${dropSessionArchivedAtSql} ${dropSessionStatusSql} ${dropSessionWakeOptInSql} ${dropSessionPinnedAtSql} ${dropSessionExecutorSettingsSql}
     ${dropProjectArchivedAtSql}
+    ${dropSessionSwitchFenceSql}
   `;
 
 // Restore the historical shape so the real startup migrations remain under test.

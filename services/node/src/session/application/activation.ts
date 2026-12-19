@@ -1493,7 +1493,8 @@ const scheduleQueuedActivations = Effect.fn(
 });
 
 /**
- * Re-adopts renumbered volumes, settles cut launches, continues the cut
+ * Re-adopts renumbered volumes, settles the switches the Node stopped inside
+ * and cut launches, continues the cut
  * turns that may resume as the same turns, settles the rest as cut, settles
  * the open requests of the Sessions that go on, then starts the workers, so
  * a worker that asks again finds its open request.
@@ -1506,6 +1507,9 @@ export const reconcileSessionActivations = Effect.fn(
   // A Session it resumes checks its repository, so a volume a reboot
   // renumbered is re-adopted first.
   yield* services.database.readoptRenumberedVolumes;
+  // A switch the Node stopped inside never ends on its own: its fence opens
+  // and the Session it held stops, before anything recovers it.
+  yield* services.database.inPlaceSwitch.settleOrphans();
   const resume = yield* planAutoResume();
   yield* failUncertainLaunches(services.database);
   const kept = yield* resumeSessionsCut(services.database, resume);

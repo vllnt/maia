@@ -10,10 +10,6 @@ import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
 import type { ExecutorRuntimeService } from "../../harness/conversation/index.js";
-import type {
-  PiManagedRuntimeService,
-  PiManagedSessionActivationInput,
-} from "../../harness/pi-managed/index.js";
 import { makeExecutorRegistry } from "../../harness/registry/index.js";
 import {
   openTurnContext,
@@ -21,15 +17,8 @@ import {
 } from "../../harness/turn-context/index.js";
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
-import { nodeDatabaseInternals } from "../../storage/database/index.js";
-import { LATEST_SCHEMA_VERSION } from "../../storage/schema/index.js";
 import { grantConnectionToProject } from "../../testing/connection-access.js";
-import {
-  makeMigratedTestDatabaseFile,
-  seedSessionTestPrimaryCheckout,
-  seedSessionTestWorkspace,
-  sessionTestRecordedAt,
-} from "../../testing/database.js";
+import { sessionTestRecordedAt } from "../../testing/database.js";
 import {
   steerUnsupported,
   testRegistration,
@@ -37,11 +26,19 @@ import {
 import { sendTurnRequest } from "../turn/application/index.js";
 
 import { executeSessionRequest } from "./requests.js";
+import {
+  actorId,
+  type AnyActivation,
+  type InPlaceNode,
+  type InPlaceOptions,
+  makeInPlaceNode,
+  openSwitchDatabase,
+  projectId,
+  startedAt,
+  type Target,
+} from "./testing/in-place-fixture.js";
 
-const actorId = "actor_local_user";
-const projectId = "project_01";
 const noTurns = "test-bare";
-const startedAt = Date.parse("2026-11-19T10:00:00.000Z");
 
 const runtime: ExecutorRuntimeService = {
   activateSession: () => Effect.void,
@@ -61,45 +58,6 @@ const inspector = RepositoryInspector.of({
   revalidate: () => Effect.die("unexpected revalidation"),
 });
 
-const openDatabase = (root: string) =>
-  Effect.gen(function* () {
-    const paths = {
-      connectionDescriptorPath: join(root, "connection.json"),
-      credentialPath: join(root, "auth.token"),
-      databasePath: join(root, "maia.sqlite"),
-      endpointAddress: join(root, "node.sock"),
-      lockPath: join(root, "instance.lock"),
-      observabilityPath: join(root, "events.ndjson"),
-      profile: "test",
-      runtimeDirectory: root,
-      stateDirectory: root,
-      transport: "unix" as const,
-    };
-    yield* Effect.sync(() => {
-      const seeded = makeMigratedTestDatabaseFile(
-        paths.databasePath,
-        sessionTestRecordedAt,
-      );
-      try {
-        seedSessionTestWorkspace(seeded, {
-          projectId,
-          revision: 2n,
-          workspaceId: "workspace_01",
-        });
-        seedSessionTestPrimaryCheckout(seeded, {
-          path: root,
-          workspaceId: "workspace_01",
-        });
-      } finally {
-        seeded.close();
-      }
-    });
-    return yield* Effect.acquireRelease(
-      nodeDatabaseInternals.acquireAtVersion(paths, LATEST_SCHEMA_VERSION),
-      (database) => database.release.pipe(Effect.orDie),
-    );
-  });
-
 /** One Node with two accounts of the first executor and one of the second, and a Session on the first account. */
 const fixture = Effect.gen(function* () {
   yield* TestClock.setTime(startedAt);
@@ -107,7 +65,7 @@ const fixture = Effect.gen(function* () {
     Effect.promise(() => mkdtemp(join(tmpdir(), "maia-switch-"))),
     (path) => Effect.promise(() => rm(path, { force: true, recursive: true })),
   );
-  const database = yield* openDatabase(root);
+  const database = yield* openSwitchDatabase(root);
   const account = Effect.fn("account")(function* (
     name: string,
     executor: typeof EXECUTOR_IDS.claudeCode | typeof EXECUTOR_IDS.codex,
@@ -157,12 +115,6 @@ const fixture = Effect.gen(function* () {
 });
 
 type Fixture = Effect.Success<typeof fixture>;
-type Target = {
-  readonly connectionId?: string;
-  readonly executor?: string;
-  readonly model?: string;
-};
-
 const preview = Effect.fn("preview")(function* (
   { services, source }: Fixture,
   target: Target,
@@ -570,285 +522,92 @@ it.effect(
     }),
 );
 
+/** The in-place Node with a raw handle on its database, for the rows a test reads. */
+const makeInPlaceFixture = (options?: InPlaceOptions) =>
+  Effect.gen(function* () {
+    const node = yield* makeInPlaceNode(options);
+    const rawDb = yield* Effect.acquireRelease(
+      Effect.sync(() => new DatabaseSync(node.databasePath)),
+      (db) =>
+        Effect.sync(() => {
+          db.close();
+        }),
+    );
+    return { ...node, rawDb };
+  });
+
+const runNextTurn = (
+  activation: AnyActivation,
+  delivered: Map<string, string>,
+  response: {
+    readonly costUsd: number;
+    readonly text: string;
+  },
+) =>
+  Effect.gen(function* () {
+    const claimed = yield* activation.input.turns.claimNext();
+    if (!claimed) return yield* Effect.die("Expected a queued turn.");
+    let sentPrompt = "";
+    yield* sendWithTurnContext({
+      delivered,
+      send: (prompt) =>
+        Effect.gen(function* () {
+          sentPrompt = prompt;
+          yield* activation.input.turns.onStarted({
+            runtimeTurnId: `rt_${claimed.id}`,
+            turnId: claimed.id,
+          });
+        }),
+      sources: activation.input.turnContext ?? [],
+      text: claimed.input.text,
+    });
+    yield* activation.input.turns.onCompleted({
+      reportedSessionCostUsd: response.costUsd,
+      responseText: response.text,
+      turnId: claimed.id,
+    });
+    return { claimed, sentPrompt };
+  });
+
+const inPlaceSwitch = (
+  services: InPlaceNode["services"],
+  input: {
+    readonly commandId: string;
+    readonly sessionId: string;
+    readonly target: Target;
+  },
+) =>
+  Effect.gen(function* () {
+    const p = yield* executeSessionRequest(services, {
+      method: "session.switch.preview",
+      parameters: {
+        commandId: input.commandId,
+        mode: "in-place",
+        sessionId: input.sessionId,
+        target: input.target,
+      },
+    });
+    if (p.method !== "session.switch.preview")
+      return yield* Effect.die("Switch preview expected.");
+    const c = yield* executeSessionRequest(services, {
+      method: "session.switch.confirm",
+      parameters: {
+        commandId: p.commandId,
+        expectedRevision: p.expectedRevision,
+        inputDigest: p.inputDigest,
+        mode: "in-place",
+        proof: p.proof,
+        sessionId: p.sessionId,
+        target: p.target,
+        validUntil: p.validUntil,
+      },
+    });
+    if (c.method !== "session.switch.confirm")
+      return yield* Effect.die("Switch confirm expected.");
+    return { confirm: c, preview: p };
+  });
+
 describe("SW1a2 in-place switch, Goal migration, Pi parity and durable fence", () => {
-  type AnyActivation =
-    | {
-        readonly input: Parameters<
-          ExecutorRuntimeService["activateSession"]
-        >[0];
-        readonly kind: "vendor";
-      }
-    | {
-        readonly input: PiManagedSessionActivationInput;
-        readonly kind: "pi";
-      };
-
-  const makeInPlaceFixture = (options?: {
-    readonly failNextLaunch?: () => "async" | "sync" | boolean;
-    readonly readOnlyAcp?: boolean;
-    readonly stopResult?: () => boolean;
-  }) =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(startedAt);
-      const root = yield* Effect.acquireRelease(
-        Effect.promise(() => mkdtemp(join(tmpdir(), "maia-sw1a2-"))),
-        (path) =>
-          Effect.promise(() => rm(path, { force: true, recursive: true })),
-      );
-      const database = yield* openDatabase(root);
-      const dbPath = join(root, "maia.sqlite");
-      const rawDb = yield* Effect.acquireRelease(
-        Effect.sync(() => new DatabaseSync(dbPath)),
-        (db) =>
-          Effect.sync(() => {
-            db.close();
-          }),
-      );
-      const account = Effect.fn("sw1a2.account")(function* (
-        name: string,
-        executor: typeof EXECUTOR_IDS.claudeCode | typeof EXECUTOR_IDS.codex,
-        configRootKind: "maia-managed" | "system-default" = "maia-managed",
-      ) {
-        const created = yield* database.executeConnectionRequest(actorId, {
-          method: "connection.create",
-          parameters: {
-            commandId: `cmd_conn_${name}`,
-            configRootKind,
-            executor,
-            maxConcurrentSessions: 4,
-            name,
-          },
-        });
-        if (!("connection" in created))
-          return yield* Effect.die("Connection expected.");
-        const { connectionId } = created.connection;
-        yield* grantConnectionToProject(database, {
-          actorId,
-          connectionId,
-          projectId,
-        });
-        return connectionId;
-      });
-      const claudeConn = yield* account("claude-a", EXECUTOR_IDS.claudeCode);
-      const codexConn = yield* account("codex-a", EXECUTOR_IDS.codex);
-      const activations: AnyActivation[] = [];
-      let threadCounter = 0;
-      const makeVendorRuntime = (
-        label: string,
-        requireUsable?: ExecutorRuntimeService["requireUsable"],
-      ): ExecutorRuntimeService => ({
-        activateSession: (input) =>
-          Effect.gen(function* () {
-            activations.push({ input, kind: "vendor" });
-            const mode = options?.failNextLaunch?.();
-            if (mode === "sync") {
-              return yield* Effect.fail(
-                makeNodeRuntimeError(
-                  "configuration_invalid",
-                  "Simulated sync launch failure.",
-                ),
-              );
-            }
-            if (mode === "async" || mode === true) {
-              yield* input.onFailed("activation_failed", {
-                code: "provider_unavailable",
-                message: "Simulated launch failure.",
-              });
-              return;
-            }
-            threadCounter += 1;
-            yield* input.onStarted({
-              executableVersion: `${label}/1.0`,
-              runtimeSessionId: `${label}_sess_${String(threadCounter)}`,
-              runtimeThreadId: `${label}_thread_${String(threadCounter)}`,
-            });
-          }),
-        interruptRunningTurn: () =>
-          Effect.succeed({ acknowledged: true as const }),
-        observeSessions: Effect.succeed([]),
-        ...(requireUsable ? { requireUsable } : {}),
-        steerRunningTurn: steerUnsupported,
-        stopSession: () => Effect.succeed(options?.stopResult?.() ?? true),
-        wakeSession: () => Effect.void,
-      });
-      const piRuntime: PiManagedRuntimeService = {
-        activateSession: (input) =>
-          Effect.gen(function* () {
-            activations.push({ input, kind: "pi" });
-            if (options?.failNextLaunch?.()) {
-              yield* input.onFailed("activation_failed", {
-                code: "provider_unavailable",
-                message: "Simulated Pi launch failure.",
-              });
-              return;
-            }
-            threadCounter += 1;
-            yield* input.onStarted({
-              executableVersion: "managed-pi-worker/1",
-              runtimeSessionId: `pi_sess_${String(threadCounter)}`,
-              runtimeThreadId: `pi_thread_${String(threadCounter)}`,
-            });
-          }),
-        interruptRunningTurn: () =>
-          Effect.succeed({ acknowledged: true as const }),
-        restoresHistory: true,
-        stopSession: () => Effect.succeed(options?.stopResult?.() ?? true),
-        wakeSession: () => Effect.void,
-      };
-      const registrations = [
-        testRegistration(EXECUTOR_IDS.claudeCode, makeVendorRuntime("claude"), {
-          attachments: true,
-          fork: false,
-          turnStart: true,
-        }),
-        testRegistration(
-          EXECUTOR_IDS.codex,
-          makeVendorRuntime(
-            "codex",
-            options?.readOnlyAcp
-              ? (access) =>
-                  access === "write"
-                    ? Effect.fail(
-                        makeNodeRuntimeError(
-                          "command_not_implemented",
-                          "Read-only ACP target cannot edit worktree.",
-                        ),
-                      )
-                    : Effect.void
-              : undefined,
-          ),
-          { attachments: false, fork: false, turnStart: true },
-        ),
-      ];
-      const services = {
-        adoptionGuard: () => Effect.void,
-        database,
-        executors: yield* makeExecutorRegistry(registrations),
-        inspector: RepositoryInspector.of({
-          inspect: () => Effect.die("unexpected inspection"),
-          revalidate: () => Effect.void,
-        }),
-        pi: piRuntime,
-        providerPools: {
-          list: Effect.succeed({
-            method: "provider.pool.list" as const,
-            pools: [
-              {
-                availableCredentialCount: 1,
-                credentialCount: 1,
-                default: true,
-                model: "openai-codex/gpt-5.5",
-                poolId: "pool_default",
-                providerId: "openai-codex",
-              },
-            ],
-            releaseQualified: false as const,
-            schemaVersion: "maia.provider/v1" as const,
-          }),
-        },
-        runtime: { maiaVersion: "0.0.0", runtimeDirectory: root },
-      };
-      const created = yield* executeSessionRequest(services, {
-        method: "session.create",
-        parameters: {
-          commandId: "cmd_create_claude",
-          connectionId: claudeConn,
-          expectedRevision: "0",
-          workspaceId: "workspace_01",
-        },
-      });
-      if (created.method !== "session.create")
-        return yield* Effect.die("Session create expected.");
-      yield* executeSessionRequest(services, {
-        method: "session.start",
-        parameters: {
-          commandId: "cmd_start_claude",
-          expectedRevision: created.session.revision,
-          sessionId: created.session.id,
-        },
-      });
-      return {
-        activations,
-        claudeConn,
-        codexConn,
-        database,
-        rawDb,
-        services,
-        sessionId: created.session.id,
-      };
-    });
-
-  const runNextTurn = (
-    activation: AnyActivation,
-    delivered: Map<string, string>,
-    response: {
-      readonly costUsd: number;
-      readonly text: string;
-    },
-  ) =>
-    Effect.gen(function* () {
-      const claimed = yield* activation.input.turns.claimNext();
-      if (!claimed) return yield* Effect.die("Expected a queued turn.");
-      let sentPrompt = "";
-      yield* sendWithTurnContext({
-        delivered,
-        send: (prompt) =>
-          Effect.gen(function* () {
-            sentPrompt = prompt;
-            yield* activation.input.turns.onStarted({
-              runtimeTurnId: `rt_${claimed.id}`,
-              turnId: claimed.id,
-            });
-          }),
-        sources: activation.input.turnContext ?? [],
-        text: claimed.input.text,
-      });
-      yield* activation.input.turns.onCompleted({
-        reportedSessionCostUsd: response.costUsd,
-        responseText: response.text,
-        turnId: claimed.id,
-      });
-      return { claimed, sentPrompt };
-    });
-
-  const inPlaceSwitch = (
-    services: Effect.Success<ReturnType<typeof makeInPlaceFixture>>["services"],
-    input: {
-      readonly commandId: string;
-      readonly sessionId: string;
-      readonly target: Target;
-    },
-  ) =>
-    Effect.gen(function* () {
-      const p = yield* executeSessionRequest(services, {
-        method: "session.switch.preview",
-        parameters: {
-          commandId: input.commandId,
-          mode: "in-place",
-          sessionId: input.sessionId,
-          target: input.target,
-        },
-      });
-      if (p.method !== "session.switch.preview")
-        return yield* Effect.die("Switch preview expected.");
-      const c = yield* executeSessionRequest(services, {
-        method: "session.switch.confirm",
-        parameters: {
-          commandId: p.commandId,
-          expectedRevision: p.expectedRevision,
-          inputDigest: p.inputDigest,
-          mode: "in-place",
-          proof: p.proof,
-          sessionId: p.sessionId,
-          target: p.target,
-          validUntil: p.validUntil,
-        },
-      });
-      if (c.method !== "session.switch.confirm")
-        return yield* Effect.die("Switch confirm expected.");
-      return { confirm: c, preview: p };
-    });
-
   it.effect(
     "round-trips Claude -> Codex -> Pi -> Claude on one Session with active Goal, DoD evidence, budget, queued turn, secret redaction and zero nesting",
     () =>

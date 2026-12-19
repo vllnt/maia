@@ -14,6 +14,7 @@ import {
 } from "../session/turn/storage/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
 import { makeReadySession } from "../testing/ready-session.js";
+import { isTestFile } from "../testing/source-tree.js";
 
 import { PERSON_ACTOR_ID, requirePersonWhilePaused } from "./paused.js";
 
@@ -162,9 +163,7 @@ const sources = (directory: string): readonly string[] =>
       return ["migrations", "testing"].includes(entry.name)
         ? []
         : sources(path);
-    return entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts")
-      ? [path]
-      : [];
+    return entry.name.endsWith(".ts") && !isTestFile(entry.name) ? [path] : [];
   });
 
 const owners = (pattern: RegExp): readonly string[] =>

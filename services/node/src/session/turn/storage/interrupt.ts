@@ -22,6 +22,7 @@ import { recordChildWake } from "../../parent-wake/storage/index.js";
 import { sessionRuntimePolicy } from "../../runtime/index.js";
 import {
   readSession,
+  refuseHeldSwitchFence,
   SESSION_AGGREGATE_TYPE,
   type SessionEventWrite,
   sessionRuntimeProfile,
@@ -372,6 +373,7 @@ const requireSessionRevision = (
   expectedRevision: string,
 ): void => {
   const session = readSession(database, row.sessionId);
+  refuseHeldSwitchFence(database, session.id);
   if (session.revision !== expectedRevision) {
     throw makeNodeRuntimeError(
       "storage_conflict",

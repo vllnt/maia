@@ -12,6 +12,8 @@ import {
 import { Schema } from "effect";
 import { expect, it } from "vitest";
 
+import { isTestFile } from "../../testing/source-tree.js";
+
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
@@ -131,7 +133,7 @@ const REVIEWED_FAILURE_PRODUCERS = [
 it("keeps every direct producer of a stored failure message reviewed", async () => {
   const entries = await readdir(SOURCE_ROOT, { recursive: true });
   const files = entries
-    .filter((entry) => entry.endsWith(".ts") && !entry.endsWith(".test.ts"))
+    .filter((entry) => entry.endsWith(".ts") && !isTestFile(entry))
     .toSorted();
   const lines = await Promise.all(
     files.map(async (file) => {
