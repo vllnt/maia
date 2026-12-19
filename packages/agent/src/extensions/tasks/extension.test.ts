@@ -4,48 +4,29 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import {
-  type ExtensionAPI,
-  type ExtensionToolContext,
-  SessionManager,
-  type ToolDefinition,
-} from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 
-import { makeTasksExtension } from "./extension.js";
-
-const captureTool = (factory: (pi: ExtensionAPI) => void): ToolDefinition => {
-  let definition: ToolDefinition | undefined;
-  factory({
-    registerTool: (tool: ToolDefinition) => {
-      definition = tool;
-    },
-  } as unknown as ExtensionAPI);
-  if (definition === undefined) throw new Error("The tool was not registered.");
-  return definition;
-};
-
-const context = (cwd: string, sessionManager: SessionManager) =>
-  ({ cwd, sessionManager }) as unknown as ExtensionToolContext;
+import { withAgentTool } from "../../testing/agent-tool.js";
 
 void test("task persists session-scoped create and update operations", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "maia-task-tool-"));
   const manager = SessionManager.inMemory();
   try {
     const stateRoot = join(cwd, ".maia", "state");
-    const tool = captureTool(makeTasksExtension(stateRoot));
-    await tool.execute(
-      "create",
-      { action: "create", subject: "Verify the harness" },
-      undefined,
-      undefined,
-      context(cwd, manager),
-    );
-    await tool.execute(
-      "update",
-      { action: "update", status: "completed", taskId: "1" },
-      undefined,
-      undefined,
-      context(cwd, manager),
+    await withAgentTool(
+      "task",
+      { cwd, sessionManager: manager },
+      async (tool) => {
+        await tool("create", {
+          action: "create",
+          subject: "Verify the harness",
+        });
+        await tool("update", {
+          action: "update",
+          status: "completed",
+          taskId: "1",
+        });
+      },
     );
     const path = join(
       stateRoot,
@@ -67,25 +48,16 @@ void test("task ledger survives a new Pi session instance", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "maia-durable-tasks-"));
   try {
     const stateRoot = join(cwd, ".maia", "state");
-    const first = SessionManager.inMemory();
-    const task = captureTool(makeTasksExtension(stateRoot, "maia-session-1"));
-    await task.execute(
-      "create",
-      { action: "create", subject: "Durable task" },
-      undefined,
-      undefined,
-      context(cwd, first),
+    const session = { cwd, durableSessionId: "maia-session-1" };
+    await withAgentTool(
+      "task",
+      { ...session, sessionManager: SessionManager.inMemory() },
+      (task) => task("create", { action: "create", subject: "Durable task" }),
     );
-    const recovered = SessionManager.inMemory();
-    const recoveredTask = captureTool(
-      makeTasksExtension(stateRoot, "maia-session-1"),
-    );
-    const result = await recoveredTask.execute(
-      "list",
-      { action: "list" },
-      undefined,
-      undefined,
-      context(cwd, recovered),
+    const result = await withAgentTool(
+      "task",
+      { ...session, sessionManager: SessionManager.inMemory() },
+      (recoveredTask) => recoveredTask("list", { action: "list" }),
     );
     const text = result.content[0];
     if (text?.type !== "text") throw new Error("Expected a text result.");
