@@ -319,8 +319,7 @@ const startNode = (prefix: string, clock?: Clock.Clock) =>
       prefix,
     });
     const credentials: FakeLaunchCredentials = new Map();
-    // The profile's owner-private file store keeps no trigger secret, so the
-    // Node's secrets are the shared memory fake.
+    // The Node's secrets are the shared memory fake.
     const started = startFakeExecutorNode(
       root,
       fakeExecutorRuntimes(credentials),

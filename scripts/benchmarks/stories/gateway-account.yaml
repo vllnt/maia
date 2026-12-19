@@ -1,0 +1,13 @@
+id: gateway-account
+title: Add an AI gateway account with an API key and check it is ready
+intent: Add an account for a custom AI gateway with its API key, be told at once and with the reason when an input is wrong, never see the key again in anything shown, see the account listed with its address, check that it reaches the gateway with the key, and turn it off and on again without a stale change slipping through.
+setup:
+  - host: a stand-in AI gateway on the loopback address that lists two models to a request that carries the key
+  - node: installed and started on its default settings
+verifier: verifiers/gateway-account.mjs
+budgets:
+  wallSeconds: 60
+  interventions: 0
+tags:
+  - onboarding
+  - security

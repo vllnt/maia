@@ -131,11 +131,37 @@ const REFUSAL = {
   ok: false,
 } as const;
 
+/** The inbox item a person approves a bot's proposal from, as a Node names it. */
+const PROPOSAL = {
+  by: "person",
+  expiresAt: VALID_UNTIL,
+  itemId: `inbox_${"a".repeat(32)}`,
+  requestDigest: DIGEST,
+} as const;
+/** The command ID a Node stores with a proposal, derived from its inbox item: never the caller's. */
+const PROPOSED_COMMAND = `command_${"a".repeat(32)}`;
+
+/** A Node refuses a confirmation whose proof is not the preview's, or that expired. */
+const STALE = {
+  error: {
+    code: "storage_conflict",
+    message:
+      "The switch confirmation no longer matches its preview or has expired; preview the switch again.",
+    retryable: false,
+  },
+  ok: false,
+} as const;
+const isStale = (parameters: unknown): boolean =>
+  field(parameters, "proof") !== PROOF ||
+  Date.parse(String(field(parameters, "validUntil"))) < Date.parse(VALID_UNTIL);
+
 type Script = {
   readonly delivery?: "duplicate" | "new";
   readonly inPlaceState?: "failed" | "idle" | "starting";
   readonly input?: string;
   readonly prompt?: string;
+  /** The preview is a bot's proposal. */
+  readonly proposal?: boolean;
   readonly receipt?: "none" | "sent";
   readonly refuse?: "confirm" | "preview";
   readonly settingsUnsupported?: boolean;
@@ -200,6 +226,8 @@ const run = async (argv: readonly string[], script: Script = {}) => {
           },
         };
       }
+      if (method === "session.switch.confirm" && isStale(parameters))
+        return STALE;
       if (script.refuse === "preview" && method.endsWith("preview"))
         return REFUSAL;
       if (script.refuse === "confirm" && method.endsWith("confirm"))
@@ -207,7 +235,12 @@ const run = async (argv: readonly string[], script: Script = {}) => {
       return {
         ok: true,
         result: method.endsWith("preview")
-          ? previewOf(parameters)
+          ? {
+              ...previewOf(parameters),
+              ...(script.proposal === true
+                ? { commandId: PROPOSED_COMMAND, proposal: PROPOSAL }
+                : {}),
+            }
           : switchedTo(
               parameters,
               script.delivery ?? "new",
@@ -379,6 +412,60 @@ void test("a piped in-place preview switches the same Session and prints carried
       },
     })),
   );
+});
+
+void test("a bot's proposal, model-only too, is a person's to approve in the inbox: the CLI edits no settings and confirms nothing", async () => {
+  const piped = await run(["--json", "session", "switch", "--confirm-stdin"], {
+    input: JSON.stringify({
+      ...previewOf({
+        commandId: PROPOSED_COMMAND,
+        mode: "in-place",
+        sessionId: "session_src",
+        target: { model: "model-b" },
+      }),
+      proposal: PROPOSAL,
+    }),
+  });
+  assert.equal(piped.code, 64);
+  assert.match(
+    piped.stdout + piped.stderr,
+    new RegExp(`maia inbox approve ${PROPOSAL.itemId}`, "u"),
+  );
+  assert.deepEqual(piped.log, []);
+  const model = [...SWITCH, "--model", "model-b"];
+  const yes = await run([...model, "--yes"], { proposal: true });
+  const prompted = await run(model, { prompt: "y", proposal: true });
+  [yes, prompted].forEach(({ code, log }) => {
+    assert.equal(code, 70);
+    assert.deepEqual(methods(log), ["session.switch.preview"]);
+  });
+});
+
+/** Pipes `input` to `session switch --confirm-stdin`. */
+const pipeSwitch = (input: object) =>
+  run(["--json", "session", "switch", "--confirm-stdin"], {
+    input: JSON.stringify(input),
+  });
+
+void test("a piped model-only preview confirms through session.switch.confirm, which refuses it expired or changed, and never edits settings", async () => {
+  const preview = previewOf({
+    commandId: "switch_1",
+    mode: "in-place",
+    sessionId: "session_src",
+    target: { model: "model-b" },
+  });
+  const expired = await pipeSwitch({
+    ...preview,
+    validUntil: "2026-10-03T12:00:00.000Z",
+  });
+  const changed = await pipeSwitch({ ...preview, proof: "q".repeat(43) });
+  [expired, changed].forEach(({ code, log, stdout }) => {
+    assert.notEqual(code, 0, stdout);
+    assert.deepEqual(methods(log), ["session.switch.confirm"]);
+  });
+  const live = await pipeSwitch(preview);
+  assert.equal(live.code, 0, live.stderr);
+  assert.deepEqual(methods(live.log), ["session.switch.confirm", "await"]);
 });
 
 void test("session switch still reads --executor as the deprecated spelling of --harness", async () => {

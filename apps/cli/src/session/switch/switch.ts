@@ -29,11 +29,13 @@ import {
 } from "../../command-line/two-phase/index.js";
 import {
   type CliNodeEffect,
+  type CliNodeResult,
   commandIdentifier,
 } from "../../local-node/index.js";
 import {
   type ForkContext,
   type Forked,
+  refuseProposal,
   requirePipedAlone,
   type SessionBranching,
   startAndHandOff,
@@ -204,22 +206,31 @@ const finishInPlace = (
 const confirmInPlace = (
   wired: Wired,
   input: SessionSwitchConfirmParameters,
+  previewedHere: boolean,
 ): CliNodeEffect<Switched> =>
   Effect.gen(function* () {
-    const edited = yield* trySettingsEdit(wired, input);
+    const edited = previewedHere
+      ? yield* trySettingsEdit(wired, input)
+      : { ok: true as const, value: undefined };
     if (!edited.ok || edited.value !== undefined)
       return edited as { readonly ok: true; readonly value: Switched };
     const switched = yield* wired.confirmSessionSwitch(input);
     return switched.ok ? yield* finishInPlace(wired, switched.value) : switched;
   });
 
-/** Switches in place (routing same-account model edits through `session.settings.set`) or creates a successor with `--new-session`. */
+/**
+ * Switches in place or creates a successor with `--new-session`. A
+ * same-account model edit of a preview this run made goes through
+ * `session.settings.set`; a piped preview goes through
+ * `session.switch.confirm`, which checks its proof, digest and expiry.
+ */
 const confirmSwitch = (
   dependencies: Wired,
   confirmation: SessionSwitchConfirmParameters,
+  previewedHere: boolean,
 ): CliNodeEffect<Switched> =>
   confirmation.mode === "in-place"
-    ? confirmInPlace(dependencies, confirmation)
+    ? confirmInPlace(dependencies, confirmation, previewedHere)
     : Effect.gen(function* () {
         const switched = yield* dependencies.confirmSessionSwitch(confirmation);
         if (!switched.ok) return switched;
@@ -303,11 +314,35 @@ const wireSwitch = (context: SwitchContext): Wired => {
   };
 };
 
+/** Confirms a preview this run made, or one piped back, unless a bot proposed it. */
+const confirmPreview = (
+  dependencies: Wired,
+  preview: object,
+  previewedHere: boolean,
+): Effect.Effect<
+  CliNodeResult<Switched>,
+  CliArgumentError,
+  SecureRandom.SecureRandom
+> =>
+  refuseProposal(preview).pipe(
+    Effect.flatMap((unproposed) =>
+      confirmParameters(sessionSwitchConfirmParametersSchema, unproposed, [
+        "goalCarried",
+        "path",
+        "proposal",
+      ]),
+    ),
+    Effect.flatMap((confirmation) =>
+      confirmSwitch(dependencies, confirmation, previewedHere),
+    ),
+  );
+
 /**
  * `maia session switch <session-id> [--harness <id>] [--connection <id>]
  * [--model <id>] [--new-session]`: switches the Session in place by default
- * (routing same-account model edits through `session.settings.set`), or
- * creates a successor Session with `--new-session`.
+ * (routing a same-account model edit it previews through
+ * `session.settings.set`), or creates a successor Session with
+ * `--new-session`.
  */
 export const runSessionSwitch = (
   tokens: readonly string[],
@@ -320,13 +355,7 @@ export const runSessionSwitch = (
   const dependencies = wireSwitch(context);
   return runTwoPhase({
     confirm: (preview) =>
-      Effect.flatMap(
-        confirmParameters(sessionSwitchConfirmParametersSchema, preview, [
-          "goalCarried",
-          "path",
-        ]),
-        (confirmation) => confirmSwitch(dependencies, confirmation),
-      ),
+      confirmPreview(dependencies, preview, mode !== "confirm-stdin"),
     context,
     mode,
     preview: () => previewSwitch(dependencies, parsed),

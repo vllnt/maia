@@ -160,10 +160,28 @@ const methods = (log: readonly (readonly [string, unknown])[]) =>
   log.map(([method]) => method);
 
 /** The preview a person pipes to `--confirm-stdin`: the `--json --dry-run` output. */
-const previewed = async () => {
-  const { stdout } = await run(["--json", ...SETUP, "--dry-run"]);
+const previewed = async (script: Script = {}) => {
+  const { stdout } = await run(["--json", ...SETUP, "--dry-run"], script);
   return stdout;
 };
+
+/** The confirmation a Node expects: the preview's binding fields, none of what it displays. */
+const CONFIRMATION = {
+  commandId: "setup_1",
+  expectedRevision: "4",
+  inputDigest: DIGEST,
+  proof: PROOF,
+  sessionId: "session_1",
+  setupDigest: SETUP_DIGEST,
+  validUntil: VALID_UNTIL,
+};
+
+/** Projects whose preview shows more than the setup script. */
+const EXTRA_SCRIPTS: readonly (readonly [string, Script])[] = [
+  ["teardown", { teardown: true }],
+  ["dev", { dev: true }],
+  ["dev and teardown", { dev: true, teardown: true }],
+];
 
 void test("session setup apply --dry-run previews the script and its files, sends nothing else and keeps the proof out of text", async () => {
   const json = await run(["--json", ...SETUP, "--dry-run"]);
@@ -238,6 +256,23 @@ void test("a piped preview confirms the exact digest it showed and reports the r
   assert.deepEqual(result.receipt.target, {
     id: "session_1",
     type: "session",
+  });
+});
+
+EXTRA_SCRIPTS.forEach(([scripts, script]) => {
+  void test(`a piped preview that also names the ${scripts} script confirms only its binding fields`, async () => {
+    const confirmed = await run(
+      ["--json", "session", "setup", "apply", "--confirm-stdin"],
+      { ...script, input: await previewed(script) },
+    );
+    assert.equal(confirmed.code, 0, confirmed.stderr);
+    assert.deepEqual(confirmed.log, [["session.setup.confirm", CONFIRMATION]]);
+  });
+
+  void test(`--yes confirms a preview that also names the ${scripts} script`, async () => {
+    const yes = await run([...SETUP, "--yes"], script);
+    assert.equal(yes.code, 0, yes.stderr);
+    assert.deepEqual(yes.log.at(-1), ["session.setup.confirm", CONFIRMATION]);
   });
 });
 

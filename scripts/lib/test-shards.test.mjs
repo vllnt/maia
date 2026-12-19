@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   assignShards,
   defaultWeight,
+  fileTimeSums,
   slowFileWeights,
 } from "./test-shards.mjs";
 
@@ -202,4 +203,88 @@ void test("a file at the threshold takes the default, and a lower threshold list
     ]),
   );
   assert.ok(!("src/edge.test.ts" in slowFileWeights([first])));
+});
+
+/** A shard log whose report lines hold these files' times. @param {ReadonlyArray<readonly [string, number]>} files seconds by path */
+const shardLog = (files) =>
+  [
+    ...files.map(
+      ([file, seconds]) => `✓ ${file} (2 tests) ${String(seconds * 1000)}ms`,
+    ),
+    "↓ src/skipped.test.ts (6 tests | 6 skipped)",
+    "   × src/a.test.ts > a case 99000ms",
+    "Test Files  2 passed | 1 skipped (3)",
+  ].join("\n");
+
+const shardWeights = weightsOf([
+  ["src/a.test.ts", 200],
+  ["src/b.test.ts", 100],
+  ["src/c.test.ts", 200],
+  ["src/d.test.ts", 100],
+]);
+
+void test("a shard more than a minute of file time over another is unbalanced", () => {
+  // A new 61 s file the weights do not list lands in the second shard.
+  const logs = [
+    shardLog([
+      ["src/a.test.ts", 200],
+      ["src/b.test.ts", 100],
+    ]),
+    shardLog([
+      ["src/c.test.ts", 200],
+      ["src/d.test.ts", 100],
+      ["src/new.test.ts", 61],
+    ]),
+  ];
+  assert.deepEqual(fileTimeSums(logs, shardWeights), {
+    sums: [300, 361],
+    unbalanced: true,
+  });
+});
+
+void test("shards a minute apart or less are balanced, and the limit can change", () => {
+  const logs = [
+    shardLog([
+      ["src/a.test.ts", 200],
+      ["src/b.test.ts", 100],
+    ]),
+    shardLog([
+      ["src/c.test.ts", 200],
+      ["src/d.test.ts", 100],
+      ["src/new.test.ts", 60],
+    ]),
+  ];
+  assert.deepEqual(fileTimeSums(logs, shardWeights), {
+    sums: [300, 360],
+    unbalanced: false,
+  });
+  assert.equal(fileTimeSums(logs, shardWeights, 59).unbalanced, true);
+});
+
+void test("a slower runner is no imbalance: its shard counts at the weights' speed", () => {
+  // The second runner took 30% longer for every file, 90 s more in all.
+  const logs = [
+    shardLog([
+      ["src/a.test.ts", 200],
+      ["src/b.test.ts", 100],
+    ]),
+    shardLog([
+      ["src/c.test.ts", 260],
+      ["src/d.test.ts", 130],
+      ["src/e.test.ts", 1.3],
+    ]),
+  ];
+  assert.deepEqual(fileTimeSums(logs, shardWeights), {
+    sums: [300, 301],
+    unbalanced: false,
+  });
+});
+
+void test("file time sums read colour codes and case lines as the weights do", () => {
+  const escape = String.fromCodePoint(27);
+  const coloured = `${escape}[32m✓${escape}[39m src/a.test.ts ${escape}[2m(3 tests)${escape}[22m${escape}[33m 4000${escape}[2mms${escape}[22m${escape}[39m`;
+  assert.deepEqual(
+    fileTimeSums([coloured, shardLog([["src/a.test.ts", 4]])], {}),
+    { sums: [4, 4], unbalanced: false },
+  );
 });

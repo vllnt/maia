@@ -5,7 +5,7 @@ import {
   MAX_GOAL_LINE_BYTES,
 } from "@maiaos/protocol";
 import { Option } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { goalDeliveryFor } from "../../goal/index.js";
 
@@ -117,12 +117,18 @@ describe("a delegation's goal draft", () => {
       expect(dodFor(`${kept}   b`)).toEqual([{ text: kept }]);
     });
 
-    it("drafts a line as long as a board message within a budget a pass over it keeps", () => {
-      const started = performance.now();
-      const dod = dodFor("a".repeat(MAX_BOARD_MESSAGE_BYTES - 16));
-      const elapsed = performance.now() - started;
-      expect(dod).toEqual([{ text: "a".repeat(MAX_GOAL_LINE_BYTES) }]);
-      expect(elapsed).toBeLessThan(1000);
+    it("measures a line as long as a board message no further than the bound", () => {
+      const encode = vi.spyOn(TextEncoder.prototype, "encode");
+      try {
+        const dod = dodFor("a".repeat(MAX_BOARD_MESSAGE_BYTES - 16));
+        expect(dod).toEqual([{ text: "a".repeat(MAX_GOAL_LINE_BYTES) }]);
+        expect(encode.mock.calls.length).toBeGreaterThan(0);
+        expect(encode.mock.calls.length).toBeLessThanOrEqual(
+          MAX_GOAL_LINE_BYTES + 1,
+        );
+      } finally {
+        encode.mockRestore();
+      }
     });
   });
 

@@ -439,7 +439,9 @@ for it; fix a flaky test there.
 `pnpm check:static`, so CI runs it, and in `pnpm check:changed`, so the
 pre-push hook runs it. It fails on a malformed entry, on a file whose runner has no quarantine, on a test the file
 no longer holds, and on an entry that `expires` before today (UTC), naming the
-test, its owner and its fix row. An expired entry also stops excusing its
+test, its owner and its fix row. Before that, it warns on every run from 7
+days before checks fail on an entry, in 7-, 3- and 1-day windows, naming the
+test, the day, its fix row and its owner, as a `::warning` in CI. An expired entry also stops excusing its
 test, so the test fails the run again. To clear it, fix the test under its
 row and remove the entry, or delete the test.
 
@@ -455,13 +457,6 @@ under the job's name. A merge group queued again gets a new commit, so its
 flakes do not show here; compare the trees of the two commits by hand.
 
 ## Test shards
-
-The tooling tests (`pnpm test:tooling`) and the tests of the packages other
-than the Node and web run in two jobs, `Package tests (tooling)` and
-`Package tests (packages)`. In one job, a push to main that changed tooling
-tested every package after the tooling tests and took 7 to 8 of the job's 10
-minutes; hosted runners 1.4 and 1.85 times slower timed it out on 17
-December 2026.
 
 Status: Implemented. CI runs the Node package's tests in nine jobs
 (`--shard=1/9` to `9/9`), about 4 minutes of Vitest time each on a hosted
@@ -481,12 +476,51 @@ other file counts for 0.5 s.
 To refresh the weights, save the logs of the shard jobs and run
 `node services/node/scripts/refresh-test-shard-weights.mjs <log> [<log> ...]`;
 it reads the default reporter's `✓ src/a.test.ts (3 tests) 1234ms` lines and
-rewrites the file. The committed weights come from the shard logs of two pull
-request runs on hosted runners (5 December 2026). A stale file costs balance
+rewrites the file. One call, `gh api repos/vllnt/maia/actions/runs/<id>/logs`,
+saves every job log of a run in a zip archive. The committed weights come from
+the shard logs of two CI runs on hosted runners, 50175641671 and 50176555796
+(17 December 2026). A stale file costs balance
 and never coverage: a file with no weight still runs in exactly one shard, and
-a weight for a deleted file does nothing. Refresh the weights when one shard
-job runs a minute longer than the others: two days of new tests left shard 4
-at 7 minutes of Vitest time while shard 5 took 4.
+a weight for a deleted file does nothing. Refresh the weights when
+`node services/node/scripts/refresh-test-shard-weights.mjs --sums <log> [<log> ...]`
+exits 1 on the shard logs of one run. It rewrites nothing. For each shard it
+prints the shard's file time divided by that runner's speed: the median, over
+the shard's files that have a weight, of each file's measured time divided by
+its weight. It exits 1 when one shard holds more than a minute over another.
+A shard job's time, or its raw file time, is no trigger: a runner moves all
+of its files by about 20% either way. Run 50189228668, split by fresh
+weights, held 333 to 576 s of raw file time per shard and 465 to 507 s by
+`--sums`; runs 50175641671 and 50176555796, split by the weights before,
+reach spreads of 225 and 246 s by `--sums`. Two days of new tests
+once left shard 4 at 7 minutes of Vitest time while shard 5 took 4, and
+twelve days left the shard jobs between 4 and 8.5 minutes.
+
+The Node shard jobs restore the Turborepo cache the typecheck and build job
+saves on main, so they build only the packages a change touches (a restore
+takes 3 to 4 s; a cold build took each 26 to 46 s). They build in a step of
+their own and run the test task alone (`turbo run test --only`): Turbo hashes
+a run's pass-through arguments, such as `--shard=1/9`, into every task of the
+run, so a build in the sharded command never matched the cache. The Node package's test
+task has no cache (`turbo.json`), so every shard runs its tests, and the
+typecheck and build job, the one job that saves the cache, runs no test task.
+Neither step reads the change again: the shard job's condition decides
+whether it runs, and once it runs it builds and tests the Node package
+(`pnpm exec turbo run build --filter=@maiaos/node`, then
+`pnpm exec turbo run test --only --filter=@maiaos/node -- --shard=1/9`). A
+scope job that fails starts every shard, and a second reading of the diff
+could select nothing and pass a shard that ran no test.
+The shards restore the Session browser too, keyed by the runner and the
+browser revisions `playwright-core` names; on a miss the install fetches it.
+A push to main skips the shards once its merge group tested the tree, so the
+typecheck and build job of a push saves the browser when its key is new.
+
+The tooling tests (`pnpm test:tooling`) and the tests of the packages other
+than the Node and web run in two jobs, `Package tests (tooling)` and
+`Package tests (packages)`. In one job, a push to main that changed tooling
+tested every package after the tooling tests and took 7 to 8 of the job's 10
+minutes; hosted runners 1.4 and 1.85 times slower timed it out on 17
+December 2026. Split, each took about 5 minutes; both have 15 minutes,
+as the Node jobs do.
 
 ## Coverage
 

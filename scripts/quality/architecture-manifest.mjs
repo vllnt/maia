@@ -207,12 +207,31 @@ export const checks = [
   }),
   solo({
     ci: "static checks job",
+    id: "path-references",
+    owner: tooling,
+    removal:
+      "never: configuration names source paths as plain strings, which no compiler checks",
+    rule: "every source path that configuration, CI and tooling name exists",
+    runs: "pre-push; CI static checks",
+    source: "scripts/quality/path-references.mjs",
+  }),
+  solo({
+    ci: "static checks job",
     id: "environment-variables",
     owner: tooling,
     removal: "never: settings move to config files, and the list only shrinks",
     rule: "every environment variable is declared and read",
     runs: "CI static checks",
     source: "scripts/quality/environment-variables.mjs",
+  }),
+  solo({
+    ci: "static checks job",
+    id: "shrink-only",
+    owner: tooling,
+    removal: "each baseline it covers is deleted at zero entries",
+    rule: "a legacy baseline file never grows against the merge base",
+    runs: "pre-push; CI static checks",
+    source: "scripts/quality/shrink-only.mjs",
   }),
   solo({
     ci: "static checks job",

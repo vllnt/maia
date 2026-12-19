@@ -6,7 +6,7 @@ body:
     attributes:
       value: >-
         Do not report a vulnerability or paste a secret here: report a
-        vulnerability privately as SECURITY.md describes.
+        vulnerability privately as .github/SECURITY.md describes.
   - type: textarea
     id: goal
     attributes:

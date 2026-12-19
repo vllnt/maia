@@ -31,10 +31,8 @@ import {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import {
-  ANTIGRAVITY_ACP_ENTRY,
-  GROK_CLI_ACP_ENTRY,
-} from "../harness/registry/index.js";
+import { ANTIGRAVITY_ACP_ENTRY } from "../executors/antigravity/index.js";
+import { GROK_CLI_ACP_ENTRY } from "../executors/grok-cli/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
