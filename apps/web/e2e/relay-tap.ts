@@ -612,42 +612,78 @@ const seedMobileSession = async (node: TestNode, title: string) => {
   );
 };
 
-const CLEANUP_UNKNOWN = '"maia.node.process_resource_cleanup_unknown"';
+const CLEANUP_UNKNOWN = "maia.node.process_resource_cleanup_unknown";
 const SETTLEMENT_FAILED =
-  '"maia.node.process_resource_authorization_settlement_failed"';
-const treeOf = (line: string) => /"treeId":"([^"]+)"/u.exec(line)?.[1];
+  "maia.node.process_resource_authorization_settlement_failed";
+
+type FenceRecord = {
+  readonly event: string;
+  readonly phase: unknown;
+  readonly treeId: unknown;
+};
+
+/**
+ * The event, phase and tree of one whole Node log record, the JSON after
+ * its timestamp, or undefined for any other line, including a record cut
+ * off before its end.
+ */
+const fenceRecordOf = (line: string): FenceRecord | undefined => {
+  if (!line.includes(CLEANUP_UNKNOWN) && !line.includes(SETTLEMENT_FAILED))
+    return undefined;
+  try {
+    const record: unknown = JSON.parse(line.slice(line.indexOf("{")));
+    const message: unknown =
+      typeof record === "object" && record !== null
+        ? Reflect.get(record, "message")
+        : undefined;
+    if (!Array.isArray(message)) return undefined;
+    const [event, fields]: unknown[] = message;
+    if (typeof event !== "string" || typeof fields !== "object" || !fields)
+      return undefined;
+    return {
+      event,
+      phase: Reflect.get(fields, "phase"),
+      treeId: Reflect.get(fields, "treeId"),
+    };
+  } catch {
+    return undefined;
+  }
+};
 
 /**
  * Why the Node first fenced a process tree, from its own log, as a fixed
  * word: `none`, `settlement_failed` (the tree ended cleanly but recording
- * its permit failed, `tree_settled_clean`, for that same tree) or `host_cleanup_unresolved`
- * (the host could not prove the tree ended). Either fences the approval the
- * tree ran under. It returns nothing else of the log.
+ * its permit failed, `tree_settled_clean`, for that same tree) or
+ * `host_cleanup_unresolved` (any other first cleanup-unknown record, such
+ * as the host failing to prove the tree ended). Either fences the approval
+ * the tree ran under. It reads whole records, no partial one, and returns
+ * nothing else of the log.
  */
 export const fenceCause = (log: string) => {
-  const lines = log.split("\n");
-  const first = lines.findIndex((line) => line.includes(CLEANUP_UNKNOWN));
+  const records = log.split("\n").map(fenceRecordOf);
+  const first = records.findIndex(
+    (record) => record?.event === CLEANUP_UNKNOWN,
+  );
   if (first === -1) return "none";
-  const tree = treeOf(lines[first] ?? "");
-  return lines
-    .slice(0, first)
-    .some(
-      (line) =>
-        line.includes(SETTLEMENT_FAILED) &&
-        line.includes('"tree_settled_clean"') &&
-        tree !== undefined &&
-        treeOf(line) === tree,
-    )
+  const tree = records[first]?.treeId;
+  return typeof tree === "string" &&
+    records
+      .slice(0, first)
+      .some(
+        (record) =>
+          record?.event === SETTLEMENT_FAILED &&
+          record.phase === "tree_settled_clean" &&
+          record.treeId === tree,
+      )
     ? "settlement_failed"
     : "host_cleanup_unresolved";
 };
 
 /** `fenceCause` of the Node under `root`, or `?` while its log is unreadable. */
 export const fenceCauseOf = (root: string) =>
-  readFile(join(RUN_LOG_DIRECTORY, nodeRunLogName(root)), "utf8").then(
-    fenceCause,
-    () => "?",
-  );
+  readFile(join(RUN_LOG_DIRECTORY, nodeRunLogName(root)), "utf8")
+    .then(fenceCause)
+    .catch(() => "?");
 
 /** Starts a seeded loopback test Node, creates a running stand-in Codex Session, and mints an operator pairing code. */
 export const startSeededMobileNode = async (title: string) => {

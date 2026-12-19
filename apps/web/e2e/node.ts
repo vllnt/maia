@@ -47,6 +47,11 @@ export type TestNode = {
   readonly client: LocalNodeClient;
   /** The environment the Node runs in; a CLI run against it takes the same. */
   readonly environment: NodeJS.ProcessEnv;
+  /**
+   * Resolves once the running Node process exits, on its own or by `stop`,
+   * and never kills it.
+   */
+  readonly exited: () => Promise<void>;
   /** The Node's loopback origin, for example `http://127.0.0.1:41000`. */
   readonly origin: string;
   /**
@@ -293,6 +298,18 @@ const launch = (root: string, environment: NodeJS.ProcessEnv) => {
   return whenReady(child, tailOf(child.stderr));
 };
 
+/** Resolves once `child` has exited, by any cause; never kills it. */
+const exitOf = (child: NodeChild) =>
+  new Promise<void>((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      resolve();
+      return;
+    }
+    child.once("exit", () => {
+      resolve();
+    });
+  });
+
 const waitForExit = (child: NodeChild) =>
   new Promise<void>((resolve) => {
     if (child.exitCode !== null || child.signalCode !== null) {
@@ -372,6 +389,7 @@ type OpenNodeInput<TClient extends NodeShutdownClient> = {
 type OpenedNode<TClient extends NodeShutdownClient> = {
   readonly client: TClient;
   readonly environment: NodeJS.ProcessEnv;
+  readonly exited: () => Promise<void>;
   readonly origin: string;
   readonly restart: () => Promise<void>;
   readonly root: string;
@@ -399,6 +417,7 @@ export const openNode = async <TClient extends NodeShutdownClient>(
         return running.client;
       },
       environment: input.environment,
+      exited: () => exitOf(running.child),
       origin,
       ...lifecycleOf({ ...input, running }),
       root: input.root,

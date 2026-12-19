@@ -11,7 +11,7 @@ if (!existsSync(NODE_BIN)) throw new Error("Build @maiaos/node first.");
 /**
  * @typedef {import("node:child_process").ChildProcess} ChildProcess
  * @typedef {{ close: () => Promise<void>; origin: string; stats: unknown }} RelayTap
- * @typedef {{ code: string; node: { client: { status: (options: { readonly messageId: string }) => Promise<unknown> }; root: string; stop: () => Promise<void> }; tap: RelayTap }} SeededNode
+ * @typedef {{ code: string; node: { client: { status: (options: { readonly messageId: string }) => Promise<unknown> }; exited: () => Promise<void>; root: string; stop: () => Promise<void> }; tap: RelayTap }} SeededNode
  * @typedef {{ arguments_: readonly string[]; command: string; custom: boolean; expectedTurns: number; verifyRelay: boolean }} Target
  * @typedef {{ BOOT_MAESTRO_ENV: NodeJS.ProcessEnv; SEEDED_MAESTRO_ENV: { readonly MAIA_EXPECT_REPLY: string; readonly MAIA_SEND_TEXT: string; readonly MAIA_SESSION_TITLE: string }; parseSeededMaestroCommand: (argv: readonly string[], script: string) => Target; spawnSeededCommand: (target: Target, environment: NodeJS.ProcessEnv, onChild: (child: ChildProcess) => void) => Promise<number>; fenceCauseOf: (root: string) => Promise<string>; hostReading: (status: (options: { readonly messageId: string }) => Promise<unknown>, messageId: string) => Promise<string>; startSeededMobileNode: (title: string) => Promise<SeededNode>; verifySeededRelay: (stats: unknown, expectedTurns: number) => { ok: boolean; summary: string } }} RelayHarness
  */
@@ -22,8 +22,8 @@ const target = harness.parseSeededMaestroCommand(
   process.argv.slice(2),
   join(import.meta.dirname, "maestro.sh"),
 );
-/** @type {{ child?: ChildProcess; heartbeat?: NodeJS.Timeout; seeded?: SeededNode; signaled: boolean; stopped?: Promise<unknown> }} */
-const state = { signaled: false };
+/** @type {{ child?: ChildProcess; heartbeat?: NodeJS.Timeout; nodeExited: boolean; seeded?: SeededNode; signaled: boolean; stopped?: Promise<unknown> }} */
+const state = { nodeExited: false, signaled: false };
 // Caches the stop once the seeded Node exists, not before, so a signal
 // during seeding still stops the Node that seeding returns.
 const stopAll = () => {
@@ -39,6 +39,23 @@ const runChild = (environment) =>
   harness.spawnSeededCommand(target, environment, (child) => {
     state.child = child;
   });
+/**
+ * A Node that exits on its own, with the flows still running, ends the
+ * heartbeat and says when, once; an orderly stop prints nothing here.
+ * @param {SeededNode} seeded
+ * @param {number} started
+ */
+const watchNodeExit = (seeded, started) => {
+  void seeded.node.exited().then(() => {
+    state.nodeExited = true;
+    clearInterval(state.heartbeat);
+    if (state.stopped) return;
+    const seconds = Math.round((Date.now() - started) / 1000);
+    process.stdout.write(
+      `maestro-node.mjs: seeded Node exited at ${String(seconds)}s\n`,
+    );
+  });
+};
 /** @param {"SIGINT" | "SIGTERM"} signal */
 const onSignal = (signal) => {
   state.signaled = true;
@@ -95,7 +112,7 @@ try {
         harness.fenceCauseOf(seeded.node.root),
       ])
         .then(([host, cause]) => {
-          if (state.stopped) return;
+          if (state.stopped || state.nodeExited) return;
           process.stdout.write(
             `maestro-node.mjs: relay at ${String(seconds)}s (${relay.summary}) ${host} fence=${cause}\n`,
           );
@@ -105,6 +122,7 @@ try {
           probing = false;
         });
     }, 60_000);
+    watchNodeExit(seeded, started);
     const pairedStatus = await runChild({
       ...process.env,
       ...harness.SEEDED_MAESTRO_ENV,

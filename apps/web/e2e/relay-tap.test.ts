@@ -124,13 +124,13 @@ const envelope = (method: string) =>
     payload: { method, parameters: { text: "kept out" } },
   });
 
-/** One Node log record line, shaped like the Node's own telemetry writer. */
+/** One Node log record line as the run log keeps it: a timestamp, then the Node's JSON record. */
 const line = (event: string, fields: Record<string, string>) =>
-  JSON.stringify({
+  `2026-12-19T06:00:00.000Z ${JSON.stringify({
     level: "ERROR",
     message: [`maia.node.${event}`, { ownerKind: "codex-probe", ...fields }],
     recordType: "log",
-  });
+  })}`;
 const unknown = (treeId: string) =>
   line("process_resource_cleanup_unknown", { reason: "exited", treeId });
 const settlement = (phase: string, treeId: string) =>
@@ -138,6 +138,8 @@ const settlement = (phase: string, treeId: string) =>
     phase,
     treeId,
   });
+/** A record cut off before its tree, as a Node stopped mid-write leaves it. */
+const cut = (record: string) => record.slice(0, record.indexOf("treeId"));
 /** Joins Node log record lines into one log. */
 const log = (...lines: string[]) => lines.join("\n");
 
@@ -563,6 +565,14 @@ describe("the loopback relay tap", () => {
         ),
       ),
     ).toBe("host_cleanup_unresolved");
+    // A record cut off before its end counts once whole, for its own tree.
+    const clean = settlement("tree_settled_clean", "tree_a");
+    expect(fenceCause(log(clean, cut(unknown("tree_a"))))).toBe("none");
+    expect(fenceCause(log(clean, unknown("tree_a")))).toBe("settlement_failed");
+    expect(fenceCause(log(clean, cut(unknown("tree_b"))))).toBe("none");
+    expect(fenceCause(log(clean, unknown("tree_b")))).toBe(
+      "host_cleanup_unresolved",
+    );
     await expect(fenceCauseOf("/no/such/node-root")).resolves.toBe("?");
   });
 

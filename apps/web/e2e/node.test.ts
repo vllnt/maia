@@ -104,6 +104,39 @@ describe("e2e test Node lifecycle", () => {
     }
   });
 
+  it("resolves exited when the Node process ends on its own, without stopping it", async () => {
+    const { remove, root } = makeFolder();
+    const spawned: { child?: ChildProcess } = {};
+    const client: NodeShutdownClient = {
+      shutdown: () =>
+        Promise.resolve({ accepted: true, method: "node.shutdown" }),
+    };
+    try {
+      const node = await openNode({
+        connect: () =>
+          Promise.resolve({ client, origin: "http://127.0.0.1:41000" }),
+        environment: { ["NODE_ENV"]: "test" },
+        launch: () => {
+          spawned.child = spawnSleeper();
+          return Promise.resolve(spawned.child);
+        },
+        prepare: () => Promise.resolve(),
+        remove,
+        root,
+      });
+      const exited = node.exited().then(() => "exited");
+      const pid = spawned.child?.pid ?? 0;
+      expect(isAlive(pid)).toBe(true);
+      spawned.child?.kill("SIGKILL");
+      await expect(exited).resolves.toBe("exited");
+      await expect(node.exited()).resolves.toBeUndefined();
+      expect(existsSync(root)).toBe(true);
+    } finally {
+      spawned.child?.kill("SIGKILL");
+      remove();
+    }
+  });
+
   it("removes the folder when prepare rejects before launch", async () => {
     const { remove, root } = makeFolder();
     const prepareError = new Error("prepare failed");

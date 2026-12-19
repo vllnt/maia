@@ -746,7 +746,7 @@ void test("maestro-node.mjs probes the Node directly each minute and appends the
   );
   assert.match(
     script,
-    /if \(state\.stopped\) return;\s*process\.stdout\.write\(\s*`maestro-node\.mjs: relay at[^`]*`,\s*\);\s*\}\)\s*\.catch\(Boolean\)\s*\.finally\(/u,
+    /if \(state\.stopped \|\| state\.nodeExited\) return;\s*process\.stdout\.write\(\s*`maestro-node\.mjs: relay at[^`]*`,\s*\);\s*\}\)\s*\.catch\(Boolean\)\s*\.finally\(/u,
     "no line after the Node stops, and no unhandled rejection",
   );
 });
@@ -770,6 +770,18 @@ void test("maestro-node.mjs stops a Node seeded during a signal, runs no flow af
     script,
     /if \(!state\.signaled\) \{\s*\(failed \? process\.stderr : process\.stdout\)\.write\([^]*?process\.exitCode = failed \? 1 : status;\s*\}/u,
     "a child exiting after a signal prints no second summary and keeps 130 or 143",
+  );
+});
+
+void test("maestro-node.mjs ends the heartbeat when the seeded Node exits on its own", () => {
+  const script = readFileSync(
+    join(CLIENT, "scripts", "maestro-node.mjs"),
+    "utf8",
+  );
+  assert.match(
+    script,
+    /seeded\.node\.exited\(\)\.then\(\(\) => \{\s*state\.nodeExited = true;\s*clearInterval\(state\.heartbeat\);\s*if \(state\.stopped\) return;[^]*?seeded Node exited at \$\{String\(seconds\)\}s/u,
+    "an exit with the flows still running stops the probes and prints one fixed line",
   );
 });
 
