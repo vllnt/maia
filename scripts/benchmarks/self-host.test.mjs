@@ -118,9 +118,9 @@ void test("a Session the restored Node shows failed right after the restart fail
   ]);
 });
 
-void test("a Session the restored Node shows idle or recovering after the restart passes, and the fence still holds", async () => {
+void test("a Session the restored Node shows stopped, as the restore leaves it, or idle or recovering after the restart passes, and the fence still holds", async () => {
   await Promise.all(
-    ["idle", "recovering"].map(async (state) => {
+    ["stopped", "idle", "recovering"].map(async (state) => {
       assert.deepEqual(
         await beforeApproval(restoredWith(state), "s1"),
         [],
