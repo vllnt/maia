@@ -1,5 +1,15 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { randomBytes } from "node:crypto";
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+
+/** @typedef {Readonly<{ maiaHome: string; profile: string }>} ProfileHome a Maia home and the profile a dev or lab Node runs as */
 
 const TABLE = /^\s*\[([^\]]*)\]\s*(?:#.*)?$/u;
 
@@ -35,10 +45,49 @@ export const withNodeSetting = (text, key, value) => {
 export const withNodePortRange = (text, range) =>
   withNodeSetting(text, "port_range", `"${range}"`);
 
-/** Sets one `[node]` key of `maiaHome/config.toml` to a TOML literal, creating what is missing; answers whether the file changed, since a Node reads it at start. @param {string} maiaHome @param {string} key @param {string} value */
-export const writeNodeSetting = (maiaHome, key, value) => {
-  mkdirSync(maiaHome, { mode: 0o700, recursive: true });
-  const path = join(maiaHome, "config.toml");
+/**
+ * The `config.toml` a profile's Node reads: the home's own for `default`,
+ * else `profiles/<profile>/config.toml`.
+ * @param {ProfileHome} target
+ */
+export const profileConfigPath = ({ maiaHome, profile }) =>
+  profile === "default"
+    ? join(maiaHome, "config.toml")
+    : join(maiaHome, "profiles", profile, "config.toml");
+
+/**
+ * Gives a named profile its own `config.toml` when it has none, as a copy of
+ * the home's (the settings that profile reads while it has no file), or
+ * empty. It writes a draft private to the user beside the file and links it
+ * in while the name is still free, so an existing file, valid or not, is
+ * never touched. Returns the file's path.
+ * @param {ProfileHome} target
+ */
+export const ensureProfileConfig = (target) => {
+  const path = profileConfigPath(target);
+  if (target.profile === "default" || existsSync(path)) return path;
+  mkdirSync(dirname(path), { mode: 0o700, recursive: true });
+  const home = join(target.maiaHome, "config.toml");
+  const draft = `${path}.${randomBytes(6).toString("hex")}.draft`;
+  writeFileSync(draft, existsSync(home) ? readFileSync(home, "utf8") : "", {
+    flag: "wx",
+    mode: 0o600,
+  });
+  try {
+    linkSync(draft, path);
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "EEXIST"))
+      throw error;
+  } finally {
+    rmSync(draft, { force: true });
+  }
+  return path;
+};
+
+/** Sets one `[node]` key of the profile's `config.toml` to a TOML literal, creating what is missing (`ensureProfileConfig`); answers whether the file changed, since a Node reads it at start. @param {ProfileHome} target @param {string} key @param {string} value */
+export const writeNodeSetting = (target, key, value) => {
+  mkdirSync(target.maiaHome, { mode: 0o700, recursive: true });
+  const path = ensureProfileConfig(target);
   const text = existsSync(path) ? readFileSync(path, "utf8") : "";
   const next = withNodeSetting(text, key, value);
   if (next === text) return false;
@@ -47,11 +96,11 @@ export const writeNodeSetting = (maiaHome, key, value) => {
 };
 
 /**
- * Sets `port_range` under `[node]` in the `config.toml` of the Maia home
- * `maiaHome`, creating the folder and the file when missing, so a dev or lab
- * Node leases Session ports from its own block and no other.
- * @param {string} maiaHome @param {string} range
+ * Sets `port_range` under `[node]` in the profile's `config.toml`, creating
+ * the folders and the file when missing, so a dev or lab Node leases
+ * Session ports from its own block and no other.
+ * @param {ProfileHome} target @param {string} range
  */
-export const writeNodePortRange = (maiaHome, range) => {
-  writeNodeSetting(maiaHome, "port_range", `"${range}"`);
+export const writeNodePortRange = (target, range) => {
+  writeNodeSetting(target, "port_range", `"${range}"`);
 };
