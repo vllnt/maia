@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { messageBridgeOf } from "../src/host/message-bridge";
 
 import {
+  hostReading,
   parseSeededMaestroCommand,
   relayFrameDigest,
   startRelayTap,
@@ -409,6 +410,26 @@ describe("the loopback relay tap", () => {
         });
       });
     }
+  });
+
+  it("reads the host's load per CPU and the Node's node.status latency as fixed numbers, and a probe that never answers as a timeout", async () => {
+    const answered = await hostReading(() => Promise.resolve({}), "probe_1");
+    const failed = await hostReading(
+      () => Promise.reject(new Error("kept out")),
+      "probe_2",
+    );
+    const silent = await hostReading(
+      () =>
+        new Promise(() => {
+          // Never settles, like a Node that stops answering.
+        }),
+      "probe_3",
+      50,
+    );
+
+    expect(answered).toMatch(/^host=\[load\/cpu:\d+\.\d{2} status:\d+ms\]$/u);
+    expect(failed).toMatch(/^host=\[load\/cpu:\d+\.\d{2} status:failed\]$/u);
+    expect(silent).toMatch(/^host=\[load\/cpu:\d+\.\d{2} status:timeout\]$/u);
   });
 
   it("parses seeded Maestro device targets and custom commands", () => {

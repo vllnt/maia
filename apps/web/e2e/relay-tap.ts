@@ -9,6 +9,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { connect as tcpConnect } from "node:net";
+import { availableParallelism, loadavg } from "node:os";
 import type { Duplex } from "node:stream";
 
 import { EXECUTOR_IDS } from "@maiaos/sdk";
@@ -416,6 +417,37 @@ const countsOf = (counts: ReadonlyMap<string, number>) =>
     .join(",");
 
 /** Verifies upgrades, observe/attach frames, and per-turn renderer acknowledgements. */
+/** How long the per-minute node.status probe waits before it counts as a timeout. */
+const PROBE_TIMEOUT_MILLIS = 30_000;
+
+/**
+ * The host's one-minute load per CPU and how long the Node took to answer
+ * one node.status, as fixed numbers: `host=[load/cpu:0.85 status:12ms]`, or
+ * `status:timeout` and `status:failed`. The probe goes to the Node directly,
+ * not through the tap, so the relay's counts never include it.
+ */
+export const hostReading = async (
+  status: (options: { readonly messageId: string }) => Promise<unknown>,
+  messageId: string,
+  timeoutMillis = PROBE_TIMEOUT_MILLIS,
+) => {
+  const load = (loadavg()[0] ?? 0) / availableParallelism();
+  const started = performance.now();
+  let timer: NodeJS.Timeout | undefined;
+  const timedOut = new Promise<string>((resolve) => {
+    timer = setTimeout(() => {
+      resolve("timeout");
+    }, timeoutMillis);
+  });
+  const answered = status({ messageId }).then(
+    () => `${String(Math.round(performance.now() - started))}ms`,
+    () => "failed",
+  );
+  const probe = await Promise.race([answered, timedOut]);
+  clearTimeout(timer);
+  return `host=[load/cpu:${load.toFixed(2)} status:${probe}]`;
+};
+
 export const verifySeededRelay = (
   stats: RelayTapStats,
   expectedTurns: number,

@@ -11,9 +11,9 @@ if (!existsSync(NODE_BIN)) throw new Error("Build @maiaos/node first.");
 /**
  * @typedef {import("node:child_process").ChildProcess} ChildProcess
  * @typedef {{ close: () => Promise<void>; origin: string; stats: unknown }} RelayTap
- * @typedef {{ code: string; node: { stop: () => Promise<void> }; tap: RelayTap }} SeededNode
+ * @typedef {{ code: string; node: { client: { status: (options: { readonly messageId: string }) => Promise<unknown> }; stop: () => Promise<void> }; tap: RelayTap }} SeededNode
  * @typedef {{ arguments_: readonly string[]; command: string; custom: boolean; expectedTurns: number; verifyRelay: boolean }} Target
- * @typedef {{ BOOT_MAESTRO_ENV: NodeJS.ProcessEnv; SEEDED_MAESTRO_ENV: { readonly MAIA_EXPECT_REPLY: string; readonly MAIA_SEND_TEXT: string; readonly MAIA_SESSION_TITLE: string }; parseSeededMaestroCommand: (argv: readonly string[], script: string) => Target; spawnSeededCommand: (target: Target, environment: NodeJS.ProcessEnv, onChild: (child: ChildProcess) => void) => Promise<number>; startSeededMobileNode: (title: string) => Promise<SeededNode>; verifySeededRelay: (stats: unknown, expectedTurns: number) => { ok: boolean; summary: string } }} RelayHarness
+ * @typedef {{ BOOT_MAESTRO_ENV: NodeJS.ProcessEnv; SEEDED_MAESTRO_ENV: { readonly MAIA_EXPECT_REPLY: string; readonly MAIA_SEND_TEXT: string; readonly MAIA_SESSION_TITLE: string }; parseSeededMaestroCommand: (argv: readonly string[], script: string) => Target; spawnSeededCommand: (target: Target, environment: NodeJS.ProcessEnv, onChild: (child: ChildProcess) => void) => Promise<number>; hostReading: (status: (options: { readonly messageId: string }) => Promise<unknown>, messageId: string) => Promise<string>; startSeededMobileNode: (title: string) => Promise<SeededNode>; verifySeededRelay: (stats: unknown, expectedTurns: number) => { ok: boolean; summary: string } }} RelayHarness
  */
 const harness = /** @type {RelayHarness} */ (
   await import(pathToFileURL(join(ROOT, "apps/web/e2e/relay-tap.ts")).href)
@@ -66,17 +66,33 @@ try {
     state.seeded = seeded;
     if (process.env.CI) process.stdout.write(`::add-mask::${seeded.code}\n`);
     // A step timeout kills this process before its last line, so the relay
-    // line also goes out every minute while the flows run.
+    // line also goes out every minute while the flows run, with the host's
+    // load and one node.status probe sent to the Node directly.
     const started = Date.now();
+    let beats = 0;
+    let probing = false;
     state.heartbeat = setInterval(() => {
+      if (probing) return;
+      probing = true;
+      beats += 1;
       const relay = harness.verifySeededRelay(
         seeded.tap.stats,
         target.expectedTurns,
       );
       const seconds = Math.round((Date.now() - started) / 1000);
-      process.stdout.write(
-        `maestro-node.mjs: relay at ${String(seconds)}s (${relay.summary})\n`,
-      );
+      void harness
+        .hostReading(
+          (options) => seeded.node.client.status(options),
+          `heartbeat_${String(beats)}`,
+        )
+        .then((host) => {
+          process.stdout.write(
+            `maestro-node.mjs: relay at ${String(seconds)}s (${relay.summary}) ${host}\n`,
+          );
+        })
+        .finally(() => {
+          probing = false;
+        });
     }, 60_000);
     const pairedStatus = await runChild({
       ...process.env,

@@ -727,6 +727,22 @@ void test("send-message Maestro flow logs fixed send-state fields after input an
   assert.doesNotMatch(subflow, /MAIA_|takeScreenshot|inputText|evalScript/u);
 });
 
+void test("maestro-node.mjs probes the Node directly each minute and appends the host reading to the relay line", () => {
+  const script = readFileSync(
+    join(CLIENT, "scripts", "maestro-node.mjs"),
+    "utf8",
+  );
+  assert.match(
+    script,
+    /hostReading\(\s*\(options\) => seeded\.node\.client\.status\(options\)/u,
+    "the probe goes to the Node, not through the relay tap",
+  );
+  assert.match(
+    script,
+    /relay at \$\{String\(seconds\)\}s \(\$\{relay\.summary\}\) \$\{host\}/u,
+  );
+});
+
 void test("open-session Maestro flow targets the Workspace Home row and excludes the sidebar Machine Health card", () => {
   const flow = readFileSync(
     join(CLIENT, "maestro", "open-session.yaml"),
