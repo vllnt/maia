@@ -1,8 +1,9 @@
 {
   "extends": "@vllnt/typescript/node-library.json",
   "compilerOptions": {
+    "allowJs": true,
     "resolveJsonModule": true,
     "types": ["node"]
   },
-  "include": ["*/*/**/*.ts"]
+  "include": ["*/*/**/*.ts", "*.mjs"]
 }
