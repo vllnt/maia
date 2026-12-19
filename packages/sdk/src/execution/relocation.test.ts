@@ -10,9 +10,11 @@ import {
 } from "@maiaos/protocol/execution-candidate";
 
 import { createLocalNodeClient, MaiaClientError } from "../index.js";
+import { fromPromiseRequester, toPromiseClient } from "../request/effect.js";
 import type { LocalNodeRequester } from "../request/index.js";
 
-import { makeExecutionRelocationClient } from "./relocation.js";
+import { makeExecutionRelocationOperations } from "./effect.js";
+import type { ExecutionRelocationClient } from "./relocation.js";
 
 type RecordedRequest = {
   readonly messageId: string;
@@ -72,7 +74,9 @@ void test("routes each relocation operation to its exact method and result schem
     });
     return Promise.reject(unanswered);
   };
-  const client = makeExecutionRelocationClient(request);
+  const client = toPromiseClient<ExecutionRelocationClient>(
+    makeExecutionRelocationOperations(fromPromiseRequester(request)),
+  );
   const applyParameters = {
     commandId: "command_relocation_01",
     expectedFencingEpoch: "1",

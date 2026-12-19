@@ -8,7 +8,7 @@ import {
   type Stats,
 } from "node:fs";
 import { type FileHandle, lstat, open } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import type { Connection } from "@maiaos/protocol";
 import {
@@ -45,26 +45,48 @@ import {
 export const GATEWAY_KEY_FILE_NAME = "gateway-key";
 /** A GitHub App's private key, kept as base64url PKCS#8 under the same rules. */
 export const GITHUB_APP_KEY_FILE_NAME = "github-app-key";
+/** A Routine trigger's signing secret, kept under the same rules in the trigger's own root. */
+export const TRIGGER_SECRET_FILE_NAME = "signing-secret";
 type KeyFileName =
-  typeof GATEWAY_KEY_FILE_NAME | typeof GITHUB_APP_KEY_FILE_NAME;
-/** The name of each key file in a refusal, and how its Connection recovers. */
+  | typeof GATEWAY_KEY_FILE_NAME
+  | typeof GITHUB_APP_KEY_FILE_NAME
+  | typeof TRIGGER_SECRET_FILE_NAME;
+/** The name of each key file in a refusal, what it serves, and how its owner recovers. */
 const KEY_FILES = {
   [GATEWAY_KEY_FILE_NAME]: {
     label: "gateway API key",
+    owner: "connection",
     recovery:
       "disable it with 'maia connection disable' and run 'maia login gateway' with a new name",
+    retry: "run the same command again to finish",
   },
   [GITHUB_APP_KEY_FILE_NAME]: {
     label: "GitHub App private key",
+    owner: "connection",
     recovery:
       "revoke it with 'maia connection github revoke' and create a new Connection",
+    retry: "run the same command again to finish",
+  },
+  [TRIGGER_SECRET_FILE_NAME]: {
+    label: "trigger signing secret",
+    owner: "trigger",
+    recovery:
+      "disable the trigger with 'maia routine trigger disable' and add a new one",
+    retry:
+      "fix the storage, then replay the original confirmation with the same command ID, proof and input digest",
   },
 } as const satisfies Record<
   KeyFileName,
-  { readonly label: string; readonly recovery: string }
+  {
+    readonly label: string;
+    readonly owner: "connection" | "trigger";
+    readonly recovery: string;
+    readonly retry: string;
+  }
 >;
-const isKeyFileName = (name: string): name is KeyFileName =>
-  Object.hasOwn(KEY_FILES, name);
+/** The key files a Connection's root holds. */
+const isConnectionKeyName = (name: string): name is KeyFileName =>
+  name === GATEWAY_KEY_FILE_NAME || name === GITHUB_APP_KEY_FILE_NAME;
 const MAXIMUM_KEY_FILE_BYTES = 8 * 1024;
 const MAXIMUM_KEY_BYTES = 4096;
 const keyPattern = /^[!-~]{8,4096}$/u;
@@ -84,12 +106,12 @@ const utf8 = new TextDecoder("utf-8", { fatal: true });
 const unsafeKey = (name: KeyFileName) => (): NodeRuntimeError =>
   makeNodeRuntimeError(
     "configuration_invalid",
-    `The ${KEY_FILES[name].label} is missing or unsafe, so this connection fails closed: ${KEY_FILES[name].recovery}.`,
+    `The ${KEY_FILES[name].label} is missing or unsafe, so this ${KEY_FILES[name].owner} fails closed: ${KEY_FILES[name].recovery}.`,
   );
 const storeFailure = (name: KeyFileName) => (): NodeRuntimeError =>
   makeNodeRuntimeError(
     "storage_failed",
-    `The ${KEY_FILES[name].label} could not be stored; run the same command again to finish.`,
+    `The ${KEY_FILES[name].label} could not be stored; ${KEY_FILES[name].retry}.`,
   );
 
 const ownedByUser = (metadata: Stats): boolean =>
@@ -174,11 +196,17 @@ const isKeyText = (text: string | undefined): text is string =>
   text !== undefined && keyPattern.test(text);
 
 /**
- * Reads the key file under the custody rules: a private root, a private
- * regular file with one link, the same file after the open, a bounded read
- * and a printable key. Each check fails closed with `unsafeKey`.
+ * Reads the key file under the custody rules: a private parent when the
+ * store made one, a private root, a private regular file with one link, the
+ * same file after the open, a bounded read and a printable key. Each check
+ * fails closed with `unsafeKey`.
  */
-const readKeySync = (root: string, path: string): string | undefined => {
+const readKeySync = (
+  { parent, root }: KeyLocation,
+  path: string,
+): string | undefined => {
+  if (parent !== undefined && !isPrivateDirectory(lstatSync(parent)))
+    return undefined;
   if (!isPrivateDirectory(lstatSync(root))) return undefined;
   const linked = lstatSync(path);
   if (!isPrivateKeyFile(linked)) return undefined;
@@ -199,18 +227,18 @@ const readKeySync = (root: string, path: string): string | undefined => {
  * root belongs on a local disk.
  */
 const readKeyFile = Effect.fn("KeyFile.read")(function* (
-  root: string,
-  name: KeyFileName,
+  location: KeyLocation,
 ) {
+  const { name, root } = location;
   const text = yield* Effect.try({
     catch: unsafeKey(name),
-    try: () => readKeySync(root, join(root, name)),
+    try: () => readKeySync(location, join(root, name)),
   }).pipe(Effect.filterOrFail(isKeyText, unsafeKey(name)));
   return Redacted.make(text);
 });
 
 export const readGatewayKey = (root: string) =>
-  readKeyFile(root, GATEWAY_KEY_FILE_NAME);
+  readKeyFile({ name: GATEWAY_KEY_FILE_NAME, root });
 
 const TEMPORARY_SUFFIX = ".tmp";
 const temporaryPrefix = (name: KeyFileName): string => `${name}.`;
@@ -270,8 +298,8 @@ const removeStaleTemporaries = (
  * A concurrent store holds a second link to the key until it removes its
  * temporary file, so a read retries briefly before it fails closed.
  */
-const readSettledKey = (root: string, name: KeyFileName) =>
-  readKeyFile(root, name).pipe(
+const readSettledKey = (location: KeyLocation) =>
+  readKeyFile(location).pipe(
     Effect.retry({ schedule: Schedule.spaced("25 millis"), times: 8 }),
   );
 
@@ -286,15 +314,22 @@ const writeTemporary = (
     (handle) => closeHandle(name, handle),
   );
 
-/** Makes the new directory entry durable; Windows has no directory handle. */
-const syncDirectory = (root: string, name: KeyFileName) =>
+/**
+ * Makes the new entries in a directory durable, opening it without following
+ * a link; Windows has no directory handle.
+ */
+const syncDirectory = (
+  fileSystem: FileSystem.FileSystem,
+  directory: string,
+  name: KeyFileName,
+) =>
   process.platform === "win32"
     ? Effect.void
-    : Effect.acquireUseRelease(
-        promised(name, () => open(root, constants.O_RDONLY | noFollow)),
-        (handle) => promised(name, () => handle.sync()),
-        (handle) => closeHandle(name, handle),
-      );
+    : Effect.scoped(
+        fileSystem
+          .open(directory, { flag: "r", noFollow: true })
+          .pipe(Effect.flatMap((handle) => handle.sync)),
+      ).pipe(Effect.mapError(storeFailure(name)));
 
 /**
  * Writes the key to a fresh temporary file, syncs it, then links it onto its
@@ -325,7 +360,7 @@ const linkNewKey = Effect.fn("KeyFile.link")(function* (
     ),
     Effect.ensuring(fileSystem.remove(temporary).pipe(Effect.ignore)),
   );
-  yield* syncDirectory(root, name);
+  yield* syncDirectory(fileSystem, root, name);
   return linked;
 });
 
@@ -334,44 +369,113 @@ const linkNewKey = Effect.fn("KeyFile.link")(function* (
  * retried creation never replaces the first key. Returns what it did.
  */
 const storeKeyFile = Effect.fn("KeyFile.store")(function* (
-  root: string,
-  name: KeyFileName,
+  location: KeyLocation,
   key: Redacted.Redacted,
 ) {
+  const { name, root } = location;
   yield* requirePrivateRoot(root, storeFailure(name));
   const fileSystem = yield* FileSystem.FileSystem;
   yield* removeStaleTemporaries(fileSystem, root, name);
   const stored = yield* linkNewKey(root, name, key);
-  yield* readSettledKey(root, name);
+  yield* readSettledKey(location);
   return stored ? ("stored" as const) : ("kept" as const);
 });
 
 export const storeGatewayKey = (root: string, key: Redacted.Redacted) =>
-  storeKeyFile(root, GATEWAY_KEY_FILE_NAME, key);
+  storeKeyFile({ name: GATEWAY_KEY_FILE_NAME, root }, key);
 
-const SAFE_CONNECTION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u;
+const SAFE_OWNER_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u;
+
+/** Where the store keeps keys: each Connection's root, and each trigger's when the store holds triggers. */
+type KeyDirectories = {
+  readonly accounts: string;
+  readonly triggers?: string;
+};
+
+/**
+ * A key's file: its name, the owner's root that holds it, and the directory
+ * the store made to hold such roots, which it checks as it checks a root.
+ */
+type KeyLocation = {
+  readonly name: KeyFileName;
+  readonly parent?: string;
+  readonly root: string;
+};
+
+const locateIn = (
+  { accounts, triggers }: KeyDirectories,
+  ref: SecretRef,
+): KeyLocation | undefined => {
+  if (!SAFE_OWNER_ID.test(ref.id)) return undefined;
+  if (ref.scope === "connection" && isConnectionKeyName(ref.name))
+    return { name: ref.name, root: join(accounts, ref.id) };
+  return ref.scope === "trigger" &&
+    ref.name === TRIGGER_SECRET_FILE_NAME &&
+    triggers !== undefined
+    ? {
+        name: TRIGGER_SECRET_FILE_NAME,
+        parent: triggers,
+        root: join(triggers, ref.id),
+      }
+    : undefined;
+};
 
 /** The directory and file name a ref names, or a refusal of any other ref. */
 const locate = (
-  accountsDirectory: string,
+  directories: KeyDirectories,
   ref: SecretRef,
-): Effect.Effect<
-  { readonly name: KeyFileName; readonly root: string },
-  NodeRuntimeError
-> =>
-  ref.scope === "connection" &&
-  isKeyFileName(ref.name) &&
-  SAFE_CONNECTION_ID.test(ref.id)
-    ? Effect.succeed({ name: ref.name, root: join(accountsDirectory, ref.id) })
-    : Effect.fail(
+): Effect.Effect<KeyLocation, NodeRuntimeError> => {
+  const location = locateIn(directories, ref);
+  return location === undefined
+    ? Effect.fail(
         makeNodeRuntimeError(
           "storage_failed",
-          "The owner-only file store holds gateway keys and GitHub App keys only.",
+          directories.triggers === undefined
+            ? "The owner-only file store holds gateway keys and GitHub App keys only."
+            : "The owner-only file store holds gateway keys, GitHub App keys and trigger signing secrets only.",
+        ),
+      )
+    : Effect.succeed(location);
+};
+
+/**
+ * Makes one owner-private directory, or keeps one that exists for the
+ * caller to check, and syncs its parent either way, so the entry outlives a
+ * power loss: a put that failed after the make left the entry unsynced, and
+ * its retry syncs it before it answers.
+ */
+const makePrivateDirectory = (
+  fileSystem: FileSystem.FileSystem,
+  path: string,
+  name: KeyFileName,
+) =>
+  fileSystem.makeDirectory(path, { mode: 0o700 }).pipe(
+    Effect.catchIf(isAlreadyExists, () => Effect.void),
+    Effect.mapError(storeFailure(name)),
+    Effect.andThen(syncDirectory(fileSystem, dirname(path), name)),
+  );
+
+/**
+ * Makes a trigger's root owner-private on its first key, one level at a
+ * time: the triggers directory, checked private before any use, then the
+ * trigger's root. The Connection's creation makes a Connection's root, so
+ * the store makes a trigger's alone, and then checks either root under the
+ * same rules.
+ */
+const makeTriggerRoot = ({ name, parent, root }: KeyLocation) =>
+  parent === undefined
+    ? Effect.void
+    : FileSystem.FileSystem.pipe(
+        Effect.flatMap((fileSystem) =>
+          makePrivateDirectory(fileSystem, parent, name).pipe(
+            Effect.andThen(requirePrivateRoot(parent, storeFailure(name))),
+            Effect.andThen(makePrivateDirectory(fileSystem, root, name)),
+          ),
         ),
       );
 
 const putKey = (
-  accountsDirectory: string,
+  directories: KeyDirectories,
   ref: SecretRef,
   value: Redacted.Redacted,
 ) =>
@@ -382,38 +486,45 @@ const putKey = (
           `The key is over the ${String(MAXIMUM_KEY_BYTES)}-byte limit of the owner-only file store.`,
         ),
       )
-    : locate(accountsDirectory, ref).pipe(
-        Effect.flatMap(({ name, root }) => storeKeyFile(root, name, value)),
+    : locate(directories, ref).pipe(
+        Effect.tap(makeTriggerRoot),
+        Effect.flatMap((location) => storeKeyFile(location, value)),
       );
 
 /**
  * This file custody as a `SecretStore`: each Connection's key sits in the
- * Connection's own root under `accountsDirectory`, as it always has. It
- * refuses any name but a gateway key or a GitHub App key, any id that could
- * leave that directory and any key over the size bound, before it writes. The
- * caller supplies the file system and the random source, and the store keeps
- * them.
+ * Connection's own root under `accountsDirectory`, as it always has, and,
+ * with a `triggersDirectory`, each Routine trigger's signing secret in the
+ * trigger's own root under it. It refuses any other name, any id that
+ * could leave its directory and any key over the size bound, before it
+ * writes. The caller supplies the file system and the random source, and the
+ * store keeps them.
  */
 export const makeGatewayFileSecretStore = (
   accountsDirectory: string,
+  triggersDirectory?: string,
 ): Effect.Effect<
   SecretStoreService,
   never,
   FileSystem.FileSystem | SecureRandom.SecureRandom
 > =>
   Effect.context<FileSystem.FileSystem | SecureRandom.SecureRandom>().pipe(
-    Effect.map((services): SecretStoreService => ({
-      get: (ref) =>
-        locate(accountsDirectory, ref).pipe(
-          Effect.flatMap(({ name, root }) => readKeyFile(root, name)),
-        ),
-      holdsNamedSecrets: false,
-      maximumBytes: MAXIMUM_KEY_BYTES,
-      put: (ref, value) =>
-        putKey(accountsDirectory, ref, value).pipe(
-          Effect.provideContext(services),
-        ),
-    })),
+    Effect.map((services): SecretStoreService => {
+      const directories: KeyDirectories = {
+        accounts: accountsDirectory,
+        ...(triggersDirectory === undefined
+          ? {}
+          : { triggers: triggersDirectory }),
+      };
+      return {
+        get: (ref) =>
+          locate(directories, ref).pipe(Effect.flatMap(readKeyFile)),
+        holdsNamedSecrets: false,
+        maximumBytes: MAXIMUM_KEY_BYTES,
+        put: (ref, value) =>
+          putKey(directories, ref, value).pipe(Effect.provideContext(services)),
+      };
+    }),
   );
 
 /** Where a gateway Connection sends requests, with its key read now. */

@@ -4,7 +4,7 @@
   "cacheMaxAge": "7d",
   "cacheMaxSize": "500MB",
   "concurrency": "2",
-  "globalEnv": ["NODE_OPTIONS"],
+  "globalEnv": ["MAIA_PROFILE", "NODE_OPTIONS"],
   "globalPassThroughEnv": [
     "APPLE_SIGNING_IDENTITY",
     "CI",

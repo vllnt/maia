@@ -24,6 +24,7 @@ import { parseArgs } from "node:util";
 import { isDirectRun } from "../dev/environment.mjs";
 import { findSecrets } from "../hooks/staged-guard.mjs";
 
+import { installWorkspace, repositoryPolicy } from "./install-policy.mjs";
 import {
   ambientCredentials,
   RELEASE_PACKAGES,
@@ -341,26 +342,26 @@ export const emitInstallProject = (root, directory) => {
  * this check runs. The Node's installer writes this file unchanged, so a
  * newer pnpm (12, installed or through Corepack) runs that exact pnpm
  * instead of failing the Node's version check. `overrides` pins packages the
- * project does not depend on directly too, as the release's own tarballs.
+ * project does not depend on directly too, as the release's own tarballs,
+ * beside the repository's own overrides and build and age rules
+ * (`install-policy.mjs`): the install resolves without a lockfile, so
+ * without them a user's tree took the unpatched releases the repository
+ * overrides.
  * @param {string} root @param {Record<string, string>} dependencies
- * @param {Record<string, string>} [overrides]
+ * @param {Readonly<{ overrides?: Record<string, string>; policy?: import("./install-policy.mjs").ShippedPolicy }>} [options]
+ * the release pins (the dependencies, unless given) and the shipped policy
+ * (the repository's, unless given)
  */
-export const writeInstallProject = (
-  root,
-  dependencies,
-  overrides = dependencies,
-) => {
+export const writeInstallProject = (root, dependencies, options = {}) => {
+  const { overrides = dependencies, policy = repositoryPolicy() } = options;
   mkdirSync(root);
   writeFileSync(
     join(root, "package.json"),
     `${JSON.stringify({ dependencies, name: "maia-install-check", packageManager: `pnpm@${REQUIRED_PNPM_VERSION}`, private: true, version: "0.0.0" })}\n`,
   );
-  const pins = Object.entries(overrides).map(
-    ([id, spec]) => `  ${JSON.stringify(id)}: ${JSON.stringify(spec)}\n`,
-  );
   writeFileSync(
     join(root, "pnpm-workspace.yaml"),
-    `packageImportMethod: clone-or-copy\noverrides:\n${pins.join("")}`,
+    installWorkspace(policy, overrides),
   );
 };
 
@@ -1215,7 +1216,7 @@ export const assertNodeAloneRunsItsCli = async (home, input) => {
   writeInstallProject(
     root,
     { ["@maiaos/node"]: pins["@maiaos/node"] ?? input.version },
-    pins,
+    { overrides: pins },
   );
   if (input.directory !== undefined) stageTarballs(root, input.directory);
   await pnpmInstall(root, input.directory === undefined ? installRetries : 0);
