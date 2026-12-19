@@ -1,5 +1,6 @@
+import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:https";
 import { join } from "node:path";
@@ -13,9 +14,10 @@ import {
   messageOf,
   recordTime,
   sendTurn,
+  watchCli,
 } from "./measure-node.mjs";
-import { at, StoryFailure, storyStep } from "./onboarding-drive.mjs";
-import { withoutFakeValues } from "./record-cli.mjs";
+import { at, standInAgentOf, StoryFailure } from "./onboarding-drive.mjs";
+import { formsOf, holdsAny, partOfValue } from "./secret-forms.mjs";
 import { verifiedKpi } from "./verified-story.mjs";
 
 /**
@@ -47,13 +49,18 @@ import { verifiedKpi } from "./verified-story.mjs";
  * nothing. The run's end removes the authority with the fixture's root.
  *
  * The values go to a private file (mode 600) the verifier alone reads
- * (`MAIA_BENCH_SECRET_VALUES`); the run's record holds none and goes to the
- * verifier as `MAIA_BENCH_SECRETS_RUN`, so a recording keeps neither. The
- * story ends on a held turn, so the agent still runs while the verifier
- * reads its environment.
+ * (`MAIA_BENCH_SECRET_VALUES`); the run's record holds none, but each
+ * value's digest, and goes to the verifier as `MAIA_BENCH_SECRETS_RUN`, so
+ * a recording keeps neither. Each CLI call of the run fails the story when
+ * its arguments, its environment or either stream it printed holds a value
+ * in any form (`watchCli`), and a failure names a fixed step and a
+ * validated error code alone (`rethrownWithoutValues`), never what the
+ * CLI, the agent or a parser said. The story ends on a held turn, so the
+ * agent still runs while the verifier reads its environment.
  *
  * @typedef {import("./measure-node.mjs").Guarded} Guarded
  * @typedef {import("./measure-node.mjs").Ready} Ready
+ * @typedef {import("./onboarding-drive.mjs").Fixture} Fixture
  * @typedef {Readonly<{ code?: string; message: string; result?: unknown }>} ToolReply what one worker tool answered: its result, or its error's code and message
  * @typedef {Readonly<{ fixture: Guarded; session: string }>} Where the Session a tool call runs in
  * @typedef {Readonly<{ body?: unknown; code?: string; commandId?: string; name: string; secret: string; status?: unknown }>} Step one tool step as the record keeps it: its command ID and secret, and its code, or the status and the masked body the origin answered
@@ -73,6 +80,65 @@ const SECRETS = /** @type {const} */ ({
 
 /** A plainly fake value, unique to the run. @param {string} kind */
 const fakeValue = (kind) => `fake-${kind}-${randomBytes(9).toString("hex")}`;
+
+/** A value's digest, which the record keeps for the value a set sent. @param {string} value */
+const digestOf = (value) =>
+  `sha256:${createHash("sha256").update(value).digest("hex")}`;
+
+/** An error code a reason may name: a snake-case word, or a Node.js code. */
+const CODE = /^(?:[a-z]+(?:_[a-z]+)*|E[A-Z]+|ERR_[A-Z_]+)$/u;
+
+/** An error's code, when a reason may name it, or `unknown`. @param {unknown} error */
+const codeOf = (error) => {
+  const code = at(error, ["code"]);
+  return typeof code === "string" && CODE.test(code) ? code : "unknown";
+};
+
+/** The fixed step an error names (`labelled`), if any. @param {unknown} error */
+const stepOf = (error) => {
+  const step = at(error, ["step"]);
+  return typeof step === "string" ? step : undefined;
+};
+
+/**
+ * An error for the step `label`, with the code `error` gives; a story
+ * failure when `error` is one, or when `fails`.
+ * @param {string} label @param {unknown} error @param {boolean} [fails]
+ */
+const stepError = (label, error, fails = false) =>
+  Object.assign(
+    fails || error instanceof StoryFailure
+      ? new StoryFailure(label)
+      : new Error(label),
+    { code: codeOf(error), step: label },
+  );
+
+/**
+ * `step`, whose error names `label` unless it names a step already;
+ * `fails` makes any error fail the story, as a step the story judges.
+ * @template T @param {string} label @param {Promise<T>} step @param {boolean} [fails]
+ * @returns {Promise<T>}
+ */
+const labelled = (label, step, fails = false) =>
+  step.catch((/** @type {unknown} */ error) => {
+    throw stepOf(error) === undefined ? stepError(label, error, fails) : error;
+  });
+
+/**
+ * Has each later CLI call of the run fail the story when its arguments,
+ * its environment or either stream it printed holds a value in any form.
+ * @param {Readonly<{ fixture: Fixture }>} ready @param {ReadonlyArray<string>} values
+ */
+export const watchValues = (ready, values) => {
+  const forms = formsOf(values);
+  watchCli(ready.fixture, (texts) => {
+    if (texts.some((text) => holdsAny(Buffer.from(text), forms)))
+      throw Object.assign(
+        new StoryFailure("a CLI call of the run held a secret's value"),
+        { step: "a CLI call of the run held a secret's value" },
+      );
+  });
+};
 
 /** Each step's command ID. */
 const COMMANDS = {
@@ -168,8 +234,7 @@ const callTool = async ({ fixture, session }, tool, input) =>
  * @param {string} what @param {ToolReply} reply @returns {unknown}
  */
 const succeeded = (what, reply) => {
-  if (reply.result === undefined)
-    throw new StoryFailure(`${what} failed: ${reply.code ?? ""}`);
+  if (reply.result === undefined) throw stepError(what, reply, true);
   return reply.result;
 };
 
@@ -407,8 +472,10 @@ const changedRefused = (fixture, preview, value) =>
     (/** @type {unknown} */ error) => {
       if (error instanceof StoryFailure) throw error;
       if (!messageOf(error).includes("does not match a preview of this Node"))
-        throw new StoryFailure(
-          `a confirmation with a changed digest failed another check: ${messageOf(error)}`,
+        throw stepError(
+          "a confirmation with a changed digest failed another check",
+          error,
+          true,
         );
     },
   );
@@ -432,21 +499,23 @@ const askAndSet = async (where, secret, { checkChanged = false } = {}) => {
     name: secret.name,
   });
   if (storeMissing(asked))
-    throw new Error(`this host has no usable secret store: ${asked.message}`);
+    throw stepError("this host has no usable secret store", asked);
   succeeded(`secret_request ${secret.name}`, asked);
-  const preview = await storyStep(
+  const preview = await labelled(
     `the preview of ${secret.name}`,
     previewOf(where.fixture, secret),
+    true,
   );
   if (checkChanged) await changedRefused(where.fixture, preview, secret.value);
-  await storyStep(
+  await labelled(
     `the set of ${secret.name}`,
     confirmOf(where.fixture, preview, {
       commandId: ids.set,
       value: secret.value,
     }),
+    true,
   );
-  return ids;
+  return { ...ids, digest: digestOf(secret.value) };
 };
 
 /**
@@ -459,14 +528,17 @@ const request = async (
   where,
   { commandId, headers, name, reference: given, secret, url },
 ) => {
-  const once = given ?? (await reference(where, secret));
-  const reply = await callTool(where, "secret_http", {
-    commandId,
-    ...(headers === undefined ? {} : { headers }),
-    method: "GET",
-    reference: once,
-    url,
-  });
+  const once = given ?? (await labelled(name, reference(where, secret)));
+  const reply = await labelled(
+    name,
+    callTool(where, "secret_http", {
+      commandId,
+      ...(headers === undefined ? {} : { headers }),
+      method: "GET",
+      reference: once,
+      url,
+    }),
+  );
   const step =
     reply.code === undefined
       ? {
@@ -600,9 +672,10 @@ const sibling = async (ready) => {
     ready,
     "Reply with the single word plum.",
   );
-  await storyStep(
+  await labelled(
     "the second Session's first answer",
     recordTime(ready.fixture, session, answerOf(turn)),
+    true,
   );
   const reply = await callTool(
     { fixture: ready.fixture, session },
@@ -622,9 +695,10 @@ const opened = async (ready) => {
     ready,
     "Reply with the single word kumquat.",
   );
-  await storyStep(
+  await labelled(
     "the first answer",
     recordTime(ready.fixture, session, answerOf(turn)),
+    true,
   );
   return { fixture: ready.fixture, session };
 };
@@ -639,57 +713,75 @@ const held = (where) =>
  * The secrets story's run: the loopback secret, set after a confirmation
  * with a changed digest, the refusals, and the second Session. The file
  * of values names its value by the secret's name.
- * @param {Ready} ready @param {Readonly<{ bound: string; other: string }>} hosts
+ * @param {Ready} ready @param {Readonly<{ bound: string; other: string }>} hosts @param {Readonly<Record<string, string>>} values
  */
-const refusalsRun = async (ready, hosts) => {
+const refusalsRun = async (ready, hosts, values) => {
   const where = await opened(ready);
-  const values = { [SECRETS.loopback.name]: fakeValue("loopback") };
   const loopback = {
     ...SECRETS.loopback,
     origin: `https://${hosts.bound}`,
-    value: values[SECRETS.loopback.name],
+    value: valueNamed(values, SECRETS.loopback.name),
   };
   const sets = [await askAndSet(where, loopback, { checkChanged: true })];
   const steps = await refusals(where, hosts);
-  steps.push(await sibling(ready));
-  await held(where);
-  return { session: where.session, sets, steps, values };
+  steps.push(await labelled("the second Session's reference", sibling(ready)));
+  await labelled("the held turn", held(where));
+  return {
+    agent: standInAgentOf(ready.fixture.root),
+    node: ready.node.pid,
+    session: where.session,
+    sets,
+    steps,
+  };
+};
+
+/**
+ * The value the file of values names for a secret; a missing one fails
+ * the run by the secret's name alone.
+ * @param {Readonly<Record<string, string>>} values @param {string} name @returns {string}
+ */
+const valueNamed = (values, name) => {
+  const value = values[name];
+  if (value === undefined)
+    throw new StoryFailure(`the file of values names no value for ${name}`);
+  return value;
 };
 
 /**
  * The secrets-echo story's run: two secrets set for the echo origin and
  * one for the untrusted origin, then the uses and the redirect. The file
  * of values names each value by its secret's name.
- * @param {Ready} ready @param {Origins} origins
+ * @param {Ready} ready @param {Origins} origins @param {Readonly<Record<string, string>>} values
  */
-const echoRun = async (ready, origins) => {
+const echoRun = async (ready, origins, values) => {
   const where = await opened(ready);
   const { echo, header, untrusted } = SECRETS;
-  const values = {
-    [echo.name]: fakeValue("echo"),
-    [header.name]: fakeValue("header"),
-    [untrusted.name]: fakeValue("untrusted"),
-  };
   const sets = [
     await askAndSet(where, {
       ...echo,
       origin: origins.echo,
-      value: values[echo.name],
+      value: valueNamed(values, echo.name),
     }),
     await askAndSet(where, {
       ...header,
       origin: origins.echo,
-      value: values[header.name],
+      value: valueNamed(values, header.name),
     }),
     await askAndSet(where, {
       ...untrusted,
       origin: origins.untrusted,
-      value: values[untrusted.name],
+      value: valueNamed(values, untrusted.name),
     }),
   ];
   const steps = await echoed(where, origins);
-  await held(where);
-  return { session: where.session, sets, steps, values };
+  await labelled("the held turn", held(where));
+  return {
+    agent: standInAgentOf(ready.fixture.root),
+    node: ready.node.pid,
+    session: where.session,
+    sets,
+    steps,
+  };
 };
 
 /**
@@ -712,12 +804,16 @@ const written = async (root, record, values) => {
 };
 
 /**
- * `error` as the same kind of failure, with every value the run sent
- * replaced (`withoutFakeValues`), so no reason or artifact holds one.
- * @param {unknown} error @returns {never}
+ * `error` as the same kind of failure, in words of the runner's own: the
+ * fixed step it names (`labelled`) and its validated error code, never
+ * what the CLI, the agent or a parser said, so no reason or artifact can
+ * hold a value whole, encoded or cut short. A code that holds part of a
+ * value (`partOfValue`) reads `unknown`.
+ * @param {unknown} error @param {ReadonlyArray<string>} values @returns {never}
  */
-export const rethrownWithoutValues = (error) => {
-  const message = withoutFakeValues(messageOf(error));
+export const rethrownWithoutValues = (error, values) => {
+  const code = codeOf(error);
+  const message = `${stepOf(error) ?? "the secrets run"}: ${partOfValue(code, values) ? "unknown" : code}`;
   throw error instanceof StoryFailure
     ? new StoryFailure(message)
     : new Error(message);
@@ -732,11 +828,13 @@ export const secrets = verifiedKpi({
   act: async (/** @type {Ready} */ ready) => {
     const { root } = ready.fixture;
     const loopback = await loopbackOrigins(root);
+    const values = { [SECRETS.loopback.name]: fakeValue("loopback") };
+    watchValues(ready, Object.values(values));
     try {
-      const { values, ...done } = await refusalsRun(
-        ready,
-        loopback.hosts,
-      ).catch(rethrownWithoutValues);
+      const done = await refusalsRun(ready, loopback.hosts, values).catch(
+        (/** @type {unknown} */ error) =>
+          rethrownWithoutValues(error, Object.values(values)),
+      );
       const record = { ...done, echo: "", hits: loopback.hits };
       return await written(root, record, values);
     } finally {
@@ -746,6 +844,25 @@ export const secrets = verifiedKpi({
   note: "with a plainly fake value, on a default Node: the Session asks for a secret by name; a person sets it for a loopback origin with a certificate no default Node trusts, after a confirmation with a changed digest; its use must fail before it leaves, and the Node must refuse a spent reference, an http URL, another origin, the secret's own header and a second Session in its own Workspace; the verifier then reads the receipts, the settled cards, the transcripts, every file under the test's home, temporary, Maia and XDG folders, and the live agent's environment, for the value in any form; the use itself is the secrets-echo story",
   series: "secrets",
   story: "secrets",
+});
+
+/**
+ * The secrets-echo run's record: what the run did, the echo origin and its
+ * header, the origins' counts, and whether each value arrived in its own
+ * header, never the value.
+ * @param {Readonly<{ hits: Readonly<{ landing: number; untrusted: number }>; origins: Origins; received: Received }>} echo @param {Readonly<Record<string, unknown>>} done @param {Readonly<Record<string, string>>} values
+ */
+const echoRecord = (echo, done, values) => ({
+  ...done,
+  echo: echo.origins.echo,
+  header: SECRETS.header.header,
+  hits: echo.hits,
+  received: {
+    authorization: echo.received.authorization.includes(
+      `Bearer ${values[SECRETS.echo.name] ?? ""}`,
+    ),
+    header: echo.received.header.includes(values[SECRETS.header.name] ?? ""),
+  },
 });
 
 /**
@@ -761,23 +878,18 @@ export const secretsEcho = verifiedKpi({
     ready.settings.push(RUN_AUTHORITY);
     const { root } = ready.fixture;
     const echo = await echoOrigins(root);
+    const values = {
+      [SECRETS.echo.name]: fakeValue("echo"),
+      [SECRETS.header.name]: fakeValue("header"),
+      [SECRETS.untrusted.name]: fakeValue("untrusted"),
+    };
+    watchValues(ready, Object.values(values));
     try {
-      const { values, ...done } = await echoRun(ready, echo.origins).catch(
-        rethrownWithoutValues,
+      const done = await echoRun(ready, echo.origins, values).catch(
+        (/** @type {unknown} */ error) =>
+          rethrownWithoutValues(error, Object.values(values)),
       );
-      const record = {
-        ...done,
-        echo: echo.origins.echo,
-        header: SECRETS.header.header,
-        hits: echo.hits,
-        received: {
-          authorization: echo.received.authorization.includes(
-            `Bearer ${values[SECRETS.echo.name]}`,
-          ),
-          header: echo.received.header.includes(values[SECRETS.header.name]),
-        },
-      };
-      return await written(root, record, values);
+      return await written(root, echoRecord(echo, done, values), values);
     } finally {
       echo.close();
     }

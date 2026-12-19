@@ -5,17 +5,17 @@ Follow the root [AGENTS.md](../../AGENTS.md) and these narrower rules. Read the
 point.
 
 - The root export stays platform- and transport-neutral. Node filesystem,
-  process, and socket imports belong only in the explicit `@maiaos/sdk/node`
-  subpath; the browser adapter is `@maiaos/sdk/browser` (the operation
-  transport of a page a Node serves) and `@maiaos/sdk/browser/effect` (that
-  page's sign-in programs), and the native shell adapter is
-  `@maiaos/sdk/shell` (the transport, stream relay and boot calls of a page a
-  shell hosts and hands `invoke` to) and `@maiaos/sdk/shell/effect` (its
-  `NodeChangeSource`). The shell entry imports no webview framework:
-  `invoke` and the channel opener are arguments, and the one constant in
-  `shell/lifecycle.ts` holds the native names that carry the first host's
-  name. Its public surface names no host, with one exception: the ready
-  command's literal from that constant is a member of the command union of
+  process, and socket imports belong only in the explicit `@maiaos/sdk/node` and
+  `@maiaos/sdk/config` subpaths; the browser adapter is `@maiaos/sdk/browser`
+  (the operation transport of a page a Node serves) and
+  `@maiaos/sdk/browser/effect` (that page's sign-in programs), and the native
+  shell adapter is `@maiaos/sdk/shell` (the transport, stream relay and boot
+  calls of a page a shell hosts and hands `invoke` to) and
+  `@maiaos/sdk/shell/effect` (its `NodeChangeSource`). The shell entry imports
+  no webview framework: `invoke` and the channel opener are arguments, and the
+  one constant in `shell/lifecycle.ts` holds the native names that carry the
+  first host's name. Its public surface names no host, with one exception: the
+  ready command's literal from that constant is a member of the command union of
   `ShellLifecycleInvoke`.
 - Organize each platform subpath by discovery, transport, admission, and
   subscription contexts as those seams become real; colocate their security
@@ -31,8 +31,8 @@ point.
 - Public wire and persisted contracts remain schema-first in
   `@maiaos/protocol`. SDK-only request, cancellation, transport, and connection
   abstractions stay here and must not expose Effect implementation types,
-  except through the `@maiaos/sdk/node/effect`, `@maiaos/sdk/browser/effect`
-  and `@maiaos/sdk/shell/effect` entries
+  except through the `@maiaos/sdk/config`, `@maiaos/sdk/node/effect`,
+  `@maiaos/sdk/browser/effect` and `@maiaos/sdk/shell/effect` entries
   ([D-068](https://maia-os.vllnt.com/en/docs/decisions#d-068)).
 - Write each operation as an Effect value in its scope's private `effect.ts`
   entry; the Promise API is a thin facade that runs it once. No `index.ts`

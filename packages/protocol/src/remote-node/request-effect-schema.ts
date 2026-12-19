@@ -49,7 +49,7 @@ export const remoteNodeSshHostEffectSchema = Schema.String.check(
 export const remoteNodeProfileEffectSchema = Schema.String.check(
   Schema.isPattern(PROFILE_PATTERN),
 );
-export const remoteNodeRootEffectSchema = Schema.String.check(
+const remoteNodeRootEffectSchema = Schema.String.check(
   Schema.isMaxLength(256),
   Schema.isPattern(ROOT_PATTERN),
 );
@@ -61,7 +61,7 @@ export const remoteNodeRealPathEffectSchema = Schema.String.check(
   Schema.isMaxLength(1024),
   Schema.isPattern(REMOTE_NODE_REAL_PATH_PATTERN),
 );
-export const remoteNodeLocalPathEffectSchema = Schema.String.check(
+const remoteNodeLocalPathEffectSchema = Schema.String.check(
   Schema.isPattern(LOCAL_PATH_PATTERN),
 );
 export const remoteNodeSha256EffectSchema = Schema.String.check(

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { parseMaiaConfig } from "./config.js";
+import { parseMaiaConfig } from "@maiaos/sdk/config";
+
 import { minimumLogLevel } from "./log-level.js";
 
 const levelOf = (text: string) =>
