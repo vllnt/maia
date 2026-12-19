@@ -12,8 +12,8 @@
     "./maia/board/views/board.json": "./maia/board/views/board.json"
   },
   "scripts": {
-    "lint": "eslint maia --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content",
-    "test": "vitest run --maxWorkers=1 --coverage maia",
+    "lint": "eslint . --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content",
+    "test": "vitest run --maxWorkers=1 --coverage",
     "typecheck": "tsc --project tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo"
   },
   "engines": {

@@ -228,7 +228,22 @@ root = "/srv/maia-dev2"
 
 A profile with no file of its own still reads `<home>/config.toml`, and its
 Node warns once at start, naming the file to create; a later release stops
-such a profile, so create the file now. `pnpm dev:worktree` and the lab
+such a profile, so create the file now. On a first install, `maia-node remote
+install` gives a new named profile an empty file of its own, private to you,
+when the profile has no state and the install root has no `config.toml`; it
+never replaces a file at that name. When the profile's file goes away or
+becomes a link before the install's last check, the install refuses,
+switches nothing and leaves a running Node running; a change after the last
+check is not detected. The install writes the file through a draft,
+`config.toml.maia-new`, and refuses when anything but its own draft is at
+that name; a file put there right as the install removes its draft, after
+its last look, is deleted. An install stopped while its draft is open, by a kill or
+a crash, leaves the draft behind, and the next run refuses with "The
+profile's config.toml.maia-new is not a draft Maia can remove". On the
+remote host, check that `<home>/profiles/<name>/config.toml.maia-new`
+holds nothing of yours, move it out of the profile folder, for example
+with `mv <home>/profiles/<name>/config.toml.maia-new ~/`, and run
+`maia-node remote install` again. `pnpm dev:worktree` and the lab
 scripts write each worktree's and lab Node's own file while it is absent,
 private to you, as a copy of every byte of the home's `config.toml`, or
 empty when the home has none; they refuse a home file they cannot read,
@@ -237,7 +252,7 @@ system reads for the profile's name, through every link, and rename a
 complete new file over it, so a failed write changes none of it. They
 refuse a link to a missing file, a file with a second name, one you cannot
 write, one that is not a regular file, such as a FIFO, which they never
-open for reading, and one that is not valid UTF-8. A file that exists but cannot be
+read, and one that is not valid UTF-8. A file that exists but cannot be
 read, or that the schema refuses, stops that profile's Node and commands at
 start with exit code 70 and a message that names the file; other profiles
 keep working. `maia-node` and `maia` choose the profile the same way, at

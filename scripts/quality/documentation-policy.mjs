@@ -21,6 +21,7 @@ import {
   checkDocumentationDrift,
 } from "./documentation-drift.mjs";
 import {
+  checkGuidePairs,
   checkInstructionBudgets,
   repositoryBudgets,
 } from "./instruction-budget.mjs";
@@ -719,6 +720,7 @@ const run = () => {
     ...checkDocumentationDrift(),
     ...checkArchitecturePageDrift({ checks }),
     ...checkInstructionBudgets(repositoryBudgets()),
+    ...checkGuidePairs(repositoryRoot),
     ...checkPlanningMaterial(),
   ];
   findings.forEach((message) => {
