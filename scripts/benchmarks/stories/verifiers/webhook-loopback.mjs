@@ -14,7 +14,7 @@ import { environment, expect, read, unsupported, verify } from "../verify.mjs";
  * @typedef {Readonly<{ name?: unknown; outcome?: Outcome }>} Step
  * @typedef {Readonly<{ body?: Answer; delivery?: unknown; method?: unknown; path?: unknown; signed?: unknown }>} Hit
  * @typedef {Readonly<{ hits?: ReadonlyArray<Hit>; list?: Readonly<{ exit?: unknown; text?: unknown }>; steps?: ReadonlyArray<Step> }>} Run
- * @typedef {Readonly<{ attempts?: unknown; errorClass?: unknown; id?: unknown; kind?: unknown; state?: unknown; webhookId?: unknown }>} Delivery
+ * @typedef {Readonly<{ attempts?: unknown; errorClass?: unknown; eventId?: unknown; id?: unknown; kind?: unknown; state?: unknown; webhookId?: unknown }>} Delivery
  * @typedef {Readonly<{ id?: unknown; lastErrorClass?: unknown; spec?: Readonly<{ allowPrivate?: unknown; url?: unknown }> }>} Webhook
  * @typedef {Readonly<{ clientId?: unknown; pairingId?: unknown; role?: unknown; state?: unknown }>} Pairing
  */
@@ -119,6 +119,16 @@ const stepsOf = (run) => {
   return steps;
 };
 
+/** Whether an answer names a command, and its receipt that same one. @param {unknown} result */
+const ownCommand = (result) => {
+  const commandId = fieldAt(result, ["commandId"]);
+  return (
+    typeof commandId === "string" &&
+    commandId !== "" &&
+    fieldAt(result, ["receipt", "commandId"]) === commandId
+  );
+};
+
 /**
  * A confirmed change of `kind` by the owner: its receipt succeeded for its
  * own command, and names the webhook its answer returns, whose permission
@@ -135,7 +145,7 @@ const confirmedChange = (steps, step, { allowPrivate, kind, webhook }) => {
     kind: value(["kind"]),
     method: value(["receipt", "method"]),
     returned: value(["webhook", "id"]),
-    sameCommand: value(["receipt", "commandId"]) === value(["commandId"]),
+    sameCommand: ownCommand(result),
     state: value(["receipt", "state"]),
   };
   const good = {
@@ -152,6 +162,23 @@ const confirmedChange = (steps, step, { allowPrivate, kind, webhook }) => {
     `the ${step} answer reads ${shown(facts)}, not ${shown(good)}`,
   );
   return value(["webhook", "spec", "url"]);
+};
+
+/**
+ * The owner's test of `name`: a confirmed test of the added webhook,
+ * which it returns at the add's URL.
+ * @param {ReadonlyMap<string, Outcome>} steps @param {string} name @param {Readonly<{ allowPrivate: boolean; url: unknown; webhook: unknown }>} added
+ */
+const checkTested = (steps, name, { allowPrivate, url, webhook }) => {
+  const tested = confirmedChange(steps, `test ${name}`, {
+    allowPrivate,
+    kind: "test",
+    webhook,
+  });
+  expect(
+    tested === url,
+    `the ${name} test returned the webhook at ${shown(tested)}, not the add's ${shown(url)}`,
+  );
 };
 
 /**
@@ -181,11 +208,7 @@ const madeBy = (steps, name, allowPrivate) => {
     kind: "add",
     webhook,
   });
-  confirmedChange(steps, `test ${name}`, {
-    allowPrivate,
-    kind: "test",
-    webhook,
-  });
+  checkTested(steps, name, { allowPrivate, url, webhook });
   return { delivery, url, webhook };
 };
 
@@ -402,8 +425,8 @@ const checkOperator = (steps, literal) => {
 /**
  * The receiver took one request: the allowed webhook's delivery, a POST
  * to its path, signed with the story's value. Nothing reached it for a
- * refused webhook.
- * @param {Run} run @param {string} allowed
+ * refused webhook. Resolves with the event the signed body names.
+ * @param {Run} run @param {string} allowed @returns {unknown}
  */
 const checkReceiver = (run, allowed) => {
   const hits = run.hits ?? [];
@@ -428,6 +451,7 @@ const checkReceiver = (run, allowed) => {
       eventId !== "",
     `the signed body reads ${shown(hit.body)}, not a test event of the delivery ${allowed}`,
   );
+  return eventId;
 };
 
 /**
@@ -453,12 +477,12 @@ const onlyDelivery = (webhook, delivery) => {
 /**
  * The Node's deliveries: each refused one dead after one attempt as
  * `address_refused`, and listed as failed; the allowed one delivered after
- * one attempt with no error.
- * @param {ReadonlyArray<{ delivery: string; webhook: string }>} refused @param {{ delivery: string; webhook: string }} allowed
+ * one attempt with no error, for the event the signed body names.
+ * @param {ReadonlyArray<{ delivery: string; webhook: string }>} refused @param {{ delivery: string; webhook: string }} allowed @param {unknown} signedEvent
  */
-const checkDeliveries = (refused, allowed) => {
+const checkDeliveries = (refused, allowed, signedEvent) => {
   const own = checkRefused(refused);
-  const { attempts, errorClass, kind, state } = onlyDelivery(
+  const { attempts, errorClass, eventId, kind, state } = onlyDelivery(
     allowed.webhook,
     allowed.delivery,
   );
@@ -468,6 +492,10 @@ const checkDeliveries = (refused, allowed) => {
       attempts === 1 &&
       errorClass === undefined,
     `the delivery ${allowed.delivery} is ${shown({ attempts, errorClass, kind, state })}, not a test delivered after one attempt`,
+  );
+  expect(
+    eventId === signedEvent,
+    `the signed body names the event ${shown(signedEvent)}, not the delivery ${allowed.delivery}'s ${shown(eventId)}`,
   );
   checkFailed(refused, own);
 };
@@ -660,8 +688,8 @@ verify(import.meta.url, () => {
   const allowed = madeBy(steps, "allowed", true);
   const refused = [loopback, localhost];
   checkDistinct([loopback, localhost, allowed]);
-  checkReceiver(run, allowed.delivery);
-  checkDeliveries(refused, allowed);
+  const signedEvent = checkReceiver(run, allowed.delivery);
+  checkDeliveries(refused, allowed, signedEvent);
   const literal = checkWebhooks(
     {
       allowed: allowed.webhook,

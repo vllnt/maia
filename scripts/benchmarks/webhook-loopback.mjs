@@ -29,7 +29,8 @@ import { runVerifier, verifiedRuns } from "./verified-story.mjs";
  * The runner records each story command's arguments and exit code, and its
  * error's code and message or its answer without a preview's proof; the
  * mint's pairing ID, role and state, never its code; the IDs of the
- * preview it pipes to the confirmation; the human `webhooks list`; and
+ * preview it pipes to the confirmation; the human `webhooks list`'s exit
+ * and text; and
  * each request the receiver took: its path, its delivery ID, whether its
  * signature verifies with the story's signing value, and the signed body's
  * delivery ID, event ID and kind. It does not record its delivery polls.
@@ -280,20 +281,21 @@ const ownerPreview = async (node, url) => {
     "--allow-private",
     "--dry-run",
   ];
-  const { code, stdout } = await runProgram(node, [
+  const { code, stderr, stdout } = await runProgram(node, [
     "maia",
     "--json",
     ...command,
   ]);
-  const body = /** @type {{ result?: { result?: Answer } } | undefined} */ (
-    lastJson(stdout)
-  );
+  const body =
+    /** @type {{ error?: Answer; result?: { result?: Answer } } | undefined} */ (
+      lastJson(stdout.trim() === "" ? stderr : stdout)
+    );
+  const error = body?.error;
   return {
-    outcome: {
-      command,
-      exit: code,
-      result: withoutProof(body?.result?.result),
-    },
+    outcome:
+      error === undefined
+        ? { command, exit: code, result: withoutProof(body?.result?.result) }
+        : { code: error.code, command, exit: code, message: error.message },
     printed: stdout,
   };
 };

@@ -2,7 +2,13 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { changedIn, copied, keyIn, recordedIn } from "../verifier-cases.mjs";
+import {
+  changedIn,
+  copied,
+  keyIn,
+  recordedIn,
+  resultIn,
+} from "../verifier-cases.mjs";
 
 /**
  * The webhook-loopback verifier's cases. Its record and world are what the
@@ -494,10 +500,11 @@ const failedWith = (change) =>
 /**
  * The inputs a second review traced through the verifier: a second
  * preview or an incomplete owner preview standing in for the
- * confirmation; another run's reach and pairing; an add answer that is
- * another command's, permission or webhook; a failed receipt; a listed
- * copy of a webhook; a failed row of another delivery; one delivery ID
- * for all three tests; a signed body of another delivery; and human-list
+ * confirmation; a reach answer at another port and another pairing; an
+ * add answer that is another command's, permission or webhook; a failed
+ * receipt; a listed copy of a webhook; a failed row of another delivery;
+ * the loopback test's delivery ID reused by the allowed test; a signed
+ * body of another delivery; and human-list
  * cells that end as the rule's without holding it.
  * @type {ReadonlyArray<Failure>}
  */
@@ -658,10 +665,60 @@ const reviewFailures = [
   ],
 ];
 
+/** The event a webhook's one delivery names, as the Node lists it. @param {string} webhook */
+const eventOf = (webhook) =>
+  /** @type {[{ eventId: string }]} */ (
+    resultIn(recordedIn(world, `webhooks deliveries --webhook ${webhook}`))
+      .items
+  )[0].eventId;
+
+/** The owner's six confirmed changes: each add and test. */
+const OWNER_STEPS = ["loopback", "localhost", "allowed"].flatMap((name) => [
+  `add ${name}`,
+  `test ${name}`,
+]);
+
+/**
+ * The inputs a third review traced through the verifier: owner answers
+ * that name no command, a test that returns its webhook at another URL,
+ * and a signed body of another delivery's event.
+ * @type {ReadonlyArray<Failure>}
+ */
+const thirdFailures = [
+  [
+    /the add loopback answer reads .*"sameCommand":false.*, not/u,
+    [],
+    changed((run) => {
+      OWNER_STEPS.forEach((name) => {
+        const result = /** @type {Result & { receipt: Result }} */ (
+          outcomeIn(run, name).result
+        );
+        delete result.commandId;
+        delete result.receipt.commandId;
+      });
+    }),
+  ],
+  [
+    /the allowed test returned the webhook at "https:\/\/public\.example\/hook", not the add's/u,
+    [],
+    resultWith("test allowed", (result) => {
+      returnedIn(result).spec.url = "https://public.example/hook";
+    }),
+  ],
+  [
+    /the signed body names the event "evt_test_\w+", not the delivery delivery_\w+'s "evt_test_\w+"/u,
+    [],
+    hitWith({
+      body: { ...record.hits[0]?.body, eventId: eventOf(LOOPBACK) },
+    }),
+  ],
+];
+
 /** Each change that must fail the verifier, with the reason it must give. @type {ReadonlyArray<Failure>} */
 export const failures = [
   ...recordFailures,
   ...nodeFailures,
   ...boundFailures,
   ...reviewFailures,
+  ...thirdFailures,
 ];
