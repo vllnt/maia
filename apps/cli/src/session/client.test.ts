@@ -198,3 +198,141 @@ void test("a create the protocol refuses reaches no Node and carries the rule it
     /^The Maia request failed runtime validation: Expected host authority .* in the worker role or as an orchestrator with an owner label; .* at \["parameters"\]\.$/u,
   );
 });
+
+const refusal = (code: string, message: string): ScriptedAnswer => ({
+  error: { code, message, retryable: false },
+  ok: false,
+});
+
+const receiptOf = (commandId: string, method: string, id: string) => ({
+  ...createReceipt,
+  commandId,
+  method,
+  receiptId: `receipt_${commandId}`,
+  target: { id, type: method === "turn.send" ? "turn" : "session" },
+});
+
+type Request = {
+  readonly method: string;
+  readonly parameters: Readonly<Record<string, unknown>>;
+};
+
+/**
+ * A Node that keeps each command's input and result: the same command ID
+ * with the same input replays the result, with other input it refuses.
+ * Each start, read and turn moves the Session on, as a real Node does.
+ */
+const committingNode = () => {
+  const committed = new Map<string, { input: string; result: object }>();
+  const turns: string[] = [];
+  let session: Readonly<Record<string, unknown>> = created;
+  const move = (state: string) => {
+    session = {
+      ...session,
+      revision: String(Number(session.revision) + 1),
+      state,
+    };
+    return session;
+  };
+  const commit = ({ method, parameters }: Request, commandId: string) => {
+    if (method === "session.create")
+      return { delivery: "new", method, receipt: createReceipt, session };
+    if (method === "session.start")
+      return {
+        delivery: "new",
+        method,
+        receipt: receiptOf(commandId, method, created.id),
+        session: move("starting"),
+      };
+    if (parameters.expectedRevision !== session.revision) return;
+    const id = `turn_${String(turns.push(commandId))}`;
+    const turn = {
+      createdAt: at,
+      id,
+      input: parameters.input,
+      revision: "1",
+      schemaVersion: 1,
+      sessionId: created.id,
+      sessionRevision: move("running").revision,
+      state: "queued",
+      updatedAt: at,
+    };
+    return {
+      delivery: "new",
+      method,
+      receipt: receiptOf(commandId, method, id),
+      turn,
+    };
+  };
+  const command = (request: Request): ScriptedAnswer => {
+    const commandId = String(request.parameters.commandId);
+    const input = JSON.stringify(request.parameters);
+    const prior = committed.get(commandId);
+    if (prior !== undefined)
+      return prior.input === input
+        ? { ok: true, result: { ...prior.result, delivery: "duplicate" } }
+        : refusal(
+            "storage_conflict",
+            "The command identifier was already used for different input.",
+          );
+    const result = commit(request, commandId);
+    if (result === undefined) return refusal("revision_conflict", "Stale.");
+    committed.set(commandId, { input, result });
+    return { ok: true, result };
+  };
+  const answer = (payload: unknown): ScriptedAnswer => {
+    const request = payload as Request;
+    if (request.method === "session.show")
+      return {
+        ok: true,
+        result: {
+          method: request.method,
+          session: session.state === "starting" ? move("running") : session,
+        },
+      };
+    if (request.method !== "receipt.get") return command(request);
+    // The Node keeps a sent turn's bare record as the receipt's result.
+    const sent = committed.get(String(request.parameters.commandId))?.result as
+      undefined | { method: string; receipt: unknown; turn?: unknown };
+    return sent?.method === "turn.send"
+      ? {
+          ok: true,
+          result: {
+            method: request.method,
+            receipt: sent.receipt,
+            result: sent.turn,
+          },
+        }
+      : refusal("resource_not_found", "No receipt.");
+  };
+  const node = makeCliNodeOperations({
+    connector: scriptedConnector(scriptedConnection(scriptedTransport(answer))),
+    discoveryOptions: {},
+  });
+  return { node, turns };
+};
+
+void test("session creation retried with the same command IDs returns the first turn and sends the task once", async () => {
+  const { node, turns } = committingNode();
+  const { runSessions } = makeSessionClient(node);
+  const first = await runWithCliServices(runSessions(plan));
+  const retried = await runWithCliServices(runSessions(plan));
+  const summary = (result: typeof first) =>
+    result.ok
+      ? result.value.map(({ error, sessionId, stage, turnId }) => ({
+          error: error?.code,
+          sessionId,
+          stage,
+          turnId,
+        }))
+      : result.error.code;
+  const firstTurn = {
+    error: undefined,
+    sessionId: created.id,
+    stage: "sent",
+    turnId: "turn_1",
+  };
+  assert.deepEqual(summary(first), [firstTurn]);
+  assert.deepEqual(summary(retried), [firstTurn]);
+  assert.deepEqual(turns, ["command_2"], "the Node committed the task once");
+});

@@ -168,6 +168,18 @@ const once = (state: State, parameters: Parameters, run: () => object) => {
   return { ...result, delivery: "new" };
 };
 
+/** A sent turn's receipt, with the turn's bare record as its result, as the Node keeps it. */
+const receiptOf = (state: State, parameters: Parameters) => {
+  const sent = state.commands.get(text(parameters, "commandId"));
+  if (sent === undefined || Reflect.get(sent, "method") !== "turn.send")
+    throw new Refusal("resource_not_found");
+  return {
+    method: "receipt.get",
+    receipt: Reflect.get(sent, "receipt"),
+    result: Reflect.get(sent, "turn"),
+  };
+};
+
 const sessionAt = (state: State, parameters: Parameters): Session => {
   const session = state.sessions.get(text(parameters, "sessionId"));
   if (session === undefined) throw new Refusal("not_found");
@@ -667,6 +679,7 @@ const handlers = new Map<string, Handler>([
     }),
   ],
   ["container.index.list", listIndex],
+  ["receipt.get", receiptOf],
   ["session.archive", archive],
   ["session.create", create],
   ["session.diff", diff],

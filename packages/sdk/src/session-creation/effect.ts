@@ -1,12 +1,15 @@
-import type {
-  FailureDetail,
-  Session,
-  SessionCreateParameters,
-  SessionDefaultsShowParameters,
-  SessionDefaultsShowResult,
-  SessionStartParameters,
-  TurnSendParameters,
-  Workspace,
+import {
+  type FailureDetail,
+  type ReceiptGetResult,
+  type Session,
+  type SessionCreateParameters,
+  type SessionDefaultsShowParameters,
+  type SessionDefaultsShowResult,
+  type SessionStartParameters,
+  type Turn,
+  turnSchema,
+  type TurnSendParameters,
+  type Workspace,
 } from "@maiaos/protocol";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Data from "effect/Data";
@@ -327,6 +330,8 @@ type Outcome = SessionCreationOutcome;
 /** A step's failure, kept with its operation; `state` marks a Session that never ran. */
 class StepFailure extends Data.TaggedError("SessionCreationStepFailure")<{
   readonly cause?: unknown;
+  /** The command a failed step names when this run recorded no request for it. */
+  readonly commandId?: string;
   readonly failure?: FailureDetail;
   readonly operation: SessionCreationOperation;
   readonly state?: Session["state"];
@@ -399,7 +404,7 @@ const createStep = <TError>(
       sessionId: result.session.id,
       stage: "created",
     }));
-    return result.session;
+    return result;
   });
 
 const startStep = <TError>(
@@ -478,6 +483,119 @@ const sendStep = <TError>(
     }));
   });
 
+/** What the item's task looks like as the Node committed it, from this run's create. */
+type ItemSend = {
+  readonly actorId: string;
+  readonly commandId: string;
+  readonly sessionId: string;
+  readonly task: string;
+};
+
+/**
+ * The Node's record of the send's command, or none: a command the Node does
+ * not hold, and a credential that may not read receipts (`role_denied`),
+ * leave the item to its send. Any other failure stays.
+ */
+const sendRecordOrNone = <TError>(
+  found: Effect.Effect<ReceiptGetResult, TError>,
+): Effect.Effect<ReceiptGetResult | undefined, MaiaClientError | TError> =>
+  found.pipe(
+    Effect.catchIf(
+      (error) => {
+        const { code, kind } = classifyClientError(error, { mutation: false });
+        return kind === "not_found" || code === "role_denied";
+      },
+      () => Effect.undefined,
+    ),
+  );
+
+/**
+ * The turn of a record that is this item's task: a `turn.send` receipt of
+ * the send's command, from the create's actor, whose stored turn is the
+ * receipt's target, on the created Session, with the task as its text.
+ */
+const itemTurn = (
+  record: ReceiptGetResult | undefined,
+  expected: ItemSend,
+): Turn | undefined => {
+  if (record === undefined) return undefined;
+  const { receipt, result } = record;
+  const turn = turnSchema.safeParse(result);
+  return receipt.method === "turn.send" &&
+    receipt.commandId === expected.commandId &&
+    receipt.target.type === "turn" &&
+    receipt.actorId === expected.actorId &&
+    turn.success &&
+    turn.data.attachments === undefined &&
+    turn.data.id === receipt.target.id &&
+    turn.data.sessionId === expected.sessionId &&
+    turn.data.input.type === "text" &&
+    turn.data.input.text === expected.task
+    ? turn.data
+    : undefined;
+};
+
+/** The item's task as the Node commits it: the create's actor, the send's command, the created Session. */
+const itemSendOf = (
+  created: { readonly receipt: Receipt; readonly session: Session },
+  item: SessionCreationItem & { readonly task: string },
+): ItemSend => ({
+  actorId: created.receipt.actorId,
+  commandId: item.commands.send,
+  sessionId: created.session.id,
+  task: item.task,
+});
+
+/** Settles the item on a record that is its task, with the task it recovered; false on any other. */
+const settleRecovered = <TError>(
+  context: ItemContext<TError>,
+  record: ReceiptGetResult | undefined,
+  expected: ItemSend,
+): Effect.Effect<boolean> => {
+  const turn = itemTurn(record, expected);
+  return record === undefined || turn === undefined
+    ? Effect.succeed(false)
+    : update(context, (outcome) => ({
+        ...outcome,
+        receipts: { ...outcome.receipts, send: record.receipt },
+        recoveredTask: expected.task,
+        stage: "sent",
+        turnId: turn.id,
+      })).pipe(Effect.as(true));
+};
+
+/**
+ * Whether an earlier run committed the item's task, though this run holds no
+ * record of its send: the Node's receipt of the send's command, bound to this
+ * item, settles it, so a retry returns the first turn and never sends the
+ * task again at a newer revision, which the Node refuses as other input under
+ * a used command ID. Any other record leaves the item to its send, which the
+ * Node refuses when the command ID holds other input.
+ */
+const sentEarlier = <TError>(
+  context: ItemContext<TError>,
+  created: { readonly receipt: Receipt; readonly session: Session },
+  item: SessionCreationItem & { readonly task: string },
+): Effect.Effect<boolean, StepFailure> => {
+  const expected = itemSendOf(created, item);
+  return sendRecordOrNone(
+    withMessageId(
+      context.nextId,
+      context.client.getReceipt,
+    )({ commandId: expected.commandId }),
+  ).pipe(
+    Effect.mapError(
+      (cause) =>
+        new StepFailure({
+          cause,
+          commandId: expected.commandId,
+          operation: "turn.send",
+        }),
+    ),
+    Effect.flatMap((record) => settleRecovered(context, record, expected)),
+  );
+};
+
 /** The command ID a failed mutation step sent. */
 const failedCommand = (
   sent: Outcome["sent"],
@@ -514,7 +632,8 @@ const failedOutcome = (outcome: Outcome, failure: StepFailure): Outcome => {
           operationId,
           retryable: !STOPPED_STATES.has(failure.state),
         };
-  const commandId = failedCommand(outcome.sent, operationId);
+  const commandId =
+    failure.commandId ?? failedCommand(outcome.sent, operationId);
   return {
     ...outcome,
     error: {
@@ -533,12 +652,20 @@ const runItem = <TError>(
 ) =>
   Effect.gen(function* () {
     const created = yield* createStep(context, item);
+    const { delivery, session } = created;
     if (context.until === "created") return;
-    yield* startStep(context, item, created);
+    yield* startStep(context, item, session);
     const { task } = item;
     if (task === undefined) return;
     const replay = (yield* sentBefore(context)).send !== undefined;
-    const running = replay ? created : yield* runningStep(context, created.id);
+    // A new create follows no earlier send: the Node replayed every create an earlier run sent.
+    if (
+      !replay &&
+      delivery !== "new" &&
+      (yield* sentEarlier(context, created, { ...item, task }))
+    )
+      return;
+    const running = replay ? session : yield* runningStep(context, session.id);
     yield* sendStep(context, { ...item, task }, running);
   }).pipe(
     Effect.catch((error) =>
@@ -574,19 +701,44 @@ const publisher = (
     ? Effect.void
     : Effect.flatMap(Effect.forEach(outcomes, Ref.get), report);
 
+/**
+ * Whether a previous outcome's send is this item's task under its send
+ * command: the request it recorded, or the committed send it recovered from
+ * the Node's receipt. A sent outcome bound to neither belongs to no item.
+ */
+const sendBelongs = (
+  item: SessionCreationItem,
+  { receipts, recoveredTask, sent, stage }: Outcome,
+): boolean => {
+  if (sent.send !== undefined)
+    return (
+      sent.send.commandId === item.commands.send &&
+      sent.send.input.text === item.task
+    );
+  if (receipts.send !== undefined)
+    return (
+      receipts.send.commandId === item.commands.send &&
+      recoveredTask === item.task
+    );
+  return stage !== "sent";
+};
+
 /** Whether a previous outcome recorded this plan item's own requests. */
 const belongsTo = (
   plan: SessionCreationPlan,
   item: SessionCreationItem,
-  { sent }: Outcome,
-): boolean =>
-  (sent.create === undefined ||
-    (sent.create.commandId === item.commands.create &&
-      sent.create.workspaceId === plan.workspaceId)) &&
-  (sent.start === undefined || sent.start.commandId === item.commands.start) &&
-  (sent.send === undefined ||
-    (sent.send.commandId === item.commands.send &&
-      sent.send.input.text === item.task));
+  outcome: Outcome,
+): boolean => {
+  const { sent } = outcome;
+  return (
+    (sent.create === undefined ||
+      (sent.create.commandId === item.commands.create &&
+        sent.create.workspaceId === plan.workspaceId)) &&
+    (sent.start === undefined ||
+      sent.start.commandId === item.commands.start) &&
+    sendBelongs(item, outcome)
+  );
+};
 
 const foreign = (item: SessionCreationItem): Outcome => ({
   error: {
