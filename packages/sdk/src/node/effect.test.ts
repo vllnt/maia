@@ -234,7 +234,10 @@ void test("names the Node's runtime and state folders, both under runtime.root w
       localNodeFolders({}).pipe(
         Effect.provide(
           ConfigProvider.layer(
-            ConfigProvider.fromEnvRecord({ ["XDG_STATE_HOME"]: folder }),
+            ConfigProvider.fromEnvRecord({
+              ["MAIA_HOME"]: folder,
+              ["XDG_STATE_HOME"]: folder,
+            }),
           ),
         ),
       ),

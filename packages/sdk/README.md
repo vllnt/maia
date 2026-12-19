@@ -41,6 +41,13 @@ credential and proves the Node's identity before it returns the client. A
 mutation takes a revision and a command ID you choose; after an unknown outcome,
 retry with the same command ID and read the receipt with `client.getReceipt`.
 
+Without `runtimeRootOverride`, discovery reads `runtime.root` from the
+profile's `config.toml` (`default` when you name no profile) and uses the
+platform folders when the file sets none. A file it cannot read or decode
+fails discovery before any Node is contacted. The Node-only
+`@maiaos/sdk/config` entry exports that reader, `readProfileConfig`, with the
+file's schema and parser.
+
 In an Effect program, `@maiaos/sdk/node/effect` returns the same client with
 Effect values. Its message IDs come from the `SecureRandom` service, so provide
 a layer; an SDK failure is a `MaiaClientError` that `Effect.catchTag` matches:

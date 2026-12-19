@@ -198,10 +198,10 @@ profile's files in one folder you can remove:
 root = "/srv/maia-dev2"
 ```
 
-| Key               | Allowed values                    | Default | What it does                                                                                                                                                                                                                                          |
-| ----------------- | --------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `runtime.root`    | an absolute path, 1 to 4096 bytes | unset   | The Node keeps every file of the profile under `<root>/<hash>/`: database, observability, socket, lock, token and descriptor. The launcher keeps its compile cache in `<root>/compile-cache`. The `maia` command reads the same key to find the Node. |
-| `runtime.profile` | deprecated                        | unset   | Nothing reads it. A Node whose file sets it starts and warns once; remove the key. It goes in a later canary.                                                                                                                                         |
+| Key               | Allowed values                    | Default | What it does                                                                                                                                                                                                                                                           |
+| ----------------- | --------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `runtime.root`    | an absolute path, 1 to 4096 bytes | unset   | The Node keeps every file of the profile under `<root>/<hash>/`: database, observability, socket, lock, token and descriptor. The launcher keeps its compile cache in `<root>/compile-cache`. The `maia` command and SDK discovery read the same key to find the Node. |
+| `runtime.profile` | deprecated                        | unset   | Nothing reads it. A Node whose file sets it starts and warns once; remove the key. It goes in a later canary.                                                                                                                                                          |
 
 A Unix socket path holds at most 100 bytes, so `<root>/<hash>/control.sock`
 must fit: about 70 bytes are left for the root itself. A root that is too

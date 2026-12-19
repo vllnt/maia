@@ -687,7 +687,9 @@ const printedFailure = (text, change, replies = []) => [
  * A printed receipt the Node does not hold under its command: another
  * change's receipt ID or command, another actor or older timestamps,
  * each with the stored reply as the Node holds it; then a stored receipt
- * on another target or with another stored result, and none at all.
+ * under another command, of another method or in another state, on
+ * another target or with another stored result; a receipt with no actor
+ * or no creation or update time on both sides; and none at all.
  * @type {ReadonlyArray<Failure>}
  */
 const storedFailures = [
@@ -746,6 +748,52 @@ const storedFailures = [
       ),
     ],
   ],
+  ...[
+    ["commandId", "command_other", COMMAND_B],
+    ["method", "session.setup.preview", "session.setup.confirm"],
+    ["state", "failed", "succeeded"],
+  ].map(
+    ([field = "", stored = "", printed = ""]) =>
+      /** @type {Failure} */ ([
+        literally(
+          `the Node's receipt of command ${COMMAND_B} holds ${field} ${stored}, not ${YES}'s ${printed}`,
+        ),
+        [
+          [
+            `receipt show ${COMMAND_B}`,
+            storedReply(
+              { ...RECEIPT_B, [field]: stored },
+              { sessionId: B, setupDigest: DIGEST_B },
+            )[1],
+          ],
+        ],
+      ]),
+  ),
+  ...[
+    ["actorId", "names no actor"],
+    ["createdAt", "has no creation time"],
+    ["updatedAt", "has no update time"],
+  ].map(
+    ([field = "", words = ""]) =>
+      /** @type {Failure} */ ([
+        literally(`${YES}'s receipt ${words}`),
+        [
+          storedReply(
+            Object.fromEntries(
+              Object.entries(RECEIPT_B).filter(([key]) => key !== field),
+            ),
+            { sessionId: B, setupDigest: DIGEST_B },
+          ),
+        ],
+        changed((run) => {
+          const body = /** @type {{ result: { result: Result } }} */ (
+            JSON.parse(String(run.confirmedB.stdout))
+          );
+          Reflect.deleteProperty(body.result.result.receipt, field);
+          run.confirmedB.stdout = JSON.stringify(body);
+        }),
+      ]),
+  ),
   [
     literally(`maia receipt show ${COMMAND_B} did not answer`),
     [

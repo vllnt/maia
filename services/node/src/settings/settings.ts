@@ -1,9 +1,9 @@
+import { minimumLogLevel } from "@maiaos/agent/config";
 import {
   DEFAULT_PROFILE,
-  minimumLogLevel,
   profileFallbackWarning,
   readProfileConfig,
-} from "@maiaos/agent/config";
+} from "@maiaos/sdk/config";
 import { Effect, type FileSystem, References } from "effect";
 
 import {
