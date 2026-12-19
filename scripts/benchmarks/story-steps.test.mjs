@@ -149,6 +149,22 @@ void test("a failed maia node start gives the story its first line, cut to 400 c
   assert.ok(given.endsWith("..."), given);
 });
 
+void test("a failed maia node start's 400-character reason never ends in half of a surrogate pair", async (context) => {
+  const paired = loggedProduct(context, {
+    pid: 1,
+    startCode: 69,
+    startText: `${"x".repeat(396)}${"\u{1F600}".repeat(10)}\n`,
+  });
+  const split = await readyNode({ product: paired.product }).catch(
+    (/** @type {unknown} */ error) => error,
+  );
+  assert.ok(split instanceof StoryFailure, String(split));
+  assert.equal(
+    split.message,
+    `maia node start exited 69: ${"x".repeat(396)}...`,
+  );
+});
+
 const FAILING_FLOW = [
   "## 1. Start",
   "",

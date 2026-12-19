@@ -440,6 +440,59 @@ void test("node start keeps a path that only holds a home-like folder further do
   });
 });
 
+/** A refusal at the protocol's 1024 characters, cut with `...` as `maia-node` cuts it. */
+const atLimit = (home: string): ProtocolError => {
+  const { message } = homeInstall(home);
+  return {
+    ...WRITABLE_PACKAGE,
+    message: `${message} ${"y".repeat(1024)}`.slice(0, 1021) + "...",
+  };
+};
+
+void test("node start cuts a Node's reason that runs past the message limit to fit it, ending in ..., with each home folder ~ in JSON", async () => {
+  const launch = { error: atLimit("/home/someone"), exits: 70, serves: false };
+  const json = await run(
+    ["--json", "node", "start"],
+    fakeMachine({ launches: [launch] }),
+  );
+  assert.equal(json.code, 69);
+  const shown = `The Node did not start: The managed Pi worker package is writable by group or others. Remove that access, then start the Node again: chmod -R go-w '~/.local/share/pnpm/global/5/node_modules/@maiaos/agent'. ${"y".repeat(803)}...`;
+  assert.equal(shown.length, 1024 - "/home/someone".length + "~".length);
+  assert.deepEqual(JSON.parse(json.stderr), {
+    error: { code: "node_unavailable", message: shown, retryable: false },
+    ok: false,
+  });
+  const human = await run(
+    ["node", "start"],
+    fakeMachine({ launches: [launch] }),
+  );
+  assert.match(human.stderr, /'\/home\/someone\/\.local\/share\/pnpm\//u);
+  assert.match(human.stderr, /y\.\.\.\n?$/u);
+});
+
+void test("node start never cuts a long reason between the halves of a surrogate pair", async () => {
+  const launch = {
+    error: {
+      ...WRITABLE_PACKAGE,
+      message: `${"x".repeat(996)}${"\u{1F600}".repeat(20)}`,
+    },
+    exits: 70,
+    serves: false,
+  };
+  const json = await run(
+    ["--json", "node", "start"],
+    fakeMachine({ launches: [launch] }),
+  );
+  assert.deepEqual(JSON.parse(json.stderr), {
+    error: {
+      code: "node_unavailable",
+      message: `The Node did not start: ${"x".repeat(996)}...`,
+      retryable: false,
+    },
+    ok: false,
+  });
+});
+
 void test("node start gives up on a Node that never answers ready at the 60 s deadline", async () => {
   const machine = fakeMachine({ launches: [{ serves: false }] });
   const result = await run(
