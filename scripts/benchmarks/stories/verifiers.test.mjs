@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { parse } from "yaml";
@@ -1857,6 +1858,39 @@ const verify = (id, overrides = {}) => {
 };
 
 /**
+ * A verifier child's JSON line and exit status. A child ended by a signal,
+ * its timeout included, has no verdict, even after it printed one: like
+ * `verify`, the run fails instead.
+ * @param {string} id @param {import("node:child_process").ChildProcessByStdio<null, import("node:stream").Readable, null>} child
+ * @param {string} replies @returns {Promise<Verdict>}
+ */
+const verdictOfChild = (id, child, replies) => {
+  const stdout = child.stdout.toArray();
+  return new Promise((resolve, reject) => {
+    stdout.catch(reject);
+    child.once("error", reject);
+    child.once("close", (code, signal) => {
+      if (signal !== null) {
+        rmSync(replies, { force: true, recursive: true });
+        reject(new Error(`${id} ended on signal ${signal}`));
+        return;
+      }
+      stdout
+        .then((chunks) => {
+          resolve(
+            verdictOf(
+              replies,
+              code ?? -1,
+              Buffer.concat(chunks).toString("utf8"),
+            ),
+          );
+        })
+        .catch(reject);
+    });
+  });
+};
+
+/**
  * `verify` without blocking, so verifiers can run side by side.
  * @param {string} id @param {Overrides} overrides @returns {Promise<Verdict>}
  */
@@ -1868,23 +1902,7 @@ const verifyInBackground = (id, overrides) => {
     stdio: ["ignore", "pipe", "ignore"],
     timeout: verifierTimeoutMilliseconds,
   });
-  const stdout = child.stdout.toArray();
-  return new Promise((resolve, reject) => {
-    child.once("error", reject);
-    child.once("close", (code) => {
-      stdout
-        .then((chunks) => {
-          resolve(
-            verdictOf(
-              replies,
-              code ?? 1,
-              Buffer.concat(chunks).toString("utf8"),
-            ),
-          );
-        })
-        .catch(reject);
-    });
-  });
+  return verdictOfChild(id, child, replies);
 };
 
 /**
@@ -1896,7 +1914,8 @@ const verifierConcurrency = 4;
 
 /**
  * Runs `work` on each item, at most `limit` at once, and resolves with the
- * results in the items' order.
+ * results in the items' order. After a rejection no item starts; it waits
+ * for the items already running, then rejects with the first error.
  * @template T, R
  * @param {ReadonlyArray<T>} items @param {number} limit
  * @param {(item: T) => Promise<R>} work @returns {Promise<Array<R>>}
@@ -1912,10 +1931,21 @@ const inTurns = async (items, limit, work) => {
     const next = queue.shift();
     if (next === undefined) return;
     const [item, index] = next;
-    results[index] = await work(item);
+    try {
+      results[index] = await work(item);
+    } catch (error) {
+      queue.length = 0;
+      throw error;
+    }
     await worker();
   };
-  await Promise.all(Array.from({ length: limit }, worker));
+  const settled = await Promise.allSettled(
+    Array.from({ length: limit }, worker),
+  );
+  const failures = settled.flatMap((result) =>
+    result.status === "rejected" ? [result] : [],
+  );
+  if (failures[0] !== undefined) throw failures[0].reason;
   return results;
 };
 
@@ -4122,6 +4152,51 @@ void test("each story's own cases pass on their world and fail each planted chan
       : [`${label}: exit ${String(status)}, ${reason ?? ""}`];
   });
   assert.deepEqual(missed, []);
+});
+
+void test("a verifier ended by a signal has no verdict, even after it printed a fail line", async () => {
+  const line = JSON.stringify({
+    reason: "planted",
+    result: "fail",
+    story: "signal",
+  });
+  const replies = mkdtempSync(join(scratch, "replies-"));
+  const child = spawn(
+    process.execPath,
+    [
+      "-e",
+      `console.log(${JSON.stringify(line)}); process.kill(process.pid, "SIGTERM");`,
+    ],
+    { stdio: ["ignore", "pipe", "ignore"] },
+  );
+  await assert.rejects(
+    verdictOfChild("signal", child, replies),
+    /signal ended on signal SIGTERM/u,
+  );
+  assert.equal(existsSync(replies), false);
+});
+
+void test("the verifier pool starts nothing after a rejection and keeps the items' order", async () => {
+  /** @type {Array<number>} */
+  const started = [];
+  await assert.rejects(
+    inTurns([1, 2, 3, 4, 5, 6], 2, async (item) => {
+      started.push(item);
+      await Promise.resolve();
+      if (item === 2) throw new Error("planted");
+      return item;
+    }),
+    /planted/u,
+  );
+  await delay(20);
+  assert.deepEqual(started, [1, 2, 3]);
+  assert.deepEqual(
+    await inTurns([3, 1, 2], 2, async (item) => {
+      await delay(item);
+      return item * 10;
+    }),
+    [30, 10, 20],
+  );
 });
 
 void test("a story keeps its cases in one place: a cases module or this file's built-in maps", () => {
