@@ -2100,6 +2100,84 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   published canary with #587 gave and plant the same run through
   0.1.0-canary.433, published before #587, which fails it. The clock
   (`updater-state`) runs from `maia node start` to the verifier's pass.
+- `webhook-loopback` (no row; the proof of #646): on two default Nodes
+  with the stand-in, the runner (`webhook-loopback.mjs`) gives the
+  story's Node a plainly fake signing value in a
+  `MAIA_WEBHOOK_SECRET_` variable and serves one receiver on
+  127.0.0.1. As the person on the Node's machine it adds three webhooks
+  to that receiver and sends each a test event (`maia webhooks test`):
+  one at the loopback address and one at `localhost`, both without
+  `--allow-private`, and one at the loopback address with it. The Node
+  then listens on a private address (`maia node reach enable`) and mints
+  an operator code; the second Node's CLI redeems it. As that paired
+  operator it previews a webhook that allows private addresses, then
+  confirms the owner's own preview of that webhook, piped to
+  `webhooks add --confirm-stdin`, which sends the Node's confirmation
+  alone; and it previews a webhook to a public name.
+
+  The runner records, as its own evidence, the arguments and exit of each
+  of its 13 JSON story commands, and its error's code and message or its
+  answer without a preview's proof; the mint's pairing ID, role and state,
+  never its code; the IDs of the preview it pipes to the confirmation; the
+  human `maia webhooks list`'s exit and text; and each request the
+  receiver took: its path, its delivery ID, whether its signature verifies
+  with the story's value over the body text received, and that signed
+  body's delivery ID, event ID and kind. It never records the value, and
+  it does not record its delivery polls. The verifier
+  (`stories/verifiers/webhook-loopback.mjs`) checks the record against the
+  webhooks page ("Where a webhook may send"):
+  - each add and test is a succeeded confirmation of its own kind by the
+    person on the Node's machine, for the webhook it returns, with the
+    scenario's permission; the three webhooks and the three deliveries
+    are distinct, and each test's command ID and receipt ID differ from
+    its add's;
+  - the reach's answer reads the bind its command asked for; the client
+    redeemed an operator code at that origin as `story-client` and
+    `story-node`, the Node minted that code as a pending operator
+    pairing with the same ID, and the Node lists it as the client's
+    active operator pairing;
+  - the owner's preview is a whole preview of an add of the allowed
+    webhook's URL that allows private addresses; the operator's preview
+    and confirmation ran as recorded against `story-node`, the
+    confirmation with the owner's preview's IDs, and both exit 77 with
+    `role_denied` in the Node's words, the Node's answer; its preview to
+    `https://receiver.example/hook` is an add that does not allow
+    private addresses;
+  - the receiver took one request, the allowed webhook's test, a signed
+    POST to its path whose body names that delivery and a test event.
+
+  It then asks the Node:
+  - each refused test is a test of its own webhook, dead after one
+    attempt as `address_refused`, and the failed deliveries are those
+    two alone, each row's attempts, error class, event, kind, state and
+    webhook as its webhook's own list shows them; the allowed
+    one is a test of its own webhook, delivered after one attempt, of
+    the event the signed body names;
+  - the Node lists the owner's three webhooks alone, each at the URL its
+    add returned, the allowed one alone allowing private addresses: the
+    allowed and the loopback one at `http://127.0.0.1:<port>/hook`, the
+    name one at `http://localhost:<port>/named`, on one port;
+  - the human list has those three rows alone, read by the header's
+    columns: `session.idle` in each EVENTS cell, `address_refused` in
+    each refused webhook's LAST ERROR cell and an empty one for the
+    allowed webhook.
+
+  Its cases (`stories/cases/webhook-loopback.mjs`) replay the record of
+  0.1.0-canary.466 and plant the mistakes they list, including each input
+  the reviews traced through the verifier, except the five inputs named
+  below; they do not plant a change to every recorded field. They also plant the same
+  runner's record on 0.1.0-canary.461, published before #646, where the
+  receiver took all three tests and the operator's preview and
+  confirmation both succeeded, which added its webhook; it fails the
+  verifier. Not checked yet: which pairing made the operator's public
+  preview, as a preview's answer names none; whether the Node listens
+  where the reach's answer says, as the verifier does not read
+  `maia node reach show`, so another run's reach and redeem origin
+  together pass; and whether each test's confirmation is its own, so an
+  add and its test that swap their whole confirmations, a test answer
+  without a receipt ID, or a test that reuses another test's command ID
+  and receipt ID pass. The clock (`webhook-loopback`) runs from when both Nodes
+  are ready, before the receiver starts, to the verifier's pass.
 
 The verified stories share their runner (`verified-story.mjs`): a
 verifier failure fails the story, and a verifier that cannot judge, or a
@@ -2592,8 +2670,8 @@ By default it runs `audit-trail`, `backup-and-restore`, `board-task-text`, `clie
 `secrets`, `secrets-echo`, `self-setup`, `session-queue`,
 `session-worktrees`, `setup-confirm-scripts`, `setup-file`,
 `start-and-send`, `steer`,
-`team-roles`, `update-keeps-two`, `updater-state`, `resume-after-restart`
-and `resume-after-kill`, with fewer
+`team-roles`, `update-keeps-two`, `updater-state`, `webhook-loopback`,
+`resume-after-restart` and `resume-after-kill`, with fewer
 runs than `bench:measure` takes, so the whole run fits a CI job of under
 30 minutes.
 `idle-footprint` joins with `--stories`; a release build refuses more than

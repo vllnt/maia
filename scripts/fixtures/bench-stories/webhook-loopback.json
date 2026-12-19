@@ -1,0 +1,1389 @@
+{
+  "record": {
+    "hits": [
+      {
+        "body": {
+          "deliveryId": "delivery_066e3b57a2a627a48ec5d4ac810cb9b8",
+          "eventId": "evt_test_066e3b57a2a627a48ec5d4ac810cb9b8",
+          "kind": "webhook.test"
+        },
+        "delivery": "delivery_066e3b57a2a627a48ec5d4ac810cb9b8",
+        "method": "POST",
+        "path": "/hook",
+        "signed": true
+      }
+    ],
+    "list": {
+      "exit": 0,
+      "text": "WEBHOOK                                STATE   REVISION  URL                           EVENTS        LAST ERROR\nhook_2e9f7761e4781f4b1fd7206421d4f3ab  active  2         http://127.0.0.1:45075/hook   session.idle  address_refused\nhook_02ae8c836416dfef08b51f2d7d00ea13  active  2         http://localhost:45075/named  session.idle  address_refused\nhook_79d88fe5acd498081958052c86728455  active  2         http://127.0.0.1:45075/hook   session.idle\n"
+    },
+    "steps": [
+      {
+        "name": "add loopback",
+        "outcome": {
+          "command": [
+            "webhooks",
+            "add",
+            "--url",
+            "http://127.0.0.1:45075/hook",
+            "--secret-env",
+            "MAIA_WEBHOOK_SECRET_STORY",
+            "--event",
+            "session.idle",
+            "--yes"
+          ],
+          "exit": 0,
+          "result": {
+            "actorId": "actor_local_user",
+            "commandId": "command_07761575c0d640dd96376a7f2f579054",
+            "delivery": "new",
+            "inputDigest": "sha256:7abbc4bf16a06cb4da4ed31dd69508e96fab3a2a4405b2f737c09defdc5fb688",
+            "kind": "add",
+            "method": "webhooks.change.confirm",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "1",
+              "commandId": "command_07761575c0d640dd96376a7f2f579054",
+              "createdAt": "2026-12-18T23:41:12.672Z",
+              "eventCursor": "6",
+              "method": "webhooks.change.confirm",
+              "receiptId": "receipt_976d2909391e43f199f36c870de2dd27",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "hook_2e9f7761e4781f4b1fd7206421d4f3ab",
+                "type": "webhook"
+              },
+              "updatedAt": "2026-12-18T23:41:12.672Z"
+            },
+            "webhook": {
+              "actorId": "actor_local_user",
+              "createdAt": "2026-12-18T23:41:12.672Z",
+              "droppedParked": 0,
+              "gapResets": 0,
+              "id": "hook_2e9f7761e4781f4b1fd7206421d4f3ab",
+              "revision": "1",
+              "schemaVersion": "maia.webhook/v1",
+              "spec": {
+                "allowPrivate": false,
+                "events": ["session.idle"],
+                "filters": [],
+                "url": "http://127.0.0.1:45075/hook",
+                "secretEnv": "<redacted>"
+              },
+              "state": "active",
+              "updatedAt": "2026-12-18T23:41:12.672Z"
+            }
+          }
+        }
+      },
+      {
+        "name": "test loopback",
+        "outcome": {
+          "command": [
+            "webhooks",
+            "test",
+            "hook_2e9f7761e4781f4b1fd7206421d4f3ab",
+            "--expected-revision",
+            "1",
+            "--yes"
+          ],
+          "exit": 0,
+          "result": {
+            "actorId": "actor_local_user",
+            "commandId": "command_42c65a53c5884571886484d1369e84e0",
+            "delivery": "new",
+            "deliveryId": "delivery_02ae7c4f9ed298f5b871cc4ebbeed0a8",
+            "inputDigest": "sha256:785246d9dd9e8a46c7513171167bef0a925c168bf969c17290a79b5f524ffd04",
+            "kind": "test",
+            "method": "webhooks.change.confirm",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "2",
+              "commandId": "command_42c65a53c5884571886484d1369e84e0",
+              "createdAt": "2026-12-18T23:41:13.705Z",
+              "eventCursor": "7",
+              "method": "webhooks.change.confirm",
+              "receiptId": "receipt_f99211cd9cd44dc5a7b0fa25c51dc550",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "hook_2e9f7761e4781f4b1fd7206421d4f3ab",
+                "type": "webhook"
+              },
+              "updatedAt": "2026-12-18T23:41:13.705Z"
+            },
+            "webhook": {
+              "actorId": "actor_local_user",
+              "createdAt": "2026-12-18T23:41:12.672Z",
+              "droppedParked": 0,
+              "gapResets": 0,
+              "id": "hook_2e9f7761e4781f4b1fd7206421d4f3ab",
+              "revision": "2",
+              "schemaVersion": "maia.webhook/v1",
+              "spec": {
+                "allowPrivate": false,
+                "events": ["session.idle"],
+                "filters": [],
+                "url": "http://127.0.0.1:45075/hook",
+                "secretEnv": "<redacted>"
+              },
+              "state": "active",
+              "updatedAt": "2026-12-18T23:41:13.705Z"
+            }
+          }
+        }
+      },
+      {
+        "name": "add localhost",
+        "outcome": {
+          "command": [
+            "webhooks",
+            "add",
+            "--url",
+            "http://localhost:45075/named",
+            "--secret-env",
+            "MAIA_WEBHOOK_SECRET_STORY",
+            "--event",
+            "session.idle",
+            "--yes"
+          ],
+          "exit": 0,
+          "result": {
+            "actorId": "actor_local_user",
+            "commandId": "command_e86ee1f55c3d4d3eb45cf35b435198a3",
+            "delivery": "new",
+            "inputDigest": "sha256:4ae0ad8c463b603fef89121a73ffc17858109ae5aa52101993c77b00e6bc6707",
+            "kind": "add",
+            "method": "webhooks.change.confirm",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "1",
+              "commandId": "command_e86ee1f55c3d4d3eb45cf35b435198a3",
+              "createdAt": "2026-12-18T23:41:15.495Z",
+              "eventCursor": "8",
+              "method": "webhooks.change.confirm",
+              "receiptId": "receipt_fd6095fad9a7420b8eff0a6e7411f5ab",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "hook_02ae8c836416dfef08b51f2d7d00ea13",
+                "type": "webhook"
+              },
+              "updatedAt": "2026-12-18T23:41:15.495Z"
+            },
+            "webhook": {
+              "actorId": "actor_local_user",
+              "createdAt": "2026-12-18T23:41:15.495Z",
+              "droppedParked": 0,
+              "gapResets": 0,
+              "id": "hook_02ae8c836416dfef08b51f2d7d00ea13",
+              "revision": "1",
+              "schemaVersion": "maia.webhook/v1",
+              "spec": {
+                "allowPrivate": false,
+                "events": ["session.idle"],
+                "filters": [],
+                "url": "http://localhost:45075/named",
+                "secretEnv": "<redacted>"
+              },
+              "state": "active",
+              "updatedAt": "2026-12-18T23:41:15.495Z"
+            }
+          }
+        }
+      },
+      {
+        "name": "test localhost",
+        "outcome": {
+          "command": [
+            "webhooks",
+            "test",
+            "hook_02ae8c836416dfef08b51f2d7d00ea13",
+            "--expected-revision",
+            "1",
+            "--yes"
+          ],
+          "exit": 0,
+          "result": {
+            "actorId": "actor_local_user",
+            "commandId": "command_b5a385f33f0e4643994a023138940004",
+            "delivery": "new",
+            "deliveryId": "delivery_9703b2407696f023e337cfd1bed22c68",
+            "inputDigest": "sha256:206290989084ed8c2c9490002d8a6ecadb1867d237a1a14e3ab58723de2f261c",
+            "kind": "test",
+            "method": "webhooks.change.confirm",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "2",
+              "commandId": "command_b5a385f33f0e4643994a023138940004",
+              "createdAt": "2026-12-18T23:41:16.597Z",
+              "eventCursor": "9",
+              "method": "webhooks.change.confirm",
+              "receiptId": "receipt_7ba7bf9e0870433b9a3ae44c5a9151c5",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "hook_02ae8c836416dfef08b51f2d7d00ea13",
+                "type": "webhook"
+              },
+              "updatedAt": "2026-12-18T23:41:16.597Z"
+            },
+            "webhook": {
+              "actorId": "actor_local_user",
+              "createdAt": "2026-12-18T23:41:15.495Z",
+              "droppedParked": 0,
+              "gapResets": 0,
+              "id": "hook_02ae8c836416dfef08b51f2d7d00ea13",
+              "revision": "2",
+              "schemaVersion": "maia.webhook/v1",
+              "spec": {
+                "allowPrivate": false,
+                "events": ["session.idle"],
+                "filters": [],
+                "url": "http://localhost:45075/named",
+                "secretEnv": "<redacted>"
+              },
+              "state": "active",
+              "updatedAt": "2026-12-18T23:41:16.597Z"
+            }
+          }
+        }
+      },
+      {
+        "name": "add allowed",
+        "outcome": {
+          "command": [
+            "webhooks",
+            "add",
+            "--url",
+            "http://127.0.0.1:45075/hook",
+            "--secret-env",
+            "MAIA_WEBHOOK_SECRET_STORY",
+            "--event",
+            "session.idle",
+            "--allow-private",
+            "--yes"
+          ],
+          "exit": 0,
+          "result": {
+            "actorId": "actor_local_user",
+            "commandId": "command_530e88b652694c7abab4214bf46c01c1",
+            "delivery": "new",
+            "inputDigest": "sha256:9b3476516252b08ae5092ae4a78ae9d023570c6585bd5cfcbd2368a030f5f351",
+            "kind": "add",
+            "method": "webhooks.change.confirm",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "1",
+              "commandId": "command_530e88b652694c7abab4214bf46c01c1",
+              "createdAt": "2026-12-18T23:41:18.569Z",
+              "eventCursor": "10",
+              "method": "webhooks.change.confirm",
+              "receiptId": "receipt_99ef82c158bc458985420312fb6976f8",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "hook_79d88fe5acd498081958052c86728455",
+                "type": "webhook"
+              },
+              "updatedAt": "2026-12-18T23:41:18.569Z"
+            },
+            "webhook": {
+              "actorId": "actor_local_user",
+              "createdAt": "2026-12-18T23:41:18.569Z",
+              "droppedParked": 0,
+              "gapResets": 0,
+              "id": "hook_79d88fe5acd498081958052c86728455",
+              "revision": "1",
+              "schemaVersion": "maia.webhook/v1",
+              "spec": {
+                "allowPrivate": true,
+                "events": ["session.idle"],
+                "filters": [],
+                "url": "http://127.0.0.1:45075/hook",
+                "secretEnv": "<redacted>"
+              },
+              "state": "active",
+              "updatedAt": "2026-12-18T23:41:18.569Z"
+            }
+          }
+        }
+      },
+      {
+        "name": "test allowed",
+        "outcome": {
+          "command": [
+            "webhooks",
+            "test",
+            "hook_79d88fe5acd498081958052c86728455",
+            "--expected-revision",
+            "1",
+            "--yes"
+          ],
+          "exit": 0,
+          "result": {
+            "actorId": "actor_local_user",
+            "commandId": "command_a2f61750dd634101b3f2be45358e6dcd",
+            "delivery": "new",
+            "deliveryId": "delivery_066e3b57a2a627a48ec5d4ac810cb9b8",
+            "inputDigest": "sha256:1c44b5b9943d3c6841d8f4128852c80ae8e5ecf6e5e7efdd076a2720e1759cd2",
+            "kind": "test",
+            "method": "webhooks.change.confirm",
+            "receipt": {
+              "actorId": "actor_local_user",
+              "aggregateRevision": "2",
+              "commandId": "command_a2f61750dd634101b3f2be45358e6dcd",
+              "createdAt": "2026-12-18T23:41:19.610Z",
+              "eventCursor": "11",
+              "method": "webhooks.change.confirm",
+              "receiptId": "receipt_66340a11898447909b9df9b267c43151",
+              "schemaVersion": 1,
+              "state": "succeeded",
+              "target": {
+                "id": "hook_79d88fe5acd498081958052c86728455",
+                "type": "webhook"
+              },
+              "updatedAt": "2026-12-18T23:41:19.610Z"
+            },
+            "webhook": {
+              "actorId": "actor_local_user",
+              "createdAt": "2026-12-18T23:41:18.569Z",
+              "droppedParked": 0,
+              "gapResets": 0,
+              "id": "hook_79d88fe5acd498081958052c86728455",
+              "revision": "2",
+              "schemaVersion": "maia.webhook/v1",
+              "spec": {
+                "allowPrivate": true,
+                "events": ["session.idle"],
+                "filters": [],
+                "url": "http://127.0.0.1:45075/hook",
+                "secretEnv": "<redacted>"
+              },
+              "state": "active",
+              "updatedAt": "2026-12-18T23:41:19.610Z"
+            }
+          }
+        }
+      },
+      {
+        "name": "reach",
+        "outcome": {
+          "command": ["node", "reach", "enable", "127.0.0.2:38729", "--yes"],
+          "exit": 0,
+          "result": {
+            "applied": {
+              "state": "listening"
+            },
+            "bind": {
+              "address": "127.0.0.2",
+              "port": 38729
+            },
+            "method": "node.reach.confirm",
+            "receiptId": "receipt_1ba7cbde43ff41f49ae352de36019cb0",
+            "replayed": false,
+            "revision": "1"
+          }
+        }
+      },
+      {
+        "name": "pair",
+        "outcome": {
+          "command": ["node", "pair", "--role", "operator", "--yes"],
+          "exit": 0,
+          "result": {
+            "pairingId": "pairing_690c9e609d36a704d5bf3e165eeaed2a",
+            "role": "operator",
+            "state": "pending"
+          }
+        }
+      },
+      {
+        "name": "redeem",
+        "outcome": {
+          "command": [
+            "node",
+            "pair",
+            "redeem",
+            "http://127.0.0.2:38729",
+            "--client",
+            "story-client",
+            "--name",
+            "story-node",
+            "--code-stdin"
+          ],
+          "exit": 0,
+          "result": {
+            "clientId": "story-client",
+            "expiresAt": "2027-03-18T23:41:24.073Z",
+            "name": "story-node",
+            "origin": "http://127.0.0.2:38729",
+            "pairingId": "pairing_690c9e609d36a704d5bf3e165eeaed2a",
+            "role": "operator"
+          }
+        }
+      },
+      {
+        "name": "operator preview with --allow-private",
+        "outcome": {
+          "code": "role_denied",
+          "command": [
+            "--node",
+            "story-node",
+            "webhooks",
+            "add",
+            "--url",
+            "http://127.0.0.1:45075/hook",
+            "--secret-env",
+            "MAIA_WEBHOOK_SECRET_STORY",
+            "--event",
+            "session.idle",
+            "--allow-private",
+            "--dry-run"
+          ],
+          "exit": 77,
+          "message": "A paired client adds a webhook that reaches public addresses only. Add one that may reach the Node's loopback or private network on the Node's machine."
+        }
+      },
+      {
+        "name": "owner preview with --allow-private",
+        "outcome": {
+          "command": [
+            "webhooks",
+            "add",
+            "--url",
+            "http://127.0.0.1:45075/hook",
+            "--secret-env",
+            "MAIA_WEBHOOK_SECRET_STORY",
+            "--event",
+            "session.idle",
+            "--allow-private",
+            "--dry-run"
+          ],
+          "exit": 0,
+          "result": {
+            "change": {
+              "kind": "add",
+              "spec": {
+                "allowPrivate": true,
+                "events": ["session.idle"],
+                "filters": [],
+                "url": "http://127.0.0.1:45075/hook",
+                "secretEnv": "<redacted>"
+              }
+            },
+            "commandId": "command_a2761cd284a5483d963b6898739ff692",
+            "inputDigest": "sha256:1497a788d58c9d9da38669481f3e71564383e8e30b1b7f6d7d98d5e77d45f41d",
+            "actorId": "actor_local_user",
+            "expiresAt": "2026-12-18T23:41:55.932Z",
+            "issuedAt": "2026-12-18T23:41:25.932Z",
+            "method": "webhooks.change.preview",
+            "webhookId": "hook_06c6eb18079329fd3d2695406b6a0b70"
+          }
+        }
+      },
+      {
+        "name": "operator confirm with --allow-private",
+        "outcome": {
+          "code": "role_denied",
+          "command": [
+            "--node",
+            "story-node",
+            "webhooks",
+            "add",
+            "--confirm-stdin"
+          ],
+          "exit": 77,
+          "message": "A paired client adds a webhook that reaches public addresses only. Add one that may reach the Node's loopback or private network on the Node's machine.",
+          "piped": {
+            "commandId": "command_a2761cd284a5483d963b6898739ff692",
+            "inputDigest": "sha256:1497a788d58c9d9da38669481f3e71564383e8e30b1b7f6d7d98d5e77d45f41d",
+            "method": "webhooks.change.preview",
+            "webhookId": "hook_06c6eb18079329fd3d2695406b6a0b70"
+          }
+        }
+      },
+      {
+        "name": "operator preview to a public name",
+        "outcome": {
+          "command": [
+            "--node",
+            "story-node",
+            "webhooks",
+            "add",
+            "--url",
+            "https://receiver.example/hook",
+            "--secret-env",
+            "MAIA_WEBHOOK_SECRET_STORY",
+            "--event",
+            "session.idle",
+            "--dry-run"
+          ],
+          "exit": 0,
+          "result": {
+            "change": {
+              "kind": "add",
+              "spec": {
+                "allowPrivate": false,
+                "events": ["session.idle"],
+                "filters": [],
+                "url": "https://receiver.example/hook",
+                "secretEnv": "<redacted>"
+              }
+            },
+            "commandId": "command_d9139970a5f6414eb231607ac8741722",
+            "inputDigest": "sha256:38ebd71be6e6f310f57d89039334b4d239490e930805aa59e4925afeec9b904d",
+            "actorId": "actor_local_user",
+            "expiresAt": "2026-12-18T23:41:58.137Z",
+            "issuedAt": "2026-12-18T23:41:28.137Z",
+            "method": "webhooks.change.preview",
+            "webhookId": "hook_bec77889f8ab9a6d1bce10b02c454726"
+          }
+        }
+      }
+    ]
+  },
+  "world": [
+    [
+      "webhooks deliveries --webhook hook_2e9f7761e4781f4b1fd7206421d4f3ab",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "webhooks.deliveries",
+            "result": {
+              "items": [
+                {
+                  "attempts": 1,
+                  "createdAt": "2026-12-18T23:41:13.705Z",
+                  "errorClass": "address_refused",
+                  "eventId": "evt_test_02ae7c4f9ed298f5b871cc4ebbeed0a8",
+                  "id": "delivery_02ae7c4f9ed298f5b871cc4ebbeed0a8",
+                  "kind": "webhook.test",
+                  "state": "dead",
+                  "updatedAt": "2026-12-18T23:41:13.734Z",
+                  "webhookId": "hook_2e9f7761e4781f4b1fd7206421d4f3ab"
+                }
+              ],
+              "method": "webhooks.deliveries"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "webhooks deliveries --webhook hook_02ae8c836416dfef08b51f2d7d00ea13",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "webhooks.deliveries",
+            "result": {
+              "items": [
+                {
+                  "attempts": 1,
+                  "createdAt": "2026-12-18T23:41:16.597Z",
+                  "errorClass": "address_refused",
+                  "eventId": "evt_test_9703b2407696f023e337cfd1bed22c68",
+                  "id": "delivery_9703b2407696f023e337cfd1bed22c68",
+                  "kind": "webhook.test",
+                  "state": "dead",
+                  "updatedAt": "2026-12-18T23:41:16.743Z",
+                  "webhookId": "hook_02ae8c836416dfef08b51f2d7d00ea13"
+                }
+              ],
+              "method": "webhooks.deliveries"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "webhooks deliveries --webhook hook_79d88fe5acd498081958052c86728455",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "webhooks.deliveries",
+            "result": {
+              "items": [
+                {
+                  "attempts": 1,
+                  "createdAt": "2026-12-18T23:41:19.610Z",
+                  "eventId": "evt_test_066e3b57a2a627a48ec5d4ac810cb9b8",
+                  "id": "delivery_066e3b57a2a627a48ec5d4ac810cb9b8",
+                  "kind": "webhook.test",
+                  "state": "delivered",
+                  "updatedAt": "2026-12-18T23:41:19.783Z",
+                  "webhookId": "hook_79d88fe5acd498081958052c86728455"
+                }
+              ],
+              "method": "webhooks.deliveries"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "webhooks deliveries --failed",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "webhooks.deliveries",
+            "result": {
+              "items": [
+                {
+                  "attempts": 1,
+                  "createdAt": "2026-12-18T23:41:13.705Z",
+                  "errorClass": "address_refused",
+                  "eventId": "evt_test_02ae7c4f9ed298f5b871cc4ebbeed0a8",
+                  "id": "delivery_02ae7c4f9ed298f5b871cc4ebbeed0a8",
+                  "kind": "webhook.test",
+                  "state": "dead",
+                  "updatedAt": "2026-12-18T23:41:13.734Z",
+                  "webhookId": "hook_2e9f7761e4781f4b1fd7206421d4f3ab"
+                },
+                {
+                  "attempts": 1,
+                  "createdAt": "2026-12-18T23:41:16.597Z",
+                  "errorClass": "address_refused",
+                  "eventId": "evt_test_9703b2407696f023e337cfd1bed22c68",
+                  "id": "delivery_9703b2407696f023e337cfd1bed22c68",
+                  "kind": "webhook.test",
+                  "state": "dead",
+                  "updatedAt": "2026-12-18T23:41:16.743Z",
+                  "webhookId": "hook_02ae8c836416dfef08b51f2d7d00ea13"
+                }
+              ],
+              "method": "webhooks.deliveries"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "webhooks list",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "webhooks.list",
+            "result": {
+              "items": [
+                {
+                  "actorId": "actor_local_user",
+                  "createdAt": "2026-12-18T23:41:12.672Z",
+                  "droppedParked": 0,
+                  "gapResets": 0,
+                  "id": "hook_2e9f7761e4781f4b1fd7206421d4f3ab",
+                  "lastErrorClass": "address_refused",
+                  "revision": "2",
+                  "schemaVersion": "maia.webhook/v1",
+                  "spec": {
+                    "allowPrivate": false,
+                    "events": ["session.idle"],
+                    "filters": [],
+                    "url": "http://127.0.0.1:45075/hook",
+                    "secretEnv": "<redacted>"
+                  },
+                  "state": "active",
+                  "updatedAt": "2026-12-18T23:41:34.005Z"
+                },
+                {
+                  "actorId": "actor_local_user",
+                  "createdAt": "2026-12-18T23:41:15.495Z",
+                  "droppedParked": 0,
+                  "gapResets": 0,
+                  "id": "hook_02ae8c836416dfef08b51f2d7d00ea13",
+                  "lastErrorClass": "address_refused",
+                  "revision": "2",
+                  "schemaVersion": "maia.webhook/v1",
+                  "spec": {
+                    "allowPrivate": false,
+                    "events": ["session.idle"],
+                    "filters": [],
+                    "url": "http://localhost:45075/named",
+                    "secretEnv": "<redacted>"
+                  },
+                  "state": "active",
+                  "updatedAt": "2026-12-18T23:41:34.006Z"
+                },
+                {
+                  "actorId": "actor_local_user",
+                  "createdAt": "2026-12-18T23:41:18.569Z",
+                  "droppedParked": 0,
+                  "gapResets": 0,
+                  "id": "hook_79d88fe5acd498081958052c86728455",
+                  "revision": "2",
+                  "schemaVersion": "maia.webhook/v1",
+                  "spec": {
+                    "allowPrivate": true,
+                    "events": ["session.idle"],
+                    "filters": [],
+                    "url": "http://127.0.0.1:45075/hook",
+                    "secretEnv": "<redacted>"
+                  },
+                  "state": "active",
+                  "updatedAt": "2026-12-18T23:41:34.008Z"
+                }
+              ],
+              "method": "webhooks.list"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "node pair list",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "node.pairing.show",
+            "result": {
+              "method": "node.pairing.show",
+              "pairings": [
+                {
+                  "clientId": "story-client",
+                  "createdAt": "2026-12-18T23:41:23.026Z",
+                  "expiresAt": "2027-03-18T23:41:24.073Z",
+                  "pairingId": "pairing_690c9e609d36a704d5bf3e165eeaed2a",
+                  "role": "operator",
+                  "state": "active"
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  ],
+  "before": {
+    "record": {
+      "hits": [
+        {
+          "body": {
+            "deliveryId": "delivery_4e656a122b320bcc3faeca44ea1e8342",
+            "eventId": "evt_test_4e656a122b320bcc3faeca44ea1e8342",
+            "kind": "webhook.test"
+          },
+          "delivery": "delivery_4e656a122b320bcc3faeca44ea1e8342",
+          "method": "POST",
+          "path": "/hook",
+          "signed": true
+        },
+        {
+          "body": {
+            "deliveryId": "delivery_ab7052c939a35a43d86bd3f5c9f914ac",
+            "eventId": "evt_test_ab7052c939a35a43d86bd3f5c9f914ac",
+            "kind": "webhook.test"
+          },
+          "delivery": "delivery_ab7052c939a35a43d86bd3f5c9f914ac",
+          "method": "POST",
+          "path": "/named",
+          "signed": true
+        },
+        {
+          "body": {
+            "deliveryId": "delivery_e134009babff43a11fbc0e0851afc610",
+            "eventId": "evt_test_e134009babff43a11fbc0e0851afc610",
+            "kind": "webhook.test"
+          },
+          "delivery": "delivery_e134009babff43a11fbc0e0851afc610",
+          "method": "POST",
+          "path": "/hook",
+          "signed": true
+        }
+      ],
+      "list": {
+        "exit": 0,
+        "text": "WEBHOOK                                STATE   REVISION  URL                           EVENTS\nhook_05da42b88d5b5363e063ffe47c1a9f58  active  2         http://127.0.0.1:41863/hook   session.idle\nhook_32cf1d6ff72f1509f6659dd9858f031c  active  2         http://localhost:41863/named  session.idle\nhook_3213de40baa2d92fe731ce89ac50a89a  active  2         http://127.0.0.1:41863/hook   session.idle\nhook_ad48dc86abd45e5460d14362cf9c112f  active  1         http://127.0.0.1:41863/hook   session.idle\n"
+      },
+      "steps": [
+        {
+          "name": "add loopback",
+          "outcome": {
+            "command": [
+              "webhooks",
+              "add",
+              "--url",
+              "http://127.0.0.1:41863/hook",
+              "--secret-env",
+              "MAIA_WEBHOOK_SECRET_STORY",
+              "--event",
+              "session.idle",
+              "--yes"
+            ],
+            "exit": 0,
+            "result": {
+              "actorId": "actor_local_user",
+              "commandId": "command_1748d7265a754647b545a3959bf0d58a",
+              "delivery": "new",
+              "inputDigest": "sha256:e56650cd6ee991b4f90f4565497426a43ce1a8bb7f5e3443115620644d6a2f04",
+              "kind": "add",
+              "method": "webhooks.change.confirm",
+              "receipt": {
+                "actorId": "actor_local_user",
+                "aggregateRevision": "1",
+                "commandId": "command_1748d7265a754647b545a3959bf0d58a",
+                "createdAt": "2026-12-18T23:42:16.859Z",
+                "eventCursor": "6",
+                "method": "webhooks.change.confirm",
+                "receiptId": "receipt_7348f2ed590b4121887565c5916ced96",
+                "schemaVersion": 1,
+                "state": "succeeded",
+                "target": {
+                  "id": "hook_05da42b88d5b5363e063ffe47c1a9f58",
+                  "type": "webhook"
+                },
+                "updatedAt": "2026-12-18T23:42:16.859Z"
+              },
+              "webhook": {
+                "actorId": "actor_local_user",
+                "createdAt": "2026-12-18T23:42:16.859Z",
+                "droppedParked": 0,
+                "gapResets": 0,
+                "id": "hook_05da42b88d5b5363e063ffe47c1a9f58",
+                "revision": "1",
+                "schemaVersion": "maia.webhook/v1",
+                "spec": {
+                  "allowPrivate": false,
+                  "events": ["session.idle"],
+                  "filters": [],
+                  "url": "http://127.0.0.1:41863/hook",
+                  "secretEnv": "<redacted>"
+                },
+                "state": "active",
+                "updatedAt": "2026-12-18T23:42:16.859Z"
+              }
+            }
+          }
+        },
+        {
+          "name": "test loopback",
+          "outcome": {
+            "command": [
+              "webhooks",
+              "test",
+              "hook_05da42b88d5b5363e063ffe47c1a9f58",
+              "--expected-revision",
+              "1",
+              "--yes"
+            ],
+            "exit": 0,
+            "result": {
+              "actorId": "actor_local_user",
+              "commandId": "command_67e8b8799e64469ea2b487ead0598464",
+              "delivery": "new",
+              "deliveryId": "delivery_4e656a122b320bcc3faeca44ea1e8342",
+              "inputDigest": "sha256:7ded4a2005561ed6552e5f229f672accfeffe57489946fe8b4fe923fe9441df6",
+              "kind": "test",
+              "method": "webhooks.change.confirm",
+              "receipt": {
+                "actorId": "actor_local_user",
+                "aggregateRevision": "2",
+                "commandId": "command_67e8b8799e64469ea2b487ead0598464",
+                "createdAt": "2026-12-18T23:42:17.921Z",
+                "eventCursor": "7",
+                "method": "webhooks.change.confirm",
+                "receiptId": "receipt_dcfd918e9f51405db98bb8d6565377fd",
+                "schemaVersion": 1,
+                "state": "succeeded",
+                "target": {
+                  "id": "hook_05da42b88d5b5363e063ffe47c1a9f58",
+                  "type": "webhook"
+                },
+                "updatedAt": "2026-12-18T23:42:17.921Z"
+              },
+              "webhook": {
+                "actorId": "actor_local_user",
+                "createdAt": "2026-12-18T23:42:16.859Z",
+                "droppedParked": 0,
+                "gapResets": 0,
+                "id": "hook_05da42b88d5b5363e063ffe47c1a9f58",
+                "revision": "2",
+                "schemaVersion": "maia.webhook/v1",
+                "spec": {
+                  "allowPrivate": false,
+                  "events": ["session.idle"],
+                  "filters": [],
+                  "url": "http://127.0.0.1:41863/hook",
+                  "secretEnv": "<redacted>"
+                },
+                "state": "active",
+                "updatedAt": "2026-12-18T23:42:17.921Z"
+              }
+            }
+          }
+        },
+        {
+          "name": "add localhost",
+          "outcome": {
+            "command": [
+              "webhooks",
+              "add",
+              "--url",
+              "http://localhost:41863/named",
+              "--secret-env",
+              "MAIA_WEBHOOK_SECRET_STORY",
+              "--event",
+              "session.idle",
+              "--yes"
+            ],
+            "exit": 0,
+            "result": {
+              "actorId": "actor_local_user",
+              "commandId": "command_5ffd7ddd53684cfab5fa840562518414",
+              "delivery": "new",
+              "inputDigest": "sha256:c465746e487b573050235434fa5717a837fe2d56017135ef7b594003b80dd465",
+              "kind": "add",
+              "method": "webhooks.change.confirm",
+              "receipt": {
+                "actorId": "actor_local_user",
+                "aggregateRevision": "1",
+                "commandId": "command_5ffd7ddd53684cfab5fa840562518414",
+                "createdAt": "2026-12-18T23:42:22.538Z",
+                "eventCursor": "8",
+                "method": "webhooks.change.confirm",
+                "receiptId": "receipt_6c1b473450ac421186a494bc62162539",
+                "schemaVersion": 1,
+                "state": "succeeded",
+                "target": {
+                  "id": "hook_32cf1d6ff72f1509f6659dd9858f031c",
+                  "type": "webhook"
+                },
+                "updatedAt": "2026-12-18T23:42:22.538Z"
+              },
+              "webhook": {
+                "actorId": "actor_local_user",
+                "createdAt": "2026-12-18T23:42:22.538Z",
+                "droppedParked": 0,
+                "gapResets": 0,
+                "id": "hook_32cf1d6ff72f1509f6659dd9858f031c",
+                "revision": "1",
+                "schemaVersion": "maia.webhook/v1",
+                "spec": {
+                  "allowPrivate": false,
+                  "events": ["session.idle"],
+                  "filters": [],
+                  "url": "http://localhost:41863/named",
+                  "secretEnv": "<redacted>"
+                },
+                "state": "active",
+                "updatedAt": "2026-12-18T23:42:22.538Z"
+              }
+            }
+          }
+        },
+        {
+          "name": "test localhost",
+          "outcome": {
+            "command": [
+              "webhooks",
+              "test",
+              "hook_32cf1d6ff72f1509f6659dd9858f031c",
+              "--expected-revision",
+              "1",
+              "--yes"
+            ],
+            "exit": 0,
+            "result": {
+              "actorId": "actor_local_user",
+              "commandId": "command_93475abd400b499396e636d6c9f246b1",
+              "delivery": "new",
+              "deliveryId": "delivery_ab7052c939a35a43d86bd3f5c9f914ac",
+              "inputDigest": "sha256:cbb702eab58203e8b9310cfa4595fc55c40b26ac82614a16c5c6e91ce8111aa1",
+              "kind": "test",
+              "method": "webhooks.change.confirm",
+              "receipt": {
+                "actorId": "actor_local_user",
+                "aggregateRevision": "2",
+                "commandId": "command_93475abd400b499396e636d6c9f246b1",
+                "createdAt": "2026-12-18T23:42:24.147Z",
+                "eventCursor": "9",
+                "method": "webhooks.change.confirm",
+                "receiptId": "receipt_e5124f83e00c478aaa702a0571f6ffe6",
+                "schemaVersion": 1,
+                "state": "succeeded",
+                "target": {
+                  "id": "hook_32cf1d6ff72f1509f6659dd9858f031c",
+                  "type": "webhook"
+                },
+                "updatedAt": "2026-12-18T23:42:24.147Z"
+              },
+              "webhook": {
+                "actorId": "actor_local_user",
+                "createdAt": "2026-12-18T23:42:22.538Z",
+                "droppedParked": 0,
+                "gapResets": 0,
+                "id": "hook_32cf1d6ff72f1509f6659dd9858f031c",
+                "revision": "2",
+                "schemaVersion": "maia.webhook/v1",
+                "spec": {
+                  "allowPrivate": false,
+                  "events": ["session.idle"],
+                  "filters": [],
+                  "url": "http://localhost:41863/named",
+                  "secretEnv": "<redacted>"
+                },
+                "state": "active",
+                "updatedAt": "2026-12-18T23:42:24.147Z"
+              }
+            }
+          }
+        },
+        {
+          "name": "add allowed",
+          "outcome": {
+            "command": [
+              "webhooks",
+              "add",
+              "--url",
+              "http://127.0.0.1:41863/hook",
+              "--secret-env",
+              "MAIA_WEBHOOK_SECRET_STORY",
+              "--event",
+              "session.idle",
+              "--allow-private",
+              "--yes"
+            ],
+            "exit": 0,
+            "result": {
+              "actorId": "actor_local_user",
+              "commandId": "command_252fe2d1152d4b29b44f5f1eb9c90594",
+              "delivery": "new",
+              "inputDigest": "sha256:0af65856f607a62509646271f9857fafc25b21480b28af626abe335bd74fbaa4",
+              "kind": "add",
+              "method": "webhooks.change.confirm",
+              "receipt": {
+                "actorId": "actor_local_user",
+                "aggregateRevision": "1",
+                "commandId": "command_252fe2d1152d4b29b44f5f1eb9c90594",
+                "createdAt": "2026-12-18T23:42:26.707Z",
+                "eventCursor": "10",
+                "method": "webhooks.change.confirm",
+                "receiptId": "receipt_35f364dc8385422a896259c5f35f89f7",
+                "schemaVersion": 1,
+                "state": "succeeded",
+                "target": {
+                  "id": "hook_3213de40baa2d92fe731ce89ac50a89a",
+                  "type": "webhook"
+                },
+                "updatedAt": "2026-12-18T23:42:26.707Z"
+              },
+              "webhook": {
+                "actorId": "actor_local_user",
+                "createdAt": "2026-12-18T23:42:26.707Z",
+                "droppedParked": 0,
+                "gapResets": 0,
+                "id": "hook_3213de40baa2d92fe731ce89ac50a89a",
+                "revision": "1",
+                "schemaVersion": "maia.webhook/v1",
+                "spec": {
+                  "allowPrivate": true,
+                  "events": ["session.idle"],
+                  "filters": [],
+                  "url": "http://127.0.0.1:41863/hook",
+                  "secretEnv": "<redacted>"
+                },
+                "state": "active",
+                "updatedAt": "2026-12-18T23:42:26.707Z"
+              }
+            }
+          }
+        },
+        {
+          "name": "test allowed",
+          "outcome": {
+            "command": [
+              "webhooks",
+              "test",
+              "hook_3213de40baa2d92fe731ce89ac50a89a",
+              "--expected-revision",
+              "1",
+              "--yes"
+            ],
+            "exit": 0,
+            "result": {
+              "actorId": "actor_local_user",
+              "commandId": "command_dbe786341abf4644956258dc9e6976fb",
+              "delivery": "new",
+              "deliveryId": "delivery_e134009babff43a11fbc0e0851afc610",
+              "inputDigest": "sha256:d99355269c4820c861f274b31d7b28df4471e50946c48b5f2534db1ba7deeb5a",
+              "kind": "test",
+              "method": "webhooks.change.confirm",
+              "receipt": {
+                "actorId": "actor_local_user",
+                "aggregateRevision": "2",
+                "commandId": "command_dbe786341abf4644956258dc9e6976fb",
+                "createdAt": "2026-12-18T23:42:27.893Z",
+                "eventCursor": "11",
+                "method": "webhooks.change.confirm",
+                "receiptId": "receipt_ea1a574cdc664f4e974f9b31d6d7d9cf",
+                "schemaVersion": 1,
+                "state": "succeeded",
+                "target": {
+                  "id": "hook_3213de40baa2d92fe731ce89ac50a89a",
+                  "type": "webhook"
+                },
+                "updatedAt": "2026-12-18T23:42:27.893Z"
+              },
+              "webhook": {
+                "actorId": "actor_local_user",
+                "createdAt": "2026-12-18T23:42:26.707Z",
+                "droppedParked": 0,
+                "gapResets": 0,
+                "id": "hook_3213de40baa2d92fe731ce89ac50a89a",
+                "revision": "2",
+                "schemaVersion": "maia.webhook/v1",
+                "spec": {
+                  "allowPrivate": true,
+                  "events": ["session.idle"],
+                  "filters": [],
+                  "url": "http://127.0.0.1:41863/hook",
+                  "secretEnv": "<redacted>"
+                },
+                "state": "active",
+                "updatedAt": "2026-12-18T23:42:27.893Z"
+              }
+            }
+          }
+        },
+        {
+          "name": "reach",
+          "outcome": {
+            "command": ["node", "reach", "enable", "127.0.0.2:36837", "--yes"],
+            "exit": 0,
+            "result": {
+              "applied": {
+                "state": "listening"
+              },
+              "bind": {
+                "address": "127.0.0.2",
+                "port": 36837
+              },
+              "method": "node.reach.confirm",
+              "receiptId": "receipt_e35d6ccfc6804ccd81f29c2e78d5754a",
+              "replayed": false,
+              "revision": "1"
+            }
+          }
+        },
+        {
+          "name": "pair",
+          "outcome": {
+            "command": ["node", "pair", "--role", "operator", "--yes"],
+            "exit": 0,
+            "result": {
+              "pairingId": "pairing_5bf7c52d9a16451414a30c6d8c99a893",
+              "role": "operator",
+              "state": "pending"
+            }
+          }
+        },
+        {
+          "name": "redeem",
+          "outcome": {
+            "command": [
+              "node",
+              "pair",
+              "redeem",
+              "http://127.0.0.2:36837",
+              "--client",
+              "story-client",
+              "--name",
+              "story-node",
+              "--code-stdin"
+            ],
+            "exit": 0,
+            "result": {
+              "clientId": "story-client",
+              "expiresAt": "2027-03-18T23:42:32.572Z",
+              "name": "story-node",
+              "origin": "http://127.0.0.2:36837",
+              "pairingId": "pairing_5bf7c52d9a16451414a30c6d8c99a893",
+              "role": "operator"
+            }
+          }
+        },
+        {
+          "name": "operator preview with --allow-private",
+          "outcome": {
+            "command": [
+              "--node",
+              "story-node",
+              "webhooks",
+              "add",
+              "--url",
+              "http://127.0.0.1:41863/hook",
+              "--secret-env",
+              "MAIA_WEBHOOK_SECRET_STORY",
+              "--event",
+              "session.idle",
+              "--allow-private",
+              "--dry-run"
+            ],
+            "exit": 0,
+            "result": {
+              "change": {
+                "kind": "add",
+                "spec": {
+                  "allowPrivate": true,
+                  "events": ["session.idle"],
+                  "filters": [],
+                  "url": "http://127.0.0.1:41863/hook",
+                  "secretEnv": "<redacted>"
+                }
+              },
+              "commandId": "command_191e56c3a9ef44299ce2c3a26a2c3fc3",
+              "inputDigest": "sha256:021a3a3fe4a8160a12d9030f6cd2bb591dd14f17aaea79c65f90ab5595db16e2",
+              "actorId": "actor_local_user",
+              "expiresAt": "2026-12-18T23:43:03.751Z",
+              "issuedAt": "2026-12-18T23:42:33.751Z",
+              "method": "webhooks.change.preview",
+              "webhookId": "hook_1f25d8e18d1e8f15ca6038ff7b9f094a"
+            }
+          }
+        },
+        {
+          "name": "owner preview with --allow-private",
+          "outcome": {
+            "command": [
+              "webhooks",
+              "add",
+              "--url",
+              "http://127.0.0.1:41863/hook",
+              "--secret-env",
+              "MAIA_WEBHOOK_SECRET_STORY",
+              "--event",
+              "session.idle",
+              "--allow-private",
+              "--dry-run"
+            ],
+            "exit": 0,
+            "result": {
+              "change": {
+                "kind": "add",
+                "spec": {
+                  "allowPrivate": true,
+                  "events": ["session.idle"],
+                  "filters": [],
+                  "url": "http://127.0.0.1:41863/hook",
+                  "secretEnv": "<redacted>"
+                }
+              },
+              "commandId": "command_3fa532bb2fdd4cce84b498626c438862",
+              "inputDigest": "sha256:084c37e672718d4e5ef28599af1d7c0bb60c23b1454158b9bcce0cdbb88a5161",
+              "actorId": "actor_local_user",
+              "expiresAt": "2026-12-18T23:43:04.680Z",
+              "issuedAt": "2026-12-18T23:42:34.680Z",
+              "method": "webhooks.change.preview",
+              "webhookId": "hook_ad48dc86abd45e5460d14362cf9c112f"
+            }
+          }
+        },
+        {
+          "name": "operator confirm with --allow-private",
+          "outcome": {
+            "command": [
+              "--node",
+              "story-node",
+              "webhooks",
+              "add",
+              "--confirm-stdin"
+            ],
+            "exit": 0,
+            "result": {
+              "actorId": "actor_local_user",
+              "commandId": "command_3fa532bb2fdd4cce84b498626c438862",
+              "delivery": "new",
+              "inputDigest": "sha256:084c37e672718d4e5ef28599af1d7c0bb60c23b1454158b9bcce0cdbb88a5161",
+              "kind": "add",
+              "method": "webhooks.change.confirm",
+              "receipt": {
+                "actorId": "actor_local_user",
+                "aggregateRevision": "1",
+                "commandId": "command_3fa532bb2fdd4cce84b498626c438862",
+                "createdAt": "2026-12-18T23:42:35.807Z",
+                "eventCursor": "15",
+                "method": "webhooks.change.confirm",
+                "receiptId": "receipt_2d59426f93c44356b182a6691d7b75ce",
+                "schemaVersion": 1,
+                "state": "succeeded",
+                "target": {
+                  "id": "hook_ad48dc86abd45e5460d14362cf9c112f",
+                  "type": "webhook"
+                },
+                "updatedAt": "2026-12-18T23:42:35.807Z"
+              },
+              "webhook": {
+                "actorId": "actor_local_user",
+                "createdAt": "2026-12-18T23:42:35.807Z",
+                "droppedParked": 0,
+                "gapResets": 0,
+                "id": "hook_ad48dc86abd45e5460d14362cf9c112f",
+                "revision": "1",
+                "schemaVersion": "maia.webhook/v1",
+                "spec": {
+                  "allowPrivate": true,
+                  "events": ["session.idle"],
+                  "filters": [],
+                  "url": "http://127.0.0.1:41863/hook",
+                  "secretEnv": "<redacted>"
+                },
+                "state": "active",
+                "updatedAt": "2026-12-18T23:42:35.807Z"
+              }
+            },
+            "piped": {
+              "commandId": "command_3fa532bb2fdd4cce84b498626c438862",
+              "inputDigest": "sha256:084c37e672718d4e5ef28599af1d7c0bb60c23b1454158b9bcce0cdbb88a5161",
+              "method": "webhooks.change.preview",
+              "webhookId": "hook_ad48dc86abd45e5460d14362cf9c112f"
+            }
+          }
+        },
+        {
+          "name": "operator preview to a public name",
+          "outcome": {
+            "command": [
+              "--node",
+              "story-node",
+              "webhooks",
+              "add",
+              "--url",
+              "https://receiver.example/hook",
+              "--secret-env",
+              "MAIA_WEBHOOK_SECRET_STORY",
+              "--event",
+              "session.idle",
+              "--dry-run"
+            ],
+            "exit": 0,
+            "result": {
+              "change": {
+                "kind": "add",
+                "spec": {
+                  "allowPrivate": false,
+                  "events": ["session.idle"],
+                  "filters": [],
+                  "url": "https://receiver.example/hook",
+                  "secretEnv": "<redacted>"
+                }
+              },
+              "commandId": "command_092364680bed473b903e783b92586629",
+              "inputDigest": "sha256:8c43cca705f1c52c53b683c3033c5b57bcb7979eafa1a4688ec01174c471815b",
+              "actorId": "actor_local_user",
+              "expiresAt": "2026-12-18T23:43:07.035Z",
+              "issuedAt": "2026-12-18T23:42:37.035Z",
+              "method": "webhooks.change.preview",
+              "webhookId": "hook_83b922fab4638e5b4e05a5cd828c5895"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
