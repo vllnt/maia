@@ -157,6 +157,39 @@ void test(
     }),
 );
 
+/** The `MAIA_PROFILE` the service probe of `maia --profile b node start` sees under `ambient`. */
+const probedProfile = (ambient?: string) =>
+  withStub(
+    {
+      node: "exit 75",
+      service: `echo "\${MAIA_PROFILE-unset}" > "$here/service-profile"\n${NO_SERVICE}`,
+    },
+    async (folder) => {
+      const variable = process.env.MAIA_PROFILE;
+      if (ambient === undefined) delete process.env.MAIA_PROFILE;
+      else process.env.MAIA_PROFILE = ambient;
+      try {
+        await Effect.runPromise(
+          Effect.scoped(startLocalNode("b", CLI_VERSION)),
+        );
+      } finally {
+        if (variable === undefined) delete process.env.MAIA_PROFILE;
+        else process.env.MAIA_PROFILE = variable;
+      }
+      const seen = await readFile(join(folder, "service-profile"), "utf8");
+      assert.equal(seen.trim(), "b", `MAIA_PROFILE ${String(ambient)}`);
+    },
+  );
+
+void test(
+  "the service probe runs under the CLI's profile, whatever MAIA_PROFILE says",
+  POSIX,
+  async () => {
+    await probedProfile();
+    await probedProfile("elsewhere");
+  },
+);
+
 /** The `--json` error line `maia-node` writes when its worker package is group-writable. */
 const WRITABLE_PACKAGE = {
   code: "path_invalid",

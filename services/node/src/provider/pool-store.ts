@@ -1,5 +1,5 @@
 import { constants, type Stats } from "node:fs";
-import { lstat, open, readFile, realpath } from "node:fs/promises";
+import { lstat, open, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
@@ -7,7 +7,6 @@ import {
   type MaiaAuthFile,
   type MaiaOAuthCredential,
   parseMaiaAuthFile,
-  parseMaiaConfig,
   resolveMaiaHome,
 } from "@maiaos/agent";
 import { Effect } from "effect";
@@ -21,6 +20,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
+import { CurrentAgentSettings } from "../settings/index.js";
 
 import {
   isOwnedPrivatePoolFile,
@@ -93,19 +93,6 @@ const readAuthFile = async (directory: string): Promise<string | undefined> => {
   }
 };
 
-const readConfiguredModel = async (
-  directory: string,
-): Promise<string | undefined> => {
-  const file = join(directory, "config.toml");
-  try {
-    return parseMaiaConfig({ file, text: await readFile(file, "utf8") }).agent
-      .model;
-  } catch (error) {
-    if (isMissing(error)) return;
-    throw error;
-  }
-};
-
 const credentialIdFor = (providerId: string): string =>
   `credential_${providerId}`;
 
@@ -165,7 +152,10 @@ const projectPools = (
   );
 };
 
-const listAuthPools = async (userRootPath: string) => {
+const listAuthPools = async (
+  userRootPath: string,
+  configuredModel: string | undefined,
+) => {
   try {
     await lstat(join(userRootPath, "auth.json"));
   } catch (error) {
@@ -175,10 +165,7 @@ const listAuthPools = async (userRootPath: string) => {
   const userRoot = await prepareUserConfigurationRoot(userRootPath);
   const text = await readAuthFile(userRoot.path);
   if (text === undefined) return [];
-  return projectPools(
-    parseMaiaAuthFile(text),
-    await readConfiguredModel(userRoot.path),
-  );
+  return projectPools(parseMaiaAuthFile(text), configuredModel);
 };
 
 /** The Maia home `maia login` writes to: `MAIA_HOME`, else `~/.maia`. */
@@ -186,12 +173,23 @@ export const defaultProviderPoolUserRoot = (
   environment: NodeJS.ProcessEnv = process.env,
 ): string => resolveMaiaHome(environment);
 
+/**
+ * The provider pools of the Maia home's `auth.json`. `configuredModel` is
+ * `agent.model` of the profile's `config.toml`, read once at start.
+ */
 export const makeProviderPoolStore = (
   userRootPath = defaultProviderPoolUserRoot(),
+  configuredModel?: string,
 ): ProviderPoolStore => ({
   list: Effect.tryPromise({
     catch: () =>
       makeNodeRuntimeError("configuration_invalid", genericFailureMessage),
-    try: () => listAuthPools(userRootPath),
+    try: () => listAuthPools(userRootPath, configuredModel),
   }),
 });
+
+/** The user's store, with the model the profile's `agent.model` names. */
+export const configuredProviderPoolStore = Effect.map(
+  CurrentAgentSettings,
+  ({ model }) => makeProviderPoolStore(undefined, model),
+);

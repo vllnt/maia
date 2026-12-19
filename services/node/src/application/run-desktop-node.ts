@@ -134,8 +134,8 @@ import {
 } from "../port-lease/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import {
+  configuredProviderPoolStore,
   makeProviderPoolService,
-  makeProviderPoolStore,
   type ProviderPoolService,
 } from "../provider/index.js";
 import { makeReach, type ReachService } from "../reach/index.js";
@@ -1192,7 +1192,7 @@ const acquireSessionWorktrees = Effect.fn(
 
 const acquireProviderPools = Effect.fn("DesktopNode.acquireProviderPools")(
   function* (base: LocalPrerequisites) {
-    const store = makeProviderPoolStore();
+    const store = yield* configuredProviderPoolStore;
     const leases =
       base.storage.database.makeProviderCredentialLeaseAuthority(store);
     yield* leases.reconcile;
