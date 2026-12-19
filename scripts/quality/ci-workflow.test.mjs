@@ -1281,14 +1281,16 @@ const turboUnder = ({ command, variables }, result) => {
 
 /**
  * The workspace's package names, listed by hand from pnpm-workspace.yaml's
- * globs (apps/*, packages/* and services/* but the two prototypes), so the
- * expected sets do not come from change-scope's own listing.
+ * entries (apps/*, packages/* and services/* but the two prototypes, and
+ * extensions), so the expected sets do not come from change-scope's own
+ * listing.
  */
 const handListedPackages = () =>
   runGit(repositoryRoot, [
     "ls-files",
     "--",
     ":(glob)apps/*/package.json",
+    "extensions/package.json",
     ":(glob)packages/*/package.json",
     ":(glob)services/*/package.json",
   ])
