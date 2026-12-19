@@ -1,14 +1,13 @@
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import { DEFAULT_PROFILE, readProfileConfig } from "@maiaos/agent/config";
+import { DEFAULT_PROFILE, readProfileConfig } from "@maiaos/sdk/config";
 import * as Effect from "effect/Effect";
 
 /**
- * `runtime.root` of the profile's (`default` when the caller names none) `config.toml` (`readProfileConfig`): the
- * folder the profile's Node keeps its socket, token and descriptor in, so
- * the CLI looks where the Node serves. Unset means the platform folders. An
+ * `runtime.root` of the profile's (`default` when the caller names none)
+ * `config.toml` (`readProfileConfig`), which test mode requires so no test
+ * reaches a real Node. Discovery reads the same setting in the SDK. An
  * invalid file fails with the message that names its key; client.ts loads
- * this module on the first Node-backed command, so `help` and `version`
- * never read the file.
+ * this module for the test-mode check.
  */
 export const configuredRuntimeRoot = (
   profile: string | undefined,

@@ -21,7 +21,7 @@ import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
 import { turnAttachmentFileReferencesEffectSchema } from "../turn/effect-schema.js";
 
 /** Stores Maia reads to find existing sessions. */
-export const DISCOVERY_SOURCES = ["claude", "codex"] as const;
+const DISCOVERY_SOURCES = ["claude", "codex"] as const;
 export const DEFAULT_DISCOVERY_WINDOW_DAYS = 30;
 export const MAX_DISCOVERY_WINDOW_DAYS = 365;
 export const MAX_DISCOVERY_PAGE_SIZE = 100;
@@ -52,10 +52,10 @@ const absolutePath = Schema.String.check(
 const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const digest = Schema.String.check(Schema.isPattern(/^sha256:[a-f0-9]{64}$/u));
 
-export const discoverySourceEffectSchema = Schema.Literals(DISCOVERY_SOURCES);
+const discoverySourceEffectSchema = Schema.Literals(DISCOVERY_SOURCES);
 export const nativeExecutorEffectSchema = Schema.Literals(VENDOR_EXECUTOR_IDS);
 /** A Claude session UUID or a Codex thread ID. */
-export const nativeSessionIdEffectSchema = id;
+const nativeSessionIdEffectSchema = id;
 const sources = Schema.Array(discoverySourceEffectSchema).check(
   Schema.isMinLength(1),
   Schema.isMaxLength(DISCOVERY_SOURCES.length),
@@ -67,12 +67,12 @@ const sources = Schema.Array(discoverySourceEffectSchema).check(
  * that none does; `unknown`: no evidence either way (Codex keeps none Maia
  * can read without a registered process helper).
  */
-export const nativeLivenessEffectSchema = Schema.Literals([
+const nativeLivenessEffectSchema = Schema.Literals([
   "live",
   "ended",
   "unknown",
 ]);
-export const nativeLivenessEvidenceEffectSchema = Schema.Literals([
+const nativeLivenessEvidenceEffectSchema = Schema.Literals([
   "pid-record",
   "no-pid-record",
   "recent-activity",
@@ -341,7 +341,7 @@ export const sessionHistorySearchResultEffectSchema = Schema.Struct({
 );
 
 /** An opaque handle naming one stored adoption preview. */
-export const adoptionPreviewIdEffectSchema = Schema.String.check(
+const adoptionPreviewIdEffectSchema = Schema.String.check(
   Schema.isPattern(/^adopt_[A-Za-z0-9_-]{43}$/u),
 );
 
@@ -400,7 +400,7 @@ const adoptionPermissionAllowed = (value: {
  * Who sends turns to an attached native session (D-426): Maia, or another
  * driver while Maia sends it none and shows the Session as read alone.
  */
-export const SESSION_WRITERS = ["maia", "external"] as const;
+const SESSION_WRITERS = ["maia", "external"] as const;
 export const sessionWriterEffectSchema = Schema.Literals(SESSION_WRITERS);
 /** A Session whose native session another driver writes: Maia sends it no turn. */
 export const SESSION_READ_ONLY_ERROR_CODE = "session_read_only";
@@ -517,7 +517,7 @@ export const sessionAdoptConfirmResultEffectSchema = Schema.Struct({
 );
 
 /** The claim a detach releases: the native session and who writes it now. */
-export const sessionAttachmentEffectSchema = Schema.Struct({
+const sessionAttachmentEffectSchema = Schema.Struct({
   executor: nativeExecutorEffectSchema,
   nativeId: nativeSessionIdEffectSchema,
   writer: sessionWriterEffectSchema,
@@ -562,7 +562,7 @@ export const sessionDetachConfirmResultEffectSchema = Schema.Struct({
 );
 
 /** What changed a Session's claim on its native session. */
-export const SESSION_ATTACHMENT_REASONS = ["attach", "detach"] as const;
+const SESSION_ATTACHMENT_REASONS = ["attach", "detach"] as const;
 /**
  * The payload of `session.attached` and `session.detached`: ids and codes
  * alone, never prompt or transcript text. `holder` is the writer the change

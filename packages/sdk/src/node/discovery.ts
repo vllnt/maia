@@ -9,6 +9,7 @@ import {
 import { type FileHandle, lstat, open } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
   type InvocationContextShowResult,
   LOCAL_NODE_TOKEN_LENGTH,
@@ -40,6 +41,7 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 import type { LocalNodeEffectClient } from "../client/effect.js";
+import { DEFAULT_PROFILE, readProfileConfig } from "../config/index.js";
 import { MaiaClientError } from "../request/index.js";
 
 import { createNodeApiEffectClient } from "./http.js";
@@ -626,12 +628,34 @@ const statDescriptorPath = Effect.fn("LocalNodeDiscovery.statDescriptorPath")(
   },
 );
 
-const resolveDiscoveryLocation = Effect.fn(
-  "LocalNodeDiscovery.resolveLocation",
-)(function* (
+/**
+ * The folder that holds the profile's Node files, decided once: an explicit
+ * root, else `runtime.root` of the profile's `config.toml`, else none, the
+ * platform folders. A `config.toml` that discovery cannot read or decode
+ * fails here, before discovery reads any Node file or asks any Node.
+ */
+const resolveRuntimeRoot = (
   options: NodeApiDiscoveryOptions,
-): Effect.fn.Return<LocalNodeProfileLocation, LocalNodeTransportError> {
-  return yield* Effect.try({
+): Effect.Effect<string | undefined, LocalNodeTransportError> =>
+  options.runtimeRootOverride === undefined
+    ? readProfileConfig(options.profile ?? DEFAULT_PROFILE).pipe(
+        Effect.map(({ config }) => config.runtime.root),
+        Effect.provide(NodeFileSystem.layer),
+        Effect.mapError((cause) =>
+          makeTransportError(
+            "profile_invalid",
+            "The Maia profile's config.toml could not be read.",
+            cause,
+          ),
+        ),
+      )
+    : Effect.succeed(options.runtimeRootOverride);
+
+const profileLocation = (
+  profile: string | undefined,
+  runtimeRoot: string | undefined,
+): Effect.Effect<LocalNodeProfileLocation, LocalNodeTransportError> =>
+  Effect.try({
     catch: () =>
       makeTransportError(
         "profile_invalid",
@@ -639,12 +663,20 @@ const resolveDiscoveryLocation = Effect.fn(
       ),
     try: () =>
       resolveCurrentLocalNodeProfileLocation({
-        profile: options.profile ?? "default",
-        ...(options.runtimeRootOverride === undefined
+        profile: profile ?? DEFAULT_PROFILE,
+        ...(runtimeRoot === undefined
           ? {}
-          : { runtimeRootOverride: options.runtimeRootOverride }),
+          : { runtimeRootOverride: runtimeRoot }),
       }),
   });
+
+const resolveDiscoveryLocation = Effect.fn(
+  "LocalNodeDiscovery.resolveLocation",
+)(function* (
+  options: NodeApiDiscoveryOptions,
+): Effect.fn.Return<LocalNodeProfileLocation, LocalNodeTransportError> {
+  const runtimeRoot = yield* resolveRuntimeRoot(options);
+  return yield* profileLocation(options.profile, runtimeRoot);
 });
 
 /** Where this machine's Node keeps a profile's files: `runtime.root` keeps them all in `runtime`. */
@@ -663,7 +695,8 @@ export const localNodeFolders = (
   options: NodeApiEffectDiscoveryOptions,
 ): Effect.Effect<LocalNodeFolders | undefined> =>
   Effect.gen(function* () {
-    const location = yield* resolveDiscoveryLocation(options);
+    const runtimeRoot = yield* resolveRuntimeRoot(options);
+    const location = yield* profileLocation(options.profile, runtimeRoot);
     const xdgState = yield* Config.option(Config.String("XDG_STATE_HOME"));
     const stateRoot = currentLocalNodeStateRoot(
       Option.getOrUndefined(xdgState),
@@ -671,7 +704,7 @@ export const localNodeFolders = (
     return {
       runtime: location.runtimeDirectory,
       state:
-        options.runtimeRootOverride === undefined
+        runtimeRoot === undefined
           ? join(stateRoot, location.profileHash)
           : location.runtimeDirectory,
     };

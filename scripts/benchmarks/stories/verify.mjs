@@ -39,7 +39,8 @@ const UNHEALTHY = new Set([
 /** Reads a variable by name, so the root task needs no environment entry. @param {string} name */
 export const environment = (name) => process.env[name];
 
-class Outcome extends Error {
+/** A verifier's verdict other than a pass, with its reason. */
+export class Outcome extends Error {
   /** @param {"fail" | "unsupported"} result @param {string} reason */
   constructor(result, reason) {
     super(reason);
@@ -66,44 +67,53 @@ export const expect = (condition, reason) => {
  * One `--json` call, with `input` on its standard input. A failed call's
  * body is its error output, or its output when it printed no error output,
  * as a batch `session create` does. Without a body the CLI is missing or
- * gave no JSON.
+ * gave no JSON. Both streams come back as printed.
+ * @typedef {{ body?: Body; missing: boolean; status?: number; stderr: string; stdout: string }} Ran
  * @param {ReadonlyArray<string>} arguments_ @param {string} [input]
- * @returns {{ body?: Body; missing: boolean; status?: number }}
+ * @returns {Ran}
  */
 export const run = (arguments_, input = "") => {
-  let status;
+  let ran;
   try {
-    const result = runCommand({
+    ran = runCommand({
       arguments: ["--json", ...arguments_],
       command: environment("MAIA_BENCH_CLI") ?? "maia",
       cwd: process.cwd(),
       input,
       timeoutMilliseconds: 120_000,
     });
-    status = result.status;
-    const text =
-      status === 0 || result.stderr.trim() === ""
-        ? result.stdout
-        : result.stderr;
+  } catch (error) {
+    const { code } = /** @type {NodeJS.ErrnoException} */ (error);
+    return { missing: code === "ENOENT", stderr: "", stdout: "" };
+  }
+  const { status, stderr, stdout } = ran;
+  const text = status === 0 || stderr.trim() === "" ? stdout : stderr;
+  try {
     return {
       body: /** @type {Body} */ (JSON.parse(text)),
       missing: false,
       status,
+      stderr,
+      stdout,
     };
-  } catch (error) {
-    const { code } = /** @type {NodeJS.ErrnoException} */ (error);
-    return { missing: code === "ENOENT", status };
+  } catch {
+    return { missing: false, status, stderr, stdout };
   }
 };
 
-/** The value of a call that must succeed. @param {ReadonlyArray<string>} arguments_ */
-export const read = (...arguments_) => {
-  const { body, missing, status } = run(arguments_);
-  const name = `maia ${arguments_.join(" ")}`;
+/**
+ * The value of a call's body that must succeed. @param {string} name
+ * @param {Ran} outcome
+ */
+export const valueOf = (name, { body, missing, status }) => {
   expect(!missing, `${name} is not installed`);
   expect(status === 0 && body?.ok === true, `${name} did not answer`);
   return body.result.result ?? body.result;
 };
+
+/** The value of a call that must succeed. @param {ReadonlyArray<string>} arguments_ */
+export const read = (...arguments_) =>
+  valueOf(`maia ${arguments_.join(" ")}`, run(arguments_));
 
 /** Every Session, and each Node when remote Nodes answer. */
 export const listing = () => read("session", "list", "--all", "--limit", "100");

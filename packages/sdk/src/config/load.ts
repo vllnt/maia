@@ -1,13 +1,12 @@
 import { Config, Effect, Option } from "effect";
 import * as FileSystem from "effect/FileSystem";
 
+import { MaiaConfigError, parseMaiaConfig } from "./config.js";
 import {
   DEFAULT_PROFILE,
   resolveMaiaConfigPath,
   resolveProfileConfigPath,
-} from "../home/index.js";
-
-import { MaiaConfigError, parseMaiaConfig } from "./config.js";
+} from "./maia-home.js";
 import type { MaiaConfig } from "./schema.js";
 
 /**

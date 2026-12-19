@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import { existsSync } from "node:fs";
 import test from "node:test";
 
@@ -88,5 +89,35 @@ void test("each verified story's KPI runs its own verifier", () => {
   verified.forEach(([id, story]) => {
     assert.equal(story, id);
     assert.ok(existsSync(verifierOf(id)), id);
+  });
+});
+
+void test("a secrets run's verdict names no value: its reason comes from the verifier's own line alone, and one holding part of a value reads as such", () => {
+  const value = `fake-echo-${"0c".repeat(9)}`;
+  const hex = Buffer.from(value).toString("hex");
+  /** @type {ReadonlyArray<readonly [number, string, string]>} */ ([
+    [2, "", `TypeError: cannot read ${hex}`],
+    [
+      1,
+      `{"reason":"saw ${value.slice(0, 20)}","result":"fail","story":"secrets-echo"}\n`,
+      "",
+    ],
+    [
+      0,
+      `{"result":"pass","story":"secrets-echo","note":"${value.slice(-12)}"}\nextra ${value.slice(-12)}\n`,
+      "",
+    ],
+  ]).forEach(([code, stdout, stderr]) => {
+    assert.throws(
+      () => {
+        verdictOf("secrets-echo", { code, stderr, stdout }, [value]);
+      },
+      (error) =>
+        error instanceof Error &&
+        ![hex, value.slice(0, 20), value.slice(-12)].some((part) =>
+          error.message.includes(part),
+        ),
+      String(code),
+    );
   });
 });

@@ -31,7 +31,7 @@ const confirmation = {
 };
 
 /** No parameters: an exact empty object, which an empty `Struct` is not. */
-export const reachShowParametersEffectSchema = Schema.Record(
+const reachShowParametersEffectSchema = Schema.Record(
   Schema.String,
   Schema.Never,
 );

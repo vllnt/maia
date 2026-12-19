@@ -47,17 +47,6 @@ export type SourceControlRepositoriesListResult = InferRuntimeSchema<
 export type SourceControlRepository =
   SourceControlRepositoriesListResult["repositories"][number];
 
-/** The source-control requests the Node API carries. */
-export type SourceControlRequestPayload =
-  | {
-      readonly method: "source-control.repositories.list";
-      readonly parameters: SourceControlRepositoriesListParameters;
-    }
-  | {
-      readonly method: "source-control.status";
-      readonly parameters: SourceControlStatusParameters;
-    };
-
 /** Each source-control answer. */
 export type SourceControlResult =
   SourceControlRepositoriesListResult | SourceControlStatusResult;

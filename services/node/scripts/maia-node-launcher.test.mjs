@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
-import { parseMaiaConfig } from "@maiaos/agent/config";
+import { parseMaiaConfig } from "@maiaos/sdk/config";
 import { afterEach, expect, test } from "vitest";
 
 const launcher = fileURLToPath(

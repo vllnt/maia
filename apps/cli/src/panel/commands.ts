@@ -1,10 +1,10 @@
-import { normalizePanelOrigin } from "@maiaos/agent/config";
 import {
   NODE_API_PANEL_PATH,
   pairingConfirmParametersSchema,
   type PairingConfirmResult,
   type PairingPreviewResult,
 } from "@maiaos/sdk";
+import { normalizePanelOrigin } from "@maiaos/sdk/config";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 

@@ -187,8 +187,8 @@ Product requests go through public SDK operations to the Node. Rendering and
 pure local selection may stay plain TypeScript; Effect owns non-trivial request,
 stream, admission, deadline, cleanup and cancellation behavior. Keep standard
 `AbortSignal` and the SDK public facade; expose Effect types from the SDK only
-through `@maiaos/sdk/node/effect`, `@maiaos/sdk/browser/effect` and
-`@maiaos/sdk/shell/effect`
+through `@maiaos/sdk/config`, `@maiaos/sdk/node/effect`,
+`@maiaos/sdk/browser/effect` and `@maiaos/sdk/shell/effect`
 ([D-068](https://maia-os.vllnt.com/en/docs/decisions#d-068)).
 
 ## Package layouts
