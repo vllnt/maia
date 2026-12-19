@@ -23,16 +23,18 @@ tags:
       notVisible: "Send message|Steer the running turn"
     commands:
       - hideKeyboard
+      # A picture only when the button is still gone with the keyboard
+      # hidden, to show what replaced the page. Nested here, so a run that
+      # shows the button pays no extra `notVisible` wait.
+      - runFlow:
+          when:
+            notVisible: "Send message|Steer the running turn"
+          commands:
+            - takeScreenshot: send-vanished
 # apps/web/src/preview-shell/conversation/composer/parts.tsx
 # While an earlier run's turn still runs, the same button steers it.
 - waitForAnimationToEnd:
     timeout: 2000
-# A picture only when the Send button is gone, to show what replaced the page.
-- runFlow:
-    when:
-      notVisible: "Send message|Steer the running turn"
-    commands:
-      - takeScreenshot: send-vanished
 - runFlow:
     file: subflows/send-state.yaml
     env:

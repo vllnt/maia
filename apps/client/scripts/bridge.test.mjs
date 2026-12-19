@@ -734,20 +734,23 @@ void test("send-message Maestro flow logs fixed send-state fields after input an
   assert.match(subflow, /visible: "Inbox\(, \[0-9\]\+ unread\)\?"/u);
 });
 
-void test("send-message Maestro flow captures send-vanished only when the Send button is gone, before the before-tap fields", () => {
+void test("send-message Maestro flow captures send-vanished only inside the Send-button-gone branch, before the before-tap fields", () => {
   const flow = readFileSync(
     join(CLIENT, "maestro", "send-message.yaml"),
     "utf8",
   );
+  const gone = 'notVisible: "Send message|Steer the running turn"';
+  const branch = flow.indexOf(
+    `- runFlow:\n    when:\n      ${gone}\n    commands:\n      - hideKeyboard\n`,
+  );
   const shot = flow.indexOf(
-    '- runFlow:\n    when:\n      notVisible: "Send message|Steer the running turn"\n    commands:\n      - takeScreenshot: send-vanished\n',
+    `      - runFlow:\n          when:\n            ${gone}\n          commands:\n            - takeScreenshot: send-vanished\n`,
   );
-  assert.ok(shot > 0, "expected a send-vanished screenshot when Send is gone");
-  assert.ok(
-    flow.indexOf("- hideKeyboard") < shot &&
-      shot < sendStateAt(flow, "before-tap"),
-    "after Hide Keyboard, before the before-tap fields and the tap",
-  );
+  assert.ok(branch > 0 && shot > branch, "expected send-vanished after Hide");
+  // Maestro's notVisible waits out its 7 s lookup while the button shows,
+  // and the picture lives in the branch that already pays that wait.
+  assert.doesNotMatch(flow.slice(branch + 1, shot), /\n- /u, "nested in it");
+  assert.ok(shot < sendStateAt(flow, "before-tap"), "before the fields");
 });
 
 const SEND_VANISHED =
