@@ -653,11 +653,13 @@ const PROFILE_CONFIG_NOT_FILE: RefusalId = "profileConfigNotFile";
  * folder that took it. Whatever the link did, the name has to hold a
  * regular file, a concurrent writer's counting as made, and the draft is
  * gone. A draft an earlier attempt could not remove is the file's other
- * name, and goes; with no file yet, an empty draft goes, as Maia writes
- * no other kind; any other draft refuses and keeps its bytes. When `ls` cannot list the state
- * folder, a draft step fails or the name holds no regular file, the script
- * refuses before it switches the release; so does a folder, link or other
- * non-regular file already at the name, which its Node could not read.
+ * name, and goes. Any other entry at the draft's name, even an empty
+ * file, may not be Maia's: the script refuses and leaves it in place. It
+ * writes its own draft where the name is free, with `noclobber`. When `ls`
+ * cannot list the state folder, a draft step fails or the name holds no
+ * regular file, the script refuses before it switches the release; so
+ * does a folder, link or other non-regular file already at the name,
+ * which its Node could not read.
  *
  * `profile_config` says what the name must hold from then on: `new` and
  * `kept` a regular file, made now or found, `skip` a regular file or
@@ -684,9 +686,9 @@ const profileConfig = (
         `  entries=$(ls -A "$profile_state" && echo .) || ${refuse("profileStateUnreadable")}`,
         '  if [ "$entries" = . ]; then',
         `    profile_config=new; profile_config_refusal=${PROFILE_CONFIG_FAILED}`,
-        `    if [ -e "$config.maia-new" ] && { [ ! -f "$config.maia-new" ] || [ -s "$config.maia-new" ]; }; then ${refuse("profileConfigDraft")}; fi`,
+        `    if [ -e "$config.maia-new" ] || [ -L "$config.maia-new" ]; then ${refuse("profileConfigDraft")}; fi`,
         // A subshell, so a failed redirection refuses instead of ending the script.
-        `    { rm -f "$config.maia-new" && (: > "$config.maia-new"); } 2>/dev/null || ${refuse("profileConfigFailed")}`,
+        `    (set -C; : > "$config.maia-new") 2>/dev/null || ${refuse("profileConfigFailed")}`,
         '    if ln --version >/dev/null 2>&1; then ln -T "$config.maia-new" "$config"; else ln "$config.maia-new" "$config"; fi 2>/dev/null || :',
         `    rm -f "$config.maia-new" 2>/dev/null || ${refuse("profileConfigFailed")}`,
         "  fi",

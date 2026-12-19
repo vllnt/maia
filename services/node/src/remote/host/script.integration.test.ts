@@ -179,9 +179,13 @@ const install = (plan: Effect.Success<typeof planFirstInstall>) =>
  * install's retry after a refusal, whose refusal is then `first`. Answers
  * the last activation's refusal (`none` on success), whether `current`
  * names a release, whether systemd restarted the Node, the profile's own
- * file and the drafts left.
+ * file and the drafts left, and what `inspect` reads from the root last.
  */
-const firstInstallOver = async (prepare: Prepare, again?: Prepare) => {
+const firstInstallOver = async (
+  prepare: Prepare,
+  again?: Prepare,
+  inspect?: (root: string, profile: string) => Promise<unknown>,
+) => {
   const fresh = await makeTestHome();
   const root = join(fresh.home, ".maia");
   const profile = join(root, "profiles", PROFILE);
@@ -214,6 +218,9 @@ const firstInstallOver = async (prepare: Prepare, again?: Prepare) => {
             config: await readConfig(profile),
             drafts: await drafts(root, profile),
             ...(again === undefined || first === "none" ? {} : { first }),
+            ...(inspect === undefined
+              ? {}
+              : { inspected: await inspect(root, profile) }),
             refusal,
             restarted: calls.includes("restart"),
             switched: await exists(join(root, "current")),
@@ -402,14 +409,6 @@ const roots: readonly (readonly [string, Prepare, Outcome])[] = [
     { ...refused(DRAFT_FOREIGN), drafts: ["config.toml.maia-new"] },
   ],
   [
-    "an empty draft an earlier attempt left, with no file yet",
-    async (_root, profile) => {
-      await mkdir(profile, { recursive: true });
-      await writeFile(join(profile, "config.toml.maia-new"), "");
-    },
-    started(""),
-  ],
-  [
     "a file with settings at the draft's name",
     async (_root, profile) => {
       await mkdir(profile, { recursive: true });
@@ -480,6 +479,11 @@ const roots: readonly (readonly [string, Prepare, Outcome])[] = [
   ],
 ];
 
+const draftIdentity = async (profile: string) => {
+  const draft = await lstat(join(profile, "config.toml.maia-new"));
+  return { ino: draft.ino, size: draft.size };
+};
+
 describe("remote install and a named profile's config.toml", () => {
   it("a reinstall over a state folder that cannot be listed seeds nothing and succeeds, as an upgrade or a rollback would", async () => {
     expect(
@@ -500,6 +504,24 @@ describe("remote install and a named profile's config.toml", () => {
         () => Promise.resolve(),
       ),
     ).toEqual({ ...started(""), first: NOT_CREATED });
+  });
+
+  it("an empty file at the draft's name, with no file yet, refuses and keeps its inode and bytes", async () => {
+    const seen: { before?: { ino: number; size: number } } = {};
+    const outcome = await firstInstallOver(
+      async (_root, profile) => {
+        await mkdir(profile, { recursive: true });
+        await writeFile(join(profile, "config.toml.maia-new"), "");
+        seen.before = await draftIdentity(profile);
+      },
+      undefined,
+      (_root, profile) => draftIdentity(profile),
+    );
+    expect(outcome).toEqual({
+      ...refused(DRAFT_FOREIGN),
+      drafts: ["config.toml.maia-new"],
+      inspected: seen.before,
+    });
   });
 
   it("a retry over a draft that is not the file's other name refuses and keeps both", async () => {
