@@ -126,8 +126,8 @@ const retainedComponentNotices = (repositoryRoot, manifest) => {
       resolve(
         repositoryRoot,
         piRelease
-          ? "third-party/pi/1.0.0"
-          : "third-party/standardwebhooks/1.1.1",
+          ? "scripts/release/notices/pi/1.0.0"
+          : "scripts/release/notices/standardwebhooks/1.1.1",
         name,
       ),
       digest,
