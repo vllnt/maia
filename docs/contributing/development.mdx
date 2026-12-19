@@ -477,7 +477,7 @@ coverage gate of the other packages.
 ```sh
 pnpm native:gate @maiaos/protocol          # check one package; @maiaos/ is optional
 pnpm native:gate @maiaos/protocol --write  # seed or lower its baseline
-pnpm native:gate --all                     # every package with a baseline
+pnpm native:gate --all                     # every package and native program with a baseline
 ```
 
 The gate runs `scriptc coverage` on the package's entry, in the package
@@ -737,9 +737,8 @@ Dec 2026 (Effect 4.0.0, scriptc 0.5.2, clang 21, Linux x64):
 `.github/workflows/native-canary.yml` runs `node
 scripts/quality/native-canary.mjs` once a week and when a person starts it.
 A person who starts it with `pinned` set runs the pinned build instead:
-`pnpm native:programs`, then `pnpm native:gate <program>` for each native
-program, from the frozen lockfiles on a hosted runner, failing on any
-failure. It proves the gate on
+`pnpm native:programs`, then `pnpm native:gate --all`, from the frozen
+lockfiles on a hosted runner, failing on any failure. It proves the gate on
 a branch without a local scriptc install.
 It builds both native programs against the latest Effect 4.x (`^4.0.0`) and
 the latest scriptc, in a scratch install outside the repository that keeps

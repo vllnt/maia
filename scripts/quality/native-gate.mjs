@@ -75,7 +75,9 @@ dependency's blocker that the reviewed acceptedBlockers list names, which
 the run lists; in the package's own files, dynamic statements and fences that
 only shrink, each fence named by a test file, and no scriptc-allow comment.
 
-  --all          check every package that has a baseline (check:architecture)
+  --all          check every package and native program that has a baseline,
+                 failing when none has one (check:architecture, once
+                 scriptc is installed)
   --entry <file> the entry file, relative to the package, not with --all
                  (default: the baseline's entry, else src/index.ts)
   --write        record the current report as the package's baseline. It
@@ -872,12 +874,13 @@ const runIslandsReport = (name, entry) => {
 };
 
 /**
- * Whether any package has a baseline; until one does, check:architecture
- * does not run the gate.
- * @param {string} root @returns {boolean}
+ * What --all gates: every package and native program that has a baseline.
+ * @param {Baselines} baselines @returns {ReadonlyArray<string>}
  */
-export const hasBaselinedPackage = (root) =>
-  Object.keys(readBaselines(root).packages).length > 0;
+export const baselinedNames = (baselines) => [
+  ...Object.keys(baselines.packages),
+  ...Object.keys(baselines.programs ?? {}),
+];
 
 /**
  * The installed compiler's version, from the manifest its install script
@@ -895,12 +898,11 @@ const installedVersion = (scriptc) => {
 };
 
 /**
- * The scriptc command at the version scripts/quality/native pins, installed from its
- * frozen lockfile when another version or none is there; undefined when that
- * install fails.
- * @param {string} root @returns {Readonly<{ pinned: string; scriptc: string | undefined }>}
+ * The version scripts/quality/native pins, the compiler's path, and whether
+ * that version sits there.
+ * @param {string} root
  */
-const installedScriptc = (root) => {
+const pinnedScriptc = (root) => {
   const pinned = text(
     record(
       record(readJson(join(root, toolsPath, "package.json"))).devDependencies,
@@ -910,6 +912,26 @@ const installedScriptc = (root) => {
   // exits 1 with a message, with the platform compiler.
   const scriptc = join(root, toolsPath, "node_modules/scriptc/bin/scriptc.exe");
   const ready = () => pinned !== "" && installedVersion(scriptc) === pinned;
+  return { pinned, ready, scriptc };
+};
+
+/**
+ * Whether check:architecture runs the gate here: something has a baseline
+ * and the pinned scriptc sits in its folder, since the gate's first run
+ * downloads about 0.8 GB.
+ * @param {string} root @returns {boolean}
+ */
+export const gateRunsLocally = (root) =>
+  baselinedNames(readBaselines(root)).length > 0 && pinnedScriptc(root).ready();
+
+/**
+ * The scriptc command at the version scripts/quality/native pins, installed from its
+ * frozen lockfile when another version or none is there; undefined when that
+ * install fails.
+ * @param {string} root @returns {Readonly<{ pinned: string; scriptc: string | undefined }>}
+ */
+const installedScriptc = (root) => {
+  const { pinned, ready, scriptc } = pinnedScriptc(root);
   if (ready()) return { pinned, scriptc };
   console.info(
     `native:gate: installing scriptc ${pinned} into ${toolsPath}, a one-time download of about 0.8 GB`,
@@ -968,8 +990,10 @@ const runGate = (names, options) => {
     return 1;
   }
   if (names.length === 0) {
-    console.info(`native:gate: no package has a baseline in ${baselinePath}.`);
-    return 0;
+    console.error(
+      `FAIL native:gate: nothing has a baseline in ${baselinePath}, so --all would gate nothing`,
+    );
+    return 1;
   }
   return gateAll(names, options) ? 0 : 1;
 };
@@ -996,7 +1020,7 @@ if (isDirectRun(import.meta.url)) {
     process.exitCode = runIslandsReport(positionals[0] ?? "", values.entry);
   } else {
     const names = values.all
-      ? Object.keys(readBaselines(repositoryRoot).packages)
+      ? baselinedNames(readBaselines(repositoryRoot))
       : positionals;
     process.exitCode = runGate(names, values);
   }

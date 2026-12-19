@@ -6,8 +6,8 @@ name: Native canary
 # once a week and when a person starts it, never on a pull request, is no
 # required check, and a failure blocks nothing. The job summary says whether
 # the programs' Effect 4.0.0 pin can move. A person can instead start the
-# pinned build: the native programs and `pnpm native:gate <program>` for
-# each, from the frozen lockfiles, failing on any failure.
+# pinned build: the native programs and `pnpm native:gate --all`, from the
+# frozen lockfiles, failing on any failure.
 on:
   schedule:
     - cron: "41 5 * * 1"
@@ -18,9 +18,11 @@ on:
         description: Run the pinned native gate instead of the latest releases
         type: boolean
 
+# A pinned dispatch waits only for another of the same ref, never for the
+# weekly canary.
 concurrency:
   cancel-in-progress: false
-  group: native-canary
+  group: ${{ inputs.pinned && format('native-gate-pinned-{0}', github.ref) || 'native-canary' }}
 
 # The job reads the repository and nothing else: no secret, no write.
 permissions:
@@ -74,11 +76,9 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       # Each native program installs from its own frozen lockfile, then the
-      # gate installs scriptc from scripts/quality/native's and checks each
-      # program by name: --all reads the package baselines alone.
+      # gate installs scriptc from scripts/quality/native's and checks every
+      # package and program that has a baseline.
       - name: Check the native programs
         run: pnpm native:programs
-      - name: Gate the host prototype
-        run: pnpm native:gate @maiaos/host-prototype
-      - name: Gate the model proxy prototype
-        run: pnpm native:gate @maiaos/model-proxy-prototype
+      - name: Run the pinned native gate
+        run: pnpm native:gate --all
