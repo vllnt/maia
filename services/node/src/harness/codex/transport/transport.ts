@@ -1088,11 +1088,14 @@ export const runCodexHandshake = (
     readonly owner: CodexProcessOwner;
   },
 ) =>
+  // Timed inside the process scope: the tree's release after the handshake,
+  // up to the helper's cleanup wait, is not handshake time.
   withOwnedProcess({ command, manager, owner: input.owner }, (owned) =>
     observeHandshake(owned, input.maiaVersion).pipe(
       Effect.timeoutOrElse({
         duration: codexProbePolicy.handshakeDeadline,
         orElse: () => Effect.fail(new CodexProbeFailure("handshake_failed")),
       }),
+      Effect.timed,
     ),
   );

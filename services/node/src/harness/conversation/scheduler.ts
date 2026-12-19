@@ -27,6 +27,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import { processResourcePolicy } from "../../runtime/process/resource/contract/index.js";
 import {
   makeSessionRuntimeAdmission,
   releaseGeneration,
@@ -1260,8 +1261,10 @@ const schedule = (
     }),
   );
 
-/** How long a stop waits for a runtime's teardown before it answers. */
-const STOP_TEARDOWN_DEADLINE = Duration.seconds(3);
+/** How long a stop waits for the worker's teardown before it answers. */
+const STOP_TEARDOWN_DEADLINE = Duration.millis(
+  processResourcePolicy.sessionStopWaitMilliseconds,
+);
 
 /**
  * Ends a live Session's runtime: interrupting its activation fiber closes the

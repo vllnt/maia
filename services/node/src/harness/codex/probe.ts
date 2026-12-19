@@ -149,12 +149,10 @@ const probeHandshake = Effect.fn("CodexRuntime.probeHandshake")(
     readonly manager: ProcessResourceManagerService;
   }) {
     yield* transition(input.actor, { type: "handshakeStart" });
-    const outcome = yield* Effect.timed(
-      runCodexHandshake(input.manager, input.command, {
-        maiaVersion: input.maiaVersion,
-        owner: { commandId: input.commandId, kind: "codex-probe" },
-      }),
-    ).pipe(Effect.result);
+    const outcome = yield* runCodexHandshake(input.manager, input.command, {
+      maiaVersion: input.maiaVersion,
+      owner: { commandId: input.commandId, kind: "codex-probe" },
+    }).pipe(Effect.result);
     if (outcome._tag === "Failure") {
       return yield* failProbe(input.actor, outcome.failure);
     }

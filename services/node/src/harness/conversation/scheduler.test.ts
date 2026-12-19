@@ -9,6 +9,7 @@ import {
   makeProcessExitError,
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import { processResourcePolicy } from "../../runtime/process/resource/contract/index.js";
 import { makeSessionRuntimeAdmission } from "../../session/runtime/index.js";
 import {
   makeSessionStreamDatabaseOperations,
@@ -1381,11 +1382,40 @@ describe("shared Session conversation scheduler", () => {
           const stopping = yield* Effect.forkChild(
             runtime.stopSession("session_executor"),
           );
-          yield* TestClock.adjust("3 seconds");
+          yield* TestClock.adjust(
+            processResourcePolicy.sessionStopWaitMilliseconds,
+          );
           const ended = yield* Fiber.join(stopping);
           yield* Deferred.succeed(release, true);
           const after = yield* runtime.stopSession("session_executor");
           expect({ after, ended }).toEqual({ after: true, ended: false });
+        }),
+      ),
+  );
+
+  effectIt.effect(
+    "answers true when a runtime's helper proves its cleanup late in its own wait",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const runtime = yield* service(() =>
+            Effect.gen(function* () {
+              // A helper whose clean proof comes at 2.95 s, after 100 ms of
+              // earlier finalizers.
+              yield* Effect.addFinalizer(() => Effect.sleep(3050));
+              return conversation(() => Effect.never);
+            }),
+          );
+          yield* runtime.activateSession(
+            activation(state, "activation.started"),
+          );
+          yield* Deferred.await(state.done);
+          const stopping = yield* Effect.forkChild(
+            runtime.stopSession("session_executor"),
+          );
+          yield* TestClock.adjust(3050);
+          expect(yield* Fiber.join(stopping)).toBe(true);
         }),
       ),
   );

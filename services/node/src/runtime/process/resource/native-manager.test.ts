@@ -61,6 +61,7 @@ import {
   inspectSkillsPackage,
   SKILLS_LISTING_ARGUMENTS,
 } from "./skills-authority.js";
+import { codexAuthorizationHooks } from "./testing/codex-authorization.js";
 
 type FakeBehavior =
   | "block_after_registration"
@@ -144,32 +145,6 @@ const request = (): ProcessResourceLaunchRequest => ({
     maximumPendingOutputBytes: 256 * 1024,
   },
   workingDirectory: "/tmp",
-});
-
-const codexAuthorizationHooks = (
-  overrides: Partial<CodexLaunchAuthorization> = {},
-): CodexLaunchAuthorization => ({
-  authorizationRevision: "authorization_revision_v1",
-  fenceId: "fence_01",
-  onLaunchFailed: () => Effect.void,
-  onPreparedToStart: () => Effect.void,
-  onTreeSettled: () => Effect.void,
-  permitId: "permit_01",
-  policy: {
-    adapterVersion: "codex-0.1.0",
-    sandboxPolicyRevision: "sandbox-v1",
-    vouchPolicyRevision: "vouch-v1",
-  },
-  vouchTarget: {
-    adapter: "codex",
-    adapterVersion: "codex-0.1.0",
-    executablePath: "/opt/codex/bin/codex",
-    ownerKinds: ["codex-probe", "codex-session"],
-    sandboxPolicyRevision: "sandbox-v1",
-    sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-    vouchPolicyRevision: "vouch-v1",
-  },
-  ...overrides,
 });
 
 const codexRequest = (): ProcessResourceLaunchRequest => ({
@@ -1106,27 +1081,52 @@ describe("native ProcessResourceManager integration", () => {
     });
   });
 
-  it("settles codex permits as completed after clean exit", async () => {
-    const settled = await Effect.runPromise(
-      Effect.gen(function* () {
-        const harness = yield* makeFakeHarness();
-        const reasons = yield* Ref.make<readonly string[]>([]);
-        const hooks = codexAuthorizationHooks({
-          onTreeSettled: (reason) =>
-            Ref.update(reasons, (current) => [...current, reason]),
-        });
-        return yield* withManager(harness, (manager) =>
-          Effect.gen(function* () {
-            const process_ = yield* spawnCodex(manager, codexRequest(), hooks);
-            yield* terminateManaged(process_);
-            return yield* Ref.get(reasons);
-          }),
-        );
-      }),
-    );
+  it.each([
+    { fails: false, fenced: 0, reasons: ["completed"] },
+    { fails: true, fenced: 1, reasons: ["completed", "cleanup_unknown"] },
+  ])(
+    "settles a clean codex exit, fenced if settling fails: $fails",
+    async (case_) => {
+      const result = await Effect.runPromise(
+        Effect.gen(function* () {
+          const harness = yield* makeFakeHarness();
+          const reasons = yield* Ref.make<readonly string[]>([]);
+          const hooks = codexAuthorizationHooks({
+            onTreeSettled: (reason) =>
+              Ref.update(reasons, (current) => [...current, reason]).pipe(
+                Effect.andThen(
+                  case_.fails && reason === "completed"
+                    ? Effect.fail(testError())
+                    : Effect.void,
+                ),
+              ),
+          });
+          return yield* withManager(harness, (manager) =>
+            Effect.gen(function* () {
+              const process_ = yield* spawnCodex(
+                manager,
+                codexRequest(),
+                hooks,
+              );
+              const cleanup = yield* terminateManaged(process_);
+              const { fencedTrees } = yield* manager.health;
+              return {
+                cleanup,
+                fenced: fencedTrees,
+                reasons: yield* Ref.get(reasons),
+              };
+            }),
+          );
+        }),
+      );
 
-    expect(settled).toEqual(["completed"]);
-  });
+      expect(result).toEqual({
+        cleanup: case_.fails ? unknownOutcome : cleanOutcome,
+        fenced: case_.fenced,
+        reasons: case_.reasons,
+      });
+    },
+  );
 
   it("settles codex permits as failed when launch fails before registration", async () => {
     const reasons = await Effect.runPromise(
