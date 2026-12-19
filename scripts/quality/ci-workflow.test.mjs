@@ -2455,20 +2455,78 @@ void test("the native canary runs weekly, holds no secret, and is no required ch
   );
 });
 
-void test("the native canary reports only, on a hosted runner, with ci.yml's pinned actions", () => {
-  assert.deepEqual(Object.keys(requireRecord(nativeCanary.jobs)), [
-    "native-canary",
-  ]);
-  const job = requireRecord(requireRecord(nativeCanary.jobs)["native-canary"]);
-  assert.equal(job["runs-on"], hosted);
-  const steps = workflowSteps(job);
-  assert.deepEqual(
-    steps.flatMap((step) =>
+/** The native canary's jobs: the weekly canary and the dispatched pinned build. */
+const nativeCanaryJobs = requireRecord(nativeCanary.jobs);
+
+/**
+ * What a job of the native canary runs: when, where, and each command with
+ * whether its failure passes.
+ * @param {unknown} value
+ */
+const canaryJobRun = (value) => {
+  const job = requireRecord(value);
+  return [
+    job.if,
+    job["runs-on"],
+    workflowSteps(job).flatMap((step) =>
       step.run === undefined ? [] : [[step.run, step["continue-on-error"]]],
     ),
-    [["node scripts/quality/native-canary.mjs", true]],
-    "the one command reports and never fails the job",
+  ];
+};
+
+void test("a person can dispatch the native canary as the pinned build", () => {
+  assert.deepEqual(
+    requireRecord(requireRecord(nativeCanary.on).workflow_dispatch).inputs,
+    {
+      pinned: {
+        default: false,
+        description:
+          "Run the pinned native gate instead of the latest releases",
+        type: "boolean",
+      },
+    },
   );
+});
+
+void test("the pinned dispatch runs the pinned gate alone; the schedule and the default run the canary", () => {
+  assert.deepEqual(
+    Object.entries(nativeCanaryJobs).map(([name, job]) => [
+      name,
+      ...canaryJobRun(job),
+    ]),
+    [
+      [
+        "native-canary",
+        "${{ !inputs.pinned }}",
+        hosted,
+        [["node scripts/quality/native-canary.mjs", true]],
+      ],
+      [
+        "native-gate-pinned",
+        "${{ inputs.pinned }}",
+        hosted,
+        [
+          ["pnpm native:programs", undefined],
+          ["pnpm native:gate --all", undefined],
+        ],
+      ],
+    ],
+    "the canary reports and never fails its job; the pinned build fails on any failure",
+  );
+});
+
+void test("a pinned dispatch queues apart from the weekly canary, and no job widens the read-only token", () => {
+  assert.deepEqual(nativeCanary.concurrency, {
+    "cancel-in-progress": false,
+    group:
+      "${{ inputs.pinned && format('native-gate-pinned-{0}', github.ref) || 'native-canary' }}",
+  });
+  Object.entries(nativeCanaryJobs).forEach(([name, job]) => {
+    assert.equal(requireRecord(job).permissions, undefined, name);
+  });
+});
+
+void test("the native canary's jobs use ci.yml's pinned actions", () => {
   const pinned = new Set(
     jobNames.flatMap((name) =>
       workflowJob(name).steps === undefined
@@ -2476,11 +2534,13 @@ void test("the native canary reports only, on a hosted runner, with ci.yml's pin
         : workflowSteps(workflowJob(name)).map((step) => step.uses),
     ),
   );
-  steps.forEach(({ uses }) => {
-    assert.ok(
-      uses === undefined || pinned.has(uses),
-      `${String(uses)} as in ci.yml`,
-    );
+  Object.values(nativeCanaryJobs).forEach((job) => {
+    workflowSteps(requireRecord(job)).forEach(({ uses }) => {
+      assert.ok(
+        uses === undefined || pinned.has(uses),
+        `${String(uses)} as in ci.yml`,
+      );
+    });
   });
 });
 

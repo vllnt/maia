@@ -165,7 +165,7 @@ const inRepository = (files, check) => {
   }
 };
 
-const pin = "tools/native/package.json";
+const pin = "scripts/quality/native/package.json";
 /** @param {string} version */
 const pinned = (version) => ({ devDependencies: { scriptc: version } });
 /** @param {number} blockers @param {string} [version] */
@@ -239,6 +239,60 @@ void test("a scriptc bump in its pin re-seeds the program counts, never the acce
       assert.deepEqual(checkShrinkOnly(root, "base"), [
         `${native.path}: "acceptedBlockers › SC2-b" is new since the base; ${fix}`,
       ]);
+    },
+  );
+});
+
+const formerPin = native.reseed?.formerPin ?? "";
+
+void test("a pin moved with the same scriptc version re-seeds nothing", () => {
+  assert.notEqual(formerPin, "");
+  inRepository(
+    { [formerPin]: pinned("0.5.2"), [native.path]: nativeBase },
+    (root, write) => {
+      rmSync(join(root, formerPin));
+      write(pin, pinned("0.5.2"));
+      assert.deepEqual(checkShrinkOnly(root, "base"), []);
+      write(native.path, { ...nativeBase, programs: { host: host(5) } });
+      assert.deepEqual(checkShrinkOnly(root, "base"), [hostGrew]);
+    },
+  );
+});
+
+void test("a pin moved with a new scriptc version re-seeds the program counts, never the accepted blockers", () => {
+  inRepository(
+    { [formerPin]: pinned("0.5.2"), [native.path]: nativeBase },
+    (root, write) => {
+      rmSync(join(root, formerPin));
+      write(pin, pinned("0.6.0"));
+      write(native.path, {
+        ...nativeBase,
+        programs: { host: host(6, "0.6.0") },
+      });
+      assert.deepEqual(checkShrinkOnly(root, "base"), []);
+      write(native.path, {
+        acceptedBlockers: { "SC1-a": "reviewed", "SC2-b": "new" },
+        programs: { host: host(6, "0.6.0") },
+      });
+      assert.deepEqual(checkShrinkOnly(root, "base"), [
+        `${native.path}: "acceptedBlockers › SC2-b" is new since the base; ${fix}`,
+      ]);
+    },
+  );
+});
+
+void test("a pin missing on either side re-seeds nothing", () => {
+  inRepository({ [native.path]: nativeBase }, (root, write) => {
+    write(pin, pinned("0.6.0"));
+    write(native.path, { ...nativeBase, programs: { host: host(5, "0.6.0") } });
+    assert.deepEqual(checkShrinkOnly(root, "base"), [hostGrew]);
+  });
+  inRepository(
+    { [native.path]: nativeBase, [pin]: pinned("0.5.2") },
+    (root, write) => {
+      rmSync(join(root, pin));
+      write(native.path, { ...nativeBase, programs: { host: host(5) } });
+      assert.deepEqual(checkShrinkOnly(root, "base"), [hostGrew]);
     },
   );
 });

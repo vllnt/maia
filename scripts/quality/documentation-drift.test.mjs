@@ -431,3 +431,27 @@ void test("a page without its list of checks per CI stage fails", () => {
 void test("the repository's architecture page names the published packages and the manifest's checks", () => {
   assert.deepEqual(checkArchitecturePageDrift({ checks: manifestChecks }), []);
 });
+
+void test("a published extensions package counts among the published packages", () => {
+  assert.deepEqual(
+    pageDrift({
+      overrides: [
+        ["extensions/package.json", '{"name":"@maiaos/extensions"}\n'],
+      ],
+    }),
+    [
+      `${architecturePath}: does not name @maiaos/extensions among the published packages, which the public workspace packages has; add it to the page`,
+    ],
+  );
+  assert.deepEqual(
+    pageDrift({
+      overrides: [
+        [
+          "extensions/package.json",
+          '{"name":"@maiaos/extensions","private":true}\n',
+        ],
+      ],
+    }),
+    [],
+  );
+});

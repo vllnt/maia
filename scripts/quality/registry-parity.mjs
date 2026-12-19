@@ -254,7 +254,14 @@ const MUTATION_WITHOUT_COMMAND_ID = new Set([
   "terminal.session.restart",
 ]);
 
-const SCAN_ROOTS = [".github", "apps", "packages", "scripts", "services"];
+const SCAN_ROOTS = [
+  ".github",
+  "apps",
+  "extensions",
+  "packages",
+  "scripts",
+  "services",
+];
 const SCAN_EXTENSIONS = new Set([
   ".js",
   ".json",

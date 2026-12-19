@@ -23,6 +23,7 @@ import {
   baselinePath,
   findings,
   gatePackage,
+  gateRunsLocally,
   islandProbes,
   islandsJson,
   nextBaseline,
@@ -723,6 +724,7 @@ void test("--write refuses growth, a Node island and a blocker", () => {
  *   gate?: ReadonlyArray<string>;
  *   link?: boolean;
  *   packages?: Readonly<Record<string, unknown>>;
+ *   programs?: Readonly<Record<string, unknown>>;
  *   write?: boolean;
  * }>} ScratchOptions `files` adds files to packages/demo (a path ending in
  * "/" is a folder); `gate` names the packages to check, in order; `link`
@@ -731,12 +733,31 @@ void test("--write refuses growth, a Node island and a blocker", () => {
  */
 
 /**
+ * Writes the baseline file: the packages demo and other unless `packages`
+ * names others, and `programs` when given.
+ * @param {string} root @param {ScratchOptions} options
+ */
+const writeBaselines = (root, { accepted, packages, programs }) => {
+  mkdirSync(join(root, "scripts/quality"), { recursive: true });
+  const seeded = { "@maiaos/demo": baseline, "@maiaos/other": baseline };
+  writeFileSync(
+    join(root, baselinePath),
+    JSON.stringify({
+      ...(accepted === undefined ? {} : { acceptedBlockers: accepted }),
+      packages: packages ?? seeded,
+      ...(programs === undefined ? {} : { programs }),
+    }),
+  );
+};
+
+/**
  * A scratch repository with the packages demo and other and a fake scriptc
  * running `body`.
  * @param {string} root @param {string} body shell script body @param {ScratchOptions} options
  * @returns {string} the scriptc path
  */
-const writeScratch = (root, body, { accepted, files = {}, packages }) => {
+const writeScratch = (root, body, options) => {
+  const { files = {} } = options;
   ["demo", "other"].forEach((name) => {
     const directory = join(root, "packages", name);
     mkdirSync(join(directory, "src"), { recursive: true });
@@ -751,15 +772,7 @@ const writeScratch = (root, body, { accepted, files = {}, packages }) => {
     mkdirSync(path.endsWith("/") ? file : dirname(file), { recursive: true });
     if (!path.endsWith("/")) writeFileSync(file, body);
   });
-  mkdirSync(join(root, "scripts/quality"), { recursive: true });
-  const seeded = { "@maiaos/demo": baseline, "@maiaos/other": baseline };
-  writeFileSync(
-    join(root, baselinePath),
-    JSON.stringify({
-      ...(accepted === undefined ? {} : { acceptedBlockers: accepted }),
-      packages: packages ?? seeded,
-    }),
-  );
+  writeBaselines(root, options);
   writeFileSync(join(root, "scriptc"), `#!/bin/sh\n${body}\n`);
   chmodSync(join(root, "scriptc"), 0o755);
   return join(root, "scriptc");
@@ -946,8 +959,10 @@ void test("the baseline file holds the native programs' outcome counts, and refu
  *   compiler?: boolean;
  *   manifest?: string;
  *   packages?: Readonly<Record<string, unknown>>;
+ *   programs?: Readonly<Record<string, unknown>>;
  * }>} CliOptions `compiler` writes an installed compiler that exits 9,
- * `manifest` the text of its install manifest, and `packages` the baselines
+ * `manifest` the text of its install manifest, and `packages` and
+ * `programs` the baselines
  */
 
 /**
@@ -959,7 +974,10 @@ void test("the baseline file holds the native programs' outcome counts, and refu
 const cliScratch = (options, setup = {}) => {
   const root = mkdtempSync(join(tmpdir(), "native-gate-cli-"));
   try {
-    writeScratch(root, "exit 9", { packages: setup.packages ?? {} });
+    writeScratch(root, "exit 9", {
+      packages: setup.packages ?? {},
+      programs: setup.programs,
+    });
     [
       "scripts/quality/native-gate.mjs",
       "scripts/quality/native-outcome.mjs",
@@ -970,9 +988,9 @@ const cliScratch = (options, setup = {}) => {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       copyFileSync(join(repositoryRoot, path), join(root, path));
     });
-    mkdirSync(join(root, "tools/native"), { recursive: true });
+    mkdirSync(join(root, "scripts/quality/native"), { recursive: true });
     writeFileSync(
-      join(root, "tools/native/package.json"),
+      join(root, "scripts/quality/native/package.json"),
       JSON.stringify({ devDependencies: { scriptc: version } }),
     );
     writeCompiler(root, setup);
@@ -985,7 +1003,7 @@ const cliScratch = (options, setup = {}) => {
 /** @param {string} root @param {CliOptions} setup */
 const writeCompiler = (root, { compiler = true, manifest }) => {
   if (manifest === undefined) return;
-  const bin = join(root, "tools/native/node_modules/scriptc/bin");
+  const bin = join(root, "scripts/quality/native/node_modules/scriptc/bin");
   mkdirSync(bin, { recursive: true });
   if (compiler) {
     writeFileSync(join(bin, "scriptc.exe"), "#!/bin/sh\nexit 9\n");
@@ -1029,6 +1047,71 @@ void test("an unknown package fails before the first-use install", () => {
 
 void test("--all takes no package name", () => {
   assert.equal(cliScratch(["--all", "demo"]).status, 2);
+});
+
+/** A native program's baseline with no count. */
+const programBaseline = {
+  blockers: 0,
+  entry: "src/bin/main.ts",
+  fences: 0,
+  islandReasons: 0,
+  scriptc: version,
+};
+
+/**
+ * Whether check:architecture would run the gate in a scratch repository with
+ * these baselines and this install manifest (none when undefined).
+ * @param {ScratchOptions} baselines @param {string} [manifest]
+ */
+const runsLocally = (baselines, manifest) => {
+  const root = mkdtempSync(join(tmpdir(), "native-gate-local-"));
+  try {
+    writeBaselines(root, baselines);
+    mkdirSync(join(root, "scripts/quality/native"), { recursive: true });
+    writeFileSync(
+      join(root, "scripts/quality/native/package.json"),
+      JSON.stringify({ devDependencies: { scriptc: version } }),
+    );
+    writeCompiler(root, { manifest });
+    return gateRunsLocally(root);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+};
+
+void test("--all gates each native program that has a baseline, not the packages alone", () => {
+  const run = cliScratch(["--all"], {
+    manifest: manifestOf(version),
+    programs: { "@maiaos/host-prototype": programBaseline },
+  });
+  assert.equal(run.status, 1, run.output);
+  assert.match(
+    run.output,
+    /@maiaos\/host-prototype is not a workspace package/u,
+  );
+});
+
+void test("check:architecture runs the gate only with a baseline and the pinned scriptc installed", () => {
+  const program = { "@maiaos/host-prototype": programBaseline };
+  const pinned = manifestOf(version);
+  assert.deepEqual(
+    [
+      runsLocally({}),
+      runsLocally({ programs: program }),
+      runsLocally({ packages: {} }, pinned),
+      runsLocally({ packages: {}, programs: program }, pinned),
+      runsLocally({}, manifestOf("0.5.0")),
+      runsLocally({}, pinned),
+    ],
+    [false, false, false, true, false, true],
+  );
+});
+
+void test("--all fails when nothing has a baseline: it would gate nothing", () => {
+  const run = cliScratch(["--all"], { manifest: manifestOf(version) });
+  assert.equal(run.status, 1, run.output);
+  assert.match(run.output, /nothing has a baseline/u);
+  assert.equal(run.installed, false);
 });
 
 void test("a compiler other than the pinned one is installed again before it runs", () => {
