@@ -34,6 +34,18 @@ const runChild = (environment) =>
   harness.spawnSeededCommand(target, environment, (child) => {
     state.child = child;
   });
+/**
+ * The seeded Node, or `false` after a signal or a failed seeding. This
+ * drops the failure's error: it can carry the Node's stderr or a Session's
+ * failure message, which stay out of the public log.
+ * @returns {Promise<SeededNode | false>}
+ */
+const seed = () =>
+  state.signaled
+    ? Promise.resolve(false)
+    : harness
+        .startSeededMobileNode(harness.SEEDED_MAESTRO_ENV.MAIA_SESSION_TITLE)
+        .catch(() => false);
 /** @param {"SIGINT" | "SIGTERM"} signal */
 const onSignal = (signal) => {
   state.signaled = true;
@@ -49,17 +61,21 @@ const onSignal = (signal) => {
     process.exitCode = signal === "SIGINT" ? 130 : 143;
   });
 };
-process.once("SIGINT", onSignal);
-process.once("SIGTERM", onSignal);
+// Held until the stop below ends, not once: a once handler leaves on entry,
+// and the temporary-directory handler would then end the process first.
+process.on("SIGINT", onSignal);
+process.on("SIGTERM", onSignal);
 try {
   // Run boot-not-paired before minting the 10-minute pairing code so cold boots never expire it.
   const bootStatus = target.custom
     ? 0
     : await runChild({ ...process.env, ...harness.BOOT_MAESTRO_ENV });
-  if (!state.signaled) {
-    const seeded = await harness.startSeededMobileNode(
-      harness.SEEDED_MAESTRO_ENV.MAIA_SESSION_TITLE,
-    );
+  const seeded = await seed();
+  if (!seeded && !state.signaled) {
+    process.stderr.write("maestro-node.mjs: seeding failed\n");
+    process.exitCode = 1;
+  }
+  if (seeded) {
     state.seeded = seeded;
     if (process.env.CI) process.stdout.write(`::add-mask::${seeded.code}\n`);
     const pairedStatus = await runChild({
@@ -81,7 +97,7 @@ try {
     process.exitCode = failed ? 1 : status;
   }
 } finally {
+  await stopAll();
   process.off("SIGINT", onSignal);
   process.off("SIGTERM", onSignal);
-  await stopAll();
 }
