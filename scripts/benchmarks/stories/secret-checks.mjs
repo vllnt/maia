@@ -226,8 +226,9 @@ const filesUnder = (folder, unread, seen) => {
 
 /**
  * The files one entry of a searched folder holds: a file, a folder's
- * files, or what a link resolves to; a link that resolves to nothing the
- * verifier can read goes to `unread`.
+ * files, or what a link resolves to, skipping pipes, sockets and devices
+ * as a direct entry is; a link the verifier cannot resolve (to nothing,
+ * in a cycle or through a folder it cannot open) goes to `unread`.
  * @param {string} path @param {string[]} unread @param {string[]} seen
  * @returns {string[]}
  */
@@ -236,11 +237,22 @@ const entryFiles = (path, unread, seen) => {
   if (stat?.isDirectory() === true) return filesUnder(path, unread, seen);
   if (stat?.isFile() === true) return [path];
   if (stat?.isSymbolicLink() !== true) return [];
-  const target = statSync(path, { throwIfNoEntry: false });
-  if (target?.isDirectory() === true) return filesUnder(path, unread, seen);
-  if (target?.isFile() === true) return [path];
-  unread.push(path);
-  return [];
+  const target = linkTarget(path);
+  if (target === undefined) {
+    unread.push(path);
+    return [];
+  }
+  if (target.isDirectory()) return filesUnder(path, unread, seen);
+  return target.isFile() ? [path] : [];
+};
+
+/** What a link points to, or nothing when the verifier cannot follow it. @param {string} path @returns {import("node:fs").Stats | undefined} */
+const linkTarget = (path) => {
+  try {
+    return statSync(path, { throwIfNoEntry: false });
+  } catch {
+    return;
+  }
 };
 
 /**

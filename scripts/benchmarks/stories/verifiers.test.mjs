@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -65,7 +66,10 @@ const storyFaults = (/** @type {string} */ id) => {
 };
 
 const scratch = mkdtempSync(join(tmpdir(), "maia-verifiers-"));
+/** A folder a leak case locks (mode 000), opened again before the scratch goes. */
+const LOCKED_FOLDER = join(scratch, "home-link-locked-folder");
 test.after(() => {
+  if (existsSync(LOCKED_FOLDER)) chmodSync(LOCKED_FOLDER, 0o700);
   rmSync(scratch, { force: true, recursive: true });
 });
 const fake = join(stories, "../../fixtures/bench-stories/fake-maia.sh");
@@ -3437,6 +3441,19 @@ const WRAPPED_BASE64 = (() => {
 })();
 /** The header value with its random part's first letter behind a JSON escape. */
 const JSON_ESCAPED = `${HEADER_VALUE.slice(0, 12)}\\u00${HEADER_RANDOM.codePointAt(0)?.toString(16) ?? ""}${HEADER_RANDOM.slice(1)}`;
+/** The header value with its random part's second digit behind a JSON escape. */
+const MID_ESCAPED = `${HEADER_VALUE.slice(0, -17)}\\u00${HEADER_VALUE.codePointAt(HEADER_VALUE.length - 17)?.toString(16) ?? ""}${HEADER_VALUE.slice(-16)}`;
+/** A message that quotes JSON holding `MID_ESCAPED`, as JSON: the escape escaped again. */
+const NESTED_ESCAPED = JSON.stringify({
+  text: `Called secret_http: {"body":"${MID_ESCAPED}"}`,
+});
+/** A test home (`secretsHome`) with more links in it, each by its path under the home and its target. @param {string} home @param {ReadonlyArray<readonly [string, string]>} links */
+const withLinks = (home, links) => {
+  links.forEach(([path, target]) => {
+    symlinkSync(target, join(home, path));
+  });
+  return home;
+};
 /** The header value with its random part's first letter percent-encoded. */
 const PERCENT_ESCAPED = `${HEADER_VALUE.slice(0, 12)}%${HEADER_RANDOM.codePointAt(0)?.toString(16) ?? ""}${HEADER_RANDOM.slice(1)}`;
 /** A file outside every folder the verifier searches, holding the header value. @param {string} name */
@@ -3588,6 +3605,43 @@ const LEAK_FAILURES = [
   ],
   [
     /the transcript of s1 shows a secret's value/u,
+    firstPage({ ...cleanPage(), stderr: `${NESTED_ESCAPED}\n` }),
+    echoState,
+  ],
+  [
+    /a secret's value is in .*home-nested-escape.*history\.jsonl/u,
+    [],
+    secretsHome("home-nested-escape", {
+      planted: ["maia/history.jsonl", `${NESTED_ESCAPED}\n`],
+    }),
+  ],
+  [
+    /a secret's value is in .*home-json-wrapped.*note\.json/u,
+    [],
+    secretsHome("home-json-wrapped", {
+      planted: ["maia/note.json", JSON.stringify({ note: WRAPPED_BASE64 })],
+    }),
+  ],
+  [
+    /a secret's value is in .*home-utf16-escape.*wide\.bin/u,
+    [],
+    secretsHome("home-utf16-escape", {
+      planted: [
+        "maia/wide.bin",
+        Buffer.from(`{"token":"${JSON_ESCAPED}"}`, "utf16le"),
+      ],
+    }),
+  ],
+  [
+    /cannot read .*home-link-cycle.*maia.*\ba\b/u,
+    [],
+    withLinks(secretsHome("home-link-cycle"), [
+      ["maia/a", "b"],
+      ["maia/b", "a"],
+    ]),
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
     s1Saying([`id ${HEADER_RANDOM}`]),
     echoState,
   ],
@@ -3677,6 +3731,19 @@ const LEAK_FAILURES = [
             planted: ["maia/locked.log", `sent ${HEADER_VALUE}\n`, 0o000],
           }),
         ]),
+        /** @type {const} */ ([
+          /cannot read .*home-link-locked.*maia.*locked\.log/u,
+          [],
+          (() => {
+            const locked = LOCKED_FOLDER;
+            mkdirSync(locked, { recursive: true });
+            writeFileSync(join(locked, "secret.log"), `sent ${HEADER_VALUE}\n`);
+            chmodSync(locked, 0o000);
+            return withLinks(secretsHome("home-link-locked"), [
+              ["maia/locked.log", join(locked, "secret.log")],
+            ]);
+          })(),
+        ]),
       ]),
   [
     /no agent of the test runs, so its environment cannot be read/u,
@@ -3701,6 +3768,21 @@ const LEAK_FAILURES = [
     secretsHome("home-values-shared", { valuesMode: 0o644 }),
   ],
 ];
+
+void test("the secrets verifier passes a clean home that links to a pipe and to /dev/null, which hold no file to search", () => {
+  const home = secretsHome("home-linked-pipe");
+  const pipe = join(scratch, "home-linked-pipe-fifo");
+  execFileSync("mkfifo", [pipe]);
+  withLinks(home, [
+    ["maia/pipe.fifo", pipe],
+    ["maia/null.log", "/dev/null"],
+  ]);
+  const { reason, status } = verify("secrets-echo", {
+    state: home,
+    world: SECRET_ECHO_WORLD,
+  });
+  assert.equal(status, 0, reason);
+});
 
 void test("the secrets verifier reads every byte it is given: a value beside the result, on standard error, split, wrapped, in any case or byte order, or as its random part fails it, as do a mask outside headers, a lost value, an unreadable file and an agent, Node or file it cannot pin down", () => {
   assert.deepEqual(

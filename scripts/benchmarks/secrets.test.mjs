@@ -185,10 +185,11 @@ void test("a watched run's CLI call fails the story when its error output, its a
 /**
  * A stand-in CLI whose `session attach` prints `stderr` on standard
  * error, then `before` and an answer record on standard output, and keeps
- * following, as the fixture of a watched run.
- * @param {string} stderr @param {string} [before]
+ * following, as the fixture of a watched run; with `answers` false, it
+ * prints no answer and exits 1.
+ * @param {string} stderr @param {string} [before] @param {boolean} [answers]
  */
-const attachFixture = (stderr, before = "") => {
+const attachFixture = (stderr, before = "", answers = true) => {
   const root = mkdtempSync(join(scratch, "attach-"));
   const program = join(root, "maia");
   const answer = JSON.stringify({
@@ -204,7 +205,7 @@ const attachFixture = (stderr, before = "") => {
   });
   writeFileSync(
     program,
-    `#!/bin/sh\necho '${stderr}' >&2\n${before === "" ? "" : `echo '${before}'\n`}echo '${answer}'\nexec sleep 30\n`,
+    `#!/bin/sh\necho '${stderr}' >&2\n${before === "" ? "" : `echo '${before}'\n`}${answers ? `echo '${answer}'\nexec sleep 30` : "exit 1"}\n`,
     { mode: 0o700 },
   );
   return {
@@ -241,6 +242,15 @@ void test("a watched run's Session stream fails the story when either stream it 
   );
 });
 
+void test("a watched run's Session stream that ends before an answer still fails the story when it printed a value", async () => {
+  const gone = attachFixture(`leaked-on-stderr: ${VALUE}`, "", false);
+  watchValues({ fixture: gone }, [VALUE]);
+  await assert.rejects(
+    recordTime(gone, "s1", isAnswer),
+    (error) => error instanceof StoryFailure,
+  );
+});
+
 void test("a watched run's CLI call fails the story when its reply holds a value behind a JSON escape", async () => {
   const escaped = VALUE.replace(/a(?=(?:0a){8}$)/u, "\\u0061");
   const fixture = loudFixture("warning: slow disk");
@@ -258,5 +268,36 @@ void test("a watched run's CLI call fails the story when its reply holds a value
   await assert.rejects(
     cli(fixture, ["secret", "set", "--confirm-stdin"]),
     (error) => error instanceof StoryFailure,
+  );
+});
+
+/** A value's random part with its second digit behind a JSON escape, inside a message that quotes JSON. */
+const NESTED = `Called secret_http: {"body":"${VALUE.slice(0, -17)}\\u00${VALUE.codePointAt(VALUE.length - 17)?.toString(16) ?? ""}${VALUE.slice(-16)}"}`;
+/** A value in base64, wrapped inside its random part's encoding. */
+const WRAPPED = (() => {
+  const text = Buffer.from(`Bearer ${VALUE}`).toString("base64");
+  return `${text.slice(0, 34)}\n${text.slice(34)}`;
+})();
+
+void test("a watched run's CLI call fails the story when its reply holds a value behind a nested JSON escape or a JSON-escaped line break", async () => {
+  await Promise.all(
+    [NESTED, WRAPPED].map(async (note, index) => {
+      const fixture = loudFixture("warning: slow disk");
+      const reply = join(fixture.root, `reply-${String(index)}.json`);
+      writeFileSync(
+        reply,
+        `${JSON.stringify({ ok: true, result: { command: "secret set", result: { note } } })}\n`,
+      );
+      writeFileSync(
+        join(fixture.root, "maia"),
+        `#!/bin/sh\ncat > /dev/null\ncat '${reply}'\n`,
+        { mode: 0o700 },
+      );
+      watchValues({ fixture }, [VALUE]);
+      await assert.rejects(
+        cli(fixture, ["secret", "set", "--confirm-stdin"]),
+        (error) => error instanceof StoryFailure,
+      );
+    }),
   );
 });

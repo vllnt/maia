@@ -1131,26 +1131,28 @@ codex`, `plan` and `apply` approve the agent on Node B (a remove that
   its 18 hex digits, whole: raw in any case, in hex, in standard or
   URL-safe base64 at any offset, or in UTF-16 of either byte order; also
   with ASCII whitespace removed, so a wrapped encoding counts, with JSON
-  `\u00XX` and URL `%XX` escapes decoded, and as UTF-16 text with its
-  whitespace removed. Each verifier searches both streams of each CLI
-  call it makes and the reply's body, and, in a reply, each field's text
-  joined across a list's items, so a copy split over adjacent messages
-  counts; every file under the test's home and temporary folders,
-  `MAIA_HOME` and each XDG folder, links followed, where a folder, file
-  or link it cannot read fails it; and the environment and command line
-  of each process of the test that runs as it reads them, among which
-  the run's Node and the held agent (the process that runs the stand-in
-  agent's program) must be. The runner checks each CLI call it makes,
-  each Session attach included: its arguments and environment before it
-  starts, as a short call is gone by the time the verifier looks, and
-  both streams after.
-  A recording of a secrets run that holds a value in any of these forms
-  is not written. A failed run's reason names a fixed step and a
-  validated error code alone, and the verdict of a secrets run takes the
-  verifier's own reason, never its error output; a reason holding eight
-  digits in a row of a value's random part reads as such. Each clock
-  (`secrets`, `secrets-echo`) runs from the Session's start to the
-  verifier's verdict.
+  `\u00XX`, `\n`, `\r` and `\t` escapes, also behind the extra backslashes
+  of JSON inside JSON, and URL `%XX` escapes decoded, and as UTF-16 text
+  with its whitespace removed and its escapes decoded. Each verifier
+  searches both streams of each CLI call it makes and the reply's body,
+  and, in a reply, each field's text joined across a list's items, so a
+  copy split over adjacent messages counts; every file under the test's
+  home and temporary folders, `MAIA_HOME` and each XDG folder, links
+  followed and pipes, sockets and devices skipped, where a folder, file or
+  link it cannot read or follow (to nothing, in a cycle or through a
+  folder it cannot open) fails it; and the environment and command line of
+  each process of the test that runs as it reads them, among which the
+  run's Node and the held agent (the process that runs the stand-in
+  agent's program) must be. The runner checks each CLI call it makes, each
+  Session attach included, one that ends before an answer too: its
+  arguments and environment before it starts, as a short call is gone by
+  the time the verifier looks, and both streams after. A recording of a
+  secrets run that holds a value in any of these forms is not written. A
+  failed run's reason names a fixed step and a validated error code alone,
+  and the verdict of a secrets run takes the verifier's own reason, never
+  its error output; a reason holding eight digits in a row of a value's
+  random part reads as such. Each clock (`secrets`, `secrets-echo`) runs
+  from the Session's start to the verifier's verdict.
 
   Not yet checked: the second Session is not bound to the record by its
   ID, Project and Workspace; the origins' counts are not per route, and

@@ -7,9 +7,11 @@ import { Buffer } from "node:buffer";
  * hex digits, whole: raw or in hex in any case, in standard or URL-safe
  * base64 at any offset of a longer encoding, or in UTF-16 of either byte
  * order. The search also reads the bytes with their whitespace removed,
- * so a wrapped encoding counts; with JSON `\u` escapes and URL `%`
- * escapes decoded; and as UTF-16 text of either byte order with its
- * whitespace removed, so wrapped UTF-16 counts. In a reply it reads the
+ * so a wrapped encoding counts; with JSON `\u00XX`, `\n`, `\r` and `\t`
+ * escapes behind any number of backslashes and URL `%` escapes decoded,
+ * so JSON inside JSON counts; and as UTF-16 text of either byte order
+ * with its whitespace removed, so wrapped UTF-16 counts, its escapes
+ * decoded too. In a reply it reads the
  * text of each field joined across a list's items, so a copy split over
  * adjacent messages counts. A reason or a message the run writes must
  * also hold no eight digits in a row of a random part (`partOfValue`), as
@@ -73,17 +75,25 @@ const lowered = (bytes) =>
     bytes.map((byte) => (byte >= 65 && byte <= 90 ? byte + 32 : byte)),
   );
 
-/** A JSON `\u00XX` escape of one byte, or a URL `%XX` escape. */
-const ESCAPE = /\\u00([\da-f]{2})|%([\da-f]{2})/giu;
+/**
+ * A JSON `\u00XX` escape of one byte or a JSON `\n`, `\r` or `\t`, behind
+ * any number of backslashes, as JSON inside JSON escapes it again; or a
+ * URL `%XX` escape.
+ */
+const ESCAPE = /\\+(u00[\da-f]{2}|[nrt])|%([\da-f]{2})/giu;
 
-/** Bytes with JSON `\u00XX` and URL `%XX` escapes decoded. @param {Buffer} bytes */
+/** The character a JSON `\n`, `\r` or `\t` stands for. */
+const CONTROL = { n: "\n", r: "\r", t: "\t" };
+
+/** Bytes with JSON `\u00XX`, `\n`, `\r` and `\t` and URL `%XX` escapes decoded, nested ones too. @param {Buffer} bytes */
 const unescaped = (bytes) =>
   Buffer.from(
-    bytes
-      .toString("latin1")
-      .replaceAll(ESCAPE, (_, json, url) =>
-        String.fromCodePoint(Number.parseInt(String(json ?? url), 16)),
-      ),
+    bytes.toString("latin1").replaceAll(ESCAPE, (_, json, url) => {
+      const code = String(json ?? `u00${String(url)}`).toLowerCase();
+      return code.startsWith("u00")
+        ? String.fromCodePoint(Number.parseInt(code.slice(3), 16))
+        : CONTROL[/** @type {"n" | "r" | "t"} */ (code)];
+    }),
     "latin1",
   );
 
@@ -109,17 +119,19 @@ const viewHolds = (view, forms) => {
   return forms.caseless.some((form) => lower.includes(form));
 };
 
-/** Whether bytes hold a form of a value. @param {Buffer} bytes @param {Forms} forms */
-export const holdsAny = (bytes, forms) => {
-  const decoded = unescaped(bytes);
-  return [
-    bytes,
-    unwrapped(bytes),
-    decoded,
-    unwrapped(decoded),
-    ...wideTexts(bytes),
-  ].some((view) => viewHolds(view, forms));
-};
+/**
+ * Whether bytes hold a form of a value: as they are, and as UTF-16 text
+ * (`wideTexts`), each also with its escapes decoded and its whitespace
+ * removed.
+ * @param {Buffer} bytes @param {Forms} forms
+ */
+export const holdsAny = (bytes, forms) =>
+  [bytes, ...wideTexts(bytes)].some((text) => {
+    const decoded = unescaped(text);
+    return [text, unwrapped(text), decoded, unwrapped(decoded)].some((view) =>
+      viewHolds(view, forms),
+    );
+  });
 
 /**
  * The text a reply holds beyond its JSON: each string, and each field's

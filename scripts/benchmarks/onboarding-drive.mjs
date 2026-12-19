@@ -730,8 +730,8 @@ const followStream = (child, matches) => {
 /**
  * Follows the Session's stream until its first answer item, or the first
  * record that `matches`, and resolves with that record. With `watch`, the
- * stream stops at that record, then `watch` sees both streams it printed,
- * and a throw rejects with that error.
+ * stream stops at that record, or when it ends without one, then `watch`
+ * sees both streams it printed, and a throw rejects with that error.
  * @param {string} session @param {Fixture} fixture
  * @param {Readonly<{ matches?: (record: unknown) => boolean; watch?: (texts: ReadonlyArray<string>) => void }>} [options]
  */
@@ -742,15 +742,13 @@ export const firstAnswer = (session, fixture, options = {}) => {
     child.once("close", resolve);
   });
   const { found, seen } = followStream(child, matches);
-  const answered =
-    watch === undefined
-      ? found
-      : found.then(async (record) => {
-          child.kill("SIGTERM");
-          await closed;
-          watch([seen.text, seen.error]);
-          return record;
-        });
+  /** Stops the stream, then has `watch` see both streams it printed. */
+  const watched = async () => {
+    child.kill("SIGTERM");
+    await closed;
+    watch?.([seen.text, seen.error]);
+  };
+  const answered = watch === undefined ? found : found.finally(watched);
   return withinTime(answered, "the first answer", () =>
     child.kill("SIGKILL"),
   ).finally(() => {
