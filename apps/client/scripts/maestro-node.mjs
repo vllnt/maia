@@ -23,12 +23,15 @@ const target = harness.parseSeededMaestroCommand(
 );
 /** @type {{ child?: ChildProcess; seeded?: SeededNode; signaled: boolean; stopped?: Promise<unknown> }} */
 const state = { signaled: false };
+// Caches the stop once the seeded Node exists, not before, so a signal
+// during seeding still stops the Node that seeding returns.
 const stopAll = () =>
-  (state.stopped ??= state.seeded
-    ? Promise.all([state.seeded.tap.close(), state.seeded.node.stop()]).catch(
-        Boolean,
-      )
-    : Promise.resolve());
+  state.seeded
+    ? (state.stopped ??= Promise.all([
+        state.seeded.tap.close(),
+        state.seeded.node.stop(),
+      ]).catch(Boolean))
+    : Promise.resolve();
 /** @param {NodeJS.ProcessEnv} environment */
 const runChild = (environment) =>
   harness.spawnSeededCommand(target, environment, (child) => {
@@ -43,8 +46,12 @@ const runChild = (environment) =>
 const seed = () =>
   state.signaled
     ? Promise.resolve(false)
-    : harness
-        .startSeededMobileNode(harness.SEEDED_MAESTRO_ENV.MAIA_SESSION_TITLE)
+    : Promise.resolve()
+        .then(() =>
+          harness.startSeededMobileNode(
+            harness.SEEDED_MAESTRO_ENV.MAIA_SESSION_TITLE,
+          ),
+        )
         .catch(() => false);
 /** @param {"SIGINT" | "SIGTERM"} signal */
 const onSignal = (signal) => {
@@ -75,8 +82,10 @@ try {
     process.stderr.write("maestro-node.mjs: seeding failed\n");
     process.exitCode = 1;
   }
-  if (seeded) {
-    state.seeded = seeded;
+  if (seeded) state.seeded = seeded;
+  // After a signal, the flows do not run, and the signal's exit code and
+  // summary stand; the stop below still stops a Node seeded meanwhile.
+  if (seeded && !state.signaled) {
     if (process.env.CI) process.stdout.write(`::add-mask::${seeded.code}\n`);
     const pairedStatus = await runChild({
       ...process.env,
@@ -91,10 +100,12 @@ try {
       target.expectedTurns,
     );
     const failed = status === 0 && target.verifyRelay && !relay.ok;
-    (failed ? process.stderr : process.stdout).write(
-      `maestro-node.mjs: ${failed ? "missing renderer relay ack " : "relay "}(${relay.summary})\n`,
-    );
-    process.exitCode = failed ? 1 : status;
+    if (!state.signaled) {
+      (failed ? process.stderr : process.stdout).write(
+        `maestro-node.mjs: ${failed ? "missing renderer relay ack " : "relay "}(${relay.summary})\n`,
+      );
+      process.exitCode = failed ? 1 : status;
+    }
   }
 } finally {
   await stopAll();

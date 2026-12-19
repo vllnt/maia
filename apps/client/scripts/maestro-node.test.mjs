@@ -31,7 +31,6 @@ const HARNESS_BASE = [
   "export const BOOT_MAESTRO_ENV = {};",
   'export const SEEDED_MAESTRO_ENV = { MAIA_EXPECT_REPLY: "", MAIA_SEND_TEXT: "", MAIA_SESSION_TITLE: "seed" };',
   'export const parseSeededMaestroCommand = () => ({ arguments_: [], command: "true", custom: true, expectedTurns: 0, verifyRelay: false });',
-  "export const spawnSeededCommand = () => Promise.resolve(0);",
   'export const verifySeededRelay = () => ({ ok: true, summary: "fixed" });',
 ].join("\n");
 
@@ -43,25 +42,48 @@ const failingSeed = (/** @type {number} */ delay) =>
     "  });",
   ].join("\n");
 
-/** A seeding that succeeds, whose Node takes 300 ms to stop and says when it starts and ends. */
-const SUCCEEDING_SEED = [
-  "  const stop = () => {",
-  "    process.stdout.write('stopping\\n');",
-  "    return new Promise((resolve) => {",
-  "      setTimeout(() => { process.stdout.write('stopped\\n'); resolve(); }, 300);",
-  "    });",
-  "  };",
-  '  return Promise.resolve({ code: "fake", node: { stop }, tap: { close: () => Promise.resolve(), origin: "http://127.0.0.1:1", stats: {} } });',
+/** A seeding that throws before it returns a promise. */
+const THROWING_SEED = `  throw new Error(${JSON.stringify(PLANTED_ERROR)});`;
+
+/**
+ * A seeding that succeeds after `delay` ms, whose Node takes `stopMs` ms to
+ * stop and says when its stop starts and ends.
+ * @param {number} delay
+ * @param {number} stopMs
+ */
+const succeedingSeed = (delay, stopMs) =>
+  [
+    "  const stop = () => {",
+    "    process.stdout.write('stopping\\n');",
+    "    return new Promise((resolve) => {",
+    `      setTimeout(() => { process.stdout.write('stopped\\n'); resolve(); }, ${String(stopMs)});`,
+    "    });",
+    "  };",
+    '  const seeded = { code: "fake", node: { stop }, tap: { close: () => Promise.resolve(), origin: "http://127.0.0.1:1", stats: {} } };',
+    `  return new Promise((resolve) => { setTimeout(() => { resolve(seeded); }, ${String(delay)}); });`,
+  ].join("\n");
+
+/** A flow that ends at once with 0. */
+const QUICK_FLOW = "() => Promise.resolve(0)";
+
+/** A flow that says it runs, then ends with 1 after 150 ms, as a killed Maestro does. */
+const SLOW_FLOW = [
+  "() => {",
+  "  process.stdout.write('flow running\\n');",
+  "  return new Promise((resolve) => { setTimeout(() => { resolve(1); }, 150); });",
+  "}",
 ].join("\n");
 
 /**
  * A stand-in harness whose seeding first makes a folder with the real
  * temporary-directory helper, as startNode makes the Node's root, and says so.
  * @param {string} seed the rest of the seeding's body
+ * @param {string} flow the flow command's stand-in
  */
-const harnessOf = (seed) =>
+const harnessOf = (seed, flow) =>
   [
     HARNESS_BASE,
+    `export const spawnSeededCommand = ${flow};`,
     "export const startSeededMobileNode = () => {",
     `  const folder = makeTemporaryDirectory(${JSON.stringify(join(tmpdir(), "m-seed-"))});`,
     "  process.stdout.write(`seeding ${folder.path}\\n`);",
@@ -103,9 +125,16 @@ const runScript = async (script, { signal, signalOn }) => {
   });
   /** @type {string[]} */
   const output = [];
+  // Chunks can merge lines, so this looks for a line that starts with
+  // `signalOn` anywhere in the output so far, and signals once.
+  const signals = { sent: false };
   child.stdout.on("data", (chunk) => {
     output.push(String(chunk));
-    if (signal && String(chunk).startsWith(signalOn)) child.kill(signal);
+    const lines = output.join("").split("\n");
+    if (signal && !signals.sent && lines.some((l) => l.startsWith(signalOn))) {
+      signals.sent = true;
+      child.kill(signal);
+    }
   });
   child.stderr.on("data", (chunk) => {
     output.push(String(chunk));
@@ -121,14 +150,18 @@ const runScript = async (script, { signal, signalOn }) => {
 };
 
 /**
- * Runs the real maestro-node.mjs against a stand-in harness built from `seed`.
+ * Runs the real maestro-node.mjs against a stand-in harness built from
+ * `seed` and `flow`.
  * @param {string} seed
- * @param {{ signal?: NodeJS.Signals; signalOn?: string }} [options]
+ * @param {{ flow?: string; signal?: NodeJS.Signals; signalOn?: string }} [options]
  */
-const runWrapper = async (seed, { signal, signalOn = "seeding " } = {}) => {
+const runWrapper = async (
+  seed,
+  { flow = QUICK_FLOW, signal, signalOn = "seeding " } = {},
+) => {
   const root = mkdtempSync(join(tmpdir(), "m-wrapper-"));
   try {
-    return await runScript(writeTree(root, harnessOf(seed)), {
+    return await runScript(writeTree(root, harnessOf(seed, flow)), {
       signal,
       signalOn,
     });
@@ -164,11 +197,46 @@ void test("maestro-node.mjs keeps 143 when a SIGTERM during seeding makes the se
     "the wrapper ends its own way, with 143, not by the signal",
   );
   assertNoPlantedText(text);
+  assert.ok(!text.includes("seeding failed"), "nothing after a signal");
   assert.equal(existsSync(folder), false, "the folder is removed");
 });
 
+void test("maestro-node.mjs prints the fixed line, never the error, for a seeding that throws before it returns a promise", async () => {
+  const { code, signal, text } = await runWrapper(THROWING_SEED);
+  assert.deepEqual({ code, signal }, { code: 1, signal: "none" });
+  assert.match(text, /^maestro-node\.mjs: seeding failed$/mu);
+  assertNoPlantedText(text);
+});
+
+void test("maestro-node.mjs runs no flow after a SIGTERM during a seeding that then succeeds, stops that Node and exits 143", async () => {
+  const { code, signal, text } = await runWrapper(succeedingSeed(200, 50), {
+    flow: SLOW_FLOW,
+    signal: "SIGTERM",
+  });
+  assert.deepEqual(
+    {
+      code,
+      flowRan: text.includes("flow running"),
+      signal,
+      stopped: text.includes("stopped"),
+    },
+    { code: 143, flowRan: false, signal: "none", stopped: true },
+    "no flow, the seeded Node stopped, and 143",
+  );
+});
+
+void test("maestro-node.mjs keeps 143 and prints no second relay line after a SIGTERM during the flow", async () => {
+  const { code, signal, text } = await runWrapper(succeedingSeed(0, 0), {
+    flow: SLOW_FLOW,
+    signal: "SIGTERM",
+    signalOn: "flow running",
+  });
+  assert.deepEqual({ code, signal }, { code: 143, signal: "none" });
+  assert.doesNotMatch(text, /^maestro-node\.mjs: relay /mu);
+});
+
 void test("maestro-node.mjs keeps its SIGTERM handler until its last stop ends, so a signal during that stop still lets it finish", async () => {
-  const { code, signal, text } = await runWrapper(SUCCEEDING_SEED, {
+  const { code, signal, text } = await runWrapper(succeedingSeed(0, 300), {
     signal: "SIGTERM",
     signalOn: "stopping",
   });
