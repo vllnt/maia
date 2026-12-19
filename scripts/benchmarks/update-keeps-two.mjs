@@ -40,7 +40,7 @@ const STORY = "update-keeps-two";
  * install the middle one, update to the target, then read the status.
  * @param {Run["releases"]} releases @returns {ReadonlyArray<ReadonlyArray<string>>}
  */
-const updated = ({ middle, oldest, target }) => [
+export const updated = ({ middle, oldest, target }) => [
   ["release", "install", oldest],
   ["release", "use", oldest, "--profile", PROFILE, "--yes"],
   ["release", "install", middle],
@@ -49,25 +49,38 @@ const updated = ({ middle, oldest, target }) => [
 ];
 
 /**
- * The run on `fixture`: the releases it picks from the registry and each
- * command with its result. @param {Guarded} fixture @returns {Promise<Run>}
+ * The three releases a run picks from the registry: the version of the CLI
+ * under test and the two canaries published before it.
+ * @param {Guarded} fixture @returns {Promise<Run["releases"]>}
  */
-const ran = async (fixture) => {
+export const picked = async (fixture) => {
   const version = await storyStep("maia version", cli(fixture, ["version"]));
   const target = String(at(version, ["version"]));
   const middle = await releaseBefore(fixture, target);
-  const releases = {
-    middle,
-    oldest: await releaseBefore(fixture, middle),
-    target,
-  };
-  const first = await updated(releases).reduce(
+  return { middle, oldest: await releaseBefore(fixture, middle), target };
+};
+
+/**
+ * Each command of `commands`, in order, with its result; a failure fails
+ * the story. @param {Guarded} fixture @param {ReadonlyArray<ReadonlyArray<string>>} commands
+ * @returns {Promise<Step[]>}
+ */
+export const ranInOrder = (fixture, commands) =>
+  commands.reduce(
     async (/** @type {Promise<Step[]>} */ previous, arguments_) => [
       ...(await previous),
       await ranStep(fixture, arguments_),
     ],
     Promise.resolve([]),
   );
+
+/**
+ * The run on `fixture`: the releases it picks from the registry and each
+ * command with its result. @param {Guarded} fixture @returns {Promise<Run>}
+ */
+const ran = async (fixture) => {
+  const releases = await picked(fixture);
+  const first = await ranInOrder(fixture, updated(releases));
   const later = [
     ...(await pinnedRuntime(fixture, releases)),
     ...(await inUse(fixture, releases)),
@@ -78,14 +91,16 @@ const ran = async (fixture) => {
 };
 
 /**
- * One run on a fresh fixture with the host's `pnpm` on its PATH: the
- * commands, then the verifier over their record and the home.
- * @param {Options["product"]} product
+ * One run of `story` on a fresh fixture with the host's `pnpm` on its
+ * PATH: its commands (`steps`), then its verifier over their record and
+ * the home.
+ * @param {string} story @param {(fixture: Guarded) => Promise<unknown>} steps
+ * @returns {(product?: Options["product"]) => Promise<{ ms: number; settings: never[] }>}
  */
-const once = async (product) => {
+export const releaseStoryRun = (story, steps) => async (product) => {
   if (product === undefined)
     throw new Error(
-      "the update-keeps-two story installs published releases: run it with --from",
+      `the ${story} story installs published releases: run it with --from`,
     );
   const fixture = await sandboxFixture(product);
   try {
@@ -93,11 +108,11 @@ const once = async (product) => {
       mode: 0o700,
     });
     const began = Date.now();
-    const record = join(fixture.root, `${STORY}-run.json`);
-    await writeFile(record, JSON.stringify(await ran(fixture)), {
+    const record = join(fixture.root, `${story}-run.json`);
+    await writeFile(record, JSON.stringify(await steps(fixture)), {
       mode: 0o600,
     });
-    await runVerifier(fixture, STORY, { ["MAIA_BENCH_EXPECTED"]: record });
+    await runVerifier(fixture, story, { ["MAIA_BENCH_EXPECTED"]: record });
     return { ms: Date.now() - began, settings: [] };
   } finally {
     await tearDown(fixture);
@@ -111,5 +126,5 @@ export const updateKeepsTwo = verifiedRuns(
     series: STORY,
     story: STORY,
   },
-  once,
+  releaseStoryRun(STORY, ran),
 );

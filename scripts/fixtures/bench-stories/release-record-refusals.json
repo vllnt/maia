@@ -1,0 +1,473 @@
+{
+  "record": {
+    "releases": {
+      "middle": "0.1.0-canary.459",
+      "oldest": "0.1.0-canary.458",
+      "target": "0.1.0-canary.460"
+    },
+    "steps": [
+      {
+        "arguments": ["release", "install", "0.1.0-canary.458"],
+        "result": {
+          "pruned": {
+            "failed": [],
+            "kept": [],
+            "removed": [],
+            "skipped": "No version is selected. Nothing was removed."
+          },
+          "version": "0.1.0-canary.458",
+          "command": "release.install"
+        }
+      },
+      {
+        "arguments": [
+          "release",
+          "use",
+          "0.1.0-canary.458",
+          "--profile",
+          "default",
+          "--yes"
+        ],
+        "result": {
+          "applied": true,
+          "plan": {
+            "to": "0.1.0-canary.458"
+          },
+          "pruned": {
+            "failed": [],
+            "kept": [
+              {
+                "reason": "selected",
+                "version": "0.1.0-canary.458"
+              }
+            ],
+            "removed": []
+          },
+          "command": "release.use"
+        }
+      },
+      {
+        "arguments": ["release", "install", "0.1.0-canary.459"],
+        "result": {
+          "pruned": {
+            "failed": [],
+            "kept": [
+              {
+                "reason": "selected",
+                "version": "0.1.0-canary.458"
+              },
+              {
+                "reason": "the newest installed build",
+                "version": "0.1.0-canary.459"
+              }
+            ],
+            "removed": []
+          },
+          "version": "0.1.0-canary.459",
+          "command": "release.install"
+        }
+      },
+      {
+        "arguments": [
+          "release",
+          "update",
+          "0.1.0-canary.460",
+          "--profile",
+          "default",
+          "--yes"
+        ],
+        "result": {
+          "applied": true,
+          "plan": {
+            "from": "0.1.0-canary.458",
+            "to": "0.1.0-canary.460"
+          },
+          "to": "0.1.0-canary.460",
+          "pruned": {
+            "failed": [],
+            "kept": [
+              {
+                "reason": "previous",
+                "version": "0.1.0-canary.458"
+              },
+              {
+                "reason": "selected",
+                "version": "0.1.0-canary.460"
+              }
+            ],
+            "removed": ["0.1.0-canary.459"]
+          },
+          "command": "release.update"
+        }
+      },
+      {
+        "arguments": ["release", "status"],
+        "result": {
+          "installed": ["0.1.0-canary.458", "0.1.0-canary.460"],
+          "selected": {
+            "previous": "0.1.0-canary.458",
+            "profile": "default",
+            "version": "0.1.0-canary.460"
+          },
+          "command": "release.status"
+        }
+      },
+      {
+        "arguments": ["release", "install", "0.1.0-canary.459"],
+        "body": {
+          "ok": true,
+          "result": {
+            "alreadyInstalled": false,
+            "pruned": {
+              "failed": [],
+              "kept": [
+                {
+                  "reason": "previous",
+                  "version": "0.1.0-canary.458"
+                },
+                {
+                  "reason": "this command installed it",
+                  "version": "0.1.0-canary.459"
+                },
+                {
+                  "reason": "selected",
+                  "version": "0.1.0-canary.460"
+                }
+              ],
+              "removed": []
+            },
+            "version": "0.1.0-canary.459",
+            "command": "release.install",
+            "schema": "maia.release/v1"
+          }
+        },
+        "case": "the middle release again",
+        "exit": 0,
+        "versions": ["0.1.0-canary.458", "0.1.0-canary.459", "0.1.0-canary.460"]
+      },
+      {
+        "arguments": ["release", "install", "0.1.0-canary.460"],
+        "body": {
+          "ok": true,
+          "result": {
+            "alreadyInstalled": true,
+            "pruned": {
+              "failed": [],
+              "kept": [],
+              "removed": [],
+              "skipped": "The restore point .restore-point cannot be read safely: Another hard link names the file. Maia reads only a regular file with one name and never follows a link in its home. Nothing was removed."
+            },
+            "version": "0.1.0-canary.460",
+            "command": "release.install",
+            "schema": "maia.release/v1"
+          }
+        },
+        "case": "a restore point another hard link names",
+        "exit": 0,
+        "versions": ["0.1.0-canary.458", "0.1.0-canary.459", "0.1.0-canary.460"]
+      },
+      {
+        "arguments": ["release", "install", "0.1.0-canary.460"],
+        "body": {
+          "ok": true,
+          "result": {
+            "alreadyInstalled": true,
+            "pruned": {
+              "failed": [],
+              "kept": [],
+              "removed": [],
+              "skipped": "The restore point .restore-point cannot be read safely: The file is not a regular file of up to 65536 bytes. Maia reads only a regular file with one name and never follows a link in its home. Nothing was removed."
+            },
+            "version": "0.1.0-canary.460",
+            "command": "release.install",
+            "schema": "maia.release/v1"
+          }
+        },
+        "case": "a restore point one byte over 64 KiB",
+        "exit": 0,
+        "versions": ["0.1.0-canary.458", "0.1.0-canary.459", "0.1.0-canary.460"]
+      },
+      {
+        "arguments": ["release", "install", "0.1.0-canary.460"],
+        "body": {
+          "ok": true,
+          "result": {
+            "alreadyInstalled": true,
+            "pruned": {
+              "failed": [],
+              "kept": [],
+              "removed": [],
+              "skipped": "The restore point .restore-point names a release twice. Nothing was removed."
+            },
+            "version": "0.1.0-canary.460",
+            "command": "release.install",
+            "schema": "maia.release/v1"
+          }
+        },
+        "case": "a restore point naming release= twice",
+        "exit": 0,
+        "versions": ["0.1.0-canary.458", "0.1.0-canary.459", "0.1.0-canary.460"]
+      },
+      {
+        "arguments": ["release", "install", "0.1.0-canary.460"],
+        "body": {
+          "ok": true,
+          "result": {
+            "alreadyInstalled": true,
+            "pruned": {
+              "failed": [],
+              "kept": [],
+              "removed": [],
+              "skipped": "The restore point .restore-point names a release twice. Nothing was removed."
+            },
+            "version": "0.1.0-canary.460",
+            "command": "release.install",
+            "schema": "maia.release/v1"
+          }
+        },
+        "case": "a restore point naming to= twice",
+        "exit": 0,
+        "versions": ["0.1.0-canary.458", "0.1.0-canary.459", "0.1.0-canary.460"]
+      },
+      {
+        "arguments": ["release", "install", "0.1.0-canary.460"],
+        "body": {
+          "ok": true,
+          "result": {
+            "alreadyInstalled": true,
+            "pruned": {
+              "failed": [],
+              "kept": [],
+              "removed": [],
+              "skipped": "The restore point .restore-point spells release= or to= another way. Nothing was removed."
+            },
+            "version": "0.1.0-canary.460",
+            "command": "release.install",
+            "schema": "maia.release/v1"
+          }
+        },
+        "case": "a restore point spelling a key in capitals",
+        "exit": 0,
+        "versions": ["0.1.0-canary.458", "0.1.0-canary.459", "0.1.0-canary.460"]
+      },
+      {
+        "arguments": ["release", "install", "0.1.0-canary.460"],
+        "body": {
+          "ok": true,
+          "result": {
+            "alreadyInstalled": true,
+            "pruned": {
+              "failed": [],
+              "kept": [],
+              "removed": [],
+              "skipped": "The restore point .restore-point spells release= or to= another way. Nothing was removed."
+            },
+            "version": "0.1.0-canary.460",
+            "command": "release.install",
+            "schema": "maia.release/v1"
+          }
+        },
+        "case": "a restore point spelling a key in full-width letters",
+        "exit": 0,
+        "versions": ["0.1.0-canary.458", "0.1.0-canary.459", "0.1.0-canary.460"]
+      },
+      {
+        "arguments": ["release", "install", "0.1.0-canary.460"],
+        "body": {
+          "ok": true,
+          "result": {
+            "alreadyInstalled": true,
+            "pruned": {
+              "failed": [],
+              "kept": [],
+              "removed": [],
+              "skipped": "The restore point .restore-point spells release= or to= another way. Nothing was removed."
+            },
+            "version": "0.1.0-canary.460",
+            "command": "release.install",
+            "schema": "maia.release/v1"
+          }
+        },
+        "case": "a restore point with spaces around a key",
+        "exit": 0,
+        "versions": ["0.1.0-canary.458", "0.1.0-canary.459", "0.1.0-canary.460"]
+      },
+      {
+        "arguments": ["release", "install", "0.1.0-canary.460"],
+        "body": {
+          "ok": true,
+          "result": {
+            "alreadyInstalled": true,
+            "pruned": {
+              "failed": [],
+              "kept": [],
+              "removed": [],
+              "skipped": "The restore point .restore-point has text after its end line. Nothing was removed."
+            },
+            "version": "0.1.0-canary.460",
+            "command": "release.install",
+            "schema": "maia.release/v1"
+          }
+        },
+        "case": "a restore point ending before its target",
+        "exit": 0,
+        "versions": ["0.1.0-canary.458", "0.1.0-canary.459", "0.1.0-canary.460"]
+      },
+      {
+        "arguments": ["release", "install", "0.1.0-canary.460"],
+        "body": {
+          "ok": true,
+          "result": {
+            "alreadyInstalled": true,
+            "pruned": {
+              "failed": [],
+              "kept": [],
+              "removed": [],
+              "skipped": "The restore point .restore-point has more than one end line. Nothing was removed."
+            },
+            "version": "0.1.0-canary.460",
+            "command": "release.install",
+            "schema": "maia.release/v1"
+          }
+        },
+        "case": "a restore point with two end lines",
+        "exit": 0,
+        "versions": ["0.1.0-canary.458", "0.1.0-canary.459", "0.1.0-canary.460"]
+      },
+      {
+        "arguments": ["release", "install", "0.1.0-canary.460"],
+        "body": {
+          "ok": true,
+          "result": {
+            "alreadyInstalled": true,
+            "pruned": {
+              "failed": [],
+              "kept": [],
+              "removed": [],
+              "skipped": "The restore point .restore-point has text after its end line. Nothing was removed."
+            },
+            "version": "0.1.0-canary.460",
+            "command": "release.install",
+            "schema": "maia.release/v1"
+          }
+        },
+        "case": "a restore point with a line after its end line",
+        "exit": 0,
+        "versions": ["0.1.0-canary.458", "0.1.0-canary.459", "0.1.0-canary.460"]
+      },
+      {
+        "arguments": ["release", "status"],
+        "body": {
+          "error": {
+            "code": "release_failed",
+            "message": "An update record cannot be read safely: The file is a symbolic link. Maia reads only a regular file with one name and never follows a link in its home.",
+            "retryable": false
+          },
+          "ok": false
+        },
+        "case": "an update record that is a symbolic link",
+        "exit": 70,
+        "versions": ["0.1.0-canary.458", "0.1.0-canary.459", "0.1.0-canary.460"]
+      },
+      {
+        "arguments": ["release", "install", "0.1.0-canary.460"],
+        "body": {
+          "ok": true,
+          "result": {
+            "alreadyInstalled": true,
+            "pruned": {
+              "failed": [],
+              "kept": [],
+              "removed": [],
+              "skipped": "An update record cannot be read safely: The file is a symbolic link. Maia reads only a regular file with one name and never follows a link in its home. Nothing was removed."
+            },
+            "version": "0.1.0-canary.460",
+            "command": "release.install",
+            "schema": "maia.release/v1"
+          }
+        },
+        "case": "an update record that is a symbolic link",
+        "exit": 0,
+        "versions": ["0.1.0-canary.458", "0.1.0-canary.459", "0.1.0-canary.460"]
+      },
+      {
+        "arguments": ["release", "status"],
+        "body": {
+          "error": {
+            "code": "release_failed",
+            "message": "An update record cannot be read safely: Another hard link names the file. Maia reads only a regular file with one name and never follows a link in its home.",
+            "retryable": false
+          },
+          "ok": false
+        },
+        "case": "an update record another hard link names",
+        "exit": 70,
+        "versions": ["0.1.0-canary.458", "0.1.0-canary.459", "0.1.0-canary.460"]
+      },
+      {
+        "arguments": ["release", "install", "0.1.0-canary.460"],
+        "body": {
+          "ok": true,
+          "result": {
+            "alreadyInstalled": true,
+            "pruned": {
+              "failed": [],
+              "kept": [],
+              "removed": [],
+              "skipped": "An update record cannot be read safely: Another hard link names the file. Maia reads only a regular file with one name and never follows a link in its home. Nothing was removed."
+            },
+            "version": "0.1.0-canary.460",
+            "command": "release.install",
+            "schema": "maia.release/v1"
+          }
+        },
+        "case": "an update record another hard link names",
+        "exit": 0,
+        "versions": ["0.1.0-canary.458", "0.1.0-canary.459", "0.1.0-canary.460"]
+      },
+      {
+        "arguments": ["release", "install", "0.1.0-canary.460"],
+        "body": {
+          "ok": true,
+          "result": {
+            "alreadyInstalled": true,
+            "pruned": {
+              "failed": [],
+              "kept": [
+                {
+                  "reason": "previous",
+                  "version": "0.1.0-canary.458"
+                },
+                {
+                  "reason": "selected",
+                  "version": "0.1.0-canary.460"
+                }
+              ],
+              "removed": ["0.1.0-canary.459"]
+            },
+            "version": "0.1.0-canary.460",
+            "command": "release.install",
+            "schema": "maia.release/v1"
+          }
+        },
+        "case": "the control",
+        "exit": 0,
+        "versions": ["0.1.0-canary.458", "0.1.0-canary.460"]
+      }
+    ]
+  },
+  "world": [
+    [
+      "version",
+      {
+        "body": {
+          "ok": true,
+          "result": {
+            "command": "version",
+            "version": "0.1.0-canary.460"
+          }
+        }
+      }
+    ]
+  ]
+}

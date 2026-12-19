@@ -63,7 +63,7 @@ export const hostPnpm = () =>
  * environment. @param {Guarded} fixture @param {string} program @param {ReadonlyArray<string>} arguments_
  * @returns {Promise<{ code: number; stderr: string; stdout: string }>}
  */
-const called = (fixture, program, arguments_) =>
+export const called = (fixture, program, arguments_) =>
   new Promise((resolve, reject) => {
     execFile(
       program,

@@ -1302,6 +1302,47 @@ canary` installed; that each switch applied and `release status`
   nothing else, with no removal's leftover. A checkout's build blocks the story: it installs
   published releases. The clock (`update-keeps-two`) runs from the
   first command to the verifier's verdict.
+- `release-record-refusals`: no Node starts. In a fresh Maia home, the
+  published `maia-node` under test sets up as `update-keeps-two` does
+  (it installs the two canaries before its own version, selects the
+  oldest, installs the middle one and updates to its own version), then
+  installs the middle release again, so only the clean-up stands between
+  it and removal. Then it plants one wrong file at a time, each wrong in
+  one way and right in every other, and puts the last switch's own
+  restore point back after each: ten restore points (`.restore-point`),
+  one another hard link names, one a byte over 64 KiB, one naming
+  `release=` twice, one naming `to=` twice, one spelling a key in
+  capitals, one in full-width letters, one with spaces around a key, one
+  ending before its target, one with two `end` lines and one with a line
+  after its `end` line, each before an install of its own version
+  (`release install`); and two update records (`updates/<id>.json`), a
+  symbolic link and a file another hard link names, each before
+  `release status` and an install of its own version. A last install, the
+  control, runs with the planted files gone. `pnpm` is on the `PATH`. The
+  verifier, given the run's record (`MAIA_BENCH_EXPECTED`: each
+  command's exit code, its JSON reply and the home's `versions/` after
+  it), checks that the three releases are distinct canaries, oldest
+  first, and the last is the version `maia version` reports; that the
+  commands ran in that order, once each; that the middle release,
+  installed again, stood in `versions/` beside the other two; that each
+  install with a planted file exited 0, removed and failed nothing,
+  skipped the clean-up with the words the Node gives that refusal and
+  left all three releases; that each `release status` with a planted
+  update record failed with `release_failed`, exit 70 and those words;
+  and that the control removed the middle release alone and left the
+  other two. It then reads the home itself (`MAIA_HOME`): its
+  `versions/` must no longer hold the middle release and must match the
+  run's last listing, and no file the run planted may be left, neither
+  the restore point's second name nor a second link to it, nor the
+  planted update record. Not proved by this story, which the Node's unit tests alone
+  cover: a file swapped, cut short, grown or linked between its check
+  and its read, or whose size, link count or change time moves during
+  the read; a same-length rewrite within one tick of the file system's
+  clock; a `/proc` file larger than its checked size; and a file the
+  system will not open for lack of permission. A checkout's build blocks
+  the story: it installs published releases. The clock
+  (`release-record-refusals`) runs from the first command to the
+  verifier's verdict.
 - `board-task-text`: on a default Node, a person creates, updates and
   plans a board task with a text of whitespace alone
   (`maia board tasks create`, `update` and `plan`); the CLI refuses each as
@@ -2339,6 +2380,40 @@ reason; a last status that selects another release; a target other than the
 CLI's version; releases out of order or not canaries; a run that skipped
 or repeated a command; and a command with no result. Removing any one
 check from the verifier fails a case.
+`stories/cases/release-record-refusals.mjs` runs the
+release-record-refusals verifier on a record no canary has made yet:
+`scripts/fixtures/bench-stories/release-record-refusals.json` is
+hand-written, pending a recording, in the shape the runner writes for
+0.1.0-canary.460, with each refusal in the words the Node's source
+gives it. It passes, and fails, each for its own reason, on an install
+with a planted file whose clean-up removed the middle release, that
+exited 70 in place of skipping, that skipped with no reason or with
+another refusal's words, or after which `versions/` lost the middle
+release; on a `release status` with a planted update record that
+succeeded, exited other than 70, failed with `release_refused` or in
+another refusal's words, or after which `versions/` changed; on a
+control that removed nothing, or skipped the clean-up, or after which
+`versions/` still held the middle release; on a reinstall of the middle
+release that installed another one or left it out of `versions/`; on
+a step missing, repeated or run out of order; and on releases that are
+not canaries, not oldest first, or a target other than the CLI's
+version. `release-record-refusals.test.mjs` beside it runs the verifier
+on the home that run leaves, and fails it, each for its own reason, on
+a home that still holds the middle release, one whose `versions/`
+differs from the run's last listing, and one that still holds the
+restore point's second name, a second link to it or the planted update
+record. Removing any one of the verifier's checks, its own and the
+three it shares with `update-keeps-two`, fails a case.
+`update-keeps-two.test.mjs` runs the release stories' shared run on
+stand-in `maia` and `pnpm` programs: it picks the CLI's version and the
+two canaries before it, past a nightly; a passing verifier ends the run,
+a failing one fails it as a story failure, the fixture goes either way,
+and a run without published packages refuses to start.
+The runner's own `release-record-refusals.test.mjs` runs the story's
+runner on a stand-in `maia-node` that logs, before each command, the home's restore
+point and update records, and proves each planted file is wrong in one
+way and planted alone, and the home holds what the setup left once the
+run ends.
 `measure-node.test.mjs` proves that `tearDown` stops each Node the
 fixture still tracks with SIGTERM and never signals a PID it forgot.
 `verified-story.test.mjs` proves that a verified story's KPI fails the
@@ -2408,11 +2483,13 @@ By default it runs `audit-trail`, `backup-and-restore`, `board-task-text`, `clie
 `secrets`, `self-setup`, `session-worktrees`, `setup-confirm-scripts`,
 `setup-file`,
 `start-and-send`, `steer`,
-`team-roles`, `update-keeps-two`, `updater-state`, `resume-after-restart`
+`team-roles`, `update-keeps-two`,
+`updater-state`, `resume-after-restart`
 and `resume-after-kill`, with fewer
 runs than `bench:measure` takes, so the whole run fits a CI job of under
 30 minutes.
-`idle-footprint` joins with `--stories`; a release build refuses more than
+`release-record-refusals` joins with `--stories` until the default run's
+job has room for it. `idle-footprint` joins with `--stories`; a release build refuses more than
 eight unsettled Sessions per agent account, so its 16-Session series blocks
 there. Each story runs its own steps, as its
 YAML file says. A story passes

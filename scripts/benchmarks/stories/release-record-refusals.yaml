@@ -1,0 +1,13 @@
+id: release-record-refusals
+title: A home's clean-up refuses records it cannot trust
+intent: A home that keeps an older release only because nothing else holds it removes nothing while its restore point or an update record is a file the system cannot trust, says why, and refuses to report its status on such an update record; once the file is gone, the next install removes that release as usual.
+setup:
+  - node: installed from npm with pnpm on the PATH, not yet started
+verifier: verifiers/release-record-refusals.mjs
+budgets:
+  wallSeconds: 900
+  interventions: 0
+  commands: 22
+tags:
+  - updates
+  - footprint
