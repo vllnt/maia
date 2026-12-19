@@ -14,6 +14,7 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 /// What `ensure_channel_profile` did.
@@ -136,8 +137,14 @@ fn owned(descriptor: libc::c_int) -> io::Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(descriptor) })
 }
 
-/// The home folder, through any link: the home itself may be an alias.
+/// The home folder, through any link: the home itself may be an alias. A
+/// first launch runs before the Node made it, so it is created private to
+/// the user when absent.
 fn open_folder(home: &Path) -> io::Result<OwnedFd> {
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(home)?;
     let name = c_name(home.as_os_str())?;
     // SAFETY: a NUL-terminated path.
     owned(unsafe {
@@ -337,6 +344,19 @@ mod tests {
         );
         assert_eq!(fs::read_to_string(own(&home, "dev")).unwrap(), "");
         let _ = fs::remove_dir_all(&home);
+        // A first launch runs before the Node made the home: it makes it.
+        let root = scratch("fresh-home");
+        let home = root.join("home");
+        let done = ensure_channel_profile(&home, "dev", Some("dev"), true).unwrap();
+        assert!(matches!(done, ProfileFile::Created { copied: false, .. }));
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&home).unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0, "the home is private to the user");
+        // A home linked to a missing folder is refused, and nothing is made.
+        std::os::unix::fs::symlink("gone", root.join("alias")).unwrap();
+        assert!(ensure_channel_profile(&root.join("alias"), "dev", Some("dev"), true).is_err());
+        assert!(!root.join("gone").exists());
+        let _ = fs::remove_dir_all(&root);
         // Only an absent home file means a fresh install: a FIFO there is
         // refused at once, not waited on, and so is a link to a missing file.
         let home = scratch("fresh-fifo");
@@ -371,6 +391,15 @@ mod tests {
             fs::read_to_string(own(&home, "nightly")).unwrap(),
             "not toml ["
         );
+        // A draft name someone else took is refused and keeps its bytes.
+        fs::write(home.join("taken"), "theirs").unwrap();
+        let taken = write_private(
+            &open_folder(&home).unwrap(),
+            &CString::new("taken").unwrap(),
+            b"ours",
+        );
+        assert_eq!(taken.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(home.join("taken")).unwrap(), "theirs");
         let _ = fs::remove_dir_all(&home);
     }
 
