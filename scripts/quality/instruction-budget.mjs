@@ -1,8 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import console from "node:console";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join, posix } from "node:path";
 import process from "node:process";
 
-import { repositoryRoot } from "../dev/environment.mjs";
+import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { trailerValues } from "../lib/commit-message.mjs";
 import { assertFullHistory } from "../metrics/verdict/acceptance.mjs";
 
@@ -31,16 +32,80 @@ const acceptedTrailer = "Instruction-Budget-Accepted";
  * @typedef {Readonly<{ accepted?: ReadonlyArray<string>; base?: Budgets; errors?: ReadonlyArray<string>; root: string; table: Budgets }>} BudgetInput
  */
 
-/** @param {string} root @returns {ReadonlyArray<string>} */
-const instructionFiles = (root) =>
-  runGit(
-    root,
-    "ls-files -z --cached --others --exclude-standard -- :(glob)**/AGENTS.md".split(
-      " ",
-    ),
-  )
+/**
+ * The tracked and untracked files named `name` at any depth.
+ * @param {string} root @param {string} name @returns {ReadonlyArray<string>}
+ */
+const filesNamed = (root, name) =>
+  runGit(root, [
+    "ls-files",
+    "-z",
+    "--cached",
+    "--others",
+    "--exclude-standard",
+    "--",
+    `:(glob)**/${name}`,
+  ])
     .stdout.split("\0")
     .filter((path) => path !== "" && existsSync(join(root, path)));
+
+/** @param {string} root */
+const instructionFiles = (root) => filesNamed(root, "AGENTS.md");
+
+/** The command that writes each `AGENTS.md`'s `CLAUDE.md` copy. */
+export const guidesCommand = "pnpm guides:write";
+
+/** The path of a guide's copy, or of a copy's guide. @param {string} path @param {string} name */
+const sibling = (path, name) => posix.join(posix.dirname(path), name);
+
+/**
+ * One finding per `CLAUDE.md` that is not the exact copy of the `AGENTS.md`
+ * beside it, so both agents read the same scoped rules: a missing copy, one
+ * that differs, and one with no `AGENTS.md`. Each names the fix.
+ * @param {string} root @returns {ReadonlyArray<string>}
+ */
+export const checkGuidePairs = (root) => {
+  const guides = instructionFiles(root);
+  const copies = new Set(guides.map((guide) => sibling(guide, "CLAUDE.md")));
+  const findings = guides.flatMap((guide) => {
+    const copy = sibling(guide, "CLAUDE.md");
+    if (!existsSync(join(root, copy)))
+      return [
+        `${copy}: missing; it is the copy of ${guide}, so run ${guidesCommand}`,
+      ];
+    return readFileSync(join(root, copy)).equals(
+      readFileSync(join(root, guide)),
+    )
+      ? []
+      : [
+          `${copy}: differs from ${guide}; edit ${guide} alone, then run ${guidesCommand}`,
+        ];
+  });
+  const extras = filesNamed(root, "CLAUDE.md").flatMap((copy) =>
+    copies.has(copy)
+      ? []
+      : [
+          `${copy}: has no AGENTS.md beside it; move its rules into ${sibling(copy, "AGENTS.md")} and run ${guidesCommand}, or remove it`,
+        ],
+  );
+  return [...findings, ...extras].sort();
+};
+
+/**
+ * Writes each `AGENTS.md`'s exact `CLAUDE.md` copy where none exists or
+ * the bytes differ; a `CLAUDE.md` with no `AGENTS.md` stays for a person
+ * to move.
+ * @param {string} root @returns {ReadonlyArray<string>} the copies written
+ */
+export const writeGuidePairs = (root) =>
+  instructionFiles(root).flatMap((guide) => {
+    const content = readFileSync(join(root, guide));
+    const copy = sibling(guide, "CLAUDE.md");
+    const target = join(root, copy);
+    if (existsSync(target) && readFileSync(target).equals(content)) return [];
+    writeFileSync(target, content);
+    return [copy];
+  });
 
 /**
  * The finding for one instruction file, if it has no budget or misses it.
@@ -169,3 +234,17 @@ export const repositoryBudgets = (
     return { base: before, errors: [`${budgetsPath}: ${reason}`], root, table };
   }
 };
+
+if (isDirectRun(import.meta.url)) {
+  if (process.argv.slice(2).join(" ") === "--write") {
+    const written = writeGuidePairs(repositoryRoot);
+    console.log(
+      written.length === 0
+        ? "every CLAUDE.md is the exact copy of its AGENTS.md"
+        : `wrote ${written.join(", ")}`,
+    );
+  } else {
+    console.error("Usage: instruction-budget.mjs --write");
+    process.exitCode = 1;
+  }
+}

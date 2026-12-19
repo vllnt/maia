@@ -18,6 +18,12 @@ const policyOf = async (config: NextConfig): Promise<string> => {
   );
 };
 
+it("keeps next dev from writing agent rules or upgrade reminders into the guides", async () => {
+  const config = await loadConfig();
+  expect(config.agentRules).toBe(false);
+  expect(config.experimental?.agentUpgrade).toBe(false);
+});
+
 describe("the build identifier", () => {
   afterEach(() => {
     vi.unstubAllEnvs();

@@ -293,7 +293,7 @@ it.
   a hook. `pnpm check` runs everything ([development](./docs/contributing/development.mdx)).
   Net source growth stays within the [growth budget](./docs/contributing/development.mdx#growth-budget)
   or the commit says why. Each `AGENTS.md` has a line budget that only goes
-  down ([instruction budgets](./docs/contributing/development.mdx#instruction-budgets)).
+  down and a `CLAUDE.md` copy: edit the `AGENTS.md`, then run `pnpm guides:write` ([instruction budgets](./docs/contributing/development.mdx#instruction-budgets)).
 - Run the web app's dev server with `pnpm --silent dev:web start --json` and end it with
   `pnpm dev:web stop`, never a bare `next dev`.
 - Work in parallel through `pnpm dev:worktree create <name>`: each worktree
