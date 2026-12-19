@@ -1,7 +1,8 @@
 # Version updates. Every update waits 7 days after its release, so a
 # broken or withdrawn version is caught upstream first; the organization's
 # own @vllnt/* packages have no wait. Minor and patch updates share one
-# pull request per ecosystem.
+# pull request per ecosystem, except Pi's packages, which share their own,
+# and the updates the root entry lists as excluded.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -15,6 +16,7 @@ updates:
         - "@vllnt/*"
     groups:
       # Pi's packages release together, so they update in one pull request.
+      # This group stays when Pi's exclusion below goes.
       pi:
         patterns:
           - "@earendil-works/*"
@@ -24,14 +26,20 @@ updates:
           - patch
         # These update in their own pull request, so one that needs code
         # changes does not hold back the rest of the group. Remove an entry
-        # once its own pull request merges.
+        # once its own pull request merges; recheck each on 2026-12-26.
         # - Pi 1.10 no longer exports `Type` from pi-ai, which
-        #   @maiaos/agent imports.
+        #   @maiaos/agent imports (DX lane).
         # - @vllnt/eslint-config 2.5 fails the Expo client's tsconfig,
-        #   which turns off five @vllnt/typescript base settings.
+        #   which turns off five @vllnt/typescript base settings (DX lane).
+        # - prettier 3.10 reformats 14 services/node files; the DX lane
+        #   lands the update with that reformat alone.
+        # - react-native 0.89 does not build with Expo 57's iOS code; it
+        #   moves with the Expo SDK upgrade (APP-1 lane).
         exclude-patterns:
           - "@earendil-works/*"
           - "@vllnt/eslint-config"
+          - prettier
+          - react-native
   # The native compiler's own install root, outside the workspace. The
   # operator takes scriptc releases without the wait (11 Dec 2026).
   - package-ecosystem: npm
