@@ -1,4 +1,11 @@
-import { chmod, readFile, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 
 import { it } from "@effect/vitest";
@@ -134,6 +141,66 @@ describe("setup of pi", () => {
       });
       expect(again.integrations?.[0].executable?.action).toBe("existing");
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses to approve a pi replaced or retargeted after the preview",
+    () =>
+      Effect.gen(function* () {
+        const changes = {
+          overwritten: (pi: string) =>
+            writeFile(pi, "#!/bin/sh\necho replaced after preview\nexit 0\n", {
+              mode: 0o755,
+            }),
+          retargeted: async (pi: string) => {
+            const other = `${pi}-v2`;
+            await writeFile(other, "#!/bin/sh\necho v2\nexit 0\n", {
+              mode: 0o755,
+            });
+            await rm(pi);
+            await symlink(other, pi);
+          },
+        };
+        const outcomes = yield* Effect.forEach(
+          Object.entries(changes),
+          ([name, change]) =>
+            Effect.gen(function* () {
+              const { pi, services } = yield* withPi;
+              if (name === "retargeted") {
+                yield* Effect.promise(async () => {
+                  await rename(pi, `${pi}-v1`);
+                  await symlink(`${pi}-v1`, pi);
+                });
+              }
+              const preview = yield* previewSystemConnections(services, ACTOR, {
+                commandId: `command_setup_pi_${name}`,
+                includeIntegrations: true,
+              });
+              const planned = preview.integrations?.[0].executable?.action;
+              yield* Effect.promise(() => change(pi));
+              const refused = yield* Effect.flip(
+                confirmSystemConnections(
+                  services,
+                  ACTOR,
+                  confirmationOf(preview),
+                ),
+              );
+              const after = yield* detectSystemConnections(services, {
+                includeIntegrations: true,
+              });
+              return [
+                name,
+                planned,
+                refused.code,
+                after.integrations?.[0].executableApproved,
+              ];
+            }),
+        );
+        expect(outcomes).toEqual([
+          ["overwritten", "approve", "storage_conflict", false],
+          ["retargeted", "approve", "storage_conflict", false],
+        ]);
+      }).pipe(Effect.scoped),
   );
 
   it.effect("leaves pi out unless asked, and skips a missing pi", () =>

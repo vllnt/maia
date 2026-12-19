@@ -543,7 +543,9 @@ const preview = (
 const settled = (context: CommandContext, plan: SetupPlan): number => {
   if (
     plan.plan.file !== undefined ||
-    plan.items.some((item) => item.reason === undefined)
+    [...plan.items, ...(plan.integrations ?? [])].some(
+      (item) => item.reason === undefined,
+    )
   ) {
     const waits = personError(plan.plan) !== undefined;
     return finish(

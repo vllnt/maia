@@ -405,6 +405,21 @@ void test("setup --yes previews, then confirms the exact preview", async () => {
 
 const piPath = "/usr/local/bin/pi";
 
+void test("setup on a Node whose usable executor is an approved pi alone is already set up", async () => {
+  const done = fixture({
+    ["connection.system.preview"]: {
+      ...previewOf({ auth: "none", reason: "signed-out" }),
+      includeIntegrations: true,
+      integrations: [
+        { executable: { action: "existing", path: piPath }, executor: "pi" },
+      ],
+    },
+  });
+  assert.equal(await done.run(["setup", "--command-id", "command_setup"]), 0);
+  assert.equal(done.requests.length, 1);
+  assert.match(done.out.join(""), /Already set up\.\n$/u);
+});
+
 void test("connection detect lists pi, and setup plans and confirms its approval", async () => {
   const detect = fixture({
     ["connection.detect"]: {
