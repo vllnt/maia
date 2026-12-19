@@ -3458,6 +3458,8 @@ const withLinks = (home, links) => {
 };
 /** The header value split inside its random part by a form feed, as a page can break it. */
 const FORM_FEED_SPLIT = `${HEADER_VALUE.slice(0, 20)}\f${HEADER_VALUE.slice(20)}`;
+/** The same split with the form feed percent-encoded. */
+const PERCENT_FEED_SPLIT = `${HEADER_VALUE.slice(0, 20)}%0C${HEADER_VALUE.slice(20)}`;
 /** The header value with its random part's first letter percent-encoded. */
 const PERCENT_ESCAPED = `${HEADER_VALUE.slice(0, 12)}%${HEADER_RANDOM.codePointAt(0)?.toString(16) ?? ""}${HEADER_RANDOM.slice(1)}`;
 /** A file outside every folder the verifier searches, holding the header value. @param {string} name */
@@ -3651,7 +3653,7 @@ const LEAK_FAILURES = [
   ],
   [
     /the transcript of s1 shows a secret's value/u,
-    firstPage(cleanPage({ note: FORM_FEED_SPLIT.replace("\f", "%0C") })),
+    firstPage(cleanPage({ note: PERCENT_FEED_SPLIT })),
     echoState,
   ],
   [
