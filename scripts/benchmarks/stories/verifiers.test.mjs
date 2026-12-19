@@ -3600,9 +3600,13 @@ const PERCENT_FEED_SPLIT = `${HEADER_VALUE.slice(0, 20)}%0C${HEADER_VALUE.slice(
 const UPPER_BASE64 = Buffer.from(
   `Bearer ${HEADER_VALUE.toUpperCase()}`,
 ).toString("base64");
-/** The header value as UTF-16 of each byte order, as base64. */
-const WIDE_BASE64 = Buffer.from(HEADER_VALUE, "utf16le").toString("base64");
-const WIDE_BIG_BASE64 = Buffer.from(HEADER_VALUE, "utf16le")
+/**
+ * The random part as little-endian UTF-16, and the header value behind a
+ * scheme as big-endian UTF-16, each as base64; neither matches the other
+ * byte order's forms.
+ */
+const WIDE_BASE64 = Buffer.from(HEADER_RANDOM, "utf16le").toString("base64");
+const WIDE_BIG_BASE64 = Buffer.from(`Bearer ${HEADER_VALUE}`, "utf16le")
   .swap16()
   .toString("base64");
 /** The header value with its random part's first letter percent-encoded. */

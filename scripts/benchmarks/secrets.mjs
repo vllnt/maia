@@ -125,19 +125,35 @@ const labelled = (label, step, fails = false) =>
   });
 
 /**
- * Each JSON object or list a stream printed: the whole stream, or each of
- * its lines, as a reply or a Session record.
+ * `text` as one JSON object or list, or nothing.
  * @param {string} text @returns {unknown[]}
  */
-const printedValues = (text) =>
-  [text, ...text.split("\n")].flatMap((part) => {
-    try {
-      const value = /** @type {unknown} */ (JSON.parse(part));
-      return value !== null && typeof value === "object" ? [value] : [];
-    } catch {
-      return [];
-    }
+const parsedObject = (text) => {
+  try {
+    const value = /** @type {unknown} */ (JSON.parse(text));
+    return value !== null && typeof value === "object" ? [value] : [];
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * What a stream printed as JSON, to read as a reply: the whole stream as
+ * one reply, or else its JSON lines as one list and the records of its
+ * Session attach frames as another, so a value split over consecutive
+ * lines or frames joins.
+ * @param {string} text @returns {unknown[]}
+ */
+const printedValues = (text) => {
+  const whole = parsedObject(text);
+  if (whole.length > 0) return whole;
+  const lines = text.split("\n").flatMap(parsedObject);
+  const records = lines.flatMap((line) => {
+    const frame = at(line, ["data", "records"]);
+    return Array.isArray(frame) ? /** @type {unknown[]} */ (frame) : [];
   });
+  return [lines, records].filter((list) => list.length > 0);
+};
 
 /**
  * Has each later CLI call of the run fail the story when its arguments,

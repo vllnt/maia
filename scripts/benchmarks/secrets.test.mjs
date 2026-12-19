@@ -346,3 +346,30 @@ void test("a watched run's Session stream fails the story when its records split
     (error) => error instanceof StoryFailure,
   );
 });
+
+/** Two JSON lines that split a value, each built by `line` from one part. @param {(part: string) => unknown} line */
+const splitLines = (line) =>
+  [VALUE.slice(0, -10), VALUE.slice(-10)]
+    .map((part) => JSON.stringify(line(part)))
+    .join("\n");
+
+/** Fails unless a watched attach that prints `before` fails the story. @param {string} before */
+const failsWhenPrinted = async (before) => {
+  const stream = attachFixture("warning: slow disk", before);
+  watchValues({ fixture: stream }, [VALUE]);
+  await assert.rejects(
+    recordTime(stream, "s1", isAnswer),
+    (error) => error instanceof StoryFailure,
+  );
+};
+
+void test("a watched run's Session stream fails the story when two consecutive frames split a value", () =>
+  failsWhenPrinted(
+    splitLines((delta) => ({
+      data: { records: [{ delta, itemId: "item_1", type: "item.delta" }] },
+      kind: "records",
+    })),
+  ));
+
+void test("a watched run's Session stream fails the story when two consecutive JSON lines split a value", () =>
+  failsWhenPrinted(splitLines((text) => ({ text, type: "debug.event" }))));
