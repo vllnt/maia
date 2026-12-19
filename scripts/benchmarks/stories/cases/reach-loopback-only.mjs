@@ -843,8 +843,8 @@ const servedCreate = (run) => {
   };
 };
 
-/** The records the verifier also passes on: the trigger create served. */
-export const passes = [changed(servedCreate)];
+/** The served create, from a record before format 2. */
+const servedPass = changed(servedCreate);
 
 /** The served create's control with `fields` set on its result, or the answer's own fields. @param {Fields} result @param {Fields} [fields] @returns {unknown} */
 const servedWith = (result, fields = {}) =>
@@ -996,7 +996,7 @@ const servedFailures = [
       /** @type {Failure} */ ([
         literally(text),
         itemsChanged(key, field, change),
-        passes[0],
+        servedPass,
       ]),
   ),
 ];
@@ -1663,6 +1663,78 @@ const ownershipFailures = [
   ),
 ];
 
+const TRIGGER_LIVE = liveOf(DEFECT.method).id;
+
+/**
+ * `run` of format 2 with the trigger create served, its embedded
+ * receipt's ID and target its live row's and its actor the operator's.
+ * @param {Run} run
+ */
+const servedTwo = (run) => {
+  formatTwo(run);
+  servedCreate(run);
+  const answer = answerIn(run, "controls", DEFECT.method);
+  answer.result = {
+    ...answer.result,
+    receiptActorId: OPERATOR_ACTOR,
+    receiptReceiptId: TRIGGER_LIVE,
+    receiptTargetId: CREATED,
+    receiptTargetType: "routine_trigger",
+  };
+};
+
+/** Records the verifier passes on besides the fixture's: the served create before format 2 and in it. */
+export const passes = [servedPass, changed(servedTwo)];
+
+/** The format 2 served create with `fields` set on its result. @param {string} text @param {Fields} fields @param {World} [replies] @returns {Failure} */
+const servedTwoFailure = (text, fields, replies = []) => [
+  literally(text),
+  replies,
+  changed((run) => {
+    servedTwo(run);
+    const answer = answerIn(run, "controls", DEFECT.method);
+    answer.result = { ...answer.result, ...fields };
+    Object.entries(fields).forEach(([key, value]) => {
+      if (value === undefined)
+        Reflect.deleteProperty(/** @type {Fields} */ (answer.result), key);
+    });
+  }),
+];
+
+/**
+ * A served create whose embedded receipt names another change: the reach
+ * control's receipt ID, another actor, another trigger, or, in format 2,
+ * no receipt ID at all; and a live row of the served create with none.
+ * @type {ReadonlyArray<Failure>}
+ */
+const servedOwnerFailures = [
+  servedTwoFailure(
+    `loopback answered ${DEFECT.method} with embedded receipt ${REACH_ID}, not the Node's ${TRIGGER_LIVE} of its command ${TRIGGER_SENT}`,
+    { receiptReceiptId: REACH_ID },
+  ),
+  servedTwoFailure(
+    `loopback answered ${DEFECT.method} with embedded receipt undefined, not the Node's ${TRIGGER_LIVE} of its command ${TRIGGER_SENT}`,
+    { receiptReceiptId: undefined },
+  ),
+  servedTwoFailure(
+    `loopback answered ${DEFECT.method} with an embedded receipt by actor_other, not the operator's ${OPERATOR_ACTOR}`,
+    { receiptActorId: "actor_other" },
+  ),
+  servedTwoFailure(
+    `loopback answered ${DEFECT.method} with an embedded receipt on routine_trigger:trigger_other, not its live row's routine_trigger:${CREATED} of command ${TRIGGER_SENT}`,
+    { receiptTargetId: "trigger_other" },
+  ),
+  servedTwoFailure(
+    `the Node's ${DEFECT.method} receipt of command ${TRIGGER_SENT} has no receipt ID`,
+    {},
+    itemsChanged(RECEIPTS_KEY, "items", (items) =>
+      items.map((item) =>
+        item.method === DEFECT.method ? { ...item, receiptId: "" } : item,
+      ),
+    ),
+  ),
+];
+
 /** Each change that must fail the verifier, with the reason it must give. @type {ReadonlyArray<Failure>} */
 export const failures = [
   ...recordFailures,
@@ -1691,6 +1763,7 @@ export const failures = [
   ...distinctFailures,
   ...evidenceFailures,
   ...ownershipFailures,
+  ...servedOwnerFailures,
   ...servedFailures,
   [
     /the Node holds more receipts than the verifier reads/u,

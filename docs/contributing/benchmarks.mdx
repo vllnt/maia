@@ -1220,8 +1220,8 @@ stop`, a start that replaces another, the Node's shutdown, the agent's
   the second other than the first; each confirm exited 0 with nothing on
   standard error and is `session.setup.confirm` of its own Session with
   the digest its preview showed, delivery `new` and a succeeded receipt
-  of that method targeting the Session and naming its command and its
-  own receipt ID; the second receipt names neither the first's command
+  of that method targeting the Session and naming its command, its own
+  receipt ID, its actor and its creation and update times; the second receipt names neither the first's command
   nor its receipt ID, so the two confirms are two approvals; the piped
   confirm's receipt names the command its preview showed (`--yes`
   previews again under a command it never prints, so the check holds the
@@ -1918,7 +1918,9 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   answer either outcome: that pin, or served, 200 with a new delivery
   under its command, its own succeeded receipt and the trigger it made,
   and a failure names both. Served, the live trigger must be the one the
-  answer named and its one receipt succeeded on that trigger. Once the
+  answer named and its one receipt succeeded on that trigger, and the
+  answer's embedded receipt is held as the other embedded controls' are:
+  its ID and target its live row's and its actor the operator's. Once the
   fix is published, the control is served only; the pinned answer is no
   evidence that loopback serves trigger creation. Reading the Node, the verifier checks one gateway and one
   GitHub App Connection under the controls' IDs, one MCP server at
@@ -1941,14 +1943,14 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   listener and its control send the same command ID and the defect
   journals the trigger before it fails, so the Node's state cannot tell
   which wrote it; the listener's 403 before dispatch is the proof for
-  that method. A format 2 record must hold both fields, each a non-empty
+  that method. A format 2 record must hold the format-2 fields, each a non-empty
   string: the opening receipt must name the preview's command, and each
   embedded receipt's ID and target must be its live row's and its actor
   the operator's (`actor_local_user`); every live row the
   verifier matches must name its command and its receipt ID. A record of
   any other format fails, and so does one with no format, but for one:
   the committed fixture, recorded before format 2, which the verifier
-  judges without those two fields only when told it judges that fixture
+  judges without the format-2 fields only when told it judges that fixture
   (`MAIA_BENCH_PRE_FORMAT_FIXTURE`, which the verifier cases' harness
   sets and no run does) and the fixture's record matches its pinned
   digest. A field that record holds anyway is checked all the same. The
@@ -2403,7 +2405,8 @@ whole; on a confirm with another exit, with its error's code and words,
 no answer, words on standard error, another method, another or an empty
 Session, another digest, delivery `duplicate`, or a receipt missing,
 failed, of another method, targeting another Session or type, or naming
-no command or no receipt ID; on the `--yes` receipt naming the piped
+no command, no receipt ID, no actor, or no creation or update time; on
+the `--yes` receipt naming the piped
 confirm's command or receipt ID; on the piped confirm's receipt naming
 another command than its preview, or a preview naming none; on the
 second preview showing the first's digest; on a resume that did not
@@ -2414,9 +2417,10 @@ first, one `failed` or under another digest, or a page that is not
 a preview, a confirm or a resume, or naming one Session twice; and on a
 `--yes` receipt printed with the reach story's receipt ID, under that
 story's command, by another actor or with older timestamps, each while
-the Node's stored receipt stays as it was, and a stored receipt on
-another target, storing another Session or digest, or not answering.
-Removing any one of the verifier's 37 checks fails a case.
+the Node's stored receipt stays as it was, and a stored receipt under
+another command, of another method, in another state, on another
+target, storing another Session or digest, or not answering. Removing
+any one of the verifier's 40 checks fails a case.
 `cases/reach-loopback-only.mjs` holds the reach-loopback-only
 verifier's cases, on the record and replies in
 `scripts/fixtures/bench-stories/reach-loopback-only.json`, and on a
@@ -2447,6 +2451,9 @@ name, or an embedded receipt ID other than its live row's; on an
 opening row with no command or an empty one, and an embedded receipt's
 row with no receipt ID or an empty one; on an embedded receipt replayed,
 of another method or failed, on another target or by another actor; on
+a served trigger create's embedded receipt naming the reach control's
+receipt ID or none, another actor or another trigger, and its live row
+with no receipt ID; on
 a matched receipt ID a second row of the list also holds; on the
 control's reach receipt older than the piped confirmation's, and on
 that one older than the run's `notBefore` or a format 2 record with
@@ -2481,7 +2488,7 @@ command, or more receipts than one page; on reach off or on another
 bind, and on the Node listening on a wildcard address,
 on the listener's first bind beside the control's or not on its API;
 and on each read that does not answer. Removing any one of the
-verifier's 74 checks fails a case, or, for the two checks of the fixture
+verifier's 75 checks fails a case, or, for the two checks of the fixture
 mode, the story's own test. That test shows a run's
 record with no format or format 1 fails, an embedded receipt on another
 Session or by another actor kept by the runner fails, the committed fixture passes

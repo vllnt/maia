@@ -23,10 +23,13 @@ import {
  * sent and whether the raw answer held a value the run sent (`valueShown`).
  * A run's record is format 2 (`format`, the runner's `RECORD_FORMAT`): it
  * also names the piped reach preview's command (`reach.previewCommandId`)
- * and each embedded receipt's ID (`receiptReceiptId`), and the verifier
- * requires both. The one record exempt is the story's committed fixture,
- * which predates format 2: it names no format, and the verifier judges it
- * without those fields when told it judges that fixture and no other way
+ * and the time right before the piped confirmation (`reach.notBefore`),
+ * and each embedded receipt's ID, actor and target (`receiptReceiptId`,
+ * `receiptActorId`, `receiptTargetType`, `receiptTargetId`), and the
+ * verifier requires them. The one record exempt is the story's committed
+ * fixture, which predates format 2: it names no format, and the verifier
+ * judges it without those fields when told it judges that fixture and no
+ * other way
  * (`formatRequired`). The verifier checks a field such a record holds
  * anyway all the same.
  * The verifier then reads the Node through the CLI and where it listens
@@ -132,8 +135,10 @@ const SAVED_TOOLS = ["core", "inbox"];
 
 /**
  * The format of the record the runner writes (its `RECORD_FORMAT`): format
- * 2 adds the opening's `previewCommandId` and each embedded receipt's
- * `receiptReceiptId`. A record with no format predates them.
+ * 2 adds the opening's `previewCommandId` and `notBefore`, and each
+ * embedded receipt's `receiptReceiptId`, `receiptActorId`,
+ * `receiptTargetType` and `receiptTargetId`. A record with no format
+ * predates them.
  */
 const RECORD_FORMAT = 2;
 
@@ -934,6 +939,48 @@ const openingReceipt = (listed, { reach = {} }, { required, sent }) => {
 };
 
 /**
+ * A served create's embedded receipt, held as a receipted control's is
+ * (`controlReceipt`): its receipt ID its live row's (`embeddedKept`),
+ * its target that row's and its actor the operator's (`embeddedOwned`).
+ * While the known defect fails the create, its answer embeds none.
+ * @param {ReadonlyArray<Listed>} listed @param {Answer} control
+ * @param {Readonly<{ current: boolean; method: string }>} wanted whether the record must keep the receipt's fields, and the method
+ */
+const servedReceiptKept = (
+  listed,
+  { result = {}, sent, status },
+  { current, method },
+) => {
+  if (status !== 200) return;
+  const row = /** @type {Listed} */ (
+    listed.find((item) => item.method === method && item.commandId === sent)
+  );
+  expect(
+    isText(row.receiptId),
+    `the Node's ${method} receipt of command ${String(sent)} has no receipt ID`,
+  );
+  const control = { current, method, sent };
+  embeddedKept(result.receiptReceiptId, row.receiptId, control);
+  embeddedOwned(result, row, control);
+};
+
+/**
+ * Each known defect's receipt (`defectReceiptHeld`) and, when the Node
+ * served the control, its embedded receipt (`servedReceiptKept`).
+ * @param {ReadonlyArray<Listed>} listed @param {ReadonlyMap<string, Answer>} controls
+ * @param {boolean} required whether the record must hold format 2's fields (`formatRequired`)
+ */
+const defectsHeld = (listed, controls, required) => {
+  Object.keys(KNOWN_DEFECTS).forEach((method) => {
+    defectReceiptHeld(listed, method, controls);
+    servedReceiptKept(listed, controls.get(method) ?? {}, {
+      current: required,
+      method,
+    });
+  });
+};
+
+/**
  * Each matched receipt ID names one row of the whole list: the journal
  * keeps a receipt ID unique, so a second row with that ID shows another
  * change.
@@ -1017,9 +1064,7 @@ const receiptsHeld = (controls, run, required) => {
     opening: String(opening),
     required,
   });
-  Object.keys(KNOWN_DEFECTS).forEach((method) => {
-    defectReceiptHeld(listed, method, controls);
-  });
+  defectsHeld(listed, controls, required);
 };
 
 /**
