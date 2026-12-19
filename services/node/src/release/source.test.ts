@@ -1,10 +1,11 @@
 import { it } from "@effect/vitest";
-import { ConfigProvider, Effect, Layer } from "effect";
+import { ConfigProvider, Effect, Fiber, Layer } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import type * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import { TestClock } from "effect/testing";
 import { describe, expect, vi } from "vitest";
 
 import {
@@ -21,7 +22,11 @@ const PUBLIC_SUMS_URL = `https://github.com/vllnt/maia/releases/download/v${VERS
 
 type Answer = (
   request: HttpClientRequest.HttpClientRequest,
-) => "network-error" | Response;
+) =>
+  | "network-error"
+  | "no-answer"
+  | Response
+  | { readonly transportCause: unknown };
 
 const sourceWith = (
   answer: Answer,
@@ -33,13 +38,17 @@ const sourceWith = (
     HttpClient.make((request) => {
       seen.push(request);
       const response = answer(request);
-      return response === "network-error"
-        ? Effect.fail(
-            new HttpClientError.HttpClientError({
-              reason: new HttpClientError.TransportError({ request }),
-            }),
-          )
-        : Effect.succeed(HttpClientResponse.fromWeb(request, response));
+      if (response === "no-answer") return Effect.never;
+      if (response === "network-error" || !(response instanceof Response)) {
+        const cause =
+          response === "network-error" ? undefined : response.transportCause;
+        return Effect.fail(
+          new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({ cause, request }),
+          }),
+        );
+      }
+      return Effect.succeed(HttpClientResponse.fromWeb(request, response));
     }),
   );
   const layer = releaseSourceLayer.pipe(
@@ -300,6 +309,58 @@ describe("release assets", () => {
       const error = yield* Effect.flip(fetchSums(layer));
       expect(error).toMatchObject({ code: "release_failed" });
       expect(error.message).not.toContain(TOKEN);
+    }),
+  );
+
+  it.effect(
+    "names a network failure's error code and nothing else it carries",
+    () =>
+      Effect.gen(function* () {
+        const reset = Object.assign(
+          new Error(`read ECONNRESET ${ASSET_URL}?token=${TOKEN}`),
+          { code: "ECONNRESET" },
+        );
+        const { layer } = sourceWith(() => ({
+          transportCause: new TypeError("fetch failed", { cause: reset }),
+        }));
+        const error = yield* Effect.flip(fetchSums(layer));
+        expect(error.message).toMatch(/^Could not fetch .+ \(ECONNRESET\)\.$/u);
+        expect(error.message).not.toContain(TOKEN);
+        expect(error.message).not.toContain("https://");
+      }),
+  );
+
+  it.effect("says a request ran past its deadline", () =>
+    Effect.gen(function* () {
+      const { layer } = sourceWith(() => "no-answer");
+      const fiber = yield* Effect.forkChild(Effect.flip(fetchSums(layer)));
+      yield* TestClock.adjust("5 minutes");
+      const error = yield* Fiber.join(fiber);
+      expect(error.message).toMatch(
+        /^Could not fetch .+ \(timed out after 5 minutes\)\.$/u,
+      );
+    }),
+  );
+
+  it.effect("says an answer stopped partway", () =>
+    Effect.gen(function* () {
+      const { layer } = sourceWith((request) =>
+        request.url.endsWith(`/releases/tags/v${VERSION}`)
+          ? json({ assets: [{ name: "SHA256SUMS", url: ASSET_URL }] })
+          : new Response(
+              new ReadableStream({
+                start: (controller) => {
+                  controller.enqueue(new TextEncoder().encode("partial"));
+                  controller.error(new Error(`reset at ${ASSET_URL}`));
+                },
+              }),
+            ),
+      );
+      const error = yield* Effect.flip(fetchSums(layer));
+      expect(error.message).toMatch(
+        /^Could not fetch .+ \(the response stopped partway\)\.$/u,
+      );
+      expect(error.message).not.toContain("https://");
     }),
   );
 });

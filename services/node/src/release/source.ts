@@ -61,11 +61,45 @@ const decodeRelease = Schema.decodeUnknownEffect(
   Schema.fromJsonString(releaseSchema),
 );
 
-const unreachable = (what: string, cause?: unknown): NodeRuntimeError =>
+/**
+ * Why a request got no answer, in words a person can act on: a timeout, a
+ * cut-off body or a network error code. It never carries a URL, query,
+ * header or token.
+ */
+const unreachable = (
+  what: string,
+  reason?: string,
+  cause?: unknown,
+): NodeRuntimeError =>
   makeNodeRuntimeError(
     "release_failed",
-    withTrustAdvice(`Could not fetch ${what}.`, cause),
+    withTrustAdvice(
+      `Could not fetch ${what}${reason === undefined ? "" : ` (${reason})`}.`,
+      cause,
+    ),
   );
+
+/** A system error code such as ECONNRESET; the pattern admits no URL or token. */
+const ERROR_CODE = /^[A-Z][A-Z0-9_]{2,47}$/u;
+const MAXIMUM_CAUSE_DEPTH = 6;
+
+/** The first system error code in a failure's cause chain, if any. */
+const errorCode = (error: unknown, depth = 0): string | undefined => {
+  if (
+    depth >= MAXIMUM_CAUSE_DEPTH ||
+    typeof error !== "object" ||
+    error === null
+  )
+    return undefined;
+  const code: unknown = Reflect.get(error, "code");
+  return typeof code === "string" && ERROR_CODE.test(code)
+    ? code
+    : (errorCode(Reflect.get(error, "cause"), depth + 1) ??
+        errorCode(Reflect.get(error, "reason"), depth + 1));
+};
+
+const networkFailure = (what: string, cause: unknown): NodeRuntimeError =>
+  unreachable(what, errorCode(cause) ?? "network error", cause);
 
 type Received = {
   readonly bytes: number;
@@ -78,7 +112,7 @@ const readBounded = (
   what: string,
 ) =>
   response.stream.pipe(
-    Stream.mapError(() => unreachable(what)),
+    Stream.mapError(() => unreachable(what, "the response stopped partway")),
     Stream.runFoldEffect(
       (): Received => ({ bytes: 0, chunks: [] }),
       (state, chunk) =>
@@ -160,7 +194,7 @@ const send =
   (request, what) =>
     client
       .execute(request)
-      .pipe(Effect.mapError((cause) => unreachable(what, cause)));
+      .pipe(Effect.mapError((cause) => networkFailure(what, cause)));
 
 const bytesFetcher =
   (execute: Execute, access: Access): FetchBytes =>
@@ -173,7 +207,8 @@ const bytesFetcher =
       Effect.flatMap((response) => readBounded(response, limit, what)),
       Effect.timeoutOrElse({
         duration: REQUEST_DEADLINE,
-        orElse: () => Effect.fail(unreachable(what)),
+        orElse: () =>
+          Effect.fail(unreachable(what, `timed out after ${REQUEST_DEADLINE}`)),
       }),
       Effect.scoped,
       Effect.provideService(HttpClient.TracerDisabledWhen, () => true),

@@ -1,7 +1,8 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { environment, expect, read, unsupported, verify } from "../verify.mjs";
+import { recorded, releasesOf, shown } from "../release-run.mjs";
+import { environment, expect, unsupported, verify } from "../verify.mjs";
 
 /**
  * What the runner recorded (`MAIA_BENCH_EXPECTED`, a JSON file): the three
@@ -18,61 +19,16 @@ import { environment, expect, read, unsupported, verify } from "../verify.mjs";
  * @typedef {Readonly<Record<string, unknown>>} Result
  * @typedef {Readonly<{ failed?: unknown; kept?: unknown; removed?: unknown; skipped?: unknown }>} Pruned
  * @typedef {Readonly<{ arguments?: ReadonlyArray<string>; error?: unknown; result?: Result }>} Step
- * @typedef {Readonly<{ middle?: unknown; oldest?: unknown; target?: unknown }>} Releases
+ * @typedef {import("../release-run.mjs").Releases} Releases
  * @typedef {Readonly<{ releases?: Releases; steps?: ReadonlyArray<Step> }>} Run
- * @typedef {Readonly<{ middle: string; oldest: string; target: string }>} Picked the three releases, checked
+ * @typedef {import("../release-run.mjs").Picked} Picked the three releases, checked
  */
 
 const PROFILE = "default";
-const CANARY = /^\d+\.\d+\.\d+-canary\.[1-9]\d*$/u;
 /** The build of a canary no registry publishes, which the failed update names. */
 const UNPUBLISHED_BUILD = "999999";
 /** The step of the update that fails, which records an error and no result. */
 const FAILED_STEP = 10;
-
-/** The runner's record. @returns {Run} */
-const recorded = () => {
-  const path = environment("MAIA_BENCH_EXPECTED");
-  if (path === undefined) unsupported("the runner recorded no commands");
-  const run = /** @type {Run} */ (JSON.parse(readFileSync(path, "utf8")));
-  return run;
-};
-
-/** A value as JSON text, for a reason. @param {unknown} value */
-const shown = (value) => JSON.stringify(value) ?? "nothing";
-
-/**
- * The three releases: distinct canaries, oldest first, and the target is
- * the version the CLI under test reports.
- * @param {Releases | undefined} releases
- */
-const releasesOf = (releases) => {
-  const { middle, oldest, target } = releases ?? {};
-  const all = [oldest, middle, target];
-  expect(
-    all.every((each) => typeof each === "string" && CANARY.test(each)),
-    `the run names no three canaries: ${shown(releases)}`,
-  );
-  const names = /** @type {string[]} */ (all);
-  const builds = names.map((each) => Number(each.split(".").at(-1)));
-  expect(
-    builds.every(
-      (build, index) => index === 0 || build > (builds[index - 1] ?? 0),
-    ),
-    `the releases are not three canaries, oldest first: ${names.join(", ")}`,
-  );
-  const cli = read("version").version;
-  expect(
-    target === cli,
-    `the update targets ${String(target)}, not the CLI's ${cli}`,
-  );
-  const [first, second, third] = names;
-  return {
-    middle: String(second),
-    oldest: String(first),
-    target: String(third),
-  };
-};
 
 /** `release use <version>` on the story's profile. @param {string} version */
 const use = (version) => [
@@ -328,7 +284,7 @@ const checkRestorePoint = (results, { middle, target }) => {
 };
 
 verify(import.meta.url, () => {
-  const run = recorded();
+  const run = /** @type {Run} */ (recorded());
   const releases = releasesOf(run.releases);
   const results = resultsOf(run, releases);
   checkCommands(results, releases);
