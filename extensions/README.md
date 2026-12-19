@@ -26,16 +26,47 @@ extensions statically; nothing loads at runtime.
 
 ## Extensions
 
-- `maia/board`: the Tasks board, a Workspace's board tasks in six lanes.
+- `maia/board`: the Tasks board, a Workspace's board tasks in its lanes.
+  Its `views/board.json` declares the Tasks page: the shell shows the
+  lanes that view names, in its order, and no Tasks page without it.
 
-## Verification
+## Register an extension
+
+1. Add its folder, `extensions/<publisher>/<name>/`, with `extension.json`
+   (`id` is `<publisher>.<name>`), each view it declares under `views`,
+   and a test beside the manifest and each view.
+2. Add one line to `SHELL_EXTENSIONS` in
+   `apps/web/src/extensions/registry.ts`:
+   `extensionOf(manifest, { "views/<view>.json": view })`, importing the
+   manifest and each view from `@maiaos/extensions`. `extensionOf` keeps
+   only the views the manifest declares.
+3. Run the focused checks below. The registry test fails until the
+   registry lists exactly the folders under `extensions/`.
+
+## Turn an extension off
+
+1. Add its id to `DISABLED_EXTENSIONS` in
+   `apps/web/src/extensions/registry.ts`, for example `"maia.board"`.
+2. Run the focused checks. With the Board off, the Tasks page shows
+   "Nothing here" and the rail drops its Tasks row. The Node keeps every
+   task: `maia board tasks list --workspace <workspace-id>` lists them
+   as before, and the shell's read of `board.task.list` returns the same
+   tasks.
+3. Remove the id to turn it back on.
+
+## Focused checks
 
 ```sh
 pnpm --filter @maiaos/extensions lint
 pnpm --filter @maiaos/extensions typecheck
 pnpm --filter @maiaos/extensions test
+pnpm lint:policy
+pnpm --filter @maiaos/web exec vitest run src/extensions src/screens
 ```
 
-The test run measures coverage of every TypeScript file an extension
-holds and fails below 100% per file. The lint and test scripts name each
-publisher's folder (`maia`); a new publisher adds its folder to both.
+The extensions test run measures coverage of every TypeScript file an
+extension holds and fails below 100% per file. The lint and test scripts
+name each publisher's folder (`maia`); a new publisher adds its folder to
+both. The web tests check the registry against the folders on disk, the
+declared view against the Tasks page, and the Node's tasks with the Board
+off.
