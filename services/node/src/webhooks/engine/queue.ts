@@ -432,11 +432,11 @@ export const runningThrough = (
   webhookId: string,
   after: bigint,
 ): bigint => {
-  const row = database
-    .prepare(
-      "SELECT running_through AS through FROM webhooks WHERE webhook_id = ?",
-    )
-    .get(webhookId);
+  const select = database.prepare(
+    "SELECT running_through AS through FROM webhooks WHERE webhook_id = ?",
+  );
+  select.setReadBigInts(true);
+  const row = select.get(webhookId);
   if (typeof row?.through === "number" || typeof row?.through === "bigint")
     return BigInt(row.through);
   const insert = database.prepare(

@@ -191,7 +191,7 @@ const endedFor = (database: DatabaseSync, webhookId: string) =>
 
 describe("webhook running notes", () => {
   it("ends an episode once after the journal pruned the event that started it", async () => {
-    const database = makeSessionTestDatabase();
+    using database = makeSessionTestDatabase();
     addHook(database, hookA);
     const started = sessionEvent(database, "session.runtime.started");
     await ingest(database, hookA);
@@ -202,7 +202,7 @@ describe("webhook running notes", () => {
   });
 
   it("gives two hooks at different positions one session.ended each per episode, stop then archive", async () => {
-    const database = makeSessionTestDatabase();
+    using database = makeSessionTestDatabase();
     addHook(database, hookA);
     addHook(database, hookB);
     const started = sessionEvent(database, "session.runtime.started");
@@ -219,7 +219,7 @@ describe("webhook running notes", () => {
   });
 
   it("adds no second session.ended when a cursor reset makes the hook read the journal again", async () => {
-    const database = makeSessionTestDatabase();
+    using database = makeSessionTestDatabase();
     addHook(database, hookA);
     sessionEvent(database, "session.runtime.started");
     sessionEvent(database, "session.stopped");
@@ -233,7 +233,7 @@ describe("webhook running notes", () => {
   });
 
   it("adds no second session.ended when the hook reads the journal again after a prune", async () => {
-    const database = makeSessionTestDatabase();
+    using database = makeSessionTestDatabase();
     addHook(database, hookA);
     const started = sessionEvent(database, "session.runtime.started");
     await ingest(database, hookA);
@@ -248,7 +248,7 @@ describe("webhook running notes", () => {
 
 describe("webhook running notes after an expired cursor", () => {
   it("sends nothing for a stop it judged before, when the Session started later", async () => {
-    const database = makeSessionTestDatabase();
+    using database = makeSessionTestDatabase();
     addHook(database, hookA);
     sessionEvent(database, "session.stopped");
     sessionEvent(database, "session.runtime.started");
@@ -257,7 +257,7 @@ describe("webhook running notes after an expired cursor", () => {
   });
 
   it("keeps one session.ended for an episode whose repeat stop it reads again after a prune", async () => {
-    const database = makeSessionTestDatabase();
+    using database = makeSessionTestDatabase();
     addHook(database, hookA);
     sessionEvent(database, "session.runtime.started");
     const stopped = sessionEvent(database, "session.stopped");
@@ -272,7 +272,7 @@ describe("webhook running notes after an expired cursor", () => {
 
 describe("webhook running notes at the upgrade", () => {
   it("seeds, at the hook's own position, a Session already running at the upgrade", async () => {
-    const database = await upgradedAfter(
+    using database = await upgradedAfter(
       (journal) => {
         sessionEvent(journal, "session.runtime.started", "session_1");
         sessionEvent(journal, "session.runtime.started", "session_2");
@@ -308,7 +308,7 @@ describe("webhook running notes at the upgrade", () => {
   });
 
   it("seeds at its position when a full scan window of other events hides the next stop", async () => {
-    const database = await upgradedAfter(
+    using database = await upgradedAfter(
       (journal) => sessionEvent(journal, "session.runtime.started"),
       (journal) => {
         fillScanWindow(journal);
@@ -319,8 +319,39 @@ describe("webhook running notes at the upgrade", () => {
     expect(endedFor(database, hookA)).toEqual(["session.ended"]);
   });
 
+  it("sends no second session.ended when the first read after the upgrade finds the cursor expired", async () => {
+    using database = new DatabaseSync(":memory:");
+    configureDatabase(database);
+    applyMigrations(database, 157, recordedAt);
+    addHook(database, hookA);
+    sessionEvent(database, "session.runtime.started");
+    // Version 157 sent this stop's session.ended; that delivery row has aged out since.
+    sessionEvent(database, "session.stopped");
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const page = yield* storeOf(database).reader.readPage({
+          kinds: [...SOURCE_KINDS],
+          limit: 100,
+        });
+        if (page.result.status !== "ok") throw new Error(page.result.status);
+        setCursor(database, {
+          cursor: page.result.next,
+          now,
+          webhookId: hookA,
+        });
+        applyMigrations(database, 158, recordedAt);
+        yield* TestClock.adjust("31 days");
+        yield* ingestOnce(database, hookA);
+        sessionEvent(database, "session.runtime.resumed");
+        sessionEvent(database, "session.stopped");
+        yield* ingestOnce(database, hookA);
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(endedFor(database, hookA)).toEqual(["session.ended"]);
+  });
+
   it("seeds at its position when a stop lands between the read and the write", async () => {
-    const database = await upgradedAfter((journal) =>
+    using database = await upgradedAfter((journal) =>
       sessionEvent(journal, "session.runtime.started"),
     );
     await ingest(database, hookA, writesAfterRead(database, "session.stopped"));

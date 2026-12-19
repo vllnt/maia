@@ -18,12 +18,15 @@ export type CursorFilter = {
   readonly subject?: { readonly id: string; readonly type: string };
 };
 
+/** An expired cursor passed every other check, so it keeps its claims: the position it held is still authentic. */
 export type CursorCheck =
-  | { readonly claims: EventCursorClaims; readonly ok: true }
   | {
+      readonly claims: EventCursorClaims;
       readonly ok: false;
-      readonly reason: "cursor_expired" | "invalid_cursor";
-    };
+      readonly reason: "cursor_expired";
+    }
+  | { readonly claims: EventCursorClaims; readonly ok: true }
+  | { readonly ok: false; readonly reason: "invalid_cursor" };
 
 const signature = (key: Buffer, body: Buffer): Buffer =>
   createHmac("sha256", key).update(body).digest();
@@ -74,6 +77,6 @@ export const verifyCursor = (
   if (!parsed.success || parsed.data.filterDigest !== input.digest)
     return invalid;
   return Date.parse(parsed.data.expiresAt) <= Date.parse(input.now)
-    ? { ok: false, reason: "cursor_expired" }
+    ? { claims: parsed.data, ok: false, reason: "cursor_expired" }
     : { claims: parsed.data, ok: true };
 };

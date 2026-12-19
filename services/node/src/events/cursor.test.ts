@@ -88,6 +88,7 @@ describe("event cursors", () => {
   it("reports an expired cursor as expired, not invalid", () => {
     const token = mintCursor(key, { ...claims, expiresAt: now });
     expect(verifyCursor(key, token, input)).toEqual({
+      claims: { ...claims, expiresAt: now },
       ok: false,
       reason: "cursor_expired",
     });

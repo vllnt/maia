@@ -234,7 +234,7 @@ const storePage = (
   if (!isHookActive(database, webhookId)) return false;
   if (events.length > MAX_PENDING - countOpen(database, webhookId))
     return false;
-  // A reset page holds no events; it moves the cursor and keeps the notes.
+  // A reset page holds no events; it keeps the notes, and an expired cursor's position seeds a hook with none.
   if (after !== undefined)
     judgeEvents(database, hook, { after, events, now, readSession });
   if (lostFrom !== undefined)

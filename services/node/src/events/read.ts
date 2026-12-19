@@ -118,7 +118,11 @@ export const journalHead = (database: DatabaseSync): bigint => {
 /** Where the read starts, resolved before the journal bounds come back. */
 type Start =
   | { readonly after: bigint; readonly claims?: ClaimedPosition }
-  | { readonly after?: undefined; readonly fault: "cursor_expired" | "invalid" }
+  | {
+      readonly after?: undefined;
+      readonly expired?: ClaimedPosition & { readonly after: bigint };
+      readonly fault: "cursor_expired" | "invalid";
+    }
   | { readonly after?: undefined };
 type ClaimedPosition = { readonly epoch: string; readonly node: string };
 
@@ -139,10 +143,14 @@ const startOf = (
       digest: filterDigest(filterOf(parameters)),
       now: context.now,
     });
-    if (!check.ok)
+    if (!check.ok) {
+      if (check.reason === "invalid_cursor") return { fault: "invalid" };
+      const { epoch, node, seq } = check.claims;
       return {
-        fault: check.reason === "cursor_expired" ? check.reason : "invalid",
+        expired: { after: BigInt(seq), epoch, node },
+        fault: check.reason,
       };
+    }
     const { epoch, node, seq } = check.claims;
     return { after: BigInt(seq), claims: { epoch, node } };
   }
@@ -330,11 +338,28 @@ const positionOf = (journal: Journal) =>
     oldest: journal.oldest.toString(),
   }) as const;
 
-/** What a read answered, whether its cursor reached the journal head, and, for a page of events, the sequence it read after. */
+/** What a read answered, whether its cursor reached the journal head, and the sequence it read after: for a reset, the one an expired cursor held, when it fits. */
 export type EventsPage = {
   readonly after?: bigint;
   readonly caughtUp: boolean;
   readonly result: EventsReadResult;
+};
+
+/**
+ * The position an expired cursor held, when it still fits this journal: the
+ * same Node and epoch, and not past the head. The read still resets; a
+ * caller that tracks its own progress can trust this position.
+ */
+const expiredPosition = (
+  start: Start,
+  journal: Journal,
+): bigint | undefined => {
+  const held = "expired" in start ? start.expired : undefined;
+  return held?.epoch === journal.epoch &&
+    held.node === journal.nodeId &&
+    held.after <= journal.head
+    ? held.after
+    : undefined;
 };
 
 const resetPage = ({
@@ -342,20 +367,26 @@ const resetPage = ({
   journal,
   position,
   reason,
+  start,
 }: {
   readonly cursorAt: (seq: bigint) => string;
   readonly journal: Journal;
   readonly position: ReturnType<typeof positionOf>;
   readonly reason: NonNullable<ReturnType<typeof resetReason>>;
-}): EventsPage => ({
-  caughtUp: false,
-  result: {
-    ...position,
-    next: cursorAt(journal.oldest - 1n),
-    reason,
-    status: "cursor_reset_required",
-  },
-});
+  readonly start: Start;
+}): EventsPage => {
+  const after = expiredPosition(start, journal);
+  return {
+    ...(after === undefined ? {} : { after }),
+    caughtUp: false,
+    result: {
+      ...position,
+      next: cursorAt(journal.oldest - 1n),
+      reason,
+      status: "cursor_reset_required",
+    },
+  };
+};
 
 /** A reset when the cursor does not fit the journal, else the page. */
 const answer = ({
@@ -371,7 +402,7 @@ const answer = ({
   const position = positionOf(journal);
   const reason = resetReason(start, journal);
   if (reason !== undefined)
-    return resetPage({ cursorAt, journal, position, reason });
+    return resetPage({ cursorAt, journal, position, reason, start });
   const { cut, events } = takeEvents(rows, journal.nodeId);
   // A page that is not full has met every matching event up to the range read.
   const last = events.at(-1);
