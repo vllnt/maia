@@ -1180,6 +1180,20 @@ const firstRow = (change = {}) =>
     projectId: "project_1",
     ...change,
   });
+/**
+ * The first Session's answer as `session turn show` gives it: run, as the
+ * Node reports, on the stand-in's harness.
+ * @param {Record<string, unknown>} [change] @returns {Reply}
+ */
+const firstTurn = (change = {}) =>
+  ok("session turn show", {
+    turn: {
+      harness: "codex-cli",
+      input: { text: "Describe this repository" },
+      responseText: "A repository.",
+      ...change,
+    },
+  });
 /** The first-run listing with these rows. @param {ReadonlyArray<object>} rows @returns {World} */
 const firstListed = (rows) => [
   [LIST, list(rows)],
@@ -1226,6 +1240,7 @@ const firstRunWorld = patched(healthyWorld(1), [
     ok("project list", { items: [{ id: "project_1", name: "repository" }] }),
   ],
   [GRANTS_KEY, grantsOf()],
+  [turnKey("s1", true), firstTurn()],
 ]);
 
 /** A folder of the fake CLI's replies to a world. @param {World} world */
@@ -6898,6 +6913,14 @@ const FIRST_RUN_FAILURES = [
     firstListed([
       firstRow({ executor: { connectionId: "conn_1", kind: "claude-code" } }),
     ]),
+  ],
+  [
+    /s1 answered on claude-code, not the codex-cli it asked for/u,
+    [[turnKey("s1", true), firstTurn({ harness: "claude-code" })]],
+  ],
+  [
+    /s1 answered on no harness the Node names, not the codex-cli it asked for/u,
+    [[turnKey("s1", true), firstTurn({ harness: undefined })]],
   ],
   [
     /maia session wait s1 failed \(exit 0\)/u,

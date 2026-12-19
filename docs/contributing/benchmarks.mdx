@@ -935,7 +935,9 @@ record does not count. An answer is a completed assistant message
   fault, and that every Session answered with text, belongs to a Project
   the Node lists and runs `codex-cli` on an enabled `codex-cli` account
   holding an active grant to that Project, which is what `maia setup`
-  makes. It does
+  makes. The harness the Node reports for the answering turn must be the
+  executor the Session asked for, so a Session the Node ran on another
+  harness, or on one it does not name, fails. It does
   not prove the installers or their signing, the Desktop start, a real
   agent sign-in, the answer's content or setup's refusals.
 - `start-and-send`: `maia session create` with a first message, then a
