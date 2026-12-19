@@ -1,9 +1,12 @@
 import { randomBytes } from "node:crypto";
 import {
+  accessSync,
   closeSync,
+  constants,
   existsSync,
   fchmodSync,
   linkSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -14,8 +17,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-
-import { withLock } from "./ports.mjs";
 
 /** @typedef {Readonly<{ maiaHome: string; profile: string }>} ProfileHome a Maia home and the profile a dev or lab Node runs as */
 
@@ -97,41 +98,66 @@ export const ensureProfileConfig = (target) => {
 };
 
 /**
+ * The file a settings write replaces for the name `path`: the name itself
+ * while nothing is there, else the file it names, through a link. It
+ * refuses a link to a missing file, a file with a second name, which a
+ * replacement would split from it, and a file the user cannot write.
+ * @param {string} path
+ */
+const settingsFile = (path) => {
+  if (!existsSync(path) && !isLink(path)) return path;
+  if (!existsSync(path))
+    throw new Error(`${path} links to a missing file; fix the link first.`);
+  const file = realpathSync(path);
+  if (statSync(file).nlink > 1)
+    throw new Error(
+      `${file} has more than one name, which a settings write would split; set the key by hand.`,
+    );
+  accessSync(file, constants.W_OK);
+  return file;
+};
+
+/** @param {string} path */
+const isLink = (path) => {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+};
+
+/**
  * Sets one `[node]` key of the profile's `config.toml` to a TOML literal,
  * creating what is missing (`ensureProfileConfig`); answers whether the file
- * changed, since a Node reads it at start. Under the file's lock it reads the
- * file afresh, so two writers never lose each other's keys, and renames a
- * complete draft over it, so a failed write changes no byte of it. The file
- * keeps its mode; a new one is private to the user.
+ * changed, since a Node reads it at start. It renames a complete draft over
+ * the file, so a write that fails partway changes no byte of it. The file
+ * keeps its mode and a link stays a link; a new file is private to the
+ * user. Writers do not lock: two at once can lose one's key.
  * @param {ProfileHome} target @param {string} key @param {string} value
  * @returns {boolean}
  */
 export const writeNodeSetting = (target, key, value) => {
   mkdirSync(target.maiaHome, { mode: 0o700, recursive: true });
-  const path = ensureProfileConfig(target);
-  return withLock(`${path}.lock`, (held) => {
-    const text = existsSync(path) ? readFileSync(path, "utf8") : "";
-    const next = withNodeSetting(text, key, value);
-    if (next === text) return false;
-    // The real file, so a linked config.toml stays a link.
-    const file = existsSync(path) ? realpathSync(path) : path;
-    const draft = `${file}.${randomBytes(6).toString("hex")}.draft`;
-    const descriptor = openSync(draft, "wx", 0o600);
+  const file = settingsFile(ensureProfileConfig(target));
+  const text = existsSync(file) ? readFileSync(file, "utf8") : "";
+  const next = withNodeSetting(text, key, value);
+  if (next === text) return false;
+  const draft = `${file}.${randomBytes(6).toString("hex")}.draft`;
+  const descriptor = openSync(draft, "wx", 0o600);
+  try {
     try {
-      try {
-        if (existsSync(file))
-          fchmodSync(descriptor, statSync(file).mode & 0o7777);
-        writeFileSync(descriptor, next);
-      } finally {
-        closeSync(descriptor);
-      }
-      if (!held()) return writeNodeSetting(target, key, value);
-      renameSync(draft, file);
-      return true;
+      writeFileSync(descriptor, next);
+      // After the write, which clears a set-user or set-group bit.
+      if (existsSync(file))
+        fchmodSync(descriptor, statSync(file).mode & 0o7777);
     } finally {
-      rmSync(draft, { force: true });
+      closeSync(descriptor);
     }
-  });
+    renameSync(draft, file);
+    return true;
+  } finally {
+    rmSync(draft, { force: true });
+  }
 };
 
 /**

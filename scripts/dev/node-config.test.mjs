@@ -1,21 +1,22 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
-import { once } from "node:events";
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  linkSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import test from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, URL } from "node:url";
 
 import {
@@ -183,10 +184,10 @@ void test("a profile's existing file is never replaced, valid or not, and the de
 
 const WRITER = fileURLToPath(new URL("node-config.mjs", import.meta.url));
 
-/** A Node program that sets `port_range` in `home`'s default profile. @param {string} home */
-const setRangeIn = (home) =>
+/** A Node program that sets `port_range` in a profile of `home`. @param {string} home @param {string} [profile] */
+const setRangeIn = (home, profile = "default") =>
   `import { writeNodePortRange } from ${JSON.stringify(WRITER)};
-writeNodePortRange({ maiaHome: ${JSON.stringify(home)}, profile: "default" }, ${JSON.stringify(RANGE)});`;
+writeNodePortRange({ maiaHome: ${JSON.stringify(home)}, profile: ${JSON.stringify(profile)} }, ${JSON.stringify(RANGE)});`;
 
 /** Whether `prlimit` can run a command under a file size limit here (util-linux). */
 const hasPrlimit = spawnSync("prlimit", ["--version"]).status === 0;
@@ -204,20 +205,7 @@ void test(
       const path = join(home, "config.toml");
       const settings = `[runtime]\nroot = "/srv/project"\n# ${"x".repeat(4096)}\n`;
       writeFileSync(path, settings, { mode: 0o600 });
-      // A 1 KiB file size limit, with SIGXFSZ ignored, fails the write with EFBIG.
-      const failed = spawnSync(
-        "prlimit",
-        [
-          "--fsize=1024",
-          process.execPath,
-          "--input-type=module",
-          "-e",
-          `process.on("SIGXFSZ", () => {});\n${setRangeIn(home)}`,
-        ],
-        { encoding: "utf8" },
-      );
-      assert.notEqual(failed.status, 0);
-      assert.match(failed.stderr, /EFBIG/u);
+      assertFailsUnderLimit(home);
       assert.equal(readFileSync(path, "utf8"), settings);
       assert.deepEqual(readdirSync(home), ["config.toml"]);
     } finally {
@@ -226,46 +214,117 @@ void test(
   },
 );
 
-/** A writer of `home`'s default profile started while another holds the lock. @param {string} home */
-const writerBehindLock = (home) => {
-  const path = join(home, "config.toml");
-  mkdirSync(`${path}.lock`);
-  const writer = spawn(
-    process.execPath,
-    ["--input-type=module", "-e", setRangeIn(home)],
-    { stdio: "inherit" },
+/** Sets the range in `home`'s `profile` under a 1 KiB file size limit, with SIGXFSZ ignored, and checks it fails with EFBIG. @param {string} home @param {string} [profile] */
+const assertFailsUnderLimit = (home, profile) => {
+  const failed = spawnSync(
+    "prlimit",
+    [
+      "--fsize=1024",
+      process.execPath,
+      "--input-type=module",
+      "-e",
+      `process.on("SIGXFSZ", () => {});\n${setRangeIn(home, profile)}`,
+    ],
+    { encoding: "utf8" },
   );
-  return { exited: once(writer, "exit"), writer };
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stderr, /EFBIG/u);
 };
 
-void test("a writer waits for another's lock, then keeps its keys and the file's mode", async () => {
+void test(
+  "a new named profile gets no part of a file from a failed write, and keeps its copy's every byte after one",
+  {
+    skip: hasPrlimit ? false : "needs prlimit",
+  },
+  () => {
+    const root = mkdtempSync(join(tmpdir(), "maia-node-config-"));
+    try {
+      const home = join(root, "maia-home");
+      mkdirSync(home, { mode: 0o700 });
+      const shared = `[runtime]\nroot = "/srv/project"\n# ${"x".repeat(4096)}\n`;
+      writeFileSync(join(home, "config.toml"), shared);
+      const target = { maiaHome: home, profile: "dev-alpha-0a1b2c" };
+      const folder = join(home, "profiles", target.profile);
+      assertFailsUnderLimit(home, target.profile);
+      assert.deepEqual(readdirSync(folder), [], "no part of a copy");
+      const own = ensureProfileConfig(target);
+      assertFailsUnderLimit(home, target.profile);
+      assert.equal(readFileSync(own, "utf8"), shared);
+      assert.deepEqual(readdirSync(folder), ["config.toml"]);
+      assert.equal(readFileSync(join(home, "config.toml"), "utf8"), shared);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  },
+);
+
+/** Runs `check` on a Maia home under a fresh folder, then removes the folder. @param {(home: string) => void} check */
+const inHome = (check) => {
   const root = mkdtempSync(join(tmpdir(), "maia-node-config-"));
   try {
     const home = join(root, "maia-home");
     mkdirSync(home, { mode: 0o700 });
-    const path = join(home, "config.toml");
-    writeFileSync(path, "[node]\nmax_load_per_cpu = 1\n");
-    chmodSync(path, 0o640);
-    const { exited, writer } = writerBehindLock(home);
-    await delay(1500);
-    assert.notEqual(
-      typeof writer.exitCode,
-      "number",
-      "the writer waits for the lock",
-    );
-    assert.equal(readFileSync(path, "utf8"), "[node]\nmax_load_per_cpu = 1\n");
-    // The holder's own update, then its unlock.
-    writeFileSync(path, '[node]\nmax_load_per_cpu = 1\npanel_origin = "x"\n');
-    rmSync(`${path}.lock`, { recursive: true });
-    const [code] = await exited;
-    assert.equal(code, 0);
-    assert.equal(
-      readFileSync(path, "utf8"),
-      `[node]\n${LINE}\nmax_load_per_cpu = 1\npanel_origin = "x"\n`,
-    );
-    assert.equal(statSync(path).mode & 0o777, 0o640);
-    assert.deepEqual(readdirSync(home), ["config.toml"]);
+    check(home);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+};
+
+const KEY = "[node]\nmax_load_per_cpu = 1\n";
+
+void test("a write through a link keeps the link and the file's mode", () => {
+  inHome((home) => {
+    writeFileSync(join(home, "actual.toml"), KEY);
+    chmodSync(join(home, "actual.toml"), 0o640);
+    symlinkSync("actual.toml", join(home, "config.toml"));
+    writeNodePortRange({ maiaHome: home, profile: "default" }, RANGE);
+    assert.ok(lstatSync(join(home, "config.toml")).isSymbolicLink());
+    assert.equal(
+      readFileSync(join(home, "actual.toml"), "utf8"),
+      `[node]\n${LINE}\nmax_load_per_cpu = 1\n`,
+    );
+    assert.equal(statSync(join(home, "actual.toml")).mode & 0o777, 0o640);
+    assert.deepEqual(readdirSync(home).sort(), ["actual.toml", "config.toml"]);
+  });
 });
+
+void test("a link to a missing file is refused and stays a link", () => {
+  inHome((home) => {
+    symlinkSync("settings.toml", join(home, "config.toml"));
+    assert.throws(() => {
+      writeNodePortRange({ maiaHome: home, profile: "default" }, RANGE);
+    }, /links to a missing file/u);
+    assert.ok(lstatSync(join(home, "config.toml")).isSymbolicLink());
+    assert.deepEqual(readdirSync(home), ["config.toml"]);
+  });
+});
+
+void test("a file with a second name is refused, and both names keep its bytes", () => {
+  inHome((home) => {
+    writeFileSync(join(home, "config.toml"), KEY);
+    linkSync(join(home, "config.toml"), join(home, "alias.toml"));
+    assert.throws(() => {
+      writeNodePortRange({ maiaHome: home, profile: "default" }, RANGE);
+    }, /more than one name/u);
+    assert.equal(statSync(join(home, "config.toml")).nlink, 2);
+    assert.equal(readFileSync(join(home, "alias.toml"), "utf8"), KEY);
+  });
+});
+
+void test(
+  "a file the user cannot write is refused and keeps its bytes",
+  { skip: process.getuid?.() === 0 ? "root writes any file" : false },
+  () => {
+    inHome((home) => {
+      writeFileSync(join(home, "config.toml"), KEY, { mode: 0o400 });
+      assert.throws(
+        () => {
+          writeNodePortRange({ maiaHome: home, profile: "default" }, RANGE);
+        },
+        { code: "EACCES" },
+      );
+      assert.equal(readFileSync(join(home, "config.toml"), "utf8"), KEY);
+      assert.deepEqual(readdirSync(home), ["config.toml"]);
+    });
+  },
+);

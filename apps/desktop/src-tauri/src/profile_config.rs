@@ -45,11 +45,21 @@ pub(crate) fn ensure_channel_profile(
     {
         return Ok(ProfileFile::NotManaged);
     }
-    let folder = home.join("profiles").join(channel_profile);
+    let profiles = home.join("profiles");
+    let folder = profiles.join(channel_profile);
     let path = folder.join("config.toml");
     // A link or anything else at the name counts as there: never replaced.
     if fs::symlink_metadata(&path).is_ok() {
         return Ok(ProfileFile::Kept(path));
+    }
+    // A linked folder would put the file outside the home: refused.
+    for part in [&profiles, &folder] {
+        if fs::symlink_metadata(part).is_ok_and(|meta| meta.file_type().is_symlink()) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{} is a symbolic link", part.display()),
+            ));
+        }
     }
     private_folder(&folder)?;
     let (text, copied) = match fs::read(home.join("config.toml")) {
@@ -109,12 +119,21 @@ fn write_private(path: &Path, text: &[u8]) -> io::Result<()> {
 mod tests {
     use super::*;
 
+    /// A folder this call created, so a test removes only what it owns.
     fn scratch(name: &str) -> PathBuf {
-        let root =
-            std::env::temp_dir().join(format!("maia-profile-config-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).unwrap();
-        root
+        (0u32..)
+            .map(|n| {
+                std::env::temp_dir().join(format!(
+                    "maia-profile-config-{}-{n}-{name}",
+                    std::process::id()
+                ))
+            })
+            .find(|root| match fs::create_dir(root) {
+                Ok(()) => true,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => false,
+                Err(error) => panic!("{error}"),
+            })
+            .unwrap()
     }
 
     fn own(home: &Path, profile: &str) -> PathBuf {
@@ -225,20 +244,45 @@ mod tests {
 
     #[test]
     fn a_relative_or_empty_home_is_not_provisioned() {
-        // A profile name and a folder this run alone owns: a failed guard
-        // writes only there, so the cleanup never touches anything else.
-        let profile = format!("relative-home-test-{}", std::process::id());
+        // Nothing is removed outside the folder this test created: the
+        // empty home is the working directory, and a folder already at the
+        // profile's name, here with a file in it, stays as it is.
+        let profile = "relative-home-test";
         let target = scratch("relative-home");
+        fs::create_dir_all(target.join("profiles").join(profile)).unwrap();
+        fs::write(target.join("profiles").join(profile).join("keep"), "").unwrap();
         let relative = PathBuf::from("../".repeat(64)).join(target.strip_prefix("/").unwrap());
         assert!(relative.is_relative());
         for home in [PathBuf::new(), relative] {
-            let result = ensure_channel_profile(&home, &profile, Some(&profile), true);
-            let written = home.join("profiles").join(&profile);
-            let leaked = written.exists();
-            let _ = fs::remove_dir_all(&written);
+            let file = own(&home, profile);
+            let there = fs::symlink_metadata(&file).is_ok();
+            let result = ensure_channel_profile(&home, profile, Some(profile), true);
             assert_eq!(result.unwrap(), ProfileFile::NotManaged, "home {home:?}");
-            assert!(!leaked, "home {home:?} wrote a profile folder");
+            assert!(there || !file.exists(), "home {home:?} wrote {file:?}");
         }
+        assert!(target.join("profiles").join(profile).join("keep").exists());
         let _ = fs::remove_dir_all(&target);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_profile_folder_is_refused() {
+        let home = scratch("linked");
+        let elsewhere = scratch("linked-elsewhere");
+        fs::write(home.join("config.toml"), "[log]\nlevel = \"warn\"\n").unwrap();
+        fs::create_dir(home.join("profiles")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, home.join("profiles").join("nightly")).unwrap();
+        assert!(ensure_channel_profile(&home, "nightly", Some("nightly"), true).is_err());
+        fs::remove_file(home.join("profiles").join("nightly")).unwrap();
+        fs::remove_dir(home.join("profiles")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, home.join("profiles")).unwrap();
+        assert!(ensure_channel_profile(&home, "nightly", Some("nightly"), true).is_err());
+        assert_eq!(
+            fs::read_dir(&elsewhere).unwrap().count(),
+            0,
+            "nothing written through a link"
+        );
+        let _ = fs::remove_dir_all(&home);
+        let _ = fs::remove_dir_all(&elsewhere);
     }
 }

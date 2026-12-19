@@ -1047,16 +1047,14 @@ jobs:
       - name: Build the web export the crate embeds
         run: pnpm --filter @maiaos/desktop build:renderer
       # From the root, so rustup takes the root rust-toolchain.toml. Each
-      # test of profile_config.rs must pass, by name.
+      # listed profile_config.rs test must pass; none may be ignored.
       - name: Test the Desktop crate
         run: |
           set -o pipefail
           log="$RUNNER_TEMP/desktop-tests.log"
           cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml 2>&1 | tee "$log"
-          names=$(awk '/^ *#\[test\]/ { t = 1 } t && /^ *fn / { sub(/^ *fn /, ""); sub(/\(.*/, ""); print; t = 0 }' apps/desktop/src-tauri/src/profile_config.rs)
-          [ -n "$names" ] || { echo "::error::No profile_config test found."; exit 1; }
-          ! grep -E '^test profile_config::.* ignored$' "$log" || { echo "::error::A profile_config test was ignored."; exit 1; }
-          for name in $names; do
+          ! grep -E '^test profile_config::.* ignored' "$log" || { echo "::error::A profile_config test was ignored."; exit 1; }
+          for name in an_upgraded_channel_keeps_its_settings_in_a_private_copy a_fresh_channel_gets_an_empty_file an_existing_file_stays_untouched_even_when_invalid stable_and_a_chosen_profile_are_not_provisioned an_unlisted_build_is_not_provisioned_even_on_its_own_profile a_relative_or_empty_home_is_not_provisioned a_linked_profile_folder_is_refused; do
             grep -qxF "test profile_config::tests::$name ... ok" "$log" || { echo "::error::profile_config test $name did not pass."; exit 1; }
           done
 

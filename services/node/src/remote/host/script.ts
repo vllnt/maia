@@ -643,12 +643,14 @@ const unitLocation = (service: ServiceLocation): readonly string[] => [
  * no `config.toml` whose settings, such as another `runtime.root`, the
  * profile could be reading; a retry after an interrupted first install
  * still finds it new. The link in fails when a file holds the name, so an
- * existing one is never replaced. Whatever the link did, the name has to
- * hold a regular file, a concurrent writer's counting as made. When `ls`
- * cannot list the state folder, or the name holds no regular file, the
- * script refuses before it switches the release; so does a folder or
- * other non-regular file already at the name, which its Node could not
- * read.
+ * existing one is never replaced, and GNU `ln -T` never links into a
+ * folder that took it. Whatever the link did, the name has to hold a
+ * regular file, a concurrent writer's counting as made, and the draft is
+ * gone. When `ls` cannot list the state folder, a draft step fails or the
+ * name holds no regular file, the script refuses before it switches the
+ * release; so does a folder, link or other non-regular file already at the
+ * name, which its Node could not read. `profileConfigCheck` checks the
+ * name again right before the first link the activation moves.
  */
 const profileConfig = (
   service: ServiceLocation,
@@ -660,18 +662,31 @@ const profileConfig = (
         `config=${shellQuote(`${service.workingDirectory}/config.toml`)}`,
         `profile_state=${shellQuote(`${service.workingDirectory}/state`)}`,
         'no_link "$config" "$config.maia-new"',
+        "profile_config_new=0",
         'if [ ! -e "$config" ] && [ ! -e "$root/config.toml" ]; then',
         // The marker keeps an entry named by newlines from reading as none.
         `  entries=$(ls -A "$profile_state" && echo .) || ${refuse("profileStateUnreadable")}`,
         '  if [ "$entries" = . ]; then',
-        '    rm -f "$config.maia-new"',
-        '    : > "$config.maia-new"',
-        '    ln "$config.maia-new" "$config" 2>/dev/null || :',
-        `    { [ -f "$config" ] && [ ! -L "$config" ]; } || { rm -f "$config.maia-new"; ${refuse("profileConfigFailed")}; }`,
-        '    rm -f "$config.maia-new"',
+        "    profile_config_new=1",
+        // A subshell, so a failed redirection refuses instead of ending the script.
+        `    { rm -f "$config.maia-new" && (: > "$config.maia-new"); } 2>/dev/null || ${refuse("profileConfigFailed")}`,
+        '    if ln --version >/dev/null 2>&1; then ln -T "$config.maia-new" "$config"; else ln "$config.maia-new" "$config"; fi 2>/dev/null || :',
+        `    rm -f "$config.maia-new" 2>/dev/null || ${refuse("profileConfigFailed")}`,
         "  fi",
         "fi",
-        `{ [ ! -e "$config" ] || [ -f "$config" ]; } || ${refuse("profileConfigNotFile")}`,
+        ...profileConfigCheck(profile),
+      ];
+
+/**
+ * A new profile's name holds a regular file, not a link; any other's holds
+ * one or nothing. It runs where `profileConfig` ends and again right
+ * before `startLink`, so a name changed between them still refuses.
+ */
+const profileConfigCheck = (profile: string): readonly string[] =>
+  profile === DEFAULT_INSTALL_PROFILE
+    ? []
+    : [
+        `if [ "$profile_config_new" = 1 ]; then { [ -f "$config" ] && [ ! -L "$config" ]; } || ${refuse("profileConfigFailed")}; else { [ ! -e "$config" ] || { [ -f "$config" ] && [ ! -L "$config" ]; }; } || ${refuse("profileConfigNotFile")}; fi`,
       ];
 
 /**
@@ -813,6 +828,9 @@ export const renderActivateScript = (step: ActivateStep): string => {
       : []),
     ...writeHelperUnit(step.service, step.description),
     ...writeReleaseLaunch(running.service, running.id),
+    ...(step.firstInstall === true
+      ? profileConfigCheck(step.manifest.profile)
+      : []),
     ...startLink(running.id),
     ...migrateEntryPoints(step.service, step.description),
     ...(running.id === release.id

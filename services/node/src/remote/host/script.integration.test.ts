@@ -1,4 +1,12 @@
-import { chmod, lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -114,12 +122,21 @@ const whenMissing =
     throw error;
   };
 
-/** The profile's own `config.toml`: `absent` when missing, `a folder` when a folder holds the name. */
+/** The profile's own `config.toml`: `absent` when missing, `a folder` when an empty folder holds the name, and what it holds otherwise. */
 const readConfig = (profile: string) =>
-  readFile(join(profile, "config.toml"), "utf8").catch((error: unknown) =>
-    error instanceof Error && "code" in error && error.code === "EISDIR"
-      ? "a folder"
-      : whenMissing("absent")(error),
+  readFile(join(profile, "config.toml"), "utf8").catch(
+    async (error: unknown) => {
+      if (!(
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "EISDIR"
+      ))
+        return whenMissing("absent")(error);
+      const names = await readdir(join(profile, "config.toml"));
+      return names.length === 0
+        ? "a folder"
+        : `a folder holding ${names.join(", ")}`;
+    },
   );
 
 /** Whether a path exists, without following a link. @param path */
@@ -220,6 +237,25 @@ const shimLn = async (root: string, script: string) => {
   await chmod(ln, 0o755);
 };
 
+/**
+ * Writes the test home's `mkdir`, which runs `change` on the profile's
+ * `config.toml` once that name holds a regular file. The first `mkdir`
+ * after the script makes the file is the helper unit's, past the file's
+ * own checks.
+ */
+const shimMkdir = async (root: string, change: string) => {
+  const mkdirShim = join(dirname(root), "bin", "mkdir");
+  await writeFile(
+    mkdirShim,
+    `#!/bin/sh
+config='${join(root, "profiles", PROFILE, "config.toml")}'
+if [ -f "$config" ] && [ ! -L "$config" ]; then ${change}; fi
+exec /bin/mkdir "$@"
+`,
+  );
+  await chmod(mkdirShim, 0o755);
+};
+
 /** A state folder the profile's user cannot list, holding a hidden file. */
 const unlistableState: Prepare = async (_root, profile) => {
   await mkdir(join(profile, "state"), { mode: 0o700, recursive: true });
@@ -310,6 +346,27 @@ const roots: readonly (readonly [string, Prepare, Outcome])[] = [
     "a host where a folder takes the file's name before the link",
     (root) => shimLn(root, FOLDER_FIRST_LN),
     refused(NOT_CREATED, "a folder"),
+  ],
+  [
+    "a folder at the draft's name",
+    async (_root, profile) => {
+      await mkdir(join(profile, "config.toml.maia-new"), { recursive: true });
+    },
+    refused(NOT_CREATED),
+  ],
+  [
+    "a host where the file goes away after it is made",
+    (root) => shimMkdir(root, 'rm -f "$config"'),
+    refused(NOT_CREATED),
+  ],
+  [
+    "a host where a link to a file takes its name after it is made",
+    (root) =>
+      shimMkdir(
+        root,
+        'rm -f "$config"; : > "$config.other"; ln -s config.toml.other "$config"',
+      ),
+    refused(NOT_CREATED, ""),
   ],
 ];
 

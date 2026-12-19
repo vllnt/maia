@@ -3,7 +3,6 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
-  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -3018,17 +3017,39 @@ void test("the daily workflow runs the same CLI differential suite on every cell
 const desktopTestStep = () =>
   workflowStep(workflowJob("desktop-native"), "Test the Desktop crate");
 
-/** Each `#[test]` of the Desktop profile config module, by name. */
-const profileConfigTests = () =>
+/** Each `#[test]` function's name in Rust `source`, past other attributes and comments. @param {string} source */
+const rustTests = (source) =>
   [
-    ...readFileSync(
-      new URL(
-        "../../apps/desktop/src-tauri/src/profile_config.rs",
-        import.meta.url,
-      ),
-      "utf8",
-    ).matchAll(/#\[test\]\s+fn ([a-z0-9_]+)\(/gu),
+    ...source.matchAll(
+      /#\[test\](?:\s*(?:#\[[^\]]*\]|\/\/[^\n]*))*\s*(?:pub(?:\([^)]*\))?\s+)?fn ([a-z0-9_]+)\(/gu,
+    ),
   ].map(([, name]) => String(name));
+
+/** The profile config tests the Desktop crate job requires, as its step lists them. */
+const requiredDesktopTests = () =>
+  (/for name in ([^;]*); do/u.exec(String(desktopTestStep().run))?.[1] ?? "")
+    .split(" ")
+    .filter(Boolean);
+
+void test("the Desktop crate job requires each test of the profile config module, and no other", () => {
+  assert.deepEqual(
+    rustTests(
+      '#[test]\n#[ignore = "later"]\n// why\n\npub fn alpha() {}\n    #[test]\n    fn beta() {}\n',
+    ),
+    ["alpha", "beta"],
+  );
+  const source = readFileSync(
+    new URL(
+      "../../apps/desktop/src-tauri/src/profile_config.rs",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.deepEqual(
+    requiredDesktopTests().toSorted(),
+    rustTests(source).toSorted(),
+  );
+});
 
 void test("the Desktop crate job builds the real web export before Cargo and writes no stand-in", () => {
   const runs = workflowSteps(workflowJob("desktop-native")).map(({ run }) =>
@@ -3049,63 +3070,38 @@ void test("the Desktop crate job builds the real web export before Cargo and wri
 const passedTests = (names) =>
   names.map((name) => `test profile_config::tests::${name} ... ok`);
 
-void test("the Desktop crate job passes only when each test the module defines passed, by name", (context) => {
+/** The Desktop test step's exit status with a stand-in `cargo` in `bin` that prints `output`. @param {string} bin @param {ReadonlyArray<string>} output */
+const desktopStepStatus = (bin, output) =>
+  spawnSync("bash", ["-e", "-c", String(desktopTestStep().run)], {
+    cwd: fileURLToPath(new URL("../..", import.meta.url)),
+    encoding: "utf8",
+    env: {
+      ["CARGO_OUTPUT"]: output.join("\n"),
+      ["PATH"]: `${bin}:${env.PATH ?? ""}`,
+      ["RUNNER_TEMP"]: bin,
+    },
+  }).status;
+
+void test("the Desktop crate job passes only when each listed test passed, and none was ignored", (context) => {
   const bin = mkdtempSync(`${tmpdir()}/desktop-tests-`);
   context.after(() => {
     rmSync(bin, { force: true, recursive: true });
   });
   writeFileSync(`${bin}/cargo`, '#!/bin/sh\nprintf "%s\\n" "$CARGO_OUTPUT"\n');
   chmodSync(`${bin}/cargo`, 0o755);
-  const run = String(desktopTestStep().run);
-  const names = profileConfigTests();
-  assert.ok(names.length >= 6, names.join(", "));
   const status = (/** @type {ReadonlyArray<string>} */ output) =>
-    spawnSync("bash", ["-e", "-c", run], {
-      cwd: fileURLToPath(new URL("../..", import.meta.url)),
-      encoding: "utf8",
-      env: {
-        ["CARGO_OUTPUT"]: output.join("\n"),
-        ["PATH"]: `${bin}:${env.PATH ?? ""}`,
-        ["RUNNER_TEMP"]: bin,
-      },
-    }).status;
+    desktopStepStatus(bin, output);
+  const names = requiredDesktopTests();
+  assert.ok(names.length >= 7, names.join(", "));
   assert.equal(status(passedTests(names)), 0);
   const [first = "", ...rest] = names;
+  assert.equal(status(passedTests(rest)), 1, "one listed test did not run");
   // The same count of passes, one from another test, still fails.
   assert.equal(status(passedTests([...rest, "another_test"])), 1);
   const ignored = `test profile_config::tests::${first} ... ignored`;
   assert.equal(status([...passedTests(rest), ignored]), 1);
-  // Every named test passed, and cargo ignored one the module does not name.
-  const extra = "test profile_config::tests::extra ... ignored";
+  // Every listed test passed, and cargo ignored another, with or without a reason.
+  const extra = `test profile_config::tests::extra ... ignored`;
   assert.equal(status([...passedTests(names), extra]), 1);
-});
-
-/** Runs the Desktop test step in `root`, with a stand-in `cargo` printing `output`. @param {string} root @param {ReadonlyArray<string>} output */
-const desktopStepIn = (root, output) => {
-  writeFileSync(`${root}/cargo`, '#!/bin/sh\nprintf "%s\\n" "$CARGO_OUTPUT"\n');
-  chmodSync(`${root}/cargo`, 0o755);
-  return spawnSync("bash", ["-e", "-c", String(desktopTestStep().run)], {
-    cwd: root,
-    encoding: "utf8",
-    env: {
-      ["CARGO_OUTPUT"]: output.join("\n"),
-      ["PATH"]: `${root}:${env.PATH ?? ""}`,
-      ["RUNNER_TEMP"]: root,
-    },
-  }).status;
-};
-
-void test("the Desktop crate job finds a test's name past its other attributes and comments", (context) => {
-  const root = mkdtempSync(`${tmpdir()}/desktop-names-`);
-  context.after(() => {
-    rmSync(root, { force: true, recursive: true });
-  });
-  const source = `${root}/apps/desktop/src-tauri/src`;
-  mkdirSync(source, { recursive: true });
-  writeFileSync(
-    `${source}/profile_config.rs`,
-    "#[test]\n#[allow(dead_code)]\n// why\n\nfn alpha() {}\n\n    #[test]\n    fn beta() {}\n",
-  );
-  assert.equal(desktopStepIn(root, passedTests(["alpha", "beta"])), 0);
-  assert.equal(desktopStepIn(root, passedTests(["beta"])), 1);
+  assert.equal(status([...passedTests(names), `${extra}, later`]), 1);
 });
