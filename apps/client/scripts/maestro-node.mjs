@@ -23,17 +23,36 @@ const target = harness.parseSeededMaestroCommand(
 );
 /** @type {{ child?: ChildProcess; seeded?: SeededNode; signaled: boolean; stopped?: Promise<unknown> }} */
 const state = { signaled: false };
+// Caches the stop once the seeded Node exists, not before, so a signal
+// during seeding still stops the Node that seeding returns.
 const stopAll = () =>
-  (state.stopped ??= state.seeded
-    ? Promise.all([state.seeded.tap.close(), state.seeded.node.stop()]).catch(
-        Boolean,
-      )
-    : Promise.resolve());
+  state.seeded
+    ? (state.stopped ??= Promise.all([
+        state.seeded.tap.close(),
+        state.seeded.node.stop(),
+      ]).catch(Boolean))
+    : Promise.resolve();
 /** @param {NodeJS.ProcessEnv} environment */
 const runChild = (environment) =>
   harness.spawnSeededCommand(target, environment, (child) => {
     state.child = child;
   });
+/**
+ * The seeded Node, or `false` after a signal or a failed seeding. This
+ * drops the failure's error: it can carry the Node's stderr or a Session's
+ * failure message, which stay out of the public log.
+ * @returns {Promise<SeededNode | false>}
+ */
+const seed = () =>
+  state.signaled
+    ? Promise.resolve(false)
+    : Promise.resolve()
+        .then(() =>
+          harness.startSeededMobileNode(
+            harness.SEEDED_MAESTRO_ENV.MAIA_SESSION_TITLE,
+          ),
+        )
+        .catch(() => false);
 /** @param {"SIGINT" | "SIGTERM"} signal */
 const onSignal = (signal) => {
   state.signaled = true;
@@ -49,18 +68,24 @@ const onSignal = (signal) => {
     process.exitCode = signal === "SIGINT" ? 130 : 143;
   });
 };
-process.once("SIGINT", onSignal);
-process.once("SIGTERM", onSignal);
+// Held until the stop below ends, not once: a once handler leaves on entry,
+// and the temporary-directory handler would then end the process first.
+process.on("SIGINT", onSignal);
+process.on("SIGTERM", onSignal);
 try {
   // Run boot-not-paired before minting the 10-minute pairing code so cold boots never expire it.
   const bootStatus = target.custom
     ? 0
     : await runChild({ ...process.env, ...harness.BOOT_MAESTRO_ENV });
-  if (!state.signaled) {
-    const seeded = await harness.startSeededMobileNode(
-      harness.SEEDED_MAESTRO_ENV.MAIA_SESSION_TITLE,
-    );
-    state.seeded = seeded;
+  const seeded = await seed();
+  if (!seeded && !state.signaled) {
+    process.stderr.write("maestro-node.mjs: seeding failed\n");
+    process.exitCode = 1;
+  }
+  if (seeded) state.seeded = seeded;
+  // After a signal, the flows do not run, and the signal's exit code and
+  // summary stand; the stop below still stops a Node seeded meanwhile.
+  if (seeded && !state.signaled) {
     if (process.env.CI) process.stdout.write(`::add-mask::${seeded.code}\n`);
     const pairedStatus = await runChild({
       ...process.env,
@@ -75,13 +100,15 @@ try {
       target.expectedTurns,
     );
     const failed = status === 0 && target.verifyRelay && !relay.ok;
-    (failed ? process.stderr : process.stdout).write(
-      `maestro-node.mjs: ${failed ? "missing renderer relay ack " : "relay "}(${relay.summary})\n`,
-    );
-    process.exitCode = failed ? 1 : status;
+    if (!state.signaled) {
+      (failed ? process.stderr : process.stdout).write(
+        `maestro-node.mjs: ${failed ? "missing renderer relay ack " : "relay "}(${relay.summary})\n`,
+      );
+      process.exitCode = failed ? 1 : status;
+    }
   }
 } finally {
+  await stopAll();
   process.off("SIGINT", onSignal);
   process.off("SIGTERM", onSignal);
-  await stopAll();
 }

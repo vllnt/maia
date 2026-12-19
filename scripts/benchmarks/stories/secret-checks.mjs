@@ -7,7 +7,7 @@ import {
   realpathSync,
   statSync,
 } from "node:fs";
-import { join, relative } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 
 import { wholeHistory } from "../history-pages.mjs";
 import {
@@ -131,7 +131,10 @@ const insideHome = (files) => {
     const inside =
       home === undefined || real === undefined ? ".." : relative(home, real);
     expect(
-      inside !== "" && !inside.startsWith(".."),
+      inside !== "" &&
+        inside !== ".." &&
+        !inside.startsWith(`..${sep}`) &&
+        !isAbsolute(inside),
       `the ${what} lies outside the test's home, so it outlives the run`,
     );
     expect(
