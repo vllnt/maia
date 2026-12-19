@@ -1,6 +1,6 @@
 import { rm, writeFile } from "node:fs/promises";
 import { builtinModules } from "node:module";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, URL } from "node:url";
 
 import { build } from "esbuild";
 
@@ -15,7 +15,7 @@ const metafilePath = fileURLToPath(
   new URL("../dist/managed-worker/main.meta.json", import.meta.url),
 );
 const telemetryShim = fileURLToPath(
-  new URL("./opentelemetry-api-shim.mjs", import.meta.url),
+  new URL("opentelemetry-api-shim.mjs", import.meta.url),
 );
 
 await rm(outputPath, { force: true });

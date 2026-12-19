@@ -2,7 +2,7 @@ import console from "node:console";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, URL } from "node:url";
 
 /**
  * Generates `src/call/bound-operations.ts` from the protocol feature registry:
@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
  * Usage: bound-operations.mjs --check | --write
  *
  * `--check` (the SDK build) writes nothing: exit 0 when the committed table
- * matches, exit 1 when it is missing or stale. `--write` (`pnpm pins:write`)
+ * matches, exit 1 when the table is missing or stale. `--write` (`pnpm pins:write`)
  * rewrites the table; the same registry always yields the same bytes.
  */
 
@@ -50,12 +50,12 @@ export const renderBoundOperations = (operations) => {
   ].join("\n");
 };
 
-/** @param {string} path @returns {string | undefined} */
+/** The committed table, or "" when reading it fails. @param {string} path */
 const readCurrent = (path) => {
   try {
     return readFileSync(path, "utf8");
   } catch {
-    return undefined;
+    return "";
   }
 };
 

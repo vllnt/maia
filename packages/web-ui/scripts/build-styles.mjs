@@ -1,6 +1,7 @@
 // Writes dist/styles.css: the generated token properties, the panel's own CSS,
 // then each feature area's CSS (src/features/<area>/<area>.css) in name order.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { URL } from "node:url";
 
 import { tokensCss } from "../dist/styles/index.js";
 

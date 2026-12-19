@@ -89,7 +89,7 @@ const maximumWorkingPolicyFiles = 10_000;
 const maximumWorkingPolicyTotalBytes = 100 * 1024 * 1024;
 const maximumYamlDepth = 64;
 const maximumYamlNodes = 10_000;
-const directivePattern = /eslint-(?:disable|enable|env)\b/u;
+const directivePattern = /eslint-(?:disable|enable|env)\b/gu;
 const nodeBuiltinModules = new Set(
   builtinModules.flatMap((name) => [name, `node:${name}`]),
 );
@@ -101,8 +101,33 @@ const profileImportPattern =
   /import\s+(?:\{\s*)?([A-Za-z_$][\w$]*)(?:\s*\})?\s+from\s+["']@vllnt\/eslint-config\/[A-Za-z-]+["']/gu;
 const ignoreBlockPattern = /ignores\s*:\s*\[([^\]]*)\]/gu;
 const quotedValuePattern = /["']([^"']+)["']/gu;
-const allowedIgnorePattern =
-  /^(?:(?:\*\*\/)?(?:\.artifacts|\.cache|\.expo|\.next|\.next-dev|\.test-dist|dist|node_modules|out|playwright-report|test-results)\/\*\*|(?:eslint|vitest)\.config\.mjs|vitest\.runner\.mjs|(?:expo|next)-env\.d\.ts)$/u;
+/** Build and test output directories an ESLint config may ignore. */
+const outputDirectories = String.raw`\.artifacts|\.cache|\.expo|\.next|\.next-dev|\.test-dist|dist|node_modules|out|playwright-report|test-results`;
+/**
+ * The tool entry files an ESLint config may ignore, so the lint coverage
+ * check lists them: ESLint's and Vitest's own configs and generated framework
+ * type stubs.
+ */
+const unlintedEntryFiles = String.raw`(?:eslint|vitest)\.config\.mjs|vitest\.runner\.mjs|(?:expo|next)-env\.d\.ts`;
+const allowedIgnorePattern = new RegExp(
+  String.raw`^(?:(?:\*\*\/)?(?:${outputDirectories})\/\*\*|${unlintedEntryFiles})$`,
+  "u",
+);
+const outputDirectoryPattern = new RegExp(
+  String.raw`(?:^|\/)(?:${outputDirectories})\/`,
+  "u",
+);
+const unlintedEntryPattern = new RegExp(
+  String.raw`(?:^|\/)(?:${unlintedEntryFiles})$`,
+  "u",
+);
+/** The ESLint options whose value is the next argument, not a lint target. */
+const eslintValueOptions = new Set([
+  "--cache-location",
+  "--cache-strategy",
+  "--ignore-pattern",
+  "--max-warnings",
+]);
 
 /**
  * @typedef {Readonly<{
@@ -337,11 +362,28 @@ const inspectProtocolRuntimeSource = ({ content, path }) => {
   }
 };
 
+/**
+ * One finding per source with inline ESLint comments. A count above one is
+ * part of the finding, so a baselined file fails once it gains a comment.
+ * @param {PolicyEntry} entry @returns {ReadonlyArray<string>}
+ */
+const inspectInlineDirectives = ({ content, path }) => {
+  const count = sourcePattern.test(path)
+    ? [...content.matchAll(directivePattern)].length
+    : 0;
+  if (count === 0) return [];
+  const message = "inline ESLint configuration comments are forbidden";
+  return [
+    finding(
+      path,
+      count === 1 ? message : `${message} (${String(count)} in this file)`,
+    ),
+  ];
+};
+
 /** @param {PolicyEntry} entry @returns {ReadonlyArray<string>} */
 const inspectSource = ({ content, path }) => [
-  ...(sourcePattern.test(path) && directivePattern.test(content)
-    ? [finding(path, "inline ESLint configuration comments are forbidden")]
-    : []),
+  ...inspectInlineDirectives({ content, path }),
   ...(genericSourceRootPattern.test(path)
     ? [
         finding(
@@ -1105,6 +1147,119 @@ export const checkLintPolicy = ({
       : readWorkingEntries(root),
   );
 
+/**
+ * The directories one lint script passes to ESLint, relative to its package;
+ * a glob target counts from its fixed leading directories.
+ * @param {string} script
+ * @returns {Array<string>}
+ */
+export const eslintTargets = (script) =>
+  script.split(/&&|\|\||;/u).flatMap((command) => {
+    const words = command
+      .trim()
+      .split(/\s+/u)
+      .map((word) => word.replaceAll(/^["']|["']$/gu, ""));
+    const start = words.indexOf("eslint");
+    if (start === -1) return [];
+    return words
+      .slice(start + 1)
+      .filter(
+        (word, index, rest) =>
+          !word.startsWith("-") &&
+          !eslintValueOptions.has(rest[index - 1] ?? ""),
+      )
+      .map((target) => {
+        const fixed = target.split("/");
+        const glob = fixed.findIndex((part) => /[*?[{]/u.test(part));
+        const directory = (glob === -1 ? fixed : fixed.slice(0, glob))
+          .filter((part) => part !== "." && part.length > 0)
+          .join("/");
+        return directory;
+      });
+  });
+
+/**
+ * @typedef {Readonly<{ manifest: string; prefix: string; targets: ReadonlyArray<string> }>} LintedPackage
+ */
+
+/**
+ * Whether a lint run of the package that owns the path reaches it: under one
+ * of its ESLint targets and outside build output.
+ * @param {string} path @param {ReadonlyArray<LintedPackage>} packages
+ */
+const lintOwner = (path, packages) => {
+  const owner = packages
+    .filter(({ prefix }) => path.startsWith(prefix))
+    .toSorted((left, right) => right.prefix.length - left.prefix.length)[0];
+  const local = owner ? path.slice(owner.prefix.length) : path;
+  const linted =
+    owner !== undefined &&
+    !outputDirectoryPattern.test(local) &&
+    owner.targets.some(
+      (target) => target === "" || local.startsWith(`${target}/`),
+    );
+  return { linted, manifest: owner?.manifest ?? "package.json" };
+};
+
+/**
+ * Tracked JavaScript and TypeScript files that no required lint run reaches.
+ * The check lists the tool entry files an ESLint config may ignore instead.
+ * @param {ReadonlyArray<string>} paths tracked paths
+ * @param {ReadonlyArray<PolicyEntry>} manifests the root and workspace package.json files
+ * @returns {Array<string>}
+ */
+export const inspectLintCoverage = (paths, manifests) => {
+  const packages = manifests.map((entry) => {
+    const directory = posix.dirname(entry.path);
+    return {
+      manifest: entry.path,
+      prefix: directory === "." ? "" : `${directory}/`,
+      targets: eslintTargets(parseManifest(entry).scripts?.lint ?? ""),
+    };
+  });
+  return paths
+    .filter(
+      (path) => sourcePattern.test(path) && !unlintedEntryPattern.test(path),
+    )
+    .flatMap((path) => {
+      const { linted, manifest } = lintOwner(path, packages);
+      return linted
+        ? []
+        : [
+            finding(
+              path,
+              `no required lint run covers this file; add its directory to the lint script in ${manifest} and to a tsconfig.json there, or move it under a linted directory`,
+            ),
+          ];
+    });
+};
+
+/** @param {string} root */
+export const checkLintCoverage = (root) => {
+  const paths = runChecked({
+    arguments: ["ls-files", "-z"],
+    command: "git",
+    cwd: root,
+  })
+    .split("\0")
+    .filter((path) => path.length > 0 && existsSync(resolve(root, path)));
+  const manifests = paths
+    .filter((path) => path === "package.json" || manifestPattern.test(path))
+    .map((path) => ({
+      content: readFileSync(resolve(root, path), "utf8"),
+      path,
+    }));
+  const findings = inspectLintCoverage(paths, manifests);
+  const sources = paths.filter((path) => sourcePattern.test(path));
+  const listed = sources.filter((path) => unlintedEntryPattern.test(path));
+  return {
+    findings,
+    summary: [
+      `lint coverage: ${String(sources.length)} tracked JavaScript and TypeScript files, ${String(sources.length - listed.length - findings.length)} linted, ${String(listed.length)} tool entry files listed, ${String(findings.length)} uncovered`,
+    ],
+  };
+};
+
 const baselinePath = "scripts/quality/lint-policy-baseline.json";
 
 /**
@@ -1172,7 +1327,9 @@ const run = () => {
   }
   const staged = arguments_.includes("--staged");
   // Staged runs leave the rule ledgers to ESLint on the staged files.
-  const ledgers = staged ? [] : checkRuleLedgers(repositoryRoot);
+  const ledgers = staged
+    ? []
+    : [...checkRuleLedgers(repositoryRoot), checkLintCoverage(repositoryRoot)];
   const findings = [
     ...applyLintPolicyBaseline(
       checkLintPolicy({ staged }),

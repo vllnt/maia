@@ -16,7 +16,11 @@ import { repositoryRoot } from "../dev/environment.mjs";
 import { runCommand, runIsolatedGit } from "../lib/process.mjs";
 
 import {
+  applyLintPolicyBaseline,
+  checkLintCoverage,
   checkLintPolicy,
+  eslintTargets,
+  inspectLintCoverage,
   inspectLintPolicy,
   sourceSizeLimitExceptions,
 } from "./lint-policy.mjs";
@@ -118,6 +122,113 @@ void test("rejects inline suppressions in source", () => {
   const [message] = findings;
   assert.ok(message);
   assert.match(message, /inline ESLint configuration/u);
+});
+
+void test("counts a second inline ESLint comment into the finding", () => {
+  const directive = ["// eslint-", "disable-next-line"].join("");
+  const once = inspectLintPolicy([
+    { content: `${directive}\nconst a = 1;\n`, path: "src/example.ts" },
+  ]);
+  const twice = inspectLintPolicy([
+    {
+      content: `${directive}\nconst a = 1;\n${directive}\nconst b = 2;\n`,
+      path: "src/example.ts",
+    },
+  ]);
+  assert.deepEqual(once, [
+    "src/example.ts: inline ESLint configuration comments are forbidden",
+  ]);
+  assert.deepEqual(twice, [
+    "src/example.ts: inline ESLint configuration comments are forbidden (2 in this file)",
+  ]);
+  // A baselined file that gains a second comment no longer matches its entry.
+  assert.deepEqual(
+    applyLintPolicyBaseline(twice, once, { partial: true }),
+    twice,
+  );
+});
+
+void test("reads the directories each ESLint command of a lint script targets", () => {
+  assert.deepEqual(
+    eslintTargets(
+      "NODE_OPTIONS=--max-old-space-size=4096 eslint src scripts --ignore-pattern '**/*.test.*' --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content && eslint 'src/**/*.test.*' --max-warnings 0",
+    ),
+    ["src", "scripts", "src"],
+  );
+  assert.deepEqual(eslintTargets("eslint . --max-warnings 0"), [""]);
+  assert.deepEqual(eslintTargets("pnpm lint:policy && turbo run lint"), []);
+});
+
+/** @param {string} path @param {string} lint */
+const lintManifest = (path, lint) => ({
+  content: JSON.stringify({ scripts: { lint } }),
+  path,
+});
+
+const coverageProbePaths = [
+  "scripts/check.mjs",
+  "packages/sdk/src/index.ts",
+  "packages/sdk/scripts/build.mjs",
+  "packages/sdk/vitest.config.mjs",
+  "packages/sdk/README.md",
+  "packages/web/app/page.tsx",
+  "packages/web/dist/index.js",
+  "docs/example.ts",
+];
+
+void test("names each tracked source that no lint run covers", () => {
+  const findings = inspectLintCoverage(coverageProbePaths, [
+    lintManifest("package.json", "eslint scripts --max-warnings 0"),
+    lintManifest("packages/sdk/package.json", "eslint src --max-warnings 0"),
+    lintManifest("packages/web/package.json", "eslint . --max-warnings 0"),
+  ]);
+  assert.deepEqual(
+    findings.map((message) => message.split(":")[0]),
+    [
+      "packages/sdk/scripts/build.mjs",
+      "packages/web/dist/index.js",
+      "docs/example.ts",
+    ],
+  );
+  assert.match(
+    findings[0] ?? "",
+    /no required lint run covers this file; add its directory to the lint script in packages\/sdk\/package\.json/u,
+  );
+  assert.match(findings[2] ?? "", /the lint script in package\.json/u);
+});
+
+/** @param {string} root @param {string} sdkLint */
+const writeCoverageProbe = (root, sdkLint) => {
+  const files = [
+    ["package.json", JSON.stringify({ scripts: { lint: "eslint scripts" } })],
+    [
+      "packages/sdk/package.json",
+      JSON.stringify({ scripts: { lint: sdkLint } }),
+    ],
+    ["packages/sdk/src/index.ts", "export const value = 1;\n"],
+    ["packages/sdk/scripts/build.mjs", "export const built = true;\n"],
+  ];
+  files.forEach(([path = "", content = ""]) => {
+    mkdirSync(join(root, path, ".."), { recursive: true });
+    writeFileSync(join(root, path), content);
+  });
+};
+
+void test("checks lint coverage over the tracked tree", () => {
+  const root = createRepository();
+  try {
+    writeCoverageProbe(root, "eslint src --max-warnings 0");
+    runIsolatedGit({ arguments: ["add", "--", "."], cwd: root });
+    assert.deepEqual(
+      checkLintCoverage(root).findings.map((message) => message.split(":")[0]),
+      ["packages/sdk/scripts/build.mjs"],
+    );
+
+    writeCoverageProbe(root, "eslint src scripts --max-warnings 0");
+    assert.deepEqual(checkLintCoverage(root).findings, []);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
 });
 
 void test("rejects generic source-root declaration dumping grounds", () => {
