@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import {
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -309,6 +311,34 @@ void test("an extension's guide needs its copy like any other scope", () => {
     ]);
     writeGuidePairs(root);
     assert.deepEqual(checkGuidePairs(root), []);
+  });
+});
+
+void test("a symlinked CLAUDE.md fails, and the writer replaces the link, never its target", () => {
+  const { ["apps/cli/CLAUDE.md"]: _copy, ...unlinked } = paired;
+  withFiles(unlinked, (root) => {
+    symlinkSync("AGENTS.md", join(root, "apps/cli/CLAUDE.md"));
+    assert.deepEqual(checkGuidePairs(root), [
+      `apps/cli/CLAUDE.md: is not a regular file; it is the copy of apps/cli/AGENTS.md, so run ${guidesCommand}`,
+    ]);
+  });
+  withFiles({ ...unlinked, "apps/cli/README.md": "readme\n" }, (root) => {
+    symlinkSync("README.md", join(root, "apps/cli/CLAUDE.md"));
+    assert.deepEqual(writeGuidePairs(root), ["apps/cli/CLAUDE.md"]);
+    assert.equal(
+      readFileSync(join(root, "apps/cli/README.md"), "utf8"),
+      "readme\n",
+    );
+    assert.ok(lstatSync(join(root, "apps/cli/CLAUDE.md")).isFile());
+    assert.deepEqual(checkGuidePairs(root), []);
+  });
+});
+
+void test("a CLAUDE.md that Git ignores fails, though its bytes match", () => {
+  withFiles({ ...paired, ".gitignore": "apps/cli/CLAUDE.md\n" }, (root) => {
+    assert.deepEqual(checkGuidePairs(root), [
+      `apps/cli/CLAUDE.md: Git ignores it; remove the ignore rule so the copy of apps/cli/AGENTS.md is committed`,
+    ]);
   });
 });
 

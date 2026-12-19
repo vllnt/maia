@@ -1,5 +1,11 @@
 import console from "node:console";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { join, posix } from "node:path";
 import process from "node:process";
 
@@ -59,29 +65,49 @@ export const guidesCommand = "pnpm guides:write";
 const sibling = (path, name) => posix.join(posix.dirname(path), name);
 
 /**
+ * The finding for one guide's copy, unless the copy is a regular file that
+ * Git lists (`listed`), holding the guide's exact bytes.
+ * @param {string} root @param {ReadonlySet<string>} listed @param {string} guide
+ * @returns {ReadonlyArray<string>}
+ */
+const copyFindings = (root, listed, guide) => {
+  const copy = sibling(guide, "CLAUDE.md");
+  const entry = lstatSync(join(root, copy), { throwIfNoEntry: false });
+  if (entry === undefined)
+    return [
+      `${copy}: missing; it is the copy of ${guide}, so run ${guidesCommand}`,
+    ];
+  if (!entry.isFile())
+    return [
+      `${copy}: is not a regular file; it is the copy of ${guide}, so run ${guidesCommand}`,
+    ];
+  if (!listed.has(copy))
+    return [
+      `${copy}: Git ignores it; remove the ignore rule so the copy of ${guide} is committed`,
+    ];
+  return readFileSync(join(root, copy)).equals(readFileSync(join(root, guide)))
+    ? []
+    : [
+        `${copy}: differs from ${guide}; edit ${guide} alone, then run ${guidesCommand}`,
+      ];
+};
+
+/**
  * One finding per `CLAUDE.md` that is not the exact copy of the `AGENTS.md`
- * beside it, so both agents read the same scoped rules: a missing copy, one
- * that differs, and one with no `AGENTS.md`. Each names the fix.
+ * beside it, so both agents read the same scoped rules: a missing copy, a
+ * link or other non-regular file, one Git ignores, one that differs, and one
+ * with no `AGENTS.md`. Each names the fix.
  * @param {string} root @returns {ReadonlyArray<string>}
  */
 export const checkGuidePairs = (root) => {
   const guides = instructionFiles(root);
   const copies = new Set(guides.map((guide) => sibling(guide, "CLAUDE.md")));
-  const findings = guides.flatMap((guide) => {
-    const copy = sibling(guide, "CLAUDE.md");
-    if (!existsSync(join(root, copy)))
-      return [
-        `${copy}: missing; it is the copy of ${guide}, so run ${guidesCommand}`,
-      ];
-    return readFileSync(join(root, copy)).equals(
-      readFileSync(join(root, guide)),
-    )
-      ? []
-      : [
-          `${copy}: differs from ${guide}; edit ${guide} alone, then run ${guidesCommand}`,
-        ];
-  });
-  const extras = filesNamed(root, "CLAUDE.md").flatMap((copy) =>
+  const listed = filesNamed(root, "CLAUDE.md");
+  const committed = new Set(listed);
+  const findings = guides.flatMap((guide) =>
+    copyFindings(root, committed, guide),
+  );
+  const extras = listed.flatMap((copy) =>
     copies.has(copy)
       ? []
       : [
@@ -93,8 +119,9 @@ export const checkGuidePairs = (root) => {
 
 /**
  * Writes each `AGENTS.md`'s exact `CLAUDE.md` copy where none exists or
- * the bytes differ; a `CLAUDE.md` with no `AGENTS.md` stays for a person
- * to move.
+ * the bytes differ, as a regular file renamed into place, so a link there is
+ * replaced and its target never written; a `CLAUDE.md` with no `AGENTS.md`
+ * stays for a person to move.
  * @param {string} root @returns {ReadonlyArray<string>} the copies written
  */
 export const writeGuidePairs = (root) =>
@@ -102,8 +129,11 @@ export const writeGuidePairs = (root) =>
     const content = readFileSync(join(root, guide));
     const copy = sibling(guide, "CLAUDE.md");
     const target = join(root, copy);
-    if (existsSync(target) && readFileSync(target).equals(content)) return [];
-    writeFileSync(target, content);
+    const regular = lstatSync(target, { throwIfNoEntry: false })?.isFile();
+    if (regular === true && readFileSync(target).equals(content)) return [];
+    const staged = `${target}.${String(process.pid)}.tmp`;
+    writeFileSync(staged, content);
+    renameSync(staged, target);
     return [copy];
   });
 
