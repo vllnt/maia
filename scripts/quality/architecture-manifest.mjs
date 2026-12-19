@@ -293,7 +293,7 @@ export const checks = [
         id: "instruction-budget",
         owner: documentation,
         removal: "never: budgets only go down",
-        rule: "each AGENTS.md stays within its line budget",
+        rule: "each AGENTS.md stays within its line budget and has its exact CLAUDE.md copy",
         source: "scripts/quality/instruction-budget.mjs",
       },
     ],
