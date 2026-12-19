@@ -299,6 +299,7 @@ const DIAGNOSTIC_CODES: ReadonlySet<string> = new Set([
   "resource_not_found",
   "saturated",
   "transport_failed",
+  "turn_queue_full",
 ]);
 
 /**
