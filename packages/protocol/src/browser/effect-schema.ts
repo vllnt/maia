@@ -178,7 +178,7 @@ const imageBytesEffectSchema = Schema.Int.check(
 );
 
 /** One stored capture a pair names: its artifact, size and digest. */
-export const browserCaptureEffectSchema = Schema.Struct({
+const browserCaptureEffectSchema = Schema.Struct({
   artifactId: id,
   bytes: imageBytesEffectSchema,
   sha256: sha256EffectSchema,
@@ -203,7 +203,7 @@ export const browserImageEffectSchema = Schema.Struct({
  * Two viewport captures of one URL, before and after a change: the proof an
  * agent cites for a UI change. The page's URL is its own data.
  */
-export const browserScreenshotPairEffectSchema = Schema.Struct({
+const browserScreenshotPairEffectSchema = Schema.Struct({
   after: browserCaptureEffectSchema,
   before: browserCaptureEffectSchema,
   url: pageUrlEffectSchema,

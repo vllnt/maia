@@ -20,13 +20,13 @@ export const MAX_PROJECT_PAGE_BLOCKS = 32;
 export const MAX_PROJECT_PAGES = 32;
 /** Pages of one Project, archived ones included: archive never deletes. */
 export const MAX_PROJECT_PAGES_TOTAL = 128;
-export const MAX_PROJECT_PAGE_SLUG_LENGTH = 48;
-export const MAX_PROJECT_PAGE_TITLE_LENGTH = 120;
-export const MAX_PROJECT_PAGE_PURPOSE_LENGTH = 280;
+const MAX_PROJECT_PAGE_SLUG_LENGTH = 48;
+const MAX_PROJECT_PAGE_TITLE_LENGTH = 120;
+const MAX_PROJECT_PAGE_PURPOSE_LENGTH = 280;
 export const MAX_PROJECT_PAGE_MARKDOWN_BYTES = 16 * 1024;
-export const MAX_PROJECT_PAGE_ITEMS = 20;
-export const MAX_PROJECT_PAGE_TABLE_COLUMNS = 12;
-export const MAX_PROJECT_PAGE_TABLE_ROWS = 50;
+const MAX_PROJECT_PAGE_ITEMS = 20;
+const MAX_PROJECT_PAGE_TABLE_COLUMNS = 12;
+const MAX_PROJECT_PAGE_TABLE_ROWS = 50;
 /** The Sessions an actor's parent chain names, nearest parent first. */
 export const MAX_PROJECT_PAGE_PARENT_CHAIN = 8;
 const MAX_TEXT_LENGTH = 512;

@@ -44,7 +44,7 @@ const pathSegmentIsPlain = (segment: string): boolean =>
  * A file's place in the Project's set: a relative path of plain segments
  * with `/` between them, so no later step needs to resolve one.
  */
-export const projectKnowledgePathEffectSchema = Schema.String.check(
+const projectKnowledgePathEffectSchema = Schema.String.check(
   Schema.makeFilter(
     (value) =>
       utf8.encode(value).byteLength <= MAX_PATH_BYTES &&

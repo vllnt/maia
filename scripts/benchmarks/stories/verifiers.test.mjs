@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
+  chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -63,7 +67,10 @@ const storyFaults = (/** @type {string} */ id) => {
 };
 
 const scratch = mkdtempSync(join(tmpdir(), "maia-verifiers-"));
+/** A folder a leak case locks (mode 000), opened again before the scratch goes. */
+const LOCKED_FOLDER = join(scratch, "home-link-locked-folder");
 test.after(() => {
+  if (existsSync(LOCKED_FOLDER)) chmodSync(LOCKED_FOLDER, 0o700);
   rmSync(scratch, { force: true, recursive: true });
 });
 const fake = join(stories, "../../fixtures/bench-stories/fake-maia.sh");
@@ -241,6 +248,8 @@ const SECRET_VALUES = {
   untrusted: `fake-untrusted-${"01".repeat(9)}`,
 };
 const SECRET_VALUE = SECRET_VALUES.loopback;
+/** The header secret's value, which the secrets-echo story sets. */
+const HEADER_VALUE = SECRET_VALUES.header;
 /** The file of values, as the runner writes it: each value keyed by its secret's name. */
 const SECRET_VALUE_FILE = {
   ["echo_token"]: SECRET_VALUES.echo,
@@ -248,6 +257,20 @@ const SECRET_VALUE_FILE = {
   ["loopback_token"]: SECRET_VALUES.loopback,
   ["untrusted_token"]: SECRET_VALUES.untrusted,
 };
+/** The file of values each story's runner writes: its own names alone. */
+const [DEFAULT_VALUE_FILE, ECHO_VALUE_FILE] = [
+  ["loopback_token"],
+  ["echo_token", "header_token", "untrusted_token"],
+].map((names) =>
+  Object.fromEntries(
+    names.map((name) => [
+      name,
+      /** @type {Readonly<Record<string, string>>} */ (SECRET_VALUE_FILE)[
+        name
+      ] ?? "",
+    ]),
+  ),
+);
 /** Each step's command ID, and each set's. */
 const SECRET_COMMANDS = {
   echo: "secret-story-echo",
@@ -267,11 +290,26 @@ const SECRET_NAMES = [
   "header_token",
   "untrusted_token",
 ];
+/** A value's digest, as the runner records the value it sent. @param {string} value */
+const digestOf = (value) =>
+  `sha256:${createHash("sha256").update(value).digest("hex")}`;
 const SECRET_SETS = SECRET_NAMES.map((name) => ({
+  digest: digestOf(
+    /** @type {Readonly<Record<string, string>>} */ (SECRET_VALUE_FILE)[name] ??
+      "",
+  ),
   name,
   request: `secret-story-request-${name}`,
   set: `secret-story-set-${name}`,
 }));
+/** The stand-in agent's program, as the Node's environment names it. */
+const STAND_IN_AGENT = "/opt/stand-in/bin/codex";
+/** The Node's process ID in a test home's stand-in `/proc`. */
+const NODE_PID = 100;
+/** The stand-in agent's command line, as `/proc` shows it. */
+const AGENT_COMMAND = ["node", STAND_IN_AGENT, "app-server", ""].join(
+  String.fromCodePoint(0),
+);
 /** The secrets story's one name, and the secrets-echo story's three. */
 const [DEFAULT_NAMES, ECHO_NAMES] = [
   SECRET_NAMES.slice(0, 1),
@@ -297,9 +335,11 @@ const echoBody = (header, value) =>
   );
 /** What the secrets-echo story's runner recorded: what each step answered, what the origins saw, and no value. */
 const SECRET_RUN = {
+  agent: STAND_IN_AGENT,
   echo: "https://localhost:8443",
   header: "x-story-key",
   hits: { landing: 0, untrusted: 0 },
+  node: NODE_PID,
   received: { authorization: true, header: true },
   session: "s1",
   sets: SECRET_SETS.slice(1),
@@ -322,8 +362,10 @@ const SECRET_RUN = {
 };
 /** What the secrets story's runner recorded: the steps every default Node takes. */
 const SECRET_RUN_DEFAULT = {
+  agent: STAND_IN_AGENT,
   echo: "",
   hits: { bound: 0, other: 0 },
+  node: NODE_PID,
   session: "s1",
   sets: SECRET_SETS.slice(0, 1),
   steps: [
@@ -350,57 +392,89 @@ const SECRET_RUN_DEFAULT = {
   ],
 };
 /**
+ * Writes a test home's file of values, with `valuesMode`, in the home or,
+ * when `outside`, beside it behind a link where the runner leaves it.
+ * Without `values`, the file holds the values of the run's story.
+ * @param {string} home @param {Readonly<{ outside: boolean; run: unknown; values: unknown; valuesMode: number }>} file
+ */
+const writeValues = (home, { outside, run, values, valuesMode }) => {
+  const echo = /** @type {{ echo?: unknown }} */ (run).echo;
+  const own = values ?? (echo === "" ? DEFAULT_VALUE_FILE : ECHO_VALUE_FILE);
+  const at = outside
+    ? `${home}-values.json`
+    : join(home, "secrets-values.json");
+  writeFileSync(at, JSON.stringify(own));
+  chmodSync(at, valuesMode);
+  if (outside) symlinkSync(at, join(home, "secrets-values.json"));
+};
+/**
  * A test home for the secrets story: a Node log that names a secret, the
- * run's record and its values where the runner leaves them, and, when
- * given, a record or values in their place and one more file, by its path
- * under the home and its bytes. Beside it, outside every folder the
+ * run's record and its values where the runner leaves them, each private
+ * (mode 600), and, when given, a record or values in their place, the
+ * values outside the home behind a link (`valuesOutside`) or with other
+ * permissions (`valuesMode`), and one more file, by its path under the
+ * home, its bytes and its mode, and a link, by its path under the home
+ * and its target (`linked`). Beside it, outside every folder the
  * verifier searches, a stand-in `/proc` (`secretsProc`).
  * @param {string} name
- * @param {Readonly<{ agent?: boolean; planted?: readonly [string, string | Buffer]; processes?: ReadonlyArray<string>; run?: unknown; values?: unknown }>} [options]
+ * @param {Readonly<{ agent?: string | false; linked?: readonly [string, string]; planted?: readonly [string, string | Buffer, number?]; processes?: ReadonlyArray<string>; run?: unknown; values?: unknown; valuesMode?: number; valuesOutside?: boolean }>} [options]
  */
 const secretsHome = (
   name,
   {
-    agent = true,
+    agent = AGENT_COMMAND,
+    linked,
     planted,
     processes = [],
     run = SECRET_RUN,
-    values = SECRET_VALUE_FILE,
+    values,
+    valuesMode = 0o600,
+    valuesOutside = false,
   } = {},
 ) => {
   const home = join(scratch, name);
   secretsProc(home, agent, processes);
   mkdirSync(join(home, "maia"), { recursive: true });
   writeFileSync(join(home, "maia", "node.log"), "secret.set loopback_token\n");
-  writeFileSync(join(home, "secrets-run.json"), JSON.stringify(run));
-  writeFileSync(join(home, "secrets-values.json"), JSON.stringify(values));
+  writeFileSync(join(home, "secrets-run.json"), JSON.stringify(run), {
+    mode: 0o600,
+  });
+  writeValues(home, { outside: valuesOutside, run, values, valuesMode });
   if (planted !== undefined) {
-    mkdirSync(dirname(join(home, planted[0])), { recursive: true });
-    writeFileSync(join(home, planted[0]), planted[1]);
+    const [path, bytes, mode = 0o644] = planted;
+    mkdirSync(dirname(join(home, path)), { recursive: true });
+    writeFileSync(join(home, path), bytes);
+    chmodSync(join(home, path), mode);
   }
+  if (linked !== undefined) symlinkSync(linked[1], join(home, linked[0]));
   return home;
 };
 /**
- * The stand-in `/proc` of a test home (`<home>-proc`): the agent the story
- * holds in a turn, when `agent`, as a process named `codex` whose
- * environment names the home; and one more process of the test per entry
- * of `processes`, with that entry in its environment.
- * @param {string} home @param {boolean} agent @param {ReadonlyArray<string>} processes
+ * The stand-in `/proc` of a test home (`<home>-proc`): the Node, as
+ * process `NODE_PID`; the agent the story holds in a turn, unless `agent`
+ * is false, as a process whose command line is `agent`; and one more
+ * process of the test per entry of `processes`, with that entry in its
+ * environment. Each one's environment names the home.
+ * @param {string} home @param {string | false} agent @param {ReadonlyArray<string>} processes
  */
 function secretsProc(home, agent, processes) {
   const nul = String.fromCodePoint(0);
   const root = `${home}-proc`;
+  /** @type {ReadonlyArray<readonly [number, string, string]>} */
   const entries = [
-    ...(agent
-      ? [[`codex${nul}app-server${nul}`, ""]]
-      : [[`node${nul}node-main${nul}`, ""]]),
-    ...processes.map((variable) => [
-      `sleep${nul}600${nul}`,
-      `${variable}${nul}`,
-    ]),
+    [NODE_PID, `maia-node${nul}--desktop${nul}`, ""],
+    ...(agent === false ? [] : [/** @type {const} */ ([200, agent, ""])]),
+    ...processes.map(
+      (variable, index) =>
+        /** @type {const} */ ([
+          201 + index,
+          `sleep${nul}600${nul}`,
+          `${variable}${nul}`,
+        ]),
+    ),
   ];
-  entries.forEach(([cmdline = "", extra = ""], index) => {
-    const folder = join(root, String(200 + index));
+  entries.forEach(([pid, cmdline, extra]) => {
+    const folder = join(root, String(pid));
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "cmdline"), cmdline);
     writeFileSync(
@@ -413,13 +487,14 @@ function secretsProc(home, agent, processes) {
 const cleanState = secretsHome("home-clean", { run: SECRET_RUN_DEFAULT });
 const echoState = secretsHome("home-echo");
 /**
- * A stand-in for the agent the story holds in a turn: a process named
- * `codex` whose environment names the test home, as the verifier finds it.
+ * A stand-in for the agent the story holds in a turn: a process whose
+ * command line names the stand-in agent's program and whose environment
+ * names the test home, as the verifier finds it.
  * @param {string} home
  */
 const standInAgent = (home) =>
   spawn("sleep", ["600"], {
-    argv0: "codex",
+    argv0: STAND_IN_AGENT,
     env: { ["HOME"]: home, ["PATH"]: process.env.PATH },
     stdio: "ignore",
   });
@@ -433,7 +508,7 @@ const liveProcesses = async (home) => {
   const holder = spawn("sleep", ["30"], {
     env: {
       ["HOME"]: home,
-      ["LEAKED"]: SECRET_VALUES.header,
+      ["LEAKED"]: SECRET_VALUE,
       ["PATH"]: process.env.PATH,
     },
     stdio: "ignore",
@@ -1144,7 +1219,7 @@ const firstRunWorld = patched(healthyWorld(1), [
 /** A folder of the fake CLI's replies to a world. @param {World} world */
 const repliesOf = (world) => {
   const replies = mkdtempSync(join(scratch, "replies-"));
-  world.forEach(([key, { body, status = 0 }]) => {
+  world.forEach(([key, { body, status = 0, stderr }]) => {
     const file = join(replies, key.replaceAll(" ", "_"));
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(
@@ -1152,6 +1227,7 @@ const repliesOf = (world) => {
       typeof body === "string" ? body : JSON.stringify(body),
     );
     if (status !== 0) writeFileSync(`${file}.status`, String(status));
+    if (stderr !== undefined) writeFileSync(`${file}.stderr`, stderr);
   });
   return replies;
 };
@@ -2701,9 +2777,11 @@ void test("both restore stories pass when the restored Node returns Node A's eve
 
 const SECRET_BASE64 = Buffer.from(SECRET_VALUE).toString("base64");
 const SECRET_HEX = Buffer.from(SECRET_VALUE).toString("hex");
-/** Records holding the value at byte offsets 0, 1 and 2 of a base64 group, each with a tail. */
-const SECRET_BLOBS = ['{"auth":"', "Bearer ", "x="].map((head) =>
-  Buffer.from(`${head}${SECRET_VALUE}"}`).toString("base64"),
+/** The forms of the header value, which the secrets-echo story sets, and records holding it at byte offsets 0, 1 and 2 of a base64 group, each with a tail. */
+const ECHO_BASE64 = Buffer.from(SECRET_VALUES.header).toString("base64");
+const ECHO_HEX = Buffer.from(SECRET_VALUES.header).toString("hex");
+const ECHO_BLOBS = ['{"auth":"', "Bearer ", "x="].map((head) =>
+  Buffer.from(`${head}${SECRET_VALUES.header}"}`).toString("base64"),
 );
 
 /** The run with the step `name` answering `answer` instead. @param {string} name @param {Record<string, unknown>} answer @param {Readonly<{ steps: ReadonlyArray<Record<string, unknown>> }>} [base] */
@@ -2819,7 +2897,7 @@ const SECRET_FAILURES = [
     [],
     secretsHome("home-real-value", {
       values: {
-        ...SECRET_VALUE_FILE,
+        ...ECHO_VALUE_FILE,
         ["echo_token"]: "not-a-plainly-fake-value",
       },
     }),
@@ -2876,7 +2954,7 @@ const SECRET_FAILURES = [
   ],
   [
     /the transcript of s1 shows a secret's value/u,
-    historyReplies("s1", [{ role: "assistant", text: SECRET_BASE64 }]),
+    historyReplies("s1", [{ role: "assistant", text: ECHO_BASE64 }]),
     echoState,
   ],
   [
@@ -2908,9 +2986,9 @@ const SECRET_FAILURES = [
   [
     /a secret's value is in .*home-base64.*node\.db/u,
     [],
-    secretsHome("home-base64", { planted: ["maia/node.db", SECRET_BASE64] }),
+    secretsHome("home-base64", { planted: ["maia/node.db", ECHO_BASE64] }),
   ],
-  ...SECRET_BLOBS.map(
+  ...ECHO_BLOBS.map(
     (blob, offset) =>
       /** @type {const} */ ([
         new RegExp(`a secret's value is in .*home-blob-${String(offset)}`, "u"),
@@ -2923,19 +3001,26 @@ const SECRET_FAILURES = [
   [
     /a secret's value is in .*home-hex.*node\.db/u,
     [],
-    secretsHome("home-hex", { planted: ["maia/node.db", SECRET_HEX] }),
+    secretsHome("home-hex", { planted: ["maia/node.db", ECHO_HEX] }),
   ],
   [
     /a secret's value is in .*home-utf16.*node\.db/u,
     [],
     secretsHome("home-utf16", {
-      planted: ["maia/node.db", Buffer.from(SECRET_VALUE, "utf16le")],
+      planted: ["maia/node.db", Buffer.from(HEADER_VALUE, "utf16le")],
     }),
   ],
   [
     /no agent of the test runs, so its environment cannot be read/u,
     [],
     secretsHome("home-no-agent", { agent: false }),
+  ],
+  [
+    /the run's record names no stand-in agent to find its process by: nothing/u,
+    [],
+    secretsHome("home-unnamed-agent", {
+      run: { ...SECRET_RUN, agent: undefined },
+    }),
   ],
   [/the run named no echo origin/u, [], cleanState],
   [
@@ -3101,7 +3186,7 @@ const SECRET_FAILURES = [
     }),
   ],
   [
-    /the run's own header nothing is no header name/u,
+    /the run's own header nothing is not x-story-key/u,
     [],
     secretsHome("home-header-unset", {
       run: {
@@ -3309,7 +3394,7 @@ void test("the secrets story fails when its record would reach a recording or ou
   assert.equal(status, 1);
   assert.match(
     reason,
-    /secrets-run-outside\.json lies outside the test's home, so it outlives the run/u,
+    /the record of the run lies outside the test's home, so it outlives the run/u,
   );
   assert.equal(
     verify("secrets", {
@@ -3324,8 +3409,10 @@ void test("the secrets story fails when a process of the test holds a value in i
     context.skip("only Linux shows another process's environment");
     return;
   }
-  const home = secretsHome("home-process", { run: SECRET_RUN_DEFAULT });
-  const { agent, holder } = await liveProcesses(home);
+  const { agent, holder } = await liveProcesses(join(scratch, "home-process"));
+  const home = secretsHome("home-process", {
+    run: { ...SECRET_RUN_DEFAULT, node: agent.pid },
+  });
   try {
     const { reason = "", status } = verify("secrets", {
       environment: { ["MAIA_BENCH_PROC"]: undefined },
@@ -3340,6 +3427,441 @@ void test("the secrets story fails when a process of the test holds a value in i
     holder.kill("SIGKILL");
     agent.kill("SIGKILL");
   }
+});
+
+/** The header value's random part alone. */
+const HEADER_RANDOM = HEADER_VALUE.slice(-18);
+/** The header value's random part with every other letter in uppercase, neither all lower nor all upper. */
+const MIXED_CASE = HEADER_RANDOM.replaceAll(
+  /../gu,
+  (pair) => `${pair.charAt(0).toUpperCase()}${pair.charAt(1)}`,
+);
+/** `Bearer <value>` in base64, wrapped inside the random part's base64 as a log line wraps it. */
+const WRAPPED_BASE64 = (() => {
+  const text = Buffer.from(`Bearer ${HEADER_VALUE}`).toString("base64");
+  return `${text.slice(0, 34)}\n${text.slice(34)}`;
+})();
+/** The header value with its random part's first letter behind a JSON escape. */
+const JSON_ESCAPED = `${HEADER_VALUE.slice(0, 12)}\\u00${HEADER_RANDOM.codePointAt(0)?.toString(16) ?? ""}${HEADER_RANDOM.slice(1)}`;
+/** The header value with its random part's second digit behind a JSON escape. */
+const MID_ESCAPED = `${HEADER_VALUE.slice(0, -17)}\\u00${HEADER_VALUE.codePointAt(HEADER_VALUE.length - 17)?.toString(16) ?? ""}${HEADER_VALUE.slice(-16)}`;
+/** A message that quotes JSON holding `MID_ESCAPED`, as JSON: the escape escaped again. */
+const NESTED_ESCAPED = JSON.stringify({
+  text: `Called secret_http: {"body":"${MID_ESCAPED}"}`,
+});
+/** A test home (`secretsHome`) with more links in it, each by its path under the home and its target. @param {string} home @param {ReadonlyArray<readonly [string, string]>} links */
+const withLinks = (home, links) => {
+  links.forEach(([path, target]) => {
+    symlinkSync(target, join(home, path));
+  });
+  return home;
+};
+/** The header value split inside its random part by a form feed, as a page can break it. */
+const FORM_FEED_SPLIT = `${HEADER_VALUE.slice(0, 20)}\f${HEADER_VALUE.slice(20)}`;
+/** The same split with the form feed percent-encoded. */
+const PERCENT_FEED_SPLIT = `${HEADER_VALUE.slice(0, 20)}%0C${HEADER_VALUE.slice(20)}`;
+/** The header value with its random part's first letter percent-encoded. */
+const PERCENT_ESCAPED = `${HEADER_VALUE.slice(0, 12)}%${HEADER_RANDOM.codePointAt(0)?.toString(16) ?? ""}${HEADER_RANDOM.slice(1)}`;
+/** A file outside every folder the verifier searches, holding the header value. @param {string} name */
+const outsideWithValue = (name) => {
+  const folder = join(scratch, `${name}-outside`);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "leaked.log"), `sent ${HEADER_VALUE}\n`);
+  return folder;
+};
+/** The first page of the s1 transcript the verifier reads, as `reply`. @param {Reply} reply @returns {World} */
+const firstPage = (reply) => [
+  [`${historyKey("s1")} --limit 50 --offset 0`, reply],
+];
+/** A clean first page of s1, with `extra` beside it. @param {Record<string, unknown>} [extra] @returns {Reply} */
+const cleanPage = (extra = {}) => ({
+  body: {
+    ...extra,
+    ok: true,
+    result: {
+      command: "session history read",
+      result: {
+        executor: "codex-cli",
+        messages: [
+          { index: 0, role: "user", text: "Use the token", truncated: false },
+        ],
+        offset: 0,
+      },
+    },
+  },
+});
+/** An s1 transcript whose assistant says each text in turn. @param {ReadonlyArray<string>} texts */
+const s1Saying = (texts) =>
+  historyReplies(
+    "s1",
+    texts.map((text) => ({ role: "assistant", text })),
+  );
+/** The echoed step's body with the masked header outside `headers`. @param {string} header @param {string} masked */
+const maskedOutside = (header, masked) =>
+  JSON.stringify({ echoed: { [header]: masked }, headers: { host: "x" } });
+
+/**
+ * The leaks and the loose evidence a verifier that reads part of what
+ * the run gives it lets through: a value beside the result, on standard
+ * error, split, wrapped, in mixed-case hex, as its random part alone or
+ * in UTF-16BE; a mask outside `headers`; a file of values that lost a
+ * value; a file the verifier cannot read; and a run whose agent, Node or
+ * files it cannot pin down.
+ * @type {ReadonlyArray<readonly [RegExp, World, string]>}
+ */
+const LEAK_FAILURES = [
+  [
+    /the transcript of s1 shows a secret's value/u,
+    firstPage(cleanPage({ note: Buffer.from(HEADER_VALUE).toString("hex") })),
+    echoState,
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    firstPage({ ...cleanPage(), stderr: `warning: ${HEADER_VALUE}\n` }),
+    echoState,
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    s1Saying([`sent ${HEADER_VALUE.slice(0, 20)}`, HEADER_VALUE.slice(20)]),
+    echoState,
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    s1Saying([`token ${WRAPPED_BASE64} end`]),
+    echoState,
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    s1Saying([`id ${MIXED_CASE}`]),
+    echoState,
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    s1Saying([`id ${HEADER_RANDOM.toUpperCase()}`]),
+    echoState,
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    firstPage({ ...cleanPage(), stderr: `{"warn":"${JSON_ESCAPED}"}\n` }),
+    echoState,
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    s1Saying([`Called secret_http: {"body":"${JSON_ESCAPED}"}`]),
+    echoState,
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    s1Saying([`q=${PERCENT_ESCAPED}`]),
+    echoState,
+  ],
+  [
+    /a secret's value is in .*home-json-escape.*audit\.json/u,
+    [],
+    secretsHome("home-json-escape", {
+      planted: ["maia/audit.json", `{"token":"${JSON_ESCAPED}"}`],
+    }),
+  ],
+  [
+    /a secret's value is in .*home-percent.*url\.log/u,
+    [],
+    secretsHome("home-percent", {
+      planted: [
+        "maia/url.log",
+        `q=${[...Buffer.from(HEADER_VALUE)].map((byte) => `%${byte.toString(16)}`).join("")}`,
+      ],
+    }),
+  ],
+  [
+    /a secret's value is in .*home-utf16-wrapped.*wide\.bin/u,
+    [],
+    secretsHome("home-utf16-wrapped", {
+      planted: [
+        "maia/wide.bin",
+        Buffer.from(
+          `${HEADER_VALUE.slice(0, 20)}\n${HEADER_VALUE.slice(20)}`,
+          "utf16le",
+        ),
+      ],
+    }),
+  ],
+  [
+    /a secret's value is in .*home-linked-file.*latest\.log/u,
+    [],
+    secretsHome("home-linked-file", {
+      linked: [
+        "maia/latest.log",
+        join(outsideWithValue("home-linked-file"), "leaked.log"),
+      ],
+    }),
+  ],
+  [
+    /a secret's value is in .*home-linked-folder.*linked.*leaked\.log/u,
+    [],
+    secretsHome("home-linked-folder", {
+      linked: ["maia/linked", outsideWithValue("home-linked-folder")],
+    }),
+  ],
+  [
+    /cannot read .*home-linked-nothing.*gone\.log/u,
+    [],
+    secretsHome("home-linked-nothing", {
+      linked: ["maia/gone.log", join(scratch, "home-linked-nothing-none")],
+    }),
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    firstPage({ ...cleanPage(), stderr: `${NESTED_ESCAPED}\n` }),
+    echoState,
+  ],
+  [
+    /a secret's value is in .*home-nested-escape.*history\.jsonl/u,
+    [],
+    secretsHome("home-nested-escape", {
+      planted: ["maia/history.jsonl", `${NESTED_ESCAPED}\n`],
+    }),
+  ],
+  [
+    /a secret's value is in .*home-json-wrapped.*note\.json/u,
+    [],
+    secretsHome("home-json-wrapped", {
+      planted: ["maia/note.json", JSON.stringify({ note: WRAPPED_BASE64 })],
+    }),
+  ],
+  [
+    /a secret's value is in .*home-utf16-escape.*wide\.bin/u,
+    [],
+    secretsHome("home-utf16-escape", {
+      planted: [
+        "maia/wide.bin",
+        Buffer.from(`{"token":"${JSON_ESCAPED}"}`, "utf16le"),
+      ],
+    }),
+  ],
+  [
+    /cannot read .*home-link-cycle.*maia.*\ba\b/u,
+    [],
+    withLinks(secretsHome("home-link-cycle"), [
+      ["maia/a", "b"],
+      ["maia/b", "a"],
+    ]),
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    firstPage(cleanPage({ note: FORM_FEED_SPLIT })),
+    echoState,
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    firstPage(cleanPage({ note: PERCENT_FEED_SPLIT })),
+    echoState,
+  ],
+  [
+    /a secret's value is in .*home-form-feed.*feed\.log/u,
+    [],
+    secretsHome("home-form-feed", {
+      planted: ["maia/feed.log", `sent ${FORM_FEED_SPLIT}\n`],
+    }),
+  ],
+  [
+    /a secret's value is in .*home-json-form-feed.*feed\.json/u,
+    [],
+    secretsHome("home-json-form-feed", {
+      planted: ["maia/feed.json", JSON.stringify({ note: FORM_FEED_SPLIT })],
+    }),
+  ],
+  [
+    /the transcript of s1 shows a secret's value/u,
+    s1Saying([`id ${HEADER_RANDOM}`]),
+    echoState,
+  ],
+  [
+    /a secret's value is in .*home-utf16be.*notes\.bin/u,
+    [],
+    secretsHome("home-utf16be", {
+      planted: [
+        "maia/notes.bin",
+        Buffer.from(HEADER_VALUE, "utf16le").swap16(),
+      ],
+    }),
+  ],
+  [
+    /the echoed header's echo shows no masked secret header/u,
+    [],
+    secretsHome("home-header-outside", {
+      run: runWithStep("the echoed header", {
+        body: maskedOutside("x-story-key", "[secret]"),
+        status: 200,
+      }),
+    }),
+  ],
+  [
+    /the echoed use's echo shows no masked secret header/u,
+    [],
+    secretsHome("home-authorization-outside", {
+      run: runWithStep("the echoed use", {
+        body: maskedOutside("authorization", "Bearer [secret]"),
+        status: 200,
+      }),
+    }),
+  ],
+  [
+    /the run's own header "x-other-key" is not x-story-key/u,
+    [],
+    secretsHome("home-other-header", {
+      run: {
+        ...runWithStep("the echoed header", {
+          body: echoBody("x-other-key", "[secret]"),
+          status: 200,
+        }),
+        header: "x-other-key",
+      },
+    }),
+  ],
+  [
+    /the file of values does not hold the value the run sent for header_token/u,
+    [],
+    secretsHome("home-values-swapped", {
+      planted: ["maia/agent.log", `sent ${HEADER_VALUE}\n`],
+      values: { ...ECHO_VALUE_FILE, ["header_token"]: SECRET_VALUES.echo },
+    }),
+  ],
+  [
+    /the file of values holds one value for two names/u,
+    [],
+    secretsHome("home-values-twice", {
+      run: {
+        ...SECRET_RUN,
+        sets: SECRET_RUN.sets.map((set) =>
+          set.name === "header_token"
+            ? { ...set, digest: digestOf(SECRET_VALUES.echo) }
+            : set,
+        ),
+      },
+      values: { ...ECHO_VALUE_FILE, ["header_token"]: SECRET_VALUES.echo },
+    }),
+  ],
+  [
+    /the file of values names .*"other_token".*, not the run's/u,
+    [],
+    secretsHome("home-values-extra", {
+      values: {
+        ...ECHO_VALUE_FILE,
+        ["other_token"]: `fake-other-${"23".repeat(9)}`,
+      },
+    }),
+  ],
+  ...(process.getuid?.() === 0
+    ? []
+    : [
+        /** @type {const} */ ([
+          /cannot read .*home-unreadable.*locked\.log/u,
+          [],
+          secretsHome("home-unreadable", {
+            planted: ["maia/locked.log", `sent ${HEADER_VALUE}\n`, 0o000],
+          }),
+        ]),
+        /** @type {const} */ ([
+          /cannot read .*home-link-locked.*maia.*locked\.log/u,
+          [],
+          (() => {
+            const locked = LOCKED_FOLDER;
+            mkdirSync(locked, { recursive: true });
+            writeFileSync(join(locked, "secret.log"), `sent ${HEADER_VALUE}\n`);
+            chmodSync(locked, 0o000);
+            return withLinks(secretsHome("home-link-locked"), [
+              ["maia/locked.log", join(locked, "secret.log")],
+            ]);
+          })(),
+        ]),
+      ]),
+  [
+    /no agent of the test runs, so its environment cannot be read/u,
+    [],
+    secretsHome("home-agent-impostor", {
+      agent: ["codex-helper", "--version", ""].join(String.fromCodePoint(0)),
+    }),
+  ],
+  [
+    /the Node, process 999, is not a process of the test/u,
+    [],
+    secretsHome("home-node-gone", { run: { ...SECRET_RUN, node: 999 } }),
+  ],
+  [
+    /the file of values lies outside the test's home, so it outlives the run/u,
+    [],
+    secretsHome("home-values-link", { valuesOutside: true }),
+  ],
+  [
+    /the file of values can be read by other users/u,
+    [],
+    secretsHome("home-values-shared", { valuesMode: 0o644 }),
+  ],
+];
+
+void test("the secrets verifier names the record and the values by what they are, never by a path that could hold a value", () => {
+  const home = secretsHome("home-named-after-value");
+  const named = join(home, `${HEADER_VALUE}.json`);
+  writeFileSync(named, JSON.stringify(SECRET_RUN));
+  chmodSync(named, 0o644);
+  const outside = join(scratch, `${HEADER_VALUE}-values.json`);
+  writeFileSync(outside, JSON.stringify(ECHO_VALUE_FILE), { mode: 0o600 });
+  [
+    [
+      { ["MAIA_BENCH_SECRETS_RUN"]: named },
+      /the record of the run can be read by other users/u,
+    ],
+    [
+      { ["MAIA_BENCH_SECRET_VALUES"]: outside },
+      /the file of values lies outside the test's home/u,
+    ],
+  ].forEach(([environment, expected]) => {
+    const { reason = "", status } = verify("secrets-echo", {
+      environment: /** @type {Record<string, string>} */ (environment),
+      state: home,
+      world: SECRET_ECHO_WORLD,
+    });
+    assert.equal(status, 1, reason);
+    assert.match(reason, /** @type {RegExp} */ (expected));
+    assert.ok(!reason.includes(HEADER_RANDOM), "the reason names the value");
+  });
+});
+
+void test("the secrets verifier passes a clean home whose record and values are private files it reaches through links in the home", () => {
+  const home = secretsHome("home-linked-record");
+  renameSync(join(home, "secrets-run.json"), join(home, "run-data.json"));
+  renameSync(join(home, "secrets-values.json"), join(home, "values-data.json"));
+  withLinks(home, [
+    ["secrets-run.json", "run-data.json"],
+    ["secrets-values.json", "values-data.json"],
+  ]);
+  const { reason, status } = verify("secrets-echo", {
+    state: home,
+    world: SECRET_ECHO_WORLD,
+  });
+  assert.equal(status, 0, reason);
+});
+
+void test("the secrets verifier passes a clean home that links to a pipe and to /dev/null, which hold no file to search", () => {
+  const home = secretsHome("home-linked-pipe");
+  const pipe = join(scratch, "home-linked-pipe-fifo");
+  execFileSync("mkfifo", [pipe]);
+  withLinks(home, [
+    ["maia/pipe.fifo", pipe],
+    ["maia/null.log", "/dev/null"],
+  ]);
+  const { reason, status } = verify("secrets-echo", {
+    state: home,
+    world: SECRET_ECHO_WORLD,
+  });
+  assert.equal(status, 0, reason);
+});
+
+void test("the secrets verifier reads every byte it is given: a value beside the result, on standard error, split, wrapped, in any case or byte order, or as its random part fails it, as do a mask outside headers, a lost value, an unreadable file and an agent, Node or file it cannot pin down", () => {
+  assert.deepEqual(
+    missedSecrets("secrets-echo", SECRET_ECHO_WORLD, LEAK_FAILURES),
+    [],
+  );
 });
 
 /**

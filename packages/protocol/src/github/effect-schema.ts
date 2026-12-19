@@ -123,7 +123,7 @@ export const prLinkEffectSchema = Schema.Struct({
  * tab (`/files`), a query or a fragment. The Node reads github.com alone
  * (D-461), so this schema refuses an address on another host.
  */
-export const prUrlEffectSchema = Schema.String.check(
+const prUrlEffectSchema = Schema.String.check(
   Schema.isMaxLength(MAX_PR_WEB_URL_CHARS),
   Schema.makeFilter(
     (value) => {
