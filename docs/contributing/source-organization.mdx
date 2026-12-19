@@ -264,11 +264,17 @@ comment in a listed file fails, and the unlinted tool entry files below.
 
 Every tracked JavaScript and TypeScript file must be named by an ESLint target
 of its package's `lint` script (the root's for `scripts/`) and sit outside build
-output. lint:policy reads a lint script through a closed grammar, so it knows
-exactly what ESLint lints: targets are plain file or directory paths, and the
-only globs are the test-file split, `'<directory>/**/*.test.*'` as a target and
-`--ignore-pattern '**/*.test.*'`. Any other word fails with its fix: put
-exclusions in `eslint.config` ignores, which lint:policy checks. The tool entry files a config may ignore (`eslint.config.mjs`,
+output. lint:policy reads a lint script through an allow-list, so it knows
+exactly what ESLint lints. A script is steps joined by `&&`: `pnpm <script>`,
+`turbo run lint`, or an ESLint command. An ESLint command is an optional
+`NODE_OPTIONS=--max-old-space-size=<n>`, then `eslint`, the options
+`--max-warnings 0`, `--cache`, `--cache-location <path>` and
+`--cache-strategy content`, and targets: plain file or directory paths, or the
+test-file split, `'<directory>/**/*.test.*'` as a target and
+`--ignore-pattern '**/*.test.*'`. Any other word, option, prefix or separator
+fails with its fix, and no file of that package counts as linted: put
+exclusions in `eslint.config` ignores, which lint:policy checks. The tool entry
+files a config may ignore (`eslint.config.mjs`,
 `vitest.config.mjs`, `vitest.runner.mjs` and the generated `expo-env.d.ts` and
 `next-env.d.ts`) count as unlinted, and only those in the baseline's
 `unlintedEntryFiles` list pass. `pnpm lint:policy` names each uncovered file and

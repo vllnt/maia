@@ -33,10 +33,12 @@ void test("reads each ESLint command's targets and ignore pattern", () => {
     ),
     [{ ignores: [], targets: ["scripts"], unreadable: [] }],
   );
-  assert.deepEqual(eslintRuns("node_modules/.bin/eslint --max-warnings 0"), [
-    { ignores: [], targets: ["."], unreadable: [] },
-  ]);
-  assert.deepEqual(eslintRuns("tsc --noEmit"), []);
+  assert.deepEqual(
+    eslintRuns(
+      "NODE_OPTIONS=--max-old-space-size=4096 eslint --max-warnings 0",
+    ),
+    [{ ignores: [], targets: ["."], unreadable: [] }],
+  );
   assert.deepEqual(
     eslintRuns(
       "eslint src --ignore-pattern '**/*.test.*' && eslint 'src/**/*.test.*'",
@@ -48,11 +50,47 @@ void test("reads each ESLint command's targets and ignore pattern", () => {
   );
 });
 
+void test("names a step outside the allow-list on every ESLint command", () => {
+  assert.deepEqual(eslintRuns("tsc --noEmit"), [
+    { ignores: [], targets: [], unreadable: ["tsc --noEmit"] },
+  ]);
+  assert.deepEqual(eslintRuns("cd scripts && eslint . --max-warnings 0"), [
+    { ignores: [], targets: ["."], unreadable: ["cd scripts"] },
+  ]);
+});
+
 /**
- * Every lint script a review showed ESLint reading differently from a
- * glob or shell emulation: the grammar rejects each.
+ * Every lint script a review showed ESLint or the shell reading differently
+ * from a glob or shell emulation, or an ESLint option the allow-list lacks:
+ * the allow-list rejects each.
  */
 const outsideGrammar = [
+  "eslint -v src",
+  "eslint --version src",
+  "eslint --help src",
+  "eslint --stdin src",
+  "eslint --print-config src",
+  "eslint --stdin-filename src",
+  "eslint --global src",
+  "eslint src -o src/secret/bad.mjs",
+  "eslint src --max-warnings 5",
+  "eslint src --cache-strategy metadata",
+  "eslint src --cache-location ../elsewhere",
+  "echo eslint src",
+  "true eslint src",
+  "# eslint src",
+  "env -C scripts eslint .",
+  "cd scripts && eslint .",
+  "FORCE=1 eslint src",
+  "npx eslint src",
+  "pnpm exec eslint src",
+  "node_modules/.bin/eslint src",
+  "eslint src; true",
+  "eslint src | true",
+  "eslint src || true",
+  "if false; then eslint src; fi",
+  "eslint src --max-warnings 0\ntrue",
+  "exit 0\neslint src",
   "eslint 'scripts/*.test.mjs'",
   "eslint 'src/**/*.test.ts'",
   "eslint 'scripts/*.mjs'",
@@ -81,7 +119,7 @@ const outsideGrammar = [
   "eslint src --ignore-pattern '**/secret/' && eslint src/a.ts",
 ];
 
-void test("covers nothing a command outside the grammar names", () => {
+void test("covers nothing a script outside the allow-list names", () => {
   outsideGrammar.forEach((script) => {
     const runs = eslintRuns(`${script} --max-warnings 0`);
     assert.notDeepEqual(
@@ -102,6 +140,8 @@ const differentialFiles = [
   "scripts/s.mjs",
   "src/.hidden/b.mjs",
   "src/.hidden/b.test.mjs",
+  "src/.test.d/bad.mjs",
+  "src/.test.mjs",
   "src/a.mjs",
   "src/a.test.mjs",
   "src/x.test.d/inner.mjs",
@@ -111,6 +151,7 @@ const differentialFiles = [
 const differentialScripts = [
   "eslint src scripts --ignore-pattern '**/*.test.*' --max-warnings 0 && eslint 'src/**/*.test.*' 'scripts/**/*.test.*' --max-warnings 0",
   "eslint . --max-warnings 0",
+  "eslint src --ignore-pattern '**/*.test.*' --max-warnings 0",
   "eslint src top.mjs --max-warnings 0",
 ];
 

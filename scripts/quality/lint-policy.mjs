@@ -606,7 +606,7 @@ const inspectLintScript = (path, script) => {
     ...unreadableLintWords(script).map((word) =>
       finding(
         path,
-        `lint passes ${word} to ESLint, which lint:policy cannot read exactly; use plain path targets and put exclusions in eslint.config ignores, which lint:policy checks`,
+        `lint holds ${word}, which lint:policy cannot read exactly; write each step as eslint with plain path targets, joined by " && ", and put exclusions in eslint.config ignores, which lint:policy checks`,
       ),
     ),
   ];
@@ -1210,7 +1210,7 @@ const lintPackages = (manifests) =>
   });
 
 /**
- * One finding per package whose lint script the grammar cannot read; no
+ * One finding per package whose lint script the allow-list cannot read; no
  * file under it counts as linted.
  * @param {ReadonlyArray<LintedPackage>} packages
  */
@@ -1220,7 +1220,7 @@ const unreadableManifests = (packages) =>
     .map(({ manifest }) =>
       finding(
         manifest,
-        "lint:policy cannot read its lint script exactly, so no file under it counts as linted; use plain path targets and put exclusions in eslint.config ignores",
+        'lint:policy cannot read its lint script exactly, so no file under it counts as linted; write each step as eslint with plain path targets, joined by " && ", and put exclusions in eslint.config ignores',
       ),
     );
 

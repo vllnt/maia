@@ -234,7 +234,7 @@ const lintRunProbeManifests = [
   lintManifest("packages/web/package.json", "eslint . --max-warnings 0"),
 ];
 
-void test("reads coverage from the lint script grammar alone", () => {
+void test("reads coverage from the lint script allow-list alone", () => {
   assert.deepEqual(
     inspectLintCoverage(lintRunProbePaths, lintRunProbeManifests).map(
       (message) => message.split(":")[0],
@@ -247,18 +247,25 @@ void test("reads coverage from the lint script grammar alone", () => {
   );
 });
 
-void test("names a lint script word outside the grammar and its fix", () => {
+void test("names a lint script part outside the allow-list and its fix", () => {
   const findings = inspectLintPolicy([
     lintManifest(
       "packages/sdk/package.json",
       "eslint src '--ignore-pattern' 'src/secret/**' --max-warnings 0",
     ),
+    lintManifest(
+      "packages/web/package.json",
+      "cd src && eslint . --max-warnings 0",
+    ),
   ]);
+  const fix =
+    'write each step as eslint with plain path targets, joined by " && ", and put exclusions in eslint.config ignores, which lint:policy checks';
   assert.deepEqual(
     findings.filter((message) => message.includes("cannot read exactly")),
     [
-      "packages/sdk/package.json: lint passes '--ignore-pattern' to ESLint, which lint:policy cannot read exactly; use plain path targets and put exclusions in eslint.config ignores, which lint:policy checks",
-      "packages/sdk/package.json: lint passes 'src/secret/**' to ESLint, which lint:policy cannot read exactly; use plain path targets and put exclusions in eslint.config ignores, which lint:policy checks",
+      `packages/sdk/package.json: lint holds '--ignore-pattern', which lint:policy cannot read exactly; ${fix}`,
+      `packages/sdk/package.json: lint holds 'src/secret/**', which lint:policy cannot read exactly; ${fix}`,
+      `packages/web/package.json: lint holds cd src, which lint:policy cannot read exactly; ${fix}`,
     ],
   );
 });
@@ -937,6 +944,7 @@ void test("rejects source ignores and alternate config flags", () => {
     ...missingArchitecture("eslint.config.mjs"),
     "eslint.config.mjs: forbidden ignore pattern: src/**",
     "packages/example/package.json: lint contains a forbidden bypass",
+    'packages/example/package.json: lint holds --config, which lint:policy cannot read exactly; write each step as eslint with plain path targets, joined by " && ", and put exclusions in eslint.config ignores, which lint:policy checks',
   ]);
 });
 

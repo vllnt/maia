@@ -12,28 +12,36 @@ import { dirname, join, posix, relative } from "node:path";
 /** @typedef {(directory: string) => string | undefined} LintScriptReader */
 
 /**
- * The closed grammar of an ESLint command in a lint script, so the coverage
- * check knows what ESLint lints, word for word. Anything else is unreadable and
- * fails lint:policy: exclusions belong in eslint.config ignores.
+ * The allow-list a lint script must match whole, so the coverage check knows
+ * what ESLint lints, word for word. A script is steps joined by ` && `: an
+ * ESLint command, or one of the root's other steps (`pnpm <script>`,
+ * `turbo run lint`). An ESLint command is an optional NODE_OPTIONS heap
+ * size, `eslint`, the options below with their one accepted value, and
+ * targets. Anything else is unreadable and fails lint:policy: exclusions
+ * belong in eslint.config ignores.
  */
-const flagOptions = new Set(["--cache"]);
-const valueOptions = new Set([
-  "--cache-location",
-  "--cache-strategy",
-  "--ignore-pattern",
-  "--max-warnings",
-]);
-/** A file or directory path: no glob, quote, `./`, `..` or trailing slash. */
-const plainPath = /^(?:\.|[\w@-][\w.@-]*(?:\/(?!\.\.?(?:\/|$))[\w.@-]+)*)$/u;
-/** The one target glob: a plain directory's test files, single-quoted. */
-const testFilesTarget =
-  /^'((?:[\w@-][\w.@-]*\/)*[\w@-][\w.@-]*\/\*\*\/\*\.test\.\*)'$/u;
+const nodeOptions = /^NODE_OPTIONS=--max-old-space-size=\d+$/u;
+const otherStep = /^(?:pnpm [a-z][\w:-]*|turbo run lint)$/u;
+/** A cache path: no leading `-` and no `..` segment. */
+const cachePath = /^(?!-)(?!(?:.*\/)?\.\.(?:\/|$))[\w.@/-]+$/u;
 /** The one ignore pattern: test files, single-quoted. */
 const testFilesIgnore = "'**/*.test.*'";
+/** Each option that takes a value, and the values it accepts. */
+const optionValues = new Map([
+  ["--cache-location", cachePath],
+  ["--cache-strategy", /^content$/u],
+  ["--ignore-pattern", /^'\*\*\/\*\.test\.\*'$/u],
+  ["--max-warnings", /^0$/u],
+]);
+/** A file or directory path: no leading `-`, glob, quote, `./`, `..` or trailing slash. */
+const plainPath = /^(?:\.|[\w@][\w.@-]*(?:\/(?!\.\.?(?:\/|$))[\w.@-]+)*)$/u;
+/** The one target glob: a plain directory's test files, single-quoted. */
+const testFilesTarget =
+  /^'((?:[\w@][\w.@-]*\/)*[\w@][\w.@-]*\/\*\*\/\*\.test\.\*)'$/u;
 
 /**
  * One ESLint command of a lint script: the targets it lints, the test-file
- * globs it skips, and each word outside the grammar.
+ * globs it skips, and each part of the script outside the allow-list.
  * @typedef {Readonly<{ ignores: ReadonlyArray<string>; targets: ReadonlyArray<string>; unreadable: ReadonlyArray<string> }>} EslintRun
  */
 
@@ -48,19 +56,18 @@ const testFilesIgnore = "'**/*.test.*'";
  */
 const readWord = (run, word, next) => {
   if (run.skip) return { ...run, skip: false };
-  if (flagOptions.has(word)) return run;
-  if (word === "--ignore-pattern") {
+  if (word === "--cache") return run;
+  const accepted = optionValues.get(word);
+  if (accepted !== undefined) {
+    if (next === undefined || !accepted.test(next)) {
+      return {
+        ...run,
+        skip: next !== undefined,
+        unreadable: [...run.unreadable, `${word} ${next ?? ""}`.trim()],
+      };
+    }
     return next === testFilesIgnore
       ? { ...run, ignores: [...run.ignores, "**/*.test.*"], skip: true }
-      : {
-          ...run,
-          skip: true,
-          unreadable: [...run.unreadable, `${word} ${next ?? ""}`],
-        };
-  }
-  if (valueOptions.has(word)) {
-    return next === undefined
-      ? { ...run, unreadable: [...run.unreadable, word] }
       : { ...run, skip: true };
   }
   if (plainPath.test(word)) return { ...run, targets: [...run.targets, word] };
@@ -71,36 +78,54 @@ const readWord = (run, word, next) => {
 };
 
 /**
- * The ESLint commands of an npm script; a bare `eslint` lints `.`.
+ * One step of a lint script: its ESLint command, if any, or the step
+ * itself when the allow-list lacks it.
+ * @param {string} step
+ * @returns {Readonly<{ runs: ReadonlyArray<Omit<EslintRun, "unreadable">>; unreadable: ReadonlyArray<string> }>}
+ */
+const readStep = (step) => {
+  if (otherStep.test(step)) return { runs: [], unreadable: [] };
+  const tokens = step.split(" ");
+  const start = nodeOptions.test(tokens[0] ?? "") ? 1 : 0;
+  if (tokens[start] !== "eslint") return { runs: [], unreadable: [step] };
+  const words = tokens.slice(start + 1);
+  /** @type {RunParse} */
+  const empty = { ignores: [], skip: false, targets: [], unreadable: [] };
+  const { ignores, targets, unreadable } = words.reduce(
+    (run, word, position) => readWord(run, word, words[position + 1]),
+    empty,
+  );
+  return {
+    runs: [{ ignores, targets: targets.length === 0 ? ["."] : targets }],
+    unreadable,
+  };
+};
+
+/**
+ * The ESLint commands of an npm script; a bare `eslint` lints `.`. Each
+ * command carries every unreadable part of the script, so one unreadable
+ * part leaves the whole script covering nothing.
  * @param {string} script
  * @returns {ReadonlyArray<EslintRun>}
  */
-export const eslintRuns = (script) =>
-  script.split(/&&|\|\||[;|]/u).flatMap((command) => {
-    const tokens = command.trim().split(/\s+/u);
-    const index = tokens.findIndex(
-      (token) => token === "eslint" || token.endsWith("/eslint"),
-    );
-    if (index === -1) return [];
-    const words = tokens.slice(index + 1);
-    /** @type {RunParse} */
-    const empty = { ignores: [], skip: false, targets: [], unreadable: [] };
-    const { ignores, targets, unreadable } = words.reduce(
-      (run, word, position) => readWord(run, word, words[position + 1]),
-      empty,
-    );
-    return [
-      { ignores, targets: targets.length === 0 ? ["."] : targets, unreadable },
-    ];
-  });
+export const eslintRuns = (script) => {
+  const steps = script.split(" && ").map(readStep);
+  const unreadable = steps.flatMap((step) => step.unreadable);
+  const runs = steps.flatMap((step) => step.runs);
+  if (runs.length === 0 && unreadable.length > 0) {
+    return [{ ignores: [], targets: [], unreadable }];
+  }
+  return runs.map((run) => ({ ...run, unreadable }));
+};
 
-/** The words of a lint script outside the grammar the coverage check reads. @param {string} script */
-export const unreadableLintWords = (script) =>
-  eslintRuns(script).flatMap(({ unreadable }) => unreadable);
+/** The parts of a lint script outside the allow-list the coverage check reads. @param {string} script */
+export const unreadableLintWords = (script) => [
+  ...new Set(eslintRuns(script).flatMap(({ unreadable }) => unreadable)),
+];
 
-const leadingDot = /(^|\/)\./gu;
+const leadingDot = /(^|\/)(?=\.)/gu;
 /**
- * Stands in for a name's leading dot, which ESLint's `*` and `**` reach:
+ * Goes before a name's leading dot, which ESLint's `*` and `**` reach:
  * U+E000, a private-use character no path holds.
  */
 const dotStandIn = `$1${String.fromCodePoint(57_344)}`;
@@ -140,7 +165,7 @@ const ignoreNames = (glob, path) => {
 
 /**
  * Whether some ESLint command lints a package-relative path: a command the
- * grammar reads whole, one of whose targets names the path and whose
+ * allow-list reads whole, one of whose targets names the path and whose
  * ignore pattern does not skip it.
  * @param {ReadonlyArray<EslintRun>} runs @param {string} path
  */
