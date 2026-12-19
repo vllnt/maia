@@ -17,7 +17,6 @@ import {
   CLI_FILE,
   CLI_LAUNCHER,
   CURRENT_LINK,
-  DEFAULT_INSTALL_PROFILE,
   type FileTree,
   type InstallPlan,
   LAUNCH_FILE,
@@ -76,12 +75,6 @@ const REFUSALS = {
   lockNotHeld: "This install no longer holds the install lock.",
   manifestChanged:
     "install.json changed since the probe; run the command again.",
-  profileConfigFailed:
-    "The new profile's config.toml could not be created; the release was not switched.",
-  profileConfigNotFile:
-    "The profile's config.toml is not a regular file, so its Node could not read it; the release was not switched.",
-  profileStateUnreadable:
-    "The profile's state folder could not be listed, so Maia cannot tell whether the profile is new; the release was not switched.",
   releaseCorrupt:
     "A file of the release is missing or does not match its SHA-256.",
   releaseMismatch: "The release holds different SHA256SUMS than the plan.",
@@ -636,60 +629,6 @@ const unitLocation = (service: ServiceLocation): readonly string[] => [
 ];
 
 /**
- * Gives the named profile of a first install its own empty `config.toml`,
- * private to the user (the prologue's umask), so an upgrade, a reinstall
- * or a rollback never runs it and its refusals never reach their recovery.
- * The profile is new while its state folder lists empty and the home has
- * no `config.toml` whose settings, such as another `runtime.root`, the
- * profile could be reading; a retry after an interrupted first install
- * still finds it new. The link in fails when a file holds the name, so an
- * existing one is never replaced, and GNU `ln -T` never links into a
- * folder that took it. Whatever the link did, the name has to hold a
- * regular file, a concurrent writer's counting as made, and the draft is
- * gone. When `ls` cannot list the state folder, a draft step fails or the
- * name holds no regular file, the script refuses before it switches the
- * release; so does a folder, link or other non-regular file already at the
- * name, which its Node could not read. `profileConfigCheck` checks the
- * name again right before the first link the activation moves.
- */
-const profileConfig = (
-  service: ServiceLocation,
-  profile: string,
-): readonly string[] =>
-  profile === DEFAULT_INSTALL_PROFILE
-    ? []
-    : [
-        `config=${shellQuote(`${service.workingDirectory}/config.toml`)}`,
-        `profile_state=${shellQuote(`${service.workingDirectory}/state`)}`,
-        'no_link "$config" "$config.maia-new"',
-        "profile_config_new=0",
-        'if [ ! -e "$config" ] && [ ! -e "$root/config.toml" ]; then',
-        // The marker keeps an entry named by newlines from reading as none.
-        `  entries=$(ls -A "$profile_state" && echo .) || ${refuse("profileStateUnreadable")}`,
-        '  if [ "$entries" = . ]; then',
-        "    profile_config_new=1",
-        // A subshell, so a failed redirection refuses instead of ending the script.
-        `    { rm -f "$config.maia-new" && (: > "$config.maia-new"); } 2>/dev/null || ${refuse("profileConfigFailed")}`,
-        '    if ln --version >/dev/null 2>&1; then ln -T "$config.maia-new" "$config"; else ln "$config.maia-new" "$config"; fi 2>/dev/null || :',
-        `    rm -f "$config.maia-new" 2>/dev/null || ${refuse("profileConfigFailed")}`,
-        "  fi",
-        "fi",
-        ...profileConfigCheck(profile),
-      ];
-
-/**
- * A new profile's name holds a regular file, not a link; any other's holds
- * one or nothing. It runs where `profileConfig` ends and again right
- * before `startLink`, so a name changed between them still refuses.
- */
-const profileConfigCheck = (profile: string): readonly string[] =>
-  profile === DEFAULT_INSTALL_PROFILE
-    ? []
-    : [
-        `if [ "$profile_config_new" = 1 ]; then { [ -f "$config" ] && [ ! -L "$config" ]; } || ${refuse("profileConfigFailed")}; else { [ ! -e "$config" ] || { [ -f "$config" ] && [ ! -L "$config" ]; }; } || ${refuse("profileConfigNotFile")}; fi`,
-      ];
-
-/**
  * `.restart-pending` in the profile directory marks a change that needs a
  * restart. It stays until a restart succeeds, so a retry after a failure
  * between the change and the restart still restarts the Node.
@@ -787,16 +726,6 @@ const knownReleases = (
   ]),
 ];
 
-/** What an activation needs: the locked install, its manifest and unit, and the release running now. */
-type ActivateStep = LockedStep & {
-  readonly description: string;
-  /** A first install's activation, the one that may seed the profile's `config.toml`. */
-  readonly firstInstall?: boolean;
-  readonly manifest: InstallManifest;
-  readonly running?: RunningRelease;
-  readonly service: ServiceDefinition;
-};
-
 /**
  * Points the service at one release in three stages, so the unit, the bridge
  * and `current` never name different releases:
@@ -814,7 +743,14 @@ type ActivateStep = LockedStep & {
  * run with the same release changes nothing; a running helper unit keeps
  * running, and a stopped one starts.
  */
-export const renderActivateScript = (step: ActivateStep): string => {
+export const renderActivateScript = (
+  step: LockedStep & {
+    readonly description: string;
+    readonly manifest: InstallManifest;
+    readonly running?: RunningRelease;
+    readonly service: ServiceDefinition;
+  },
+): string => {
   const release = activeRelease(step.manifest);
   const running = step.running ?? { id: release.id, service: step.service };
   return [
@@ -823,14 +759,8 @@ export const renderActivateScript = (step: ActivateStep): string => {
     ...guardPointer(knownReleases(step.manifest, running.id)),
     ...unitLocation(step.service),
     ...restartState(step.service),
-    ...(step.firstInstall === true
-      ? profileConfig(step.service, step.manifest.profile)
-      : []),
     ...writeHelperUnit(step.service, step.description),
     ...writeReleaseLaunch(running.service, running.id),
-    ...(step.firstInstall === true
-      ? profileConfigCheck(step.manifest.profile)
-      : []),
     ...startLink(running.id),
     ...migrateEntryPoints(step.service, step.description),
     ...(running.id === release.id

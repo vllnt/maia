@@ -1,8 +1,4 @@
-export {
-  hashFile,
-  readAgentPackage,
-  readReleaseArtifacts,
-} from "./artifacts.js";
+export { hashFile, readReleaseArtifacts } from "./artifacts.js";
 export {
   BusyRestartRequest,
   DEFAULT_DRAIN,
@@ -60,6 +56,4 @@ export {
   type ServiceState,
   startUnit,
   unitStartCommand,
-  uploadFile,
-  withInstallLock,
 } from "./steps.js";

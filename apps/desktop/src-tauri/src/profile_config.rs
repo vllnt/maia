@@ -48,11 +48,8 @@ pub(crate) fn ensure_channel_profile(
     let profiles = home.join("profiles");
     let folder = profiles.join(channel_profile);
     let path = folder.join("config.toml");
-    // A link or anything else at the name counts as there: never replaced.
-    if fs::symlink_metadata(&path).is_ok() {
-        return Ok(ProfileFile::Kept(path));
-    }
-    // A linked folder would put the file outside the home: refused.
+    // A linked folder would put the file outside the home: refused, even
+    // when a file is already there.
     for part in [&profiles, &folder] {
         if fs::symlink_metadata(part).is_ok_and(|meta| meta.file_type().is_symlink()) {
             return Err(io::Error::new(
@@ -60,6 +57,10 @@ pub(crate) fn ensure_channel_profile(
                 format!("{} is a symbolic link", part.display()),
             ));
         }
+    }
+    // A link or anything else at the name counts as there: never replaced.
+    if fs::symlink_metadata(&path).is_ok() {
+        return Ok(ProfileFile::Kept(path));
     }
     private_folder(&folder)?;
     let (text, copied) = match fs::read(home.join("config.toml")) {
@@ -269,18 +270,36 @@ mod tests {
     fn a_linked_profile_folder_is_refused() {
         let home = scratch("linked");
         let elsewhere = scratch("linked-elsewhere");
+        let refused =
+            |home: &Path| ensure_channel_profile(home, "nightly", Some("nightly"), true).is_err();
         fs::write(home.join("config.toml"), "[log]\nlevel = \"warn\"\n").unwrap();
         fs::create_dir(home.join("profiles")).unwrap();
         std::os::unix::fs::symlink(&elsewhere, home.join("profiles").join("nightly")).unwrap();
-        assert!(ensure_channel_profile(&home, "nightly", Some("nightly"), true).is_err());
-        fs::remove_file(home.join("profiles").join("nightly")).unwrap();
-        fs::remove_dir(home.join("profiles")).unwrap();
-        std::os::unix::fs::symlink(&elsewhere, home.join("profiles")).unwrap();
-        assert!(ensure_channel_profile(&home, "nightly", Some("nightly"), true).is_err());
+        assert!(refused(&home));
         assert_eq!(
             fs::read_dir(&elsewhere).unwrap().count(),
             0,
             "nothing written through a link"
+        );
+        // A file already behind the link is refused too, and keeps its bytes.
+        fs::write(elsewhere.join("config.toml"), "kept\n").unwrap();
+        assert!(refused(&home));
+        fs::remove_file(home.join("profiles").join("nightly")).unwrap();
+        fs::remove_dir(home.join("profiles")).unwrap();
+        fs::remove_file(elsewhere.join("config.toml")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, home.join("profiles")).unwrap();
+        assert!(refused(&home));
+        assert_eq!(
+            fs::read_dir(&elsewhere).unwrap().count(),
+            0,
+            "nothing written through a link"
+        );
+        fs::create_dir(elsewhere.join("nightly")).unwrap();
+        fs::write(elsewhere.join("nightly").join("config.toml"), "kept\n").unwrap();
+        assert!(refused(&home));
+        assert_eq!(
+            fs::read_to_string(elsewhere.join("nightly").join("config.toml")).unwrap(),
+            "kept\n"
         );
         let _ = fs::remove_dir_all(&home);
         let _ = fs::remove_dir_all(&elsewhere);

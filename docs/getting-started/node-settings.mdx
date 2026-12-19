@@ -232,13 +232,12 @@ such a profile, so create the file now. The managed creators write their
 own profiles' files, private to you and only while absent, never replacing
 one: the Desktop app writes Nightly's and Dev's at each launch, as a copy of
 the home's `config.toml` (empty on a fresh install); `pnpm dev:worktree`
-and the lab scripts write each worktree's and lab Node's, as such a copy;
-`maia remote install` writes an empty one on a first install only, for a
-new named profile with no state on a host whose install has no
-`config.toml`. When the dev and lab scripts later set a key, they rename
-a complete new file over the old one, so a failed write changes none of
-it, and they refuse a link to a missing file, a file with a second name
-and one you cannot write. A file that exists but cannot be
+and the lab scripts write each worktree's and lab Node's, as such a copy
+of its bytes. When the dev and lab scripts later set a key, they rename a
+complete new file over the old one, so a failed write changes none of it,
+and they refuse a link to a missing file, a file with a second name, one
+you cannot write, one that is not a regular file and one that is not
+valid UTF-8. A file that exists but cannot be
 read, or that the schema refuses, stops that profile's Node and commands at
 start with exit code 70 and a message that names the file; other profiles
 keep working. `maia-node` and `maia` choose the profile the same way, at

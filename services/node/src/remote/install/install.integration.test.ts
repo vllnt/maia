@@ -451,10 +451,6 @@ describe("remote install steps on a local host", () => {
     );
     expect(unit).not.toContain(first.release.id);
     expect(await linkedRelease()).toBe(first.release.id);
-    const config = join(first.service.workingDirectory, "config.toml");
-    expect(await readFile(config, "utf8")).toBe("");
-    const written = await lstat(config);
-    expect(written.mode & 0o777).toBe(0o600);
     expect(await readFile(first.service.launcherPath, "utf8")).not.toContain(
       first.release.id,
     );

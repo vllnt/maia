@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -328,3 +329,53 @@ void test(
     });
   },
 );
+
+/** Whether `mkfifo` can make a named pipe here. */
+const hasMkfifo = spawnSync("mkfifo", ["--version"]).status === 0;
+
+/** Sets the range in `home`'s `profile` in a child that cannot hang the test: a writer that opened a FIFO would wait for a peer that never comes. @param {string} home @param {string} [profile] */
+const setRangeBounded = (home, profile) =>
+  spawnSync(
+    process.execPath,
+    ["--input-type=module", "-e", setRangeIn(home, profile)],
+    { encoding: "utf8", timeout: 10_000 },
+  );
+
+void test(
+  "a FIFO at the file's name or at the home's file is refused and left as it is",
+  { skip: hasMkfifo ? false : "needs mkfifo" },
+  () => {
+    inHome((home) => {
+      const path = join(home, "config.toml");
+      assert.equal(spawnSync("mkfifo", [path]).status, 0);
+      const own = setRangeBounded(home);
+      assert.match(own.stderr, /is not a regular file/u);
+      assert.ok(lstatSync(path).isFIFO());
+      const named = setRangeBounded(home, "dev-alpha-0a1b2c");
+      assert.match(named.stderr, /is not a regular file/u);
+      assert.ok(lstatSync(path).isFIFO());
+      assert.deepEqual(
+        readdirSync(join(home, "profiles", "dev-alpha-0a1b2c")),
+        [],
+        "no copy and no draft",
+      );
+    });
+  },
+);
+
+void test("bytes that are not UTF-8 are copied exactly and never edited", () => {
+  inHome((home) => {
+    const bytes = Buffer.from("2320ff0a", "hex");
+    writeFileSync(join(home, "config.toml"), bytes);
+    const target = { maiaHome: home, profile: "dev-alpha-0a1b2c" };
+    assert.throws(() => {
+      writeNodePortRange(target, RANGE);
+    }, /is not valid UTF-8/u);
+    assert.deepEqual(readFileSync(ensureProfileConfig(target)), bytes);
+    assert.throws(() => {
+      writeNodePortRange({ maiaHome: home, profile: "default" }, RANGE);
+    }, /is not valid UTF-8/u);
+    assert.deepEqual(readFileSync(join(home, "config.toml")), bytes);
+    assert.deepEqual(readdirSync(home).sort(), ["config.toml", "profiles"]);
+  });
+});
