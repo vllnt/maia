@@ -131,12 +131,15 @@ const config: NextConfig = {
   ...(developmentDistribution === undefined || developmentDistribution === ""
     ? {}
     : { distDir: developmentDistribution }),
+  // The repository writes AGENTS.md and its CLAUDE.md copy (pnpm guides:write); next dev adds no block.
+  agentRules: false,
   allowedDevOrigins: [
     "127.0.0.1",
     ...(proxy === undefined ? [] : [proxy.hostname]),
   ],
   // The dev badge sits over the shell's bottom-left Settings row; the terminal has the same news.
   devIndicators: false,
+  experimental: { agentUpgrade: false },
   // The repository root, so the standalone build traces the workspace packages.
   outputFileTracingRoot: fileURLToPath(new URL("../..", import.meta.url)),
   poweredByHeader: false,

@@ -1,9 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 
+import { repositoryRoot } from "../dev/environment.mjs";
 import {
   initializeFixtureRepository,
   runIsolatedGit,
@@ -11,8 +20,11 @@ import {
 
 import {
   budgetsPath,
+  checkGuidePairs,
   checkInstructionBudgets,
+  guidesCommand,
   repositoryBudgets,
+  writeGuidePairs,
 } from "./instruction-budget.mjs";
 
 /** @param {number} count */
@@ -259,4 +271,100 @@ void test("every AGENTS.md in the repository is at its budget", () => {
     ),
     [],
   );
+});
+
+/** Each guide with its exact copy beside it. */
+const paired = {
+  "AGENTS.md": lines(10),
+  "apps/cli/AGENTS.md": lines(4),
+  "apps/cli/CLAUDE.md": lines(4),
+  "CLAUDE.md": lines(10),
+};
+
+void test("a guide with its exact CLAUDE.md copy passes", () => {
+  withFiles(paired, (root) => {
+    assert.deepEqual(checkGuidePairs(root), []);
+  });
+});
+
+void test("a missing, drifted or extra CLAUDE.md fails and names the fix", () => {
+  const { ["apps/cli/CLAUDE.md"]: _missing, ...unpaired } = paired;
+  const planted = {
+    ...unpaired,
+    "CLAUDE.md": `${lines(10)}an edit made in the copy\n`,
+    "packages/sdk/CLAUDE.md": lines(2),
+  };
+  withFiles(planted, (root) => {
+    assert.deepEqual(checkGuidePairs(root), [
+      `CLAUDE.md: differs from AGENTS.md; edit AGENTS.md alone, then run ${guidesCommand}`,
+      `apps/cli/CLAUDE.md: missing; it is the copy of apps/cli/AGENTS.md, so run ${guidesCommand}`,
+      `packages/sdk/CLAUDE.md: has no AGENTS.md beside it; move its rules into packages/sdk/AGENTS.md and run ${guidesCommand}, or remove it`,
+    ]);
+  });
+});
+
+void test("an extension's guide needs its copy like any other scope", () => {
+  const guide = "extensions/maia/board/AGENTS.md";
+  withFiles({ ...paired, [guide]: lines(3) }, (root) => {
+    assert.deepEqual(checkGuidePairs(root), [
+      `extensions/maia/board/CLAUDE.md: missing; it is the copy of ${guide}, so run ${guidesCommand}`,
+    ]);
+    writeGuidePairs(root);
+    assert.deepEqual(checkGuidePairs(root), []);
+  });
+});
+
+void test("a symlinked CLAUDE.md fails, and the writer replaces the link, never its target", () => {
+  const { ["apps/cli/CLAUDE.md"]: _copy, ...unlinked } = paired;
+  withFiles(unlinked, (root) => {
+    symlinkSync("AGENTS.md", join(root, "apps/cli/CLAUDE.md"));
+    assert.deepEqual(checkGuidePairs(root), [
+      `apps/cli/CLAUDE.md: is not a regular file; it is the copy of apps/cli/AGENTS.md, so run ${guidesCommand}`,
+    ]);
+  });
+  withFiles({ ...unlinked, "apps/cli/README.md": "readme\n" }, (root) => {
+    symlinkSync("README.md", join(root, "apps/cli/CLAUDE.md"));
+    assert.deepEqual(writeGuidePairs(root), ["apps/cli/CLAUDE.md"]);
+    assert.equal(
+      readFileSync(join(root, "apps/cli/README.md"), "utf8"),
+      "readme\n",
+    );
+    assert.ok(lstatSync(join(root, "apps/cli/CLAUDE.md")).isFile());
+    assert.deepEqual(checkGuidePairs(root), []);
+  });
+});
+
+void test("a CLAUDE.md that Git ignores fails, though its bytes match", () => {
+  withFiles({ ...paired, ".gitignore": "apps/cli/CLAUDE.md\n" }, (root) => {
+    assert.deepEqual(checkGuidePairs(root), [
+      `apps/cli/CLAUDE.md: Git ignores it; remove the ignore rule so the copy of apps/cli/AGENTS.md is committed`,
+    ]);
+  });
+});
+
+void test("the writer makes each copy exact and leaves an extra CLAUDE.md for a person", () => {
+  const planted = {
+    "AGENTS.md": lines(10),
+    "apps/cli/AGENTS.md": lines(4),
+    "CLAUDE.md": lines(3),
+    "packages/sdk/CLAUDE.md": lines(2),
+  };
+  withFiles(planted, (root) => {
+    assert.deepEqual(writeGuidePairs(root), [
+      "CLAUDE.md",
+      "apps/cli/CLAUDE.md",
+    ]);
+    assert.deepEqual(writeGuidePairs(root), []);
+    assert.equal(
+      readFileSync(join(root, "apps/cli/CLAUDE.md"), "utf8"),
+      lines(4),
+    );
+    assert.deepEqual(checkGuidePairs(root), [
+      `packages/sdk/CLAUDE.md: has no AGENTS.md beside it; move its rules into packages/sdk/AGENTS.md and run ${guidesCommand}, or remove it`,
+    ]);
+  });
+});
+
+void test("every AGENTS.md in the repository has its exact CLAUDE.md copy", () => {
+  assert.deepEqual(checkGuidePairs(repositoryRoot), []);
 });

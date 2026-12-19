@@ -17,6 +17,7 @@ import {
   CLI_FILE,
   CLI_LAUNCHER,
   CURRENT_LINK,
+  DEFAULT_INSTALL_PROFILE,
   type FileTree,
   type InstallPlan,
   LAUNCH_FILE,
@@ -75,6 +76,14 @@ const REFUSALS = {
   lockNotHeld: "This install no longer holds the install lock.",
   manifestChanged:
     "install.json changed since the probe; run the command again.",
+  profileConfigDraft:
+    "The profile's config.toml.maia-new is not a draft Maia can remove; move it away, then run the command again; the release was not switched.",
+  profileConfigFailed:
+    "The new profile's config.toml could not be created; the release was not switched.",
+  profileConfigNotFile:
+    "The profile's config.toml is not a regular file, so its Node could not read it; the release was not switched.",
+  profileStateUnreadable:
+    "The profile's state folder could not be listed, so Maia cannot tell whether the profile is new; the release was not switched.",
   releaseCorrupt:
     "A file of the release is missing or does not match its SHA-256.",
   releaseMismatch: "The release holds different SHA256SUMS than the plan.",
@@ -562,20 +571,24 @@ const writeReleaseLaunch = (
   'no_link "$launch" "$launch.maia-new"',
   ...writeFile('"$launch.maia-new"', renderReleaseLaunch(service)),
   'chmod 700 "$launch.maia-new"',
-  `if cmp -s "$launch.maia-new" "$launch"; then rm -f "$launch.maia-new"; else if [ "$(readlink ${CURRENT} 2>/dev/null)" = "versions/${releaseId}" ]; then changed=1; : > "$pending"; fi; mv -f "$launch.maia-new" "$launch"; fi`,
+  `if cmp -s "$launch.maia-new" "$launch"; then rm -f "$launch.maia-new"; else if [ "$(readlink ${CURRENT} 2>/dev/null)" = "versions/${releaseId}" ]; then changed=1; : >> "$pending"; fi; mv -f "$launch.maia-new" "$launch"; fi`,
 ];
 
 // GNU mv replaces the link itself with -T, BSD mv with -h; plain mv would move the new link into the release directory.
-const RENAME_LINK = `if mv --version >/dev/null 2>&1; then mv -fT "$root/.${CURRENT_LINK}.maia-new" ${CURRENT}; else mv -fh "$root/.${CURRENT_LINK}.maia-new" ${CURRENT}; fi`;
+// The script probes the flag once, before any check, so nothing but the rename runs after the last one.
+const PROBE_RENAME =
+  "if mv --version >/dev/null 2>&1; then rename_link=-fT; else rename_link=-fh; fi";
+const RENAME_LINK = `mv "$rename_link" "$root/.${CURRENT_LINK}.maia-new" ${CURRENT}`;
 
 /**
  * Creates `current` for the release that already runs, when no link exists
  * (the older layout, which names that release in its unit and bridge). The
  * link changes nothing the service reads. A single line, so an interruption
- * never cuts a block.
+ * never cuts a block. `check` runs right before the rename; when it fails,
+ * the staged link goes and the script refuses.
  */
-const startLink = (releaseId: string): readonly string[] => [
-  `if [ -e ${CURRENT} ] || [ -L ${CURRENT} ]; then :; else changed=1; : > "$pending"; sync; rm -f "$root/.${CURRENT_LINK}.maia-new"; ln -s "versions/${releaseId}" "$root/.${CURRENT_LINK}.maia-new"; holds_lock; ${RENAME_LINK}; fi`,
+const startLink = (releaseId: string, check?: string): readonly string[] => [
+  `if [ -e ${CURRENT} ] || [ -L ${CURRENT} ]; then :; else changed=1; : >> "$pending"; sync; rm -f "$root/.${CURRENT_LINK}.maia-new"; ln -s "versions/${releaseId}" "$root/.${CURRENT_LINK}.maia-new"; holds_lock; ${check === undefined ? "" : `${check} || { rm -f "$root/.${CURRENT_LINK}.maia-new" 2>/dev/null || :; fail "$profile_config_refusal"; }; `}${RENAME_LINK}; fi`,
 ];
 
 /**
@@ -586,7 +599,7 @@ const startLink = (releaseId: string): readonly string[] => [
  */
 const switchRelease = (releaseId: string): readonly string[] => [
   `if [ -e ${CURRENT} ] && [ ! -L ${CURRENT} ]; then ${refuse("currentForeign")}; fi`,
-  `if [ "$(readlink ${CURRENT} 2>/dev/null)" != "versions/${releaseId}" ]; then changed=1; : > "$pending"; fi`,
+  `if [ "$(readlink ${CURRENT} 2>/dev/null)" != "versions/${releaseId}" ]; then changed=1; : >> "$pending"; fi`,
   `rm -f "$root/.${CURRENT_LINK}.maia-new"`,
   `ln -s "versions/${releaseId}" "$root/.${CURRENT_LINK}.maia-new"`,
   "holds_lock",
@@ -628,6 +641,95 @@ const unitLocation = (service: ServiceLocation): readonly string[] => [
   ...guardUnitFile("helper_path", service),
 ];
 
+const PROFILE_CONFIG_FAILED: RefusalId = "profileConfigFailed";
+const PROFILE_CONFIG_NOT_FILE: RefusalId = "profileConfigNotFile";
+
+/**
+ * Gives the named profile of a first install its own empty `config.toml`,
+ * private to the user (the prologue's umask), so an upgrade, a reinstall
+ * or a rollback never runs it and its refusals never reach their recovery.
+ * The profile is new while its state folder lists empty and the home has
+ * no `config.toml` whose settings, such as another `runtime.root`, the
+ * profile could be reading; a retry after an interrupted first install
+ * still finds it new. The link in fails when a file holds the name, so an
+ * existing one is never replaced, and GNU `ln -T` never links into a
+ * folder that took it. Whatever the link did, the name has to hold a
+ * regular file, a concurrent writer's counting as made, and the draft is
+ * gone. A draft an earlier attempt could not remove is the file's other
+ * name, and goes. Any other entry at the draft's name, even an empty
+ * file, may not be Maia's: the script refuses and leaves it in place. It
+ * writes its own draft where the name is free, with `noclobber`, holds it
+ * open, and before the link and the removal requires the name to hold that
+ * file (`-ef` with descriptor 3; never without /proc). `rm` works by name,
+ * so it takes a file put there after that last check. When `ls`
+ * cannot list the state folder, a draft step fails or the name holds no
+ * regular file, the script refuses before it switches the release; so
+ * does a folder, link or other non-regular file already at the name,
+ * which its Node could not read.
+ *
+ * `profile_config` says what the name must hold from then on: `new` and
+ * `kept` a regular file, made now or found, `skip` a regular file or
+ * nothing. `profile_config_ok` checks it where this block ends, again
+ * before `startLink` and once more right before its rename, so a name
+ * removed or replaced by a link meanwhile still refuses.
+ */
+const profileConfig = (
+  service: ServiceLocation,
+  profile: string,
+): readonly string[] =>
+  profile === DEFAULT_INSTALL_PROFILE
+    ? []
+    : [
+        `config=${shellQuote(`${service.workingDirectory}/config.toml`)}; pdraft="$config.maia-new"`,
+        `profile_state=${shellQuote(`${service.workingDirectory}/state`)}`,
+        'no_link "$config" "$pdraft"',
+        `profile_config=skip; profile_config_refusal=${PROFILE_CONFIG_NOT_FILE}`,
+        'profile_config_ok() { [ ! -L "$config" ] && { [ -f "$config" ] || { [ "$profile_config" = skip ] && [ ! -e "$config" ]; }; }; }',
+        'if [ -e "$config" ]; then profile_config=kept; fi',
+        `if [ "$profile_config" = skip ] && { [ -e "$pdraft" ] || [ -L "$pdraft" ]; }; then ${refuse("profileConfigDraft")}; fi`,
+        `if [ "$profile_config" = kept ] && [ -e "$pdraft" ]; then { [ -f "$pdraft" ] && [ "$pdraft" -ef "$config" ] && rm -f "$pdraft" 2>/dev/null; } || ${refuse("profileConfigDraft")}; fi`,
+        'if [ "$profile_config" = skip ] && [ ! -e "$root/config.toml" ]; then',
+        // The marker keeps an entry named by newlines from reading as none.
+        `  entries=$(ls -A "$profile_state" && echo .) || ${refuse("profileStateUnreadable")}`,
+        '  if [ "$entries" = . ]; then',
+        `    profile_config=new; profile_config_refusal=${PROFILE_CONFIG_FAILED}`,
+        // `command` turns a failed redirection into a refusal. While descriptor 3 holds the
+        // draft, ext4 cannot give its inode number to another file.
+        `    set -C; { command exec 3> "$pdraft"; } 2>/dev/null || { set +C; ${refuse("profileConfigFailed")}; }; set +C`,
+        "    if ln --version >/dev/null 2>&1; then link_flag=-T; else link_flag=; fi",
+        '    draft_held() { [ ! -L "$pdraft" ] && [ -f "$pdraft" ] && [ "$pdraft" -ef /proc/self/fd/3 ]; }',
+        `    if [ -e "$pdraft" ] || [ -L "$pdraft" ]; then draft_held || ${refuse("profileConfigDraft")}; else ${refuse("profileConfigFailed")}; fi`,
+        '    ln $link_flag "$pdraft" "$config" 2>/dev/null || :',
+        // Anything else at the draft's name now is not this attempt's: it stays, and refuses.
+        `    if [ -e "$pdraft" ] || [ -L "$pdraft" ]; then draft_held || ${refuse("profileConfigDraft")}; rm -f "$pdraft" 2>/dev/null || ${refuse("profileConfigFailed")}; fi`,
+        "    exec 3>&-",
+        "  fi",
+        "fi",
+        ...profileConfigCheck(profile),
+      ];
+
+/** The check `profileConfig` defines, as a shell command; none for the default profile. */
+const profileConfigTest = (profile: string): string | undefined =>
+  profile === DEFAULT_INSTALL_PROFILE ? undefined : "profile_config_ok";
+
+/** Refuses when the name no longer holds what `profile_config` requires. */
+const profileConfigCheck = (profile: string): readonly string[] => {
+  const check = profileConfigTest(profile);
+  return check === undefined
+    ? []
+    : [`${check} || fail "$profile_config_refusal"`];
+};
+
+/** A first install's profile config steps; none for any other activation. */
+const profileSteps = (step: ActivateStep) =>
+  step.firstInstall === true
+    ? {
+        check: profileConfigCheck(step.manifest.profile),
+        provision: profileConfig(step.service, step.manifest.profile),
+        test: profileConfigTest(step.manifest.profile),
+      }
+    : { check: [], provision: [], test: undefined };
+
 /**
  * `.restart-pending` in the profile directory marks a change that needs a
  * restart. It stays until a restart succeeds, so a retry after a failure
@@ -654,7 +756,7 @@ const writeUnit = (
   'mkdir -p "$unit_dir"',
   ...writeFile('"$unit_dir/.$unit.maia-new"', renderUnit(service, description)),
   "holds_lock",
-  'if cmp -s "$unit_dir/.$unit.maia-new" "$unit_path"; then rm -f "$unit_dir/.$unit.maia-new"; else changed=1; : > "$pending"; mv -f "$unit_dir/.$unit.maia-new" "$unit_path"; fi',
+  'if cmp -s "$unit_dir/.$unit.maia-new" "$unit_path"; then rm -f "$unit_dir/.$unit.maia-new"; else changed=1; : >> "$pending"; mv -f "$unit_dir/.$unit.maia-new" "$unit_path"; fi',
 ];
 
 /**
@@ -726,6 +828,16 @@ const knownReleases = (
   ]),
 ];
 
+/** What an activation needs: the locked install, its manifest and unit, and the release running now. */
+type ActivateStep = LockedStep & {
+  readonly description: string;
+  /** A first install's activation, the one that may seed the profile's `config.toml`. */
+  readonly firstInstall?: boolean;
+  readonly manifest: InstallManifest;
+  readonly running?: RunningRelease;
+  readonly service: ServiceDefinition;
+};
+
 /**
  * Points the service at one release in three stages, so the unit, the bridge
  * and `current` never name different releases:
@@ -743,25 +855,22 @@ const knownReleases = (
  * run with the same release changes nothing; a running helper unit keeps
  * running, and a stopped one starts.
  */
-export const renderActivateScript = (
-  step: LockedStep & {
-    readonly description: string;
-    readonly manifest: InstallManifest;
-    readonly running?: RunningRelease;
-    readonly service: ServiceDefinition;
-  },
-): string => {
+export const renderActivateScript = (step: ActivateStep): string => {
   const release = activeRelease(step.manifest);
   const running = step.running ?? { id: release.id, service: step.service };
+  const profile = profileSteps(step);
   return [
     ...lockedPrologue(step),
+    PROBE_RENAME,
     ...verifyInstalled(release),
     ...guardPointer(knownReleases(step.manifest, running.id)),
     ...unitLocation(step.service),
     ...restartState(step.service),
+    ...profile.provision,
     ...writeHelperUnit(step.service, step.description),
     ...writeReleaseLaunch(running.service, running.id),
-    ...startLink(running.id),
+    ...profile.check,
+    ...startLink(running.id, profile.test),
     ...migrateEntryPoints(step.service, step.description),
     ...(running.id === release.id
       ? []

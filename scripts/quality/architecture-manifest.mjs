@@ -235,6 +235,16 @@ export const checks = [
   }),
   solo({
     ci: "static checks job",
+    id: "type-escapes",
+    owner: tooling,
+    removal:
+      "when the count reaches zero and the lint rules refuse every escape",
+    rule: "no file gains a type escape the TypeScript parser finds",
+    runs: "pre-push; CI static checks",
+    source: "scripts/quality/type-escapes.mjs",
+  }),
+  solo({
+    ci: "static checks job",
     id: "test-quarantine",
     owner: tooling,
     removal: "when one expiry list covers every kind of temporary code",
@@ -293,7 +303,7 @@ export const checks = [
         id: "instruction-budget",
         owner: documentation,
         removal: "never: budgets only go down",
-        rule: "each AGENTS.md stays within its line budget",
+        rule: "each AGENTS.md stays within its line budget and has its exact CLAUDE.md copy",
         source: "scripts/quality/instruction-budget.mjs",
       },
     ],
