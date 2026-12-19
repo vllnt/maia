@@ -139,6 +139,14 @@ describe("the Tasks page's lanes, from the Board's declaration", () => {
       boardLanesOf(activeExtensions(SHELL_EXTENSIONS, [BOARD_EXTENSION])),
     ).toBeUndefined();
   });
+
+  it("are none for a Tasks board the reader accepts in a page section rather than as the page", () => {
+    const section = { ...boardView, slot: "page.section" };
+    expect(readSpec(section)._tag).toBe("Read");
+    expect(
+      boardLanesOf([extensionOf(board, { "views/board.json": section })]),
+    ).toBeUndefined();
+  });
 });
 
 describe("a page view's lanes", () => {

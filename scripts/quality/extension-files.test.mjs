@@ -32,6 +32,30 @@ void test("an undeclared file fails and names the manifest to list it in", () =>
   ]);
 });
 
+void test("a view path without the .json extension fails and names the fix", () => {
+  assert.deepEqual(
+    findings({
+      files: ["extension.json", "extension.test.ts", "views/board"],
+      manifest: JSON.stringify({ id: "maia.board", views: ["views/board"] }),
+    }),
+    [
+      `${folder}/extension.json: declares the view "views/board"; name a .json file in the extension's folder other than extension.json`,
+    ],
+  );
+});
+
+void test("the manifest listed as its own view fails and names the fix", () => {
+  assert.deepEqual(
+    findings({
+      files: ["extension.json", "extension.test.ts"],
+      manifest: JSON.stringify({ id: "maia.board", views: ["extension.json"] }),
+    }),
+    [
+      `${folder}/extension.json: declares the view "extension.json"; name a .json file in the extension's folder other than extension.json`,
+    ],
+  );
+});
+
 void test("a missing test, view or manifest test fails and names the fix", () => {
   assert.deepEqual(findings({ files: ["extension.json"] }), [
     `${folder}/extension.test.ts: is missing; add the test of extension.json`,
