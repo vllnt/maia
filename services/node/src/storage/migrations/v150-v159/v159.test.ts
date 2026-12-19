@@ -2,6 +2,8 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
+import { appendEvent, pruneOldest } from "../../../events/index.js";
+import { readSessionRestartHandoff } from "../../../session/storage/index.js";
 import {
   applyMigrations,
   configureDatabase,
@@ -23,6 +25,33 @@ const running = (database: DatabaseSync) =>
   database
     .prepare("SELECT session_id AS id FROM journal_running_sessions")
     .all();
+
+/** Appends `events` to one Session's journal, in order. */
+const sessionEvents = (
+  database: DatabaseSync,
+  sessionId: string,
+  events: readonly (readonly [string, string])[],
+) => {
+  events.forEach(([kind, payloadJson], index) => {
+    appendEvent(database, {
+      aggregateId: sessionId,
+      aggregateSequence: BigInt(index + 1),
+      aggregateType: "session",
+      kind,
+      payloadJson,
+      recordedAt: now,
+      version: 1,
+    });
+  });
+};
+
+/** The Session's handoff as the activation reads it; every turn counts as a command. */
+const handoffOf = (database: DatabaseSync, sessionId: string) =>
+  readSessionRestartHandoff(
+    database,
+    { isDeclaredCommand: () => true, sessionId },
+    () => ({ input: { text: "/compact", type: "text" }, sessionId }),
+  );
 
 const markOf = (database: DatabaseSync) =>
   database
@@ -70,5 +99,49 @@ describe(`migration ${String(VERSION)} the Node's running Sessions`, () => {
         .prepare("UPDATE event_journal_meta SET running_through = -1")
         .run(),
     ).toThrow(/CHECK/u);
+  });
+
+  it("keeps the handoff a Session certainly had pending at the upgrade, across a prune", () => {
+    using database = openAt(VERSION - 1);
+    const switched = JSON.stringify({
+      from: { executor: "claude-code" },
+      to: { executor: "codex-cli" },
+    });
+    sessionEvents(database, "session_1", [
+      ["session.runtime.started", "{}"],
+      ["session.executor.switched", switched],
+    ]);
+    sessionEvents(database, "session_cmd", [
+      ["session.runtime.started", "{}"],
+      ["turn.started", JSON.stringify({ turnId: "turn_cmd" })],
+    ]);
+    applyMigrations(database, VERSION, now);
+    expect(
+      database
+        .prepare(
+          "SELECT session_id AS id, before_revision AS revision, switched_json AS json FROM session_restart_handoffs",
+        )
+        .all(),
+    ).toEqual([{ id: "session_1", json: switched, revision: 2 }]);
+    // Command turns alone since its start: no row, so it reads the journal.
+    expect(handoffOf(database, "session_cmd")).toMatchObject({
+      beforeSessionRevision: "1",
+    });
+    sessionEvents(database, "session_later", [
+      ["session.runtime.started", "{}"],
+    ]);
+    pruneOldest(database, {
+      cutoffMs: Number.MAX_SAFE_INTEGER,
+      limit: 4,
+      maxBytes: Number.MAX_SAFE_INTEGER,
+    });
+    expect(handoffOf(database, "session_1")).toEqual({
+      asOf: now,
+      beforeSessionRevision: "2",
+      switched: {
+        from: { executor: "claude-code" },
+        to: { executor: "codex-cli" },
+      },
+    });
   });
 });

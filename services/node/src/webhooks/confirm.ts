@@ -9,7 +9,7 @@ import {
 } from "@maiaos/protocol";
 
 import { canonicalJson, hash } from "../canonical-json/index.js";
-import { journalHead } from "../events/index.js";
+import { issuedHead } from "../events/index.js";
 import {
   advanceSignedSqliteInteger,
   commitCommandInCurrentTransaction,
@@ -160,7 +160,7 @@ const addWebhook = (
       input.webhookId,
       actorId,
       canonicalJson(input.spec),
-      journalHead(database),
+      issuedHead(database),
       now,
       now,
     );

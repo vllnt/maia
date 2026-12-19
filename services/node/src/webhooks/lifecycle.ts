@@ -8,8 +8,23 @@ import {
 
 const NODE = { aggregateId: "node", aggregateType: "node" } as const;
 
-/** A run that began with `node.started` and never wrote `node.stopping` ended in a crash. */
+/** Records whether the current run is open, in the caller's transaction. */
+const setRunOpen = (database: DatabaseSync, open: boolean): void => {
+  database
+    .prepare(
+      "INSERT INTO node_run_state(id, open) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET open = excluded.open",
+    )
+    .run(open ? 1 : 0);
+};
+
+/**
+ * A run that began with `node.started` and never wrote `node.stopping` ended
+ * in a crash. The run's state row says so even after a prune deleted those
+ * events; a Node upgraded before its first start reads the journal instead.
+ */
 const previousShutdown = (database: DatabaseSync): "clean" | "unclean" => {
+  const state = database.prepare("SELECT open FROM node_run_state").get();
+  if (state !== undefined) return state.open === 1 ? "unclean" : "clean";
   const revision = getAggregateRevision(database, NODE);
   if (revision === undefined) return "clean";
   const [last] = listAggregateEvents(database, {
@@ -33,6 +48,7 @@ export const appendNodeStarted = (
     }),
     recordedAt,
   });
+  setRunOpen(database, true);
 };
 
 /** Appends `node.stopping`, in the caller's transaction. */
@@ -46,6 +62,7 @@ export const appendNodeStopping = (
     payloadJson: JSON.stringify({ reason: input.reason }),
     recordedAt: input.recordedAt,
   });
+  setRunOpen(database, false);
 };
 
 /** Appends `update.done` once per update ID; a repeat call finds the event and adds none. */

@@ -246,6 +246,7 @@ import {
 } from "../../remote/registry/index.js";
 import {
   makeRoutineDatabaseOperations,
+  oldestUnjudgedEvent,
   type RoutineDatabaseOperations,
 } from "../../routine/index.js";
 import {
@@ -296,6 +297,7 @@ import {
   type SpawnCapsDatabaseOperations,
 } from "../../session/spawn-caps/index.js";
 import {
+  acknowledgeHandoff,
   claimQueuedSessionActivation,
   claimReadySessionRecovery,
   claimRecoveryAfterExit,
@@ -891,6 +893,8 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       input: LiveTerminalMutationIdentity,
     ) => Effect.Effect<LiveTerminalMutationRecord, NodeRuntimeError>;
     readonly markTurnRunning: (input: {
+      /** The activation's commands: an ordinary turn's start delivers the Session's pending handoff. */
+      readonly isDeclaredCommand?: (text: string) => boolean;
       readonly nativeTurnId?: string;
       readonly runtimeTurnId: string;
       readonly turnId: string;
@@ -1856,11 +1860,17 @@ const makeTurnDispatchOperations = (
   "claimNextQueuedTurn" | "markTurnRunning" | "reconcileInFlightTurns"
 > => ({
   claimNextQueuedTurn: makeClaimNextTurn(database, semaphore),
-  markTurnRunning: (input) =>
+  markTurnRunning: ({ isDeclaredCommand, ...input }) =>
     withSessionWrite(
       semaphore,
       "The running turn could not be persisted.",
-      (recordedAt) => markTurnRunning(database, input, recordedAt),
+      (recordedAt) => {
+        const turn = markTurnRunning(database, input, recordedAt);
+        // An ordinary turn's start delivers the Session's pending handoff.
+        if (isDeclaredCommand?.(turn.input.text) === false)
+          acknowledgeHandoff(database, turn.sessionId);
+        return turn;
+      },
     ),
   reconcileInFlightTurns: () =>
     withSessionWrite(
@@ -3244,7 +3254,10 @@ const keepCursorSecret = (
     ),
   );
 
-/** The journal's prune and checkpoint; each batch readies every webhook before it deletes. */
+/**
+ * The journal's prune and checkpoint. Each batch keeps the events an active
+ * event routine has not judged, then readies every webhook before it deletes.
+ */
 const eventJournal = (input: {
   readonly cursorKey: Effect.Effect<Buffer, NodeRuntimeError>;
   readonly database: DatabaseSync;
@@ -3252,10 +3265,13 @@ const eventJournal = (input: {
   readonly status: EventJournalStatus;
 }) =>
   makeEventJournalDatabaseOperations(input.database, input.semaphore, {
-    beforeDelete: Effect.map(input.cursorKey, (key) => (through: bigint) => {
-      prepareHooksForPrune(input.database, key, through);
-    }),
     status: input.status,
+    steps: Effect.map(input.cursorKey, (key) => ({
+      beforeDelete: (through: bigint) => {
+        prepareHooksForPrune(input.database, key, through);
+      },
+      keepFrom: () => oldestUnjudgedEvent(input.database),
+    })),
   });
 
 const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (

@@ -10,6 +10,7 @@ import {
   type PruneBatch,
   type PruneInput,
   pruneOldest,
+  type PruneSteps,
   readEventRetention,
 } from "../../events/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
@@ -53,9 +54,9 @@ export const makeEventJournalStatus = (
 const prunedThenCheckpointed = (
   database: DatabaseSync,
   input: PruneInput,
-  beforeDelete?: (through: bigint) => void,
+  steps?: PruneSteps,
 ): PruneBatch => {
-  const result = pruneOldest(database, input, beforeDelete);
+  const result = pruneOldest(database, input, steps);
   try {
     checkpointPassive(database);
     return { ...result, checkpointFailed: false };
@@ -66,23 +67,20 @@ const prunedThenCheckpointed = (
 
 /** What the journal operations keep and run besides the connection. */
 export type EventJournalHooks = {
-  /** The step each batch runs in its transaction, before its delete: the Node readies its webhooks there. A failure deletes nothing. */
-  readonly beforeDelete?: Effect.Effect<
-    (through: bigint) => void,
-    NodeRuntimeError
-  >;
   readonly status: EventJournalStatus;
+  /** The steps each batch runs in its transaction: the Node keeps what its readers need and readies its webhooks. A failure deletes nothing. */
+  readonly steps?: Effect.Effect<PruneSteps, NodeRuntimeError>;
 };
 
 /** Prune and checkpoint share the Node's single writer, so an append waits for at most one batch. */
 export const makeEventJournalDatabaseOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
-  { beforeDelete, status }: EventJournalHooks,
+  { status, steps }: EventJournalHooks,
 ): EventPrunerStore => {
-  const prune = (input: PruneInput, step?: (through: bigint) => void) =>
+  const prune = (input: PruneInput, batchSteps?: PruneSteps) =>
     wrapStoreWrite(semaphore, Effect.void, () =>
-      prunedThenCheckpointed(database, input, step),
+      prunedThenCheckpointed(database, input, batchSteps),
     );
   return {
     checkpointEventJournal: () =>
@@ -90,9 +88,9 @@ export const makeEventJournalDatabaseOperations = (
         checkpointTruncateWithoutWaiting(database),
       ),
     pruneEventJournalBatch: (input) =>
-      beforeDelete === undefined
+      steps === undefined
         ? prune(input)
-        : Effect.flatMap(beforeDelete, (step) => prune(input, step)),
+        : Effect.flatMap(steps, (batchSteps) => prune(input, batchSteps)),
     readEventRetention: (nowMs) =>
       wrapStoreRead(() => readEventRetention(database, nowMs)),
     recordEventCheckpoint: (blocked) => Ref.set(status.checkpoint, { blocked }),

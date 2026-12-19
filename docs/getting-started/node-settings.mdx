@@ -45,8 +45,10 @@ and a backup taken earlier is the only copy of what it held.
 The Node keeps every journal event by default (`event_retention = "keep"`),
 also after an upgrade. With `event_retention = "prune"`, it deletes the
 events older than 14 days, oldest first, and while the journal is larger
-than 64 MiB it deletes the oldest events whatever their age. The Node reads
-the setting at start, so a restart applies it.
+than 64 MiB it deletes the oldest events whatever their age. It never
+deletes an event an active event routine has not judged yet, so the
+journal can stay over 64 MiB while a routine waits on its previous fire.
+The Node reads the setting at start, so a restart applies it.
 
 ```toml
 [node]
@@ -63,7 +65,21 @@ What a deletion changes:
   still sends one `session.ended`. A webhook added after a deletion starts
   from the Node's record.
 - A webhook does not send the events it had not read when they were
-  deleted. It counts that gap, and the oldest event left, in its status.
+  deleted. It counts that gap, and the oldest event left, in its status,
+  also for a webhook that had not read anything yet.
+
+What a deletion keeps:
+
+- Whether the Node's last run ended in a crash: the next `node.started`
+  still says so.
+- A Session's pending restart or switch handoff: the first ordinary turn
+  after a start or switch still gets the earlier turns and the switch.
+  One case reads the journal instead: a handoff pending at the upgrade to
+  this version, when only command turns have started since. A deletion
+  of its start or switch loses that handoff.
+- An event routine's waiting events: they fire once its previous fire
+  settles. A routine in an archived Project holds nothing back; after a
+  restore it judges the events left.
 
 ## Check Node pressure
 

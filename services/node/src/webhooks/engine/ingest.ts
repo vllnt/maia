@@ -164,7 +164,8 @@ const readOnce = (store: IngestStore, hook: ActiveHook, limit: number) =>
   store.reader.readPage({
     kinds: [...SOURCE_KINDS],
     limit,
-    ...(hook.cursor === "" ? {} : { since: hook.cursor }),
+    // A hook not read yet starts at its registration, so a prune past it reports the gap.
+    since: hook.cursor === "" ? String(hook.startSequence) : hook.cursor,
   });
 
 const oldestLost = (result: { readonly status: string }): string | undefined =>

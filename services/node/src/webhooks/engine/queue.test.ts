@@ -81,13 +81,16 @@ const pruneThrough = (database: DatabaseSync, through: bigint) => {
   );
   const result = pruneOldest(
     database,
+    // Every row counts as expired; `limit` alone stops the batch at `through`.
     {
-      cutoffMs: Date.parse(recordedAt) + 1,
+      cutoffMs: Number.MAX_SAFE_INTEGER,
       limit,
       maxBytes: Number.MAX_SAFE_INTEGER,
     },
-    (last) => {
-      prepareHooksForPrune(database, key, last);
+    {
+      beforeDelete: (last) => {
+        prepareHooksForPrune(database, key, last);
+      },
     },
   );
   expect(result.deleted).toBe(limit);
@@ -344,11 +347,29 @@ describe("hooks added after a prune", () => {
   it("ends once a Session whose start a prune deleted before the hook was added", async () => {
     using database = makeSessionTestDatabase();
     pruneThrough(database, sessionEvent(database, "session.runtime.started"));
+    const tail = sessionEvent(database, "session.runtime.started", "session_5");
     const added = await addConfirmed(database);
+    // Seeded at creation, before any read: the set, then the rest of the journal.
+    expect(notesOf(database, added)).toEqual({
+      mark: Number(tail),
+      running: ["session_1", "session_5"],
+    });
     const stop = sessionEvent(database, "session.stopped");
     await ingest(database, added);
     expect(sentEvents(database, added)).toEqual([eventIdAt(database, stop)]);
     expect(gapResets(database, added)).toBe(0);
+  });
+
+  it("counts a gap when a prune deletes a stop the hook had not read yet", async () => {
+    using database = makeSessionTestDatabase();
+    sessionEvent(database, "session.runtime.started");
+    const added = await addConfirmed(database);
+    const stop = sessionEvent(database, "session.stopped");
+    sessionEvent(database, "session.runtime.started", "session_2");
+    pruneThrough(database, stop);
+    await ingest(database, added);
+    expect(sentEvents(database, added)).toEqual([]);
+    expect(gapResets(database, added)).toBe(1);
   });
 
   it("notes, on a journal never pruned, what reading the whole journal gives", async () => {

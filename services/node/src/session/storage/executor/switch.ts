@@ -34,6 +34,15 @@ export type InPlaceSwitchDeps = {
     s: SS,
     input: { readonly recordedAt: string; readonly state: SS["state"] },
   ) => SS;
+  /** Records the handoff the switch leaves pending, in the switch's transaction. */
+  readonly notePendingHandoff: (
+    db: Db,
+    input: {
+      readonly recordedAt: string;
+      readonly sessionId: string;
+      readonly switchedJson: string;
+    },
+  ) => void;
   readonly openQuestionSql: (column: string) => string;
   readonly pendingApprovalSql: (column: string) => string;
   readonly readSession: (db: Db, id: string) => SS;
@@ -448,7 +457,17 @@ const writeSwitch = (db: Db, input: CommitInput, ctx: Context) => {
   applyRows(db, input, { ...st, at: ctx.at, deps: ctx.deps });
   const session = pr.projectStoredSession(ctx.deps.readSession(db, st.s.id));
   const record = switchRecord(input, st, { goalCarried, session });
-  return journal.commitCommandInCurrentTransaction(db, record, ctx.at);
+  const committed = journal.commitCommandInCurrentTransaction(
+    db,
+    record,
+    ctx.at,
+  );
+  ctx.deps.notePendingHandoff(db, {
+    recordedAt: ctx.at,
+    sessionId: st.s.id,
+    switchedJson: record.eventPayloadJson,
+  });
+  return committed;
 };
 
 const fenceTx = (db: Db, input: InPlaceSwitchInput, ctx: Context) =>

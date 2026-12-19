@@ -116,6 +116,15 @@ export const journalHead = (database: DatabaseSync): bigint => {
   return decodeSeq(statement.get()).seq;
 };
 
+/** The newest sequence the journal ever issued; a prune never lowers it, even to an empty journal. */
+export const issuedHead = (database: DatabaseSync): bigint => {
+  const statement = database.prepare(
+    "SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'domain_events'), 0) AS seq",
+  );
+  statement.setReadBigInts(true);
+  return decodeSeq(statement.get()).seq;
+};
+
 /** Where the read starts, resolved before the journal bounds come back. */
 type Start =
   | { readonly after: bigint; readonly claims?: ClaimedPosition }

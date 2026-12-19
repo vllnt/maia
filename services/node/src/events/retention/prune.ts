@@ -24,6 +24,14 @@ export type PruneResult = {
   readonly more: boolean;
 };
 
+/** What the Node runs inside each batch's transaction. */
+export type PruneSteps = {
+  /** Runs before the delete with the last sequence it removes; a throw rolls the batch back. */
+  readonly beforeDelete?: (through: bigint) => void;
+  /** The oldest sequence a reader still needs: it and every later row stay. */
+  readonly keepFrom?: () => bigint | undefined;
+};
+
 type Candidate = {
   readonly bytes: number;
   readonly seq: bigint;
@@ -41,7 +49,11 @@ const sizeOf = (bytes: number): number => bytes + rowOverheadBytes;
  * it, so keeping it means the journal is never empty at that head and
  * `head + 1` always fits a wire cursor.
  */
-const oldestRows = (database: DatabaseSync, limit: number): Candidate[] => {
+const oldestRows = (
+  database: DatabaseSync,
+  limit: number,
+  below: bigint,
+): Candidate[] => {
   const statement = database.prepare(
     `SELECT global_sequence AS seq, ts_ms AS tsMs,
        length(CAST(payload_json AS BLOB)) AS bytes
@@ -49,7 +61,7 @@ const oldestRows = (database: DatabaseSync, limit: number): Candidate[] => {
      ORDER BY global_sequence LIMIT ?`,
   );
   statement.setReadBigInts(true);
-  return statement.all(MAX_SEQUENCE, limit + 1).map((row) => ({
+  return statement.all(below, limit + 1).map((row) => ({
     bytes: Number(row.bytes),
     seq: row.seq as bigint,
     tsMs: Number(row.tsMs),
@@ -77,6 +89,12 @@ const qualifying = (
   return stop === -1 ? rows : rows.slice(0, stop);
 };
 
+/** Where the kept suffix starts: the oldest row a reader needs, or the row at the largest sequence. */
+const keptFrom = (steps: PruneSteps): bigint => {
+  const keep = steps.keepFrom?.();
+  return keep !== undefined && keep < MAX_SEQUENCE ? keep : MAX_SEQUENCE;
+};
+
 const validated = (input: PruneInput): void => {
   const valid =
     Number.isFinite(input.cutoffMs) &&
@@ -98,24 +116,28 @@ const validated = (input: PruneInput): void => {
  * counter triggers all run under the write lock, so the counters stay equal to
  * the journal and a failure rolls everything back. The retained rows stay a
  * contiguous suffix by sequence; `sqlite_sequence` and `last_event_id` keep the
- * head and the ID watermark. `beforeDelete` lets the readers that keep state
- * derived from the journal catch up first; a throw rolls the batch back.
+ * head and the ID watermark. `keepFrom` stops the prefix before the oldest
+ * row a reader still needs, size limit included; `beforeDelete` then lets
+ * the readers that keep state derived from the journal catch up first.
  */
 export const pruneOldest = (
   database: DatabaseSync,
   input: PruneInput,
-  /** Runs in the same transaction, before the delete, with the last sequence it removes. */
-  beforeDelete?: (through: bigint) => void,
+  steps: PruneSteps = {},
 ): PruneResult => {
   validated(input);
   return inImmediateTransaction(database, () => {
     const logical = logicalBytes(database);
     const bySize = logical > input.maxBytes;
-    const rows = qualifying(oldestRows(database, input.limit), input, logical);
+    const rows = qualifying(
+      oldestRows(database, input.limit, keptFrom(steps)),
+      input,
+      logical,
+    );
     const batch = rows.slice(0, input.limit);
     const last = batch.at(-1);
     if (last === undefined) return { bySize, deleted: 0, more: false };
-    beforeDelete?.(last.seq);
+    steps.beforeDelete?.(last.seq);
     const { changes } = database
       .prepare("DELETE FROM domain_events WHERE global_sequence <= ?")
       .run(last.seq);

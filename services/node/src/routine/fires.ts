@@ -667,6 +667,24 @@ const ARCHIVED_PROJECTS_SQL =
   "SELECT project_id FROM projects WHERE archived_at IS NOT NULL";
 const OPEN_PROJECT_SQL = `project_id NOT IN (${ARCHIVED_PROJECTS_SQL})`;
 
+/**
+ * The oldest event an active event routine has not judged yet, or nothing. A
+ * prune keeps it and every later event, so a match that waits on the
+ * previous fire still fires. A routine in an archived Project holds nothing
+ * back: after a restore it judges the events that remain.
+ */
+export const oldestUnjudgedEvent = (
+  database: DatabaseSync,
+): bigint | undefined => {
+  const statement = database.prepare(
+    `SELECT MIN(event_cursor) AS cursor FROM routines
+     WHERE state = 'active' AND event_kind IS NOT NULL AND ${OPEN_PROJECT_SQL}`,
+  );
+  statement.setReadBigInts(true);
+  const cursor = statement.get()?.cursor;
+  return typeof cursor === "bigint" ? cursor + 1n : undefined;
+};
+
 /** Claims the oldest requested fires no tick has claimed yet, at most `limit`, each in its savepoint. */
 const claimRequestedFires = (
   database: DatabaseSync,

@@ -129,11 +129,23 @@ describe("pruneOldest selection", () => {
     const record = (through: bigint) => {
       seen.push([through, rows(database).length]);
     };
-    pruneOldest(database, { ...noLimit, cutoffMs: start + 2500 }, record);
-    pruneOldest(database, noLimit, record);
+    pruneOldest(
+      database,
+      { ...noLimit, cutoffMs: start + 2500 },
+      {
+        beforeDelete: record,
+      },
+    );
+    pruneOldest(database, noLimit, { beforeDelete: record });
     expect(seen).toEqual([[3n, 5]]);
     expect(() =>
-      pruneOldest(database, { ...noLimit, cutoffMs: start + 10_000 }, refuse),
+      pruneOldest(
+        database,
+        { ...noLimit, cutoffMs: start + 10_000 },
+        {
+          beforeDelete: refuse,
+        },
+      ),
     ).toThrow("not ready");
     expect(rows(database)).toEqual([4, 5]);
   });
