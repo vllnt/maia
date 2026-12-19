@@ -21,7 +21,7 @@ updates:
   # The native compiler's own install root, outside the workspace. The
   # operator takes scriptc releases without the wait (11 Dec 2026).
   - package-ecosystem: npm
-    directory: /tools/native
+    directory: /scripts/quality/native
     schedule:
       interval: weekly
     open-pull-requests-limit: 1

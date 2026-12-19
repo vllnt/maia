@@ -37,7 +37,7 @@ import {
 
 export const baselinePath = "scripts/quality/native-gate-baselines.json";
 /** scriptc's own install root, outside the workspace: no other command installs it. */
-export const toolsPath = "tools/native";
+export const toolsPath = "scripts/quality/native";
 export const scriptcFlags = [
   "--strict",
   "--node-islands=off",
@@ -895,7 +895,7 @@ const installedVersion = (scriptc) => {
 };
 
 /**
- * The scriptc command at the version tools/native pins, installed from its
+ * The scriptc command at the version scripts/quality/native pins, installed from its
  * frozen lockfile when another version or none is there; undefined when that
  * install fails.
  * @param {string} root @returns {Readonly<{ pinned: string; scriptc: string | undefined }>}
