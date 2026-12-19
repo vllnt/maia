@@ -628,32 +628,9 @@ const statDescriptorPath = Effect.fn("LocalNodeDiscovery.statDescriptorPath")(
   },
 );
 
-/**
- * The folder that holds the profile's Node files, decided once: an explicit
- * root, else `runtime.root` of the profile's `config.toml`, else none, the
- * platform folders. A `config.toml` that discovery cannot read or decode
- * fails here, before discovery reads any Node file or asks any Node.
- */
-const resolveRuntimeRoot = (
-  options: NodeApiDiscoveryOptions,
-): Effect.Effect<string | undefined, LocalNodeTransportError> =>
-  options.runtimeRootOverride === undefined
-    ? readProfileConfig(options.profile ?? DEFAULT_PROFILE).pipe(
-        Effect.map(({ config }) => config.runtime.root),
-        Effect.provide(NodeFileSystem.layer),
-        Effect.mapError((cause) =>
-          makeTransportError(
-            "profile_invalid",
-            "The Maia profile's config.toml could not be read.",
-            cause,
-          ),
-        ),
-      )
-    : Effect.succeed(options.runtimeRootOverride);
-
 const profileLocation = (
   profile: string | undefined,
-  runtimeRoot: string | undefined,
+  runtimeRoot?: string,
 ): Effect.Effect<LocalNodeProfileLocation, LocalNodeTransportError> =>
   Effect.try({
     catch: () =>
@@ -669,6 +646,34 @@ const profileLocation = (
           : { runtimeRootOverride: runtimeRoot }),
       }),
   });
+
+/**
+ * The folder that holds the profile's Node files, decided once: an explicit
+ * root, else `runtime.root` of the profile's `config.toml`, else none, the
+ * platform folders. An invalid profile name fails before discovery reads its
+ * `config.toml`; a `config.toml` that discovery cannot read or decode fails
+ * here, before discovery reads any Node file or asks any Node.
+ */
+const resolveRuntimeRoot = (
+  options: NodeApiDiscoveryOptions,
+): Effect.Effect<string | undefined, LocalNodeTransportError> =>
+  options.runtimeRootOverride === undefined
+    ? profileLocation(options.profile).pipe(
+        Effect.andThen(
+          readProfileConfig(options.profile ?? DEFAULT_PROFILE).pipe(
+            Effect.map(({ config }) => config.runtime.root),
+            Effect.provide(NodeFileSystem.layer),
+            Effect.mapError((cause) =>
+              makeTransportError(
+                "profile_invalid",
+                "The Maia profile's config.toml could not be read.",
+                cause,
+              ),
+            ),
+          ),
+        ),
+      )
+    : Effect.succeed(options.runtimeRootOverride);
 
 const resolveDiscoveryLocation = Effect.fn(
   "LocalNodeDiscovery.resolveLocation",
