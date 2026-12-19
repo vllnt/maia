@@ -14,6 +14,10 @@ const manifestTest = "extension.test.ts";
 /** @param {string} view */
 const testOf = (view) => view.replace(/\.[^./]+$/u, ".test.ts");
 
+/** A view is a `.json` file in the extension's own folder, never its manifest. @param {string} view */
+const isViewPath = (view) =>
+  view !== manifestFile && /^(?:[\w-]+\/)*[\w-]+\.json$/u.test(view);
+
 /** The package's dot folders, dependencies and coverage report. @param {string} name */
 const isSkipped = (name) =>
   name.startsWith(".") || name === "coverage" || name === "node_modules";
@@ -44,11 +48,18 @@ const viewsOf = (text, id) => {
     /** @type {{ id?: unknown; views?: unknown }} */ (manifest);
   if (named !== id)
     return { problem: `names id ${JSON.stringify(named)}; name it "${id}"` };
-  return Array.isArray(views) &&
-    views.length > 0 &&
-    views.every((view) => typeof view === "string")
-    ? { views: /** @type {ReadonlyArray<string>} */ (views) }
-    : { problem: `declares no views; list each view file under "views"` };
+  if (
+    !Array.isArray(views) ||
+    views.length === 0 ||
+    !views.every((view) => typeof view === "string")
+  )
+    return { problem: `declares no views; list each view file under "views"` };
+  const misnamed = views.find((view) => !isViewPath(view));
+  return misnamed === undefined
+    ? { views }
+    : {
+        problem: `declares the view ${JSON.stringify(misnamed)}; name a .json file in the extension's folder other than ${manifestFile}`,
+      };
 };
 
 /**
