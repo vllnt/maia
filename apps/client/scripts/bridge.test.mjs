@@ -678,6 +678,55 @@ void test("home Maestro flow pairs again only when a validation alert proves the
   );
 });
 
+/** The send-state fields: the subflow prints these and no other text. */
+const SEND_STATE_FIELDS = [
+  "Send or Steer button present",
+  "Send or Steer button enabled",
+  "Message field present",
+  "keyboard shown",
+];
+
+/**
+ * Where send-message.yaml runs the send-state subflow for a moment.
+ * @param {string} flow - The flow's text.
+ * @param {string} at - The SEND_STATE_AT value.
+ * @returns {number} The offset, or -1.
+ */
+const sendStateAt = (flow, at) =>
+  flow.indexOf(
+    `file: subflows/send-state.yaml\n    env:\n      SEND_STATE_AT: ${at}`,
+  );
+
+void test("send-message Maestro flow logs fixed send-state fields after input and right before the Send tap, and no UI text", () => {
+  const flow = readFileSync(
+    join(CLIENT, "maestro", "send-message.yaml"),
+    "utf8",
+  );
+  const state = (/** @type {string} */ at) => sendStateAt(flow, at);
+  const input = flow.indexOf('- inputText: "${MAIA_SEND_TEXT}"');
+  const hide = flow.indexOf("- hideKeyboard");
+  const tap = flow.indexOf('- tapOn: "Send message|Steer the running turn"');
+  assert.ok(input < state("after-input") && state("after-input") < hide);
+  assert.ok(hide < state("before-tap"));
+  assert.doesNotMatch(
+    flow.slice(state("before-tap"), tap),
+    /\n- (?!tapOn)/u,
+    "nothing runs between the before-tap fields and the tap",
+  );
+  const subflow = readFileSync(
+    join(CLIENT, "maestro", "subflows", "send-state.yaml"),
+    "utf8",
+  );
+  const labels = [...subflow.matchAll(/label: "([^"]*)"/gu)].map(
+    (match) => match[1],
+  );
+  assert.deepEqual(
+    labels,
+    SEND_STATE_FIELDS.map((field) => `send state \${SEND_STATE_AT}: ${field}`),
+  );
+  assert.doesNotMatch(subflow, /MAIA_|takeScreenshot|inputText|evalScript/u);
+});
+
 void test("open-session Maestro flow targets the Workspace Home row and excludes the sidebar Machine Health card", () => {
   const flow = readFileSync(
     join(CLIENT, "maestro", "open-session.yaml"),

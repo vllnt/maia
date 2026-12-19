@@ -1,0 +1,41 @@
+# Prints the composer's state as fixed fields in the job log, one labelled
+# step per field: COMPLETED means yes, SKIPPED means no. It never reads or
+# prints UI text, so nothing typed reaches the log. SEND_STATE_AT names the
+# moment: after-input, before Hide Keyboard may run, and before-tap, after
+# it. Each field that is absent waits Maestro's 7 s optional lookup; the
+# nested wait only gives each step a command to run.
+appId: dev.maia.mobile
+---
+# apps/web/src/preview-shell/conversation/composer/parts.tsx
+- runFlow:
+    label: "send state ${SEND_STATE_AT}: Send or Steer button present"
+    when:
+      visible: "Send message|Steer the running turn"
+    commands:
+      - waitForAnimationToEnd:
+          timeout: 1
+- runFlow:
+    label: "send state ${SEND_STATE_AT}: Send or Steer button enabled"
+    when:
+      visible:
+        text: "Send message|Steer the running turn"
+        enabled: true
+    commands:
+      - waitForAnimationToEnd:
+          timeout: 1
+# apps/web/src/preview-shell/conversation/composer/field.tsx
+- runFlow:
+    label: "send state ${SEND_STATE_AT}: Message field present"
+    when:
+      visible: "Message"
+    commands:
+      - waitForAnimationToEnd:
+          timeout: 1
+# The iOS software keyboard's space bar.
+- runFlow:
+    label: "send state ${SEND_STATE_AT}: keyboard shown"
+    when:
+      visible: "space"
+    commands:
+      - waitForAnimationToEnd:
+          timeout: 1
