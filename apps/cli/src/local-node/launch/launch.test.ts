@@ -248,6 +248,53 @@ void test(
 );
 
 void test(
+  "a launch reports no error when the maia-node that ended wrote no error file",
+  POSIX,
+  () =>
+    withStub({ node: "exit 70" }, async () => {
+      const exit = await Effect.runPromise(
+        Effect.scoped(
+          Effect.flatMap(
+            startLocalNode(undefined, CLI_VERSION),
+            (started) => started.exited,
+          ),
+        ),
+      );
+      assert.deepEqual(exit, { code: 70 });
+    }),
+);
+
+/** The error `maia-node` writes for a failure whose message it cut to the protocol's 1024 characters. */
+const CUT_TO_LIMIT = {
+  code: "path_invalid",
+  message: `The local runtime directory could not be prepared: ${"x".repeat(970)}...`,
+  retryable: false,
+};
+
+void test(
+  "a launch reads an error whose message maia-node cut to the protocol's limit",
+  POSIX,
+  () =>
+    withStub(
+      {
+        node: failsWith(JSON.stringify({ error: CUT_TO_LIMIT, ok: false }), 70),
+      },
+      async () => {
+        assert.equal(CUT_TO_LIMIT.message.length, 1024);
+        const exit = await Effect.runPromise(
+          Effect.scoped(
+            Effect.flatMap(
+              startLocalNode(undefined, CLI_VERSION),
+              (started) => started.exited,
+            ),
+          ),
+        );
+        assert.deepEqual(exit, { code: 70, error: CUT_TO_LIMIT });
+      },
+    ),
+);
+
+void test(
   "a maia-node that refuses its settings before it answers as JSON fails the start with its own sentence",
   POSIX,
   () =>

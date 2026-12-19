@@ -318,8 +318,27 @@ const writeSuccess = (
   io.stdout(formatHuman(result));
 };
 
+/** The longest message a protocol error holds (`protocolErrorSchema`). */
+const MAX_ERROR_MESSAGE = 1024;
+
+/**
+ * The error with a message the protocol error schema accepts: the code for
+ * an empty one, and a longer one cut to its first characters with `...`,
+ * never between the two halves of a surrogate pair. A reader that decodes
+ * the line, such as `maia node start` reading `--error-file`, drops an
+ * error the schema refuses.
+ */
+const withValidMessage = (error: ProtocolError): ProtocolError => {
+  const message = error.message === "" ? error.code : error.message;
+  if (message.length <= MAX_ERROR_MESSAGE) return { ...error, message };
+  const kept = message
+    .slice(0, MAX_ERROR_MESSAGE - 3)
+    .replace(/[\uD800-\uDBFF]$/u, "");
+  return { ...error, message: `${kept}...` };
+};
+
 const errorLine = (error: ProtocolError): string =>
-  `${JSON.stringify({ error, ok: false })}\n`;
+  `${JSON.stringify({ error: withValidMessage(error), ok: false })}\n`;
 
 const writeError = (
   error: ProtocolError,
