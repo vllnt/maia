@@ -153,7 +153,8 @@ describe("a page view's lanes", () => {
     const read = readSpec(boardView);
     if (read._tag !== "Read") throw new Error(read.reason);
     const { board: root, ...lanes } = read.spec.elements;
-    if (root === undefined) throw new Error("The Board's view has no root.");
+    if (root?.type !== "TaskBoard")
+      throw new Error("The Board's view has no Tasks board root.");
     expect(
       pageLanesOf({
         ...read.spec,
