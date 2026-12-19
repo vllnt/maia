@@ -334,7 +334,10 @@ const skipText = (item: IntegrationItem | SetupItem): string => {
  * person (`claude auth login`, say), so a `--json` refusal says what to run
  * as the text plan does.
  */
-const withCommand = (plan: FilePlan, item: SetupItem): string => {
+const withCommand = (
+  plan: FilePlan,
+  item: IntegrationItem | SetupItem,
+): string => {
   const said = skipText(item);
   const command = plan.steps.find(
     (step) => step.executor === item.executor,
@@ -558,7 +561,7 @@ const settled = (context: CommandContext, plan: SetupPlan): number => {
     );
   }
   if (!context.json) context.io.stdout(previewText(plan));
-  const reasons = plan.items
+  const reasons = [...plan.items, ...(plan.integrations ?? [])]
     .map((item) => `${item.executor} ${withCommand(plan.plan, item)}`)
     .join("; ");
   return reportError(

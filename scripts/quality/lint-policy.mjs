@@ -26,6 +26,7 @@ import { readStagedFiles } from "../hooks/staged-files.mjs";
 import { runChecked } from "../lib/process.mjs";
 
 import { checkDependencyGraph } from "./dependency-graph.mjs";
+import { checkExtensionFiles } from "./extension-files.mjs";
 import { findFrenchWords } from "./french-words.mjs";
 import { checkPackageOwnership } from "./package-ownership.mjs";
 import { checkReachableFiles } from "./reachable-files.mjs";
@@ -1094,17 +1095,20 @@ export const checkLintPolicy = ({
   root = repositoryRoot,
   staged = false,
 } = {}) =>
-  inspectLintPolicy(
-    staged
-      ? readStagedFiles(root, {
+  staged
+    ? inspectLintPolicy(
+        readStagedFiles(root, {
           include: isPolicyPath,
           maximumBytes: maximumPolicyBytes,
           maximumBytesForPath: maximumBytesForPolicyPath,
           maximumFiles: maximumStagedPolicyFiles,
           maximumTotalBytes: maximumStagedPolicyTotalBytes,
-        })
-      : readWorkingEntries(root),
-  );
+        }),
+      )
+    : [
+        ...inspectLintPolicy(readWorkingEntries(root)),
+        ...checkExtensionFiles(root),
+      ];
 
 const baselinePath = "scripts/quality/lint-policy-baseline.json";
 

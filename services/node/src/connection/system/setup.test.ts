@@ -249,30 +249,71 @@ describe("setup of pi", () => {
       );
       expect(confirmed.integrations).toEqual([]);
 
-      // A retry with another flag than the confirmation's gets no replay.
-      const retries = [
-        [services, confirmationOf(plain), { includeIntegrations: true }],
-        [missing, confirmationOf(preview), { includeIntegrations: undefined }],
-        [missing, confirmationOf(preview), { includeIntegrations: false }],
+      // A retry with another opt-in than the confirmation's gets no replay;
+      // an absent flag and false ask the same.
+      const absent = {
+        commandId: preview.commandId,
+        inputDigest: preview.inputDigest,
+        proof: preview.proof,
+      };
+      const mismatched = [
+        [services, { ...confirmationOf(plain), includeIntegrations: true }],
+        [missing, absent],
+        [missing, { ...confirmationOf(preview), includeIntegrations: false }],
       ] as const;
-      const codes = yield* Effect.forEach(retries, ([setup, base, flag]) =>
-        Effect.flip(
-          confirmSystemConnections(setup, ACTOR, { ...base, ...flag }),
-        ),
+      const failures = yield* Effect.forEach(mismatched, ([setup, retry]) =>
+        Effect.flip(confirmSystemConnections(setup, ACTOR, retry)),
       );
-      expect(codes.map((failure) => failure.code)).toEqual([
-        "storage_conflict",
-        "storage_conflict",
-        "storage_conflict",
-      ]);
       expect(
-        yield* confirmSystemConnections(
-          missing,
-          ACTOR,
-          confirmationOf(preview),
-        ),
-      ).toEqual({ ...confirmed, delivery: "duplicate" });
+        failures.map((failure) => [
+          failure.code,
+          failure.message.includes("includeIntegrations"),
+        ]),
+      ).toEqual([
+        ["storage_conflict", true],
+        ["storage_conflict", true],
+        ["storage_conflict", true],
+      ]);
+      const replays = yield* Effect.forEach(
+        [
+          [services, { ...confirmationOf(plain), includeIntegrations: false }],
+          [missing, confirmationOf(preview)],
+        ] as const,
+        ([setup, retry]) => confirmSystemConnections(setup, ACTOR, retry),
+      );
+      expect(replays).toEqual([
+        { ...confirmedPlain, delivery: "duplicate" },
+        { ...confirmed, delivery: "duplicate" },
+      ]);
     }).pipe(Effect.scoped),
+  );
+});
+
+describe("replay of a confirmed setup", () => {
+  it.effect(
+    "a stored result that no longer parses fails as internal_error before the opt-in is compared",
+    () =>
+      Effect.gen(function* () {
+        const services = yield* openSetup(yield* signedIn("signed-out"));
+        const plain = yield* previewSystemConnections(services, ACTOR, {
+          commandId: "command_setup_bad_row",
+        });
+        const binding = {
+          actorId: ACTOR,
+          commandId: plain.commandId,
+          inputDigest: plain.inputDigest,
+          proof: plain.proof,
+        };
+        yield* services.database.systemSetup.claimPreview(binding);
+        yield* services.database.systemSetup.recordResult(plain.proof, "{}");
+        const failure = yield* Effect.flip(
+          confirmSystemConnections(services, ACTOR, {
+            ...confirmationOf(plain),
+            includeIntegrations: true,
+          }),
+        );
+        expect(failure.code).toBe("internal_error");
+      }).pipe(Effect.scoped),
   );
 });
 
