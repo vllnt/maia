@@ -290,7 +290,7 @@ const unlistedFindings = ({ families, kinds, reads }) => {
       .filter(({ name }) => !kinds.has(name) && !inFamily(name))
       .map(
         ({ name, where }) =>
-          `${where}: [unclassified] ${name} is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readMaiaConfig; a child-process handoff goes under internal in ${SELF}${name.startsWith("MAIA_") ? ", and a test hook under test" : ", and a variable of the platform under PLATFORM_VARIABLES with the reason Maia reads it"}${familyFix}.`,
+          `${where}: [unclassified] ${name} is read from the environment. Add a config key in packages/agent/src/config/schema.ts and read it with readProfileConfig; a child-process handoff goes under internal in ${SELF}${name.startsWith("MAIA_") ? ", and a test hook under test" : ", and a variable of the platform under PLATFORM_VARIABLES with the reason Maia reads it"}${familyFix}.`,
       ),
     ...families
       .filter((prefix) => !reads.some(({ name }) => name.startsWith(prefix)))

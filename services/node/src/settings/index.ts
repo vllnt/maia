@@ -4,6 +4,7 @@ export {
   withTrustAdvice,
 } from "./network.js";
 export {
+  CurrentAgentSettings,
   CurrentNodeSettings,
   CurrentRuntimeSettings,
   defaultNodeSettings,

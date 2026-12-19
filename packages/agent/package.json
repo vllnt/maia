@@ -73,6 +73,7 @@
     "@earendil-works/pi-mcp": "catalog:",
     "@earendil-works/pi-telemetry": "catalog:",
     "@earendil-works/pi-tui": "catalog:",
+    "@effect/platform-node-shared": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {

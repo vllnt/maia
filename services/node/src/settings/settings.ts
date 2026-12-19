@@ -1,4 +1,9 @@
-import { minimumLogLevel, readMaiaConfig } from "@maiaos/agent/config";
+import {
+  DEFAULT_PROFILE,
+  minimumLogLevel,
+  profileFallbackWarning,
+  readProfileConfig,
+} from "@maiaos/agent/config";
 import { Effect, type FileSystem, References } from "effect";
 
 import {
@@ -8,6 +13,7 @@ import {
 
 import { applyNetworkSettings } from "./network.js";
 import {
+  CurrentAgentSettings,
   CurrentNodeSettings,
   CurrentRuntimeSettings,
 } from "./node-settings.js";
@@ -19,16 +25,23 @@ const EXIT_SOFTWARE = 70;
 export const RUNTIME_PROFILE_WARNING =
   "config.toml: runtime.profile is deprecated and ignored; remove it. --profile (or MAIA_PROFILE) picks the profile.\n";
 
-const applyProcessSettings = (report: (message: string) => void) =>
+const applyProcessSettings = (
+  profile: string,
+  report: (message: string) => void,
+) =>
   Effect.gen(function* () {
-    const config = yield* readMaiaConfig.pipe(
+    const read = yield* readProfileConfig(profile).pipe(
       Effect.mapError((error) =>
         makeNodeRuntimeError("configuration_invalid", error.message),
       ),
     );
+    const { config } = read;
+    const fallback = profileFallbackWarning(read);
+    if (fallback !== undefined) report(`${fallback}\n`);
     if (config.runtime.profile !== undefined) report(RUNTIME_PROFILE_WARNING);
     yield* applyNetworkSettings(config.network);
     return {
+      agent: config.agent,
       level: minimumLogLevel(config),
       runtime: config.runtime,
       settings: config.node,
@@ -36,18 +49,20 @@ const applyProcessSettings = (report: (message: string) => void) =>
   });
 
 /**
- * Runs a `maia-node` command under the settings of `config.toml`: the proxy and
+ * Runs a `maia-node` command under the settings of its profile's
+ * `config.toml` (`readProfileConfig`): the proxy and
  * the trusted authorities for every outbound call, `log.level` as the least
  * severe record any log writes, and the `[node]` and `[runtime]` tables. A
  * deprecated `runtime.profile` gets one warning through `report`. An invalid file or
  * setting fails at start, before the command runs: `report` gets the message
  * and the exit code is 70. A command that prints help or the version alone
  * (`informational`, decided by the command line's own parser) never reads
- * the file, so a broken `config.toml` never blocks it.
+ * the file, so a broken `config.toml` never blocks it. A named profile
+ * without its own file reads the home's and `report` gets one warning.
  */
 export const withProcessSettings =
   (
-    command_: { readonly informational: boolean },
+    command_: { readonly informational: boolean; readonly profile?: string },
     report: (message: string) => void,
   ): ((
     command: Effect.Effect<number>,
@@ -57,10 +72,11 @@ export const withProcessSettings =
       ? command
       : Effect.scoped(
           Effect.flatMap(
-            applyProcessSettings(report),
-            ({ level, runtime, settings }) =>
+            applyProcessSettings(command_.profile ?? DEFAULT_PROFILE, report),
+            ({ agent, level, runtime, settings }) =>
               command.pipe(
                 Effect.provideService(References.MinimumLogLevel, level),
+                Effect.provideService(CurrentAgentSettings, agent),
                 Effect.provideService(CurrentNodeSettings, settings),
                 Effect.provideService(CurrentRuntimeSettings, runtime),
               ),

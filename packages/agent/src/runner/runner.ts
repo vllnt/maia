@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import {
@@ -9,12 +8,14 @@ import {
   runRpcMode,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import { ConfigProvider, Effect } from "effect";
 
-import { parseMaiaConfig } from "../config/index.js";
+import { readProfileConfig } from "../config/index.js";
 import {
+  DEFAULT_PROFILE,
   resolveMaiaAgentDirectory,
   resolveMaiaAuthPath,
-  resolveMaiaConfigPath,
 } from "../home/index.js";
 import { digestAgentResource } from "../resources/index.js";
 import {
@@ -410,19 +411,19 @@ const runRuntime = async (
   }
 };
 
-/** The model `config.toml` names. No file means no model; an invalid file fails the start. */
-const configuredAgentModel = (
-  environment: NodeJS.ProcessEnv,
-): string | undefined => {
-  const file = resolveMaiaConfigPath(environment);
-  try {
-    return parseMaiaConfig({ file, text: readFileSync(file, "utf8") }).agent
-      .model;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-};
+/**
+ * The model the `config.toml` of the profile `MAIA_PROFILE` names gives. No
+ * file means no model; an invalid file fails the start, naming the file.
+ */
+const configuredAgentModel = (environment: NodeJS.ProcessEnv) =>
+  readProfileConfig(environment.MAIA_PROFILE || DEFAULT_PROFILE).pipe(
+    Effect.map(({ config }) => config.agent.model),
+    Effect.provide(NodeFileSystem.layer),
+    Effect.provideService(
+      ConfigProvider.ConfigProvider,
+      ConfigProvider.fromEnvRecord(environment),
+    ),
+  );
 
 const resolveAgentDirectory = (
   options: RunMaiaAgentOptions,
@@ -449,22 +450,30 @@ const runtimeFactoryInput = (
   parsed: AgentOptions,
   cwd: string,
   environment: NodeJS.ProcessEnv,
-) => {
-  const model = parsed.model ?? configuredAgentModel(environment);
-  return {
-    authPath: resolveMaiaAuthPath(environment),
-    extensionFlagValues: parsed.extensionFlagValues,
-    extensionPaths: parsed.extensionPaths.map((path) => resolve(cwd, path)),
-    ...(model === undefined ? {} : { model }),
-    persistAuth: true,
-    rpc: parsed.rpc,
-    standalone: !parsed.rpc,
-    ...(parsed.thinkingLevel === undefined
-      ? {}
-      : { thinkingLevel: parsed.thinkingLevel }),
-    verbose: parsed.verbose,
-  };
-};
+) => ({
+  authPath: resolveMaiaAuthPath(environment),
+  extensionFlagValues: parsed.extensionFlagValues,
+  extensionPaths: parsed.extensionPaths.map((path) => resolve(cwd, path)),
+  ...(parsed.model === undefined ? {} : { model: parsed.model }),
+  persistAuth: true,
+  rpc: parsed.rpc,
+  standalone: !parsed.rpc,
+  ...(parsed.thinkingLevel === undefined
+    ? {}
+    : { thinkingLevel: parsed.thinkingLevel }),
+  verbose: parsed.verbose,
+});
+
+/** The options with the profile's model when the command line names none. */
+const withConfiguredModel = (
+  parsed: AgentOptions,
+  environment: NodeJS.ProcessEnv,
+) =>
+  parsed.model === undefined
+    ? Effect.map(configuredAgentModel(environment), (model) =>
+        model === undefined ? parsed : { ...parsed, model },
+      )
+    : Effect.succeed(parsed);
 
 const createSessionRuntime = async (
   arguments_: readonly string[],
@@ -472,19 +481,27 @@ const createSessionRuntime = async (
 ) => {
   const parsed = parseAgentOptions(arguments_);
   const { agentDirectory, cwd, environment } = resolveAgentDirectory(options);
-  const runtime = await createAgentSessionRuntime(
-    createMaiaAgentRuntimeFactory(
-      runtimeFactoryInput(parsed, cwd, environment),
+  const runtime = await Effect.runPromise(
+    Effect.flatMap(withConfiguredModel(parsed, environment), (configured) =>
+      Effect.tryPromise({
+        catch: (error) => error,
+        try: () =>
+          createAgentSessionRuntime(
+            createMaiaAgentRuntimeFactory(
+              runtimeFactoryInput(configured, cwd, environment),
+            ),
+            {
+              agentDir: agentDirectory,
+              cwd,
+              sessionManager: createSessionManager(
+                parsed,
+                cwd,
+                sessionDirectory(agentDirectory, cwd),
+              ),
+            },
+          ),
+      }),
     ),
-    {
-      agentDir: agentDirectory,
-      cwd,
-      sessionManager: createSessionManager(
-        parsed,
-        cwd,
-        sessionDirectory(agentDirectory, cwd),
-      ),
-    },
   );
   return { parsed, runtime };
 };

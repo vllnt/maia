@@ -4,8 +4,6 @@ import {
 } from "@maiaos/sdk";
 import { Effect, Option } from "effect";
 
-import type { PortfolioProject } from "../portfolio/index.js";
-
 import { type CollectionState, makeCollectionView } from "./collection-view.js";
 import {
   PresentationApi,
@@ -13,6 +11,13 @@ import {
   type ProjectListRequest,
 } from "./service.js";
 
+export type PortfolioProject = {
+  readonly containerId: string;
+  readonly containerRevision: string;
+  readonly membershipCursor?: string;
+  readonly projectId: string;
+  readonly projectRevision: string;
+};
 export type ProjectListState = CollectionState<PresentationProjectListResult>;
 export type ProjectSelection = PortfolioProject & {
   readonly generation: number;
