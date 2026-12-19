@@ -575,7 +575,10 @@ const writeReleaseLaunch = (
 ];
 
 // GNU mv replaces the link itself with -T, BSD mv with -h; plain mv would move the new link into the release directory.
-const RENAME_LINK = `if mv --version >/dev/null 2>&1; then mv -fT "$root/.${CURRENT_LINK}.maia-new" ${CURRENT}; else mv -fh "$root/.${CURRENT_LINK}.maia-new" ${CURRENT}; fi`;
+// The script probes the flag once, before any check, so nothing but the rename runs after the last one.
+const PROBE_RENAME =
+  "if mv --version >/dev/null 2>&1; then rename_link=-fT; else rename_link=-fh; fi";
+const RENAME_LINK = `mv "$rename_link" "$root/.${CURRENT_LINK}.maia-new" ${CURRENT}`;
 
 /**
  * Creates `current` for the release that already runs, when no link exists
@@ -585,7 +588,7 @@ const RENAME_LINK = `if mv --version >/dev/null 2>&1; then mv -fT "$root/.${CURR
  * the staged link goes and the script refuses.
  */
 const startLink = (releaseId: string, check?: string): readonly string[] => [
-  `if [ -e ${CURRENT} ] || [ -L ${CURRENT} ]; then :; else changed=1; : >> "$pending"; sync; rm -f "$root/.${CURRENT_LINK}.maia-new"; ln -s "versions/${releaseId}" "$root/.${CURRENT_LINK}.maia-new"; holds_lock; ${check === undefined ? "" : `${check} || { rm -f "$root/.${CURRENT_LINK}.maia-new"; fail "$profile_config_refusal"; }; `}${RENAME_LINK}; fi`,
+  `if [ -e ${CURRENT} ] || [ -L ${CURRENT} ]; then :; else changed=1; : >> "$pending"; sync; rm -f "$root/.${CURRENT_LINK}.maia-new"; ln -s "versions/${releaseId}" "$root/.${CURRENT_LINK}.maia-new"; holds_lock; ${check === undefined ? "" : `${check} || { rm -f "$root/.${CURRENT_LINK}.maia-new" 2>/dev/null || :; fail "$profile_config_refusal"; }; `}${RENAME_LINK}; fi`,
 ];
 
 /**
@@ -680,17 +683,19 @@ const profileConfig = (
         `profile_config=skip; profile_config_refusal=${PROFILE_CONFIG_NOT_FILE}`,
         'profile_config_ok() { [ ! -L "$config" ] && { [ -f "$config" ] || { [ "$profile_config" = skip ] && [ ! -e "$config" ]; }; }; }',
         'if [ -e "$config" ]; then profile_config=kept; fi',
+        `if [ "$profile_config" = skip ] && { [ -e "$config.maia-new" ] || [ -L "$config.maia-new" ]; }; then ${refuse("profileConfigDraft")}; fi`,
         `if [ "$profile_config" = kept ] && [ -e "$config.maia-new" ]; then { [ -f "$config.maia-new" ] && [ "$config.maia-new" -ef "$config" ] && rm -f "$config.maia-new" 2>/dev/null; } || ${refuse("profileConfigDraft")}; fi`,
         'if [ "$profile_config" = skip ] && [ ! -e "$root/config.toml" ]; then',
         // The marker keeps an entry named by newlines from reading as none.
         `  entries=$(ls -A "$profile_state" && echo .) || ${refuse("profileStateUnreadable")}`,
         '  if [ "$entries" = . ]; then',
         `    profile_config=new; profile_config_refusal=${PROFILE_CONFIG_FAILED}`,
-        `    if [ -e "$config.maia-new" ] || [ -L "$config.maia-new" ]; then ${refuse("profileConfigDraft")}; fi`,
         // A subshell, so a failed redirection refuses instead of ending the script.
         `    (set -C; : > "$config.maia-new") 2>/dev/null || ${refuse("profileConfigFailed")}`,
+        `    draft_id=$(ls -di "$config.maia-new") || ${refuse("profileConfigFailed")}`,
         '    if ln --version >/dev/null 2>&1; then ln -T "$config.maia-new" "$config"; else ln "$config.maia-new" "$config"; fi 2>/dev/null || :',
-        `    rm -f "$config.maia-new" 2>/dev/null || ${refuse("profileConfigFailed")}`,
+        // Anything else at the draft's name now is not this attempt's: it stays, and refuses.
+        `    if [ -e "$config.maia-new" ] || [ -L "$config.maia-new" ]; then { [ ! -L "$config.maia-new" ] && [ "$(ls -di "$config.maia-new" 2>/dev/null)" = "$draft_id" ]; } || ${refuse("profileConfigDraft")}; rm -f "$config.maia-new" 2>/dev/null || ${refuse("profileConfigFailed")}; fi`,
         "  fi",
         "fi",
         ...profileConfigCheck(profile),
@@ -849,6 +854,7 @@ export const renderActivateScript = (step: ActivateStep): string => {
   const profile = profileSteps(step);
   return [
     ...lockedPrologue(step),
+    PROBE_RENAME,
     ...verifyInstalled(release),
     ...guardPointer(knownReleases(step.manifest, running.id)),
     ...unitLocation(step.service),

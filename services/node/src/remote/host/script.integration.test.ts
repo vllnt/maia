@@ -258,12 +258,15 @@ case "$last" in */config.toml) mkdir "$last" ;; esac
 exec /bin/ln "$@"
 `;
 
-/** Writes `script` as the test home's `ln`, first on its PATH. */
-const shimLn = async (root: string, script: string) => {
-  const ln = join(dirname(root), "bin", "ln");
-  await writeFile(ln, script);
-  await chmod(ln, 0o755);
+/** Writes `script` as the test home's `command`, first on its PATH. */
+const shimScript = async (root: string, command: string, script: string) => {
+  const path = join(dirname(root), "bin", command);
+  await writeFile(path, script);
+  await chmod(path, 0o755);
 };
+
+/** Writes `script` as the test home's `ln`, first on its PATH. */
+const shimLn = (root: string, script: string) => shimScript(root, "ln", script);
 
 /**
  * A shim for `command`: written into the test home, it runs `change` on the
@@ -522,6 +525,71 @@ describe("remote install and a named profile's config.toml", () => {
       drafts: ["config.toml.maia-new"],
       inspected: seen.before,
     });
+  });
+
+  it("probes the rename before the file is made, so nothing but the rename follows its last check", async () => {
+    expect(
+      await firstInstallOver((root) =>
+        shim("mv", "--version")(root, 'rm -f "$config"'),
+      ),
+    ).toEqual(started(""));
+  });
+
+  it("a file put at the draft's name while the link is made is kept, and refuses", async () => {
+    const outcome = await firstInstallOver(
+      (root) =>
+        shimScript(
+          root,
+          "ln",
+          `#!/bin/sh
+for last; do :; done
+case "$*" in --version|*-s*) exec /bin/ln "$@" ;; esac
+case "$last" in */config.toml) ;; *) exec /bin/ln "$@" ;; esac
+/bin/ln "$@"; linked=$?
+/bin/mv "$last.maia-new" "$last.aside"; printf 'theirs\\n' > "$last.maia-new"
+exit $linked
+`,
+        ),
+      undefined,
+      (_root, profile) =>
+        readFile(join(profile, "config.toml.maia-new"), "utf8").catch(
+          whenMissing("absent"),
+        ),
+    );
+    expect(outcome).toEqual({
+      ...refused(DRAFT_FOREIGN, ""),
+      drafts: ["config.toml.maia-new"],
+      inspected: "theirs\n",
+    });
+  });
+
+  it("a profile the step skips still refuses a draft at the name and keeps it", async () => {
+    expect(
+      await firstInstallOver(async (root, profile) => {
+        await writeFile(join(root, "config.toml"), SETTINGS);
+        await mkdir(profile, { recursive: true });
+        await writeFile(join(profile, "config.toml.maia-new"), SETTINGS);
+      }),
+    ).toEqual({
+      ...refused(DRAFT_FOREIGN),
+      drafts: ["config.toml.maia-new"],
+    });
+  });
+
+  it("a staged link the refusal cannot remove still gives Maia's refusal", async () => {
+    expect(
+      await firstInstallOver(async (root) => {
+        await shimStagedLink(root, 'rm -f "$config"');
+        await shimScript(
+          root,
+          "rm",
+          `#!/bin/sh
+case "$*" in *.current.maia-new*) [ -L '${join(root, ".current.maia-new")}' ] && exit 1 ;; esac
+exec /bin/rm "$@"
+`,
+        );
+      }),
+    ).toEqual({ ...refused(NOT_CREATED), drafts: [".current.maia-new"] });
   });
 
   it("a retry over a draft that is not the file's other name refuses and keeps both", async () => {
