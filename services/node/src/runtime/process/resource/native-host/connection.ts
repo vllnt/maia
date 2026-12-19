@@ -1,4 +1,13 @@
-import { Deferred, Effect, FiberSet, Semaphore, Stream } from "effect";
+import {
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  FiberSet,
+  Option,
+  Semaphore,
+  Stream,
+} from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -160,6 +169,11 @@ export class NativeProcessHostConnection {
    * granted: the helper refuses an attach without a live lease.
    */
   #lease: "granted" | "kept" | "none";
+  /**
+   * When the one wait for the helper's cleanup proof ends, on the monotonic
+   * clock, once it started.
+   */
+  #cleanupWaitDeadline?: bigint;
   #pendingTerminal?: Deferred.Deferred<
     ProcessHostTerminalAcknowledgement,
     NodeRuntimeError
@@ -367,16 +381,20 @@ export class NativeProcessHostConnection {
   }
 
   get terminate(): Effect.Effect<ProcessCleanupOutcome, NodeRuntimeError> {
-    return this.#sendIfAccepted({
-      body: "manual",
-      type: processHostMessageType.terminate,
-    }).pipe(
-      Effect.andThen(this.cleanup),
-      Effect.timeoutOrElse({
-        duration: processResourcePolicy.cleanupDeadlineMilliseconds,
-        orElse: () => Effect.fail(protocolError()),
-      }),
-      Effect.tapError(() => this.#transport.abortHelper),
+    return this.#cleanupWaitLeft.pipe(
+      Effect.flatMap((waitLeft) =>
+        this.#sendIfAccepted({
+          body: "manual",
+          type: processHostMessageType.terminate,
+        }).pipe(
+          Effect.andThen(this.cleanup),
+          Effect.timeoutOrElse({
+            duration: waitLeft,
+            orElse: () => Effect.fail(protocolError()),
+          }),
+        ),
+      ),
+      Effect.tapError(() => this.#giveUpOnHelper),
     );
   }
 
@@ -384,20 +402,60 @@ export class NativeProcessHostConnection {
     if (this.#request.owner.kind === "interactive-terminal") {
       return this.#fenceTerminalAuthority().pipe(Effect.ignore);
     }
-    return this.#sendIfAccepted({
-      body: "manager_scope_closed",
-      type: processHostMessageType.terminate,
-    }).pipe(
-      Effect.andThen(this.#transport.closeInput),
-      Effect.andThen(
-        this.cleanup.pipe(
-          Effect.timeoutOption(
-            processResourcePolicy.cleanupDeadlineMilliseconds,
-          ),
+    return this.#cleanupWaitLeft.pipe(
+      Effect.flatMap((waitLeft) =>
+        this.#sendIfAccepted({
+          body: "manager_scope_closed",
+          type: processHostMessageType.terminate,
+        }).pipe(
+          Effect.andThen(this.#transport.closeInput),
+          Effect.andThen(this.cleanup),
+          Effect.timeoutOption(waitLeft),
         ),
       ),
-      Effect.andThen(this.#transport.abortHelper),
+      Effect.flatMap((proof) =>
+        Option.isSome(proof)
+          ? this.#transport.abortHelper
+          : this.#giveUpOnHelper,
+      ),
+      Effect.catch(() => this.#giveUpOnHelper),
       Effect.ignore,
+    );
+  }
+
+  /**
+   * Ends a stop that has no proof by its deadline: every outcome still
+   * pending fails before the Node aborts the helper, so none waits on output
+   * the helper may end after the reader has ended, and a proof that comes
+   * later releases nothing. The connection aborts an ordinary tree's helper
+   * directly, not through the terminal fence, whose own input close could
+   * hold it past the wait. A Terminal's fence owns its abort: its input close sends an
+   * adopted Terminal's fallback stop, which an earlier abort would cut off.
+   */
+  get #giveUpOnHelper(): Effect.Effect<void> {
+    return this.#request.owner.kind === "interactive-terminal"
+      ? this.#failClosed(protocolError())
+      : this.#state
+          .failClosed(protocolError())
+          .pipe(Effect.andThen(this.#transport.abortHelper));
+  }
+
+  /**
+   * The time left to wait for the helper's cleanup proof. The first stop or
+   * scope close starts one wait of `hostCleanupWaitMilliseconds`; a scope
+   * close that interrupted a stop, or a later stop, waits out the rest of it,
+   * so an outer deadline never adds a second wait.
+   */
+  get #cleanupWaitLeft(): Effect.Effect<Duration.Duration> {
+    return Effect.flatMap(Clock.monotonicTimeNanos, (now) =>
+      Effect.sync(() => {
+        this.#cleanupWaitDeadline ??=
+          now +
+          BigInt(processResourcePolicy.hostCleanupWaitMilliseconds) *
+            1_000_000n;
+        const left = this.#cleanupWaitDeadline - now;
+        return Duration.nanos(left > 0n ? left : 0n);
+      }),
     );
   }
 
