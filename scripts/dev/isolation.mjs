@@ -148,19 +148,18 @@ const validateIsolation = (value, root) => {
 };
 
 /**
- * Creates the private MAIA_HOME, also after someone cleans `.cache/`, and sets
- * `port_range` in its `config.toml` to the Session range of the worktree's
- * block, so two dev Nodes never lease the same port. The block always wins
- * over a range the file held; its other settings stay.
+ * Creates the private MAIA_HOME, also after someone cleans `.cache/`, gives
+ * the worktree's profile its own `config.toml` (a copy of the home's when
+ * it had none, so an older worktree keeps its settings) and sets
+ * `port_range` there to the Session range of the worktree's block, so two
+ * dev Nodes never lease the same port. The block always wins over a range
+ * the file held; its other settings stay.
  * @param {Isolation} isolation
  */
 export const ensureMaiaHome = (isolation) => {
   mkdirSync(isolation.maiaHome, { mode: 0o700, recursive: true });
   chmodSync(isolation.maiaHome, 0o700);
-  writeNodePortRange(
-    isolation.maiaHome,
-    portBlock(isolation.portSlot).nodeLeaseRange,
-  );
+  writeNodePortRange(isolation, portBlock(isolation.portSlot).nodeLeaseRange);
   return isolation;
 };
 
@@ -287,8 +286,8 @@ export const orphanProfiles = (root) => {
 };
 
 /**
- * A dev worktree's MAIA_HOME, whose `config.toml` holds the Session port
- * range of its block (`ensureMaiaHome`).
+ * A dev worktree's MAIA_HOME, whose profile's `config.toml` holds the
+ * Session port range of its block (`ensureMaiaHome`).
  * @param {Isolation | undefined} isolation
  * @param {Readonly<NodeJS.ProcessEnv>} environment
  * @returns {NodeJS.ProcessEnv}

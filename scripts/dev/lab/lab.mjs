@@ -228,7 +228,7 @@ const launchChild = ({ lab, node, root }, log) => {
  */
 export const launchNode = (target, delegate = delegatesCgroups) => {
   const { lab, node, portRange, root } = target;
-  if (portRange !== "") writeNodePortRange(node.maiaHome, portRange);
+  if (portRange !== "") writeNodePortRange(node, portRange);
   const paths = labNodePaths(root, node.name);
   const log = openSync(paths.log, leafFlags(true), 0o600);
   if (!delegate) {

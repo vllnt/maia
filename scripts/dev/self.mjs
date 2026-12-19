@@ -26,7 +26,7 @@ import {
   developmentNodeEnvironment,
   requireIsolation,
 } from "./node.mjs";
-import { writeNodeSetting } from "./node-config.mjs";
+import { profileConfigPath, writeNodeSetting } from "./node-config.mjs";
 import { startWeb, stopWeb, systemHost, webState } from "./web.mjs";
 
 /**
@@ -483,8 +483,8 @@ const systemContext = (root) => {
         buildNode(root, ["ignore", 2, 2]);
       },
       configure: (front) => {
-        writeNodeSetting(isolation.maiaHome, "panel_origin", `"${front}"`);
-        return statSync(join(isolation.maiaHome, "config.toml")).mtimeMs;
+        writeNodeSetting(isolation, "panel_origin", `"${front}"`);
+        return statSync(profileConfigPath(isolation)).mtimeMs;
       },
       identityOf: systemHost.identityOf,
       launchNode: () => launchNode(root, isolation),
