@@ -2507,7 +2507,8 @@ void test("the pinned dispatch runs the pinned gate alone; the schedule and the 
         hosted,
         [
           ["pnpm native:programs", undefined],
-          ["pnpm native:gate --all", undefined],
+          ["pnpm native:gate @maiaos/host-prototype", undefined],
+          ["pnpm native:gate @maiaos/model-proxy-prototype", undefined],
         ],
       ],
     ],
