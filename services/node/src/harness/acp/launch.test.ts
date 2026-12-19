@@ -1,9 +1,10 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { ANTIGRAVITY_ACP_ENTRY } from "../../executors/antigravity/index.js";
 import { validateProcessLaunch } from "../../runtime/process/resource/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
-import { ACP_ENTRIES, ANTIGRAVITY_ACP_ENTRY } from "../registry/index.js";
+import { ACP_ENTRIES } from "../registry/index.js";
 
 import { acpLaunchRequest } from "./launch.js";
 

@@ -412,6 +412,29 @@ export const terminalManagerRequest = (
   workingDirectory: fixture.root,
 });
 
+/**
+ * A launch of the fixture target itself under a PTY, with no shell between
+ * the helper and the target, so the target keeps the signal dispositions
+ * the helper gave it. Pair it with `terminalTargetLayer`.
+ */
+export const terminalTargetRequest = (
+  terminalId: string,
+  arguments_: readonly string[],
+): RegisteredProcessResourceLaunchRequest =>
+  request(arguments_, {
+    environment: terminalEnvironment(),
+    interactiveTerminal: terminalIdentity(terminalId),
+    limits: terminalLimits,
+    owner: {
+      kind: "interactive-terminal",
+      terminalId,
+      workspaceId: "workspace_native_terminal",
+    },
+    repositoryAuthority: terminalRepositoryAuthority(),
+    selectedTier: "local_user_interactive_terminal",
+    streamLimits: terminalStreamLimits,
+  });
+
 export const exactManagerRequest = (
   target: DarwinVouchedTargetExpectation,
   arguments_: readonly string[],
@@ -583,6 +606,21 @@ export const adapterLayer = () =>
     artifact: fixture.artifact,
     bootstrap: makePosixNativeProcessHostBootstrap({
       targets: [fixture.target],
+    }),
+  });
+
+/** The adapter, with the fixture target vouched as a terminal target. */
+export const terminalTargetLayer = () =>
+  nativeProcessHostAdapterLayer({
+    artifact: fixture.artifact,
+    bootstrap: makePosixNativeProcessHostBootstrap({
+      targets: [
+        {
+          ...fixture.target,
+          adapter: "terminal",
+          ownerKinds: ["interactive-terminal"],
+        },
+      ],
     }),
   });
 

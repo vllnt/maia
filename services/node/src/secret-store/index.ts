@@ -3,7 +3,11 @@ export {
   makeGatewayEnvironmentSecretStore,
   openReadOnlyProfileSecretStore,
 } from "./read-only.js";
-export { loginKeychainPath, secretStoreLayer } from "./select.js";
+export {
+  loginKeychainPath,
+  secretStoreLayer,
+  triggerSecretsDirectory,
+} from "./select.js";
 export {
   gatewayKeyRef,
   githubKeyRef,

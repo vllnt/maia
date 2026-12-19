@@ -4,12 +4,12 @@ import type { CommandReceipt } from "@maiaos/protocol";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect, Option, Semaphore } from "effect";
 
+import type { AcpEntry } from "../harness/acp-entry/index.js";
 import {
   isSupportedCodexVersion,
   unsupportedCodexVersion,
 } from "../harness/codex/index.js";
 import type { InstalledHarnessScannerService } from "../harness/installed/index.js";
-import type { AcpEntry } from "../harness/registry/index.js";
 import {
   makeNodeRuntimeError,
   makeSaturatedError,
