@@ -49,7 +49,7 @@ that port is taken (the Node then logs `maia.node.origin_changed`), it binds a
 free port and keeps that one. Every client reaches it through `@maiaos/sdk`;
 none of them owns state.
 To use the local web panel from another machine of your private network, see
-[Serve the panel to another machine](../../docs/getting-started/serve-the-panel.mdx).
+[Serve the panel to another machine](https://github.com/vllnt/maia/blob/main/docs/getting-started/serve-the-panel.mdx).
 
 From a source checkout, `pnpm dev:node` runs a Node inside an isolated dev
 worktree and never touches your real `~/.maia`. See the
@@ -99,7 +99,7 @@ as child processes under a native process host. On Linux,
 `maia-node remote install --local` installs a managed background service on
 this machine. On macOS, `maia-node service install` installs the selected
 release as a per-user background service that the Desktop app attaches to
-([install](../../docs/getting-started/install.mdx)); it is tested against a
+([install](https://github.com/vllnt/maia/blob/main/docs/getting-started/install.mdx)); it is tested against a
 stand-in for the service manager and not yet proven on a Mac. The service
 commands write no receipt, like `maia-node release use`: the Node is not
 running when they run. Other systems are planned.

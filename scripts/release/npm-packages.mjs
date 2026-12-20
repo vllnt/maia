@@ -224,6 +224,46 @@ export const assertPublicMarkdown = (markdown, label, terms = []) => {
   }
 };
 
+// A backtick fence's info string holds no backtick, and a closing fence is
+// fence characters alone, so "```text" inside a fence does not close it.
+const fencedCode =
+  /^ {0,3}(?:(`{3,})[^`\n]*\n[\s\S]*?^ {0,3}\1`*[ \t]*\r?$|(~{3,})[^\n]*\n[\s\S]*?^ {0,3}\2~*[ \t]*\r?$)/gmu;
+// A code span: a backtick run, then text with no blank line, then a run of
+// the same length.
+const inlineCode =
+  /(?<!`)(`+)(?!`)(?:(?!\r?\n[ \t]*\r?\n)[\s\S])*?(?<!`)\1(?!`)/gu;
+const linkTargets =
+  /\]\(\s*<?([^\s)>]+)|^ {0,3}\[[^\]\n]+\]:\s*<?([^\s>]+)|(?<=<[a-z][^<>]*\s)(?:href|src)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))/gimu;
+const portableTarget = /^(?:[a-z][a-z0-9+.-]*:|#)/iu;
+// Blanked code keeps its lines and columns, so no text joins across it; an
+// href or src attribute counts when it sits in an HTML tag.
+/** @param {string} code */
+const blankKeepingLines = (code) => code.replaceAll(/[^\n]/gu, " ");
+/** @param {RegExpMatchArray} match */
+const targetOf = (match) =>
+  match.slice(1).find((group) => group !== undefined) ?? "";
+
+/**
+ * Refuses a package README link that resolves in a source checkout alone:
+ * people read the README on the registry and in `node_modules`, so each link
+ * is an absolute URL or an anchor on the page. Fenced and inline code hold no
+ * link.
+ * @param {string} markdown @param {string} label
+ */
+export const assertPortableLinks = (markdown, label) => {
+  const prose = markdown
+    .replaceAll(fencedCode, blankKeepingLines)
+    .replaceAll(inlineCode, blankKeepingLines);
+  const local = [...prose.matchAll(linkTargets)].find(
+    (match) => !portableTarget.test(targetOf(match)),
+  );
+  if (local === undefined) return;
+  const line = prose.slice(0, local.index).split("\n").length;
+  throw new Error(
+    `${label} links to ${targetOf(local)} (line ${String(line)}), which resolves in a source checkout alone; link its public page (https://github.com/vllnt/maia/blob/main/...) instead.`,
+  );
+};
+
 /** @param {unknown} value @returns {value is JsonObject} */
 const isObject = (value) =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -1159,11 +1199,10 @@ const assertPackedDocumentation = (entries, tarballName, terms) => {
     throw new TypeError(`${tarballName} has no regular package README.`);
   }
   markdown.forEach((entry) => {
-    assertPublicMarkdown(
-      decodePackedMarkdown(entry, tarballName),
-      `${tarballName} ${entry.path}`,
-      terms,
-    );
+    const text = decodePackedMarkdown(entry, tarballName);
+    const label = `${tarballName} ${entry.path}`;
+    assertPublicMarkdown(text, label, terms);
+    if (entry.path === "package/README.md") assertPortableLinks(text, label);
   });
 };
 
