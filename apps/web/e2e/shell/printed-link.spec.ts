@@ -2,7 +2,12 @@ import { expect, type Page, type Route, test } from "@playwright/test";
 
 import { freshCode } from "../stack.ts";
 
-import { stackOf, watchErrors, whenHydrated } from "./shell.ts";
+import {
+  beyondSignedOutReads,
+  stackOf,
+  watchErrors,
+  whenHydrated,
+} from "./shell.ts";
 
 /**
  * A one-use code of `maia panel open` opened at the web app's root,
@@ -114,6 +119,7 @@ test.describe("the Node's printed link", { tag: "@flow:sign-in-paste" }, () => {
       holds.slice(removed).includes(true),
       "no address after the code's removal holds a code",
     ).toBe(false);
-    expect(errors, "console errors").toEqual([]);
+    // The reads before the link signs the window in answer 401, which the browser logs.
+    expect(beyondSignedOutReads(errors), "console errors").toEqual([]);
   });
 });

@@ -126,6 +126,25 @@ formats.forEach(({ added, base, baseline, message, name, removed }) => {
   });
 });
 
+void test("a test CI leaves out of the web E2E job is never added, and its cause may change", () => {
+  const exclusions = covered("apps/web/playwright.ci-exclusions.json");
+  const entry = { cause: "product", owner: "web app", why: "a reason" };
+  const base = { "shell/a.spec.ts": { "a test": entry } };
+  const added = { "shell/a.spec.ts": { "a test": entry, "b test": entry } };
+  assert.deepEqual(
+    growthOf(exclusions, base, added),
+    ["cause", "owner", "why"].map(
+      (field) =>
+        `${exclusions.path}: "shell/a.spec.ts › b test › ${field}" is new since the base; ${fix}`,
+    ),
+  );
+  const changed = {
+    "shell/a.spec.ts": { "a test": { ...entry, cause: "seeded-order" } },
+  };
+  assert.deepEqual(growthOf(exclusions, base, changed), []);
+  assert.deepEqual(growthOf(exclusions, base, { "shell/a.spec.ts": {} }), []);
+});
+
 void test("the schema version and a reason's text are not entries", () => {
   assert.deepEqual(
     growthOf(

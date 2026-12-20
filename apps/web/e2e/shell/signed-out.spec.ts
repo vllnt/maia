@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { expectLayoutHolds } from "./layout.ts";
 import {
+  beyondSignedOutReads,
   expectNoSeriousViolations,
   inProject,
   openIn,
@@ -47,7 +48,8 @@ test.describe(
         await expect(page.getByText("Web fixture")).toHaveCount(0);
         await expectLayoutHolds(page);
       }, Promise.resolve());
-      expect(errors, "console errors").toEqual([]);
+      // Each page's Node reads before sign-in answer 401, which the browser logs.
+      expect(beyondSignedOutReads(errors), "console errors").toEqual([]);
     });
 
     test(
