@@ -349,15 +349,52 @@ describe("a Codex turn read before the Node saves its native key", () => {
       }),
   );
 
-  it.effect("names no turn when two turns are dispatching", () =>
-    Effect.gen(function* () {
-      const node = services("codex-cli", {
-        items: [reply("one", "codex-a"), reply("two", "codex-b")],
-        turns: [...dispatched, { dispatching: true, turnId: "turn_3" }],
-      });
+  it.effect(
+    "names no turn on an earlier turn's items when that turn ended without its key",
+    () =>
+      Effect.gen(function* () {
+        // A person interrupted turn_2 while it dispatched, after Codex wrote its items.
+        const node = services("codex-cli", {
+          items: [reply("one", "codex-a"), reply("two", "codex-b")],
+          turns: [
+            { nativeTurnId: "codex-a", turnId: "turn_1" },
+            { turnId: "turn_2" },
+            { dispatching: true, turnId: "turn_3" },
+          ],
+        });
 
-      expect(yield* read(session, node)).toEqual(["turn_1", undefined]);
-    }),
+        expect(yield* read(session, node)).toEqual(["turn_1", undefined]);
+      }),
+  );
+
+  it.effect(
+    "names no turn when the turn before the dispatching one wrote no item",
+    () =>
+      Effect.gen(function* () {
+        const node = services("codex-cli", {
+          items: [reply("one", "codex-a"), reply("two", "codex-b")],
+          turns: [
+            { nativeTurnId: "codex-a", turnId: "turn_1" },
+            { nativeTurnId: "codex-c", turnId: "turn_2" },
+            { dispatching: true, turnId: "turn_3" },
+          ],
+        });
+
+        expect(yield* read(session, node)).toEqual(["turn_1", undefined]);
+      }),
+  );
+
+  it.effect(
+    "still names the dispatching turn with a turn queued after it",
+    () =>
+      Effect.gen(function* () {
+        const node = services("codex-cli", {
+          items: [reply("one", "codex-a"), reply("two", "codex-b")],
+          turns: [...dispatched, { turnId: "turn_3" }],
+        });
+
+        expect(yield* read(session, node)).toEqual(["turn_1", "turn_2"]);
+      }),
   );
 });
 

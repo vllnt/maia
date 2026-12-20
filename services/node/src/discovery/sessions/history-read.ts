@@ -58,8 +58,8 @@ type Handoff = { readonly from: string; readonly key: string };
 type Target = {
   /** The account folder the read opens, and no other. */
   readonly configRoot: ConfigRoot;
-  /** The Session's one dispatched turn whose native key the Node has not saved yet; absent when no turn, or more than one, waits on its key. */
-  readonly dispatching?: string;
+  /** The turn a read may name before the Node saves its native key; see `dispatchingOf`. */
+  readonly dispatching?: Dispatching;
   readonly executor: NativeExecutor;
   /** The Session's first message, which alone may carry a handoff; absent for any other Session. */
   readonly handoff?: Handoff;
@@ -110,13 +110,24 @@ const turnsByKey = (keys: readonly TurnKey[]): ReadonlyMap<string, string> =>
     ),
   );
 
-/** The Session's dispatched turn, when no other turn waits on a native key. */
-const dispatchingOf = (keys: readonly TurnKey[]): string | undefined => {
-  const waiting = keys.filter(
-    ({ dispatching, nativeTurnId }) =>
-      dispatching === true && nativeTurnId === undefined,
-  );
-  return waiting.length === 1 ? waiting[0]?.turnId : undefined;
+/** A dispatched turn waiting on its native key, and the key the Node saved for the turn before it. */
+type Dispatching = { readonly afterKey: string; readonly turnId: string };
+
+/**
+ * The Session's dispatched turn waiting on its native key (the database holds
+ * at most one active turn per Session), when the turn before it has a saved
+ * key. A turn between them that ended without its key, such as one a person
+ * interrupted while it dispatched, may have left items under a key the Node
+ * never learned, so the read names none.
+ */
+const dispatchingOf = (keys: readonly TurnKey[]): Dispatching | undefined => {
+  const index = keys.findIndex(({ dispatching }) => dispatching === true);
+  if (index < 1) return undefined;
+  const afterKey = keys[index - 1]?.nativeTurnId;
+  const turnId = keys[index]?.turnId;
+  return afterKey === undefined || turnId === undefined
+    ? undefined
+    : { afterKey, turnId };
 };
 
 const handoffOf = (keys: readonly TurnKey[]): Handoff | undefined => {
@@ -264,10 +275,10 @@ type CodexItems = Effect.Success<ReturnType<HistoryServices["codex"]["items"]>>;
  * wrote before the Node saved it: Codex writes a turn's items before it
  * answers the turn's start, and that answer alone gives the Node the key. The
  * read names that turn when its items are the thread's last and carry one key
- * the Node does not know, after an item whose key it does, and in no other
- * case: any other unknown key, such as a native session's turns from before
- * Maia, stays unnamed. Once the Node saves the key, the read names the same
- * turn through it.
+ * the Node does not know, right after the items of the turn before it, and in
+ * no other case: any other unknown key, such as a native session's turns from
+ * before Maia, stays unnamed. Once the Node saves the key, the read names the
+ * same turn through it.
  */
 const withDispatching = (
   items: CodexItems,
@@ -277,13 +288,14 @@ const withDispatching = (
   const lastKnown = items.findLastIndex(
     ({ turnId }) => turnId !== undefined && turns.has(turnId),
   );
-  if (lastKnown === -1) return turns;
+  // The last item with a known key belongs to the turn right before.
+  if (items[lastKnown]?.turnId !== dispatching.afterKey) return turns;
   const unknown = new Set(
     items.slice(lastKnown + 1).map(({ turnId }) => turnId),
   );
   const [key] = unknown;
   return unknown.size === 1 && key !== undefined
-    ? new Map([...turns, [key, dispatching]])
+    ? new Map([...turns, [key, dispatching.turnId]])
     : turns;
 };
 

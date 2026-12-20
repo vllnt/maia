@@ -243,7 +243,7 @@ export const readTurnKeys = (
     database
       .prepare(
         `SELECT t.turn_id AS turnId, t.native_turn_id AS nativeTurnId,
-           t.state = 'dispatching' AS dispatching,
+           (t.state = 'dispatching' AND t.native_turn_id IS NULL) AS dispatching,
            ${HANDOFF_FROM_SQL} AS handoffFrom
          FROM session_turns AS t LEFT JOIN sessions AS s USING (session_id)
          WHERE t.session_id = ? ORDER BY t.sequence`,

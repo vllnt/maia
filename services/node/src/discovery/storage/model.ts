@@ -75,7 +75,7 @@ export type SessionNativeIdentity = {
 
 /** One turn of a Session, with the executor's own ID of it when the executor named one. */
 export type SessionTurnKey = {
-  /** The scheduler dispatched the turn, and the executor has not yet answered with its own ID of it. */
+  /** The scheduler dispatched the turn, and the Node holds no ID of it from the executor yet. */
   readonly dispatching?: true;
   /** The source of the handoff the turn may carry: the Session's `fork-of` on its first message. */
   readonly handoffFrom?: string;

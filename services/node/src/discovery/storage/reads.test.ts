@@ -55,15 +55,25 @@ describe("a Session's turn keys", () => {
     expect(readTurnKeys(database, "session_none")).toEqual([]);
   });
 
-  it("reports a dispatched turn that waits on the executor's own ID", () => {
+  it("reports a dispatched turn that waits on the executor's own ID, and not one that has it", () => {
     const database = turnsOf([
       { id: "turn_1", nativeTurnId: "codex-a", sessionId: "session_1" },
       { id: "turn_2", sessionId: "session_1", state: "dispatching" },
+      // A cut turn dispatched again keeps the key it ran under.
+      {
+        id: "turn_cut",
+        nativeTurnId: "codex-c",
+        sessionId: "session_2",
+        state: "dispatching",
+      },
     ]);
 
     expect(readTurnKeys(database, "session_1")).toEqual([
       { nativeTurnId: "codex-a", turnId: "turn_1" },
       { dispatching: true, turnId: "turn_2" },
+    ]);
+    expect(readTurnKeys(database, "session_2")).toEqual([
+      { nativeTurnId: "codex-c", turnId: "turn_cut" },
     ]);
   });
 });
