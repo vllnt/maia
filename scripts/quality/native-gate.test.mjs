@@ -957,11 +957,13 @@ void test("the baseline file holds the native programs' outcome counts, and refu
 /**
  * @typedef {Readonly<{
  *   compiler?: boolean;
+ *   installFails?: boolean;
  *   launcher?: "fails" | "writes";
  *   manifest?: string;
  *   packages?: Readonly<Record<string, unknown>>;
  *   programs?: Readonly<Record<string, unknown>>;
  * }>} CliOptions `compiler` writes an installed compiler that exits 9,
+ * `installFails` makes the fake pnpm install exit 1,
  * `launcher` a package launcher that, on its first run, either writes
  * that compiler and its pinned manifest, as scriptc 0.6 does, or exits 1
  * without writing them,
@@ -998,7 +1000,7 @@ const cliScratch = (options, setup = {}) => {
       JSON.stringify({ devDependencies: { scriptc: version } }),
     );
     writeCompiler(root, setup);
-    return runFakeInstall(root, options);
+    return runFakeInstall(root, options, setup.installFails === true);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
@@ -1039,10 +1041,16 @@ const writeCompiler = (root, { compiler = true, launcher, manifest }) => {
 /** @param {string} version_ @returns {string} an install manifest */
 const manifestOf = (version_) => `{"compiler_version":"${version_}"}`;
 
-/** @param {string} root @param {ReadonlyArray<string>} options */
-const runFakeInstall = (root, options) => {
+/**
+ * @param {string} root @param {ReadonlyArray<string>} options
+ * @param {boolean} [fails] whether the fake install exits 1
+ */
+const runFakeInstall = (root, options, fails = false) => {
   mkdirSync(join(root, "bin"));
-  writeFileSync(join(root, "bin/pnpm"), `#!/bin/sh\ntouch "${root}/ran"\n`);
+  writeFileSync(
+    join(root, "bin/pnpm"),
+    `#!/bin/sh\ntouch "${root}/ran"\nexit ${fails ? "1" : "0"}\n`,
+  );
   chmodSync(join(root, "bin/pnpm"), 0o755);
   const result = runCommand({
     arguments: [join(root, "scripts/quality/native-gate.mjs"), ...options],
@@ -1151,6 +1159,13 @@ void test("a package that writes its compiler on first launch gets that launch a
   assert.doesNotMatch(run.output, /left no scriptc/u);
   // The gate then runs the compiler the launch wrote, which exits 9.
   assert.match(run.output, /scriptc exited 9/u);
+});
+
+void test("a failed install never runs the launcher it may have left behind", () => {
+  const run = cliScratch(["demo"], { installFails: true, launcher: "writes" });
+  assert.equal(run.installed, true, run.output);
+  assert.match(run.output, /left no scriptc 0\.5\.2/u);
+  assert.equal(run.status, 1);
 });
 
 void test("a launcher that writes no compiler fails the gate after install", () => {

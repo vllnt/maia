@@ -961,11 +961,13 @@ const installedScriptc = (root) => {
   console.info(
     `native:gate: installing scriptc ${pinned} into ${toolsPath}, a one-time download of about 0.8 GB`,
   );
-  spawnSync("pnpm", ["--dir", toolsPath, "install", "--frozen-lockfile"], {
-    cwd: root,
-    stdio: "inherit",
-  });
-  if (!ready()) launchScriptc(join(root, toolsPath));
+  const install = spawnSync(
+    "pnpm",
+    ["--dir", toolsPath, "install", "--frozen-lockfile"],
+    { cwd: root, stdio: "inherit" },
+  );
+  // A failed install may leave an older package's launcher: never run it.
+  if (install.status === 0 && !ready()) launchScriptc(join(root, toolsPath));
   return { pinned, scriptc: ready() ? scriptc : undefined };
 };
 
