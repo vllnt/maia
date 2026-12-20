@@ -21,7 +21,10 @@ source root of its own:
 
 The lint policy (`pnpm lint:policy`) refuses a file an extension does not
 declare, a declared view that is missing and a view without its test, and
-names the fix. The shell's registry (`apps/web/src/extensions`) lists the
+names the fix. The rule is `extensionFindings` from
+`@maiaos/protocol/extension`, which also exports the manifest's schema,
+so a project outside this repository checks its extensions with the same
+code. The shell's registry (`apps/web/src/extensions`) lists the
 extensions statically; nothing loads at runtime.
 
 ## Extensions

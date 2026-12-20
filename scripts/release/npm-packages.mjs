@@ -875,6 +875,7 @@ const protocolEntryPoints = Object.freeze(
     [".", mainEntryPoint],
     ["./agent-definition", protocolEntryPoint("agent/definition")],
     ["./executor", protocolEntryPoint("executor/index")],
+    ["./extension", protocolEntryPoint("extension/index")],
     ["./feature-registry", protocolEntryPoint("feature/index")],
     ["./node-profile", protocolEntryPoint("local-node/node-profile")],
     ["./voice-orchestrator", protocolEntryPoint("voice/orchestrator")],

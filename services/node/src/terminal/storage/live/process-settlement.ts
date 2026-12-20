@@ -4,8 +4,10 @@ import type {
   LiveTerminalFailure,
   LiveTerminalSession,
 } from "@maiaos/protocol";
+import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { storedRowDecoder } from "../../../storage/row/index.js";
 import { inImmediateTransaction } from "../../../storage/transaction/index.js";
 import {
   advanceLiveTerminalSqliteInteger,
@@ -152,25 +154,33 @@ const closeMutationInFlight = (
     )
     .get(terminalId) !== undefined;
 
+const settlementLeaseRowSchema = Schema.Struct({
+  id: Schema.String,
+  revision: Schema.String,
+});
+const decodeSettlementLeaseRow = storedRowDecoder(settlementLeaseRowSchema, {
+  key: "lease_id",
+  table: "terminal_live_controller_leases",
+});
+
 const readSettlementLeases = (
   database: DatabaseSync,
   input: LiveTerminalProcessSettlement,
 ): readonly SettlementLease[] =>
-  (
-    database
-      .prepare(
-        `SELECT lease_id AS id, CAST(revision AS TEXT) AS revision
-         FROM terminal_live_controller_leases
-         WHERE terminal_id = ? AND generation = ? AND state = 'active'`,
-      )
-      .all(input.terminalId, input.generation) as unknown as readonly {
-      readonly id: string;
-      readonly revision: string;
-    }[]
-  ).map((lease) => ({
-    id: lease.id,
-    revision: advanceLiveTerminalSqliteInteger(lease.revision),
-  }));
+  database
+    .prepare(
+      `SELECT lease_id AS id, CAST(revision AS TEXT) AS revision
+       FROM terminal_live_controller_leases
+       WHERE terminal_id = ? AND generation = ? AND state = 'active'`,
+    )
+    .all(input.terminalId, input.generation)
+    .map((row) => {
+      const lease = decodeSettlementLeaseRow(row);
+      return {
+        id: lease.id,
+        revision: advanceLiveTerminalSqliteInteger(lease.revision),
+      };
+    });
 
 type PreparedSettlement = {
   readonly clean: boolean;

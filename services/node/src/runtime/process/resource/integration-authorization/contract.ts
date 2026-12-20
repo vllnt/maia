@@ -1,4 +1,6 @@
 import { EXECUTOR_IDS } from "@maiaos/protocol";
+import { Schema } from "effect";
+
 export const CODEX_INTEGRATION = "codex";
 
 export const CLAUDE_CODE_INTEGRATION = EXECUTOR_IDS.claudeCode;
@@ -170,45 +172,56 @@ export type AuthorizationRow = {
   readonly vouchPolicyRevision: string;
 };
 
-export type PermitState = "dispatching" | "issued" | "started" | "terminal";
+const permitStateSchema = Schema.Literals([
+  "dispatching",
+  "issued",
+  "started",
+  "terminal",
+]);
+export type PermitState = typeof permitStateSchema.Type;
 
-export type PermitTerminalReason =
-  | "cleanup_unknown"
-  | "completed"
-  | "expired"
-  | "failed"
-  | "revoked_after_start"
-  | "revoked_before_start"
-  | "stale_policy"
-  | "stale_revision";
+export const permitTerminalReasonSchema = Schema.Literals([
+  "cleanup_unknown",
+  "completed",
+  "expired",
+  "failed",
+  "revoked_after_start",
+  "revoked_before_start",
+  "stale_policy",
+  "stale_revision",
+]);
+export type PermitTerminalReason = typeof permitTerminalReasonSchema.Type;
 
-export type PermitRow = {
-  readonly adapterVersion: string;
-  readonly authorizationRevision: number;
-  readonly containmentJson: null | string;
-  readonly dispatchingAt: null | string;
-  readonly dispatchingAtMs: null | number;
-  readonly executableSha256: string;
-  readonly expiresAt: string;
-  readonly expiresAtMs: number;
-  readonly fenceId: string;
-  readonly integration: string;
-  readonly issuedAt: string;
-  readonly issuedAtMs: number;
-  readonly ownerKind: VendorOwnerKind;
-  readonly permitId: string;
-  readonly processTreeId: null | string;
-  readonly sandboxPolicyRevision: string;
-  readonly scopeCommandId: string;
-  readonly scopeSessionId: null | string;
-  readonly startedAt: null | string;
-  readonly startedAtMs: null | number;
-  readonly state: PermitState;
-  readonly terminalAt: null | string;
-  readonly terminalAtMs: null | number;
-  readonly terminalReason: null | PermitTerminalReason;
-  readonly vouchPolicyRevision: string;
-};
+export const permitRowSchema = Schema.Struct({
+  adapterVersion: Schema.String,
+  authorizationRevision: Schema.Number,
+  containmentJson: Schema.NullOr(Schema.String),
+  dispatchingAt: Schema.NullOr(Schema.String),
+  dispatchingAtMs: Schema.NullOr(Schema.Number),
+  executableSha256: Schema.String,
+  expiresAt: Schema.String,
+  expiresAtMs: Schema.Number,
+  fenceId: Schema.String,
+  integration: Schema.String,
+  issuedAt: Schema.String,
+  issuedAtMs: Schema.Number,
+  ownerKind: Schema.Literals(
+    VENDOR_INTEGRATIONS.flatMap((descriptor) => descriptor.ownerKinds),
+  ),
+  permitId: Schema.String,
+  processTreeId: Schema.NullOr(Schema.String),
+  sandboxPolicyRevision: Schema.String,
+  scopeCommandId: Schema.String,
+  scopeSessionId: Schema.NullOr(Schema.String),
+  startedAt: Schema.NullOr(Schema.String),
+  startedAtMs: Schema.NullOr(Schema.Number),
+  state: permitStateSchema,
+  terminalAt: Schema.NullOr(Schema.String),
+  terminalAtMs: Schema.NullOr(Schema.Number),
+  terminalReason: Schema.NullOr(permitTerminalReasonSchema),
+  vouchPolicyRevision: Schema.String,
+});
+export type PermitRow = typeof permitRowSchema.Type;
 
 export type CodexIntegrationPlanTarget = {
   readonly adapterVersion: string;

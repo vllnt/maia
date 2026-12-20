@@ -439,7 +439,7 @@ void test(
         );
         assert.ok(
           failure.message.includes(
-            "\n  pnpm add -g --ignore-scripts --config.minimum-release-age-exclude='@maiaos/*' @maiaos/node@1.2.3-canary.4\n",
+            "\n  pnpm add -g --ignore-scripts --config.package-import-method=copy --config.minimum-release-age-exclude='@maiaos/*' @maiaos/node@1.2.3-canary.4\n",
           ),
           failure.message,
         );

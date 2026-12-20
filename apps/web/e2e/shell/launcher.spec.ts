@@ -174,6 +174,28 @@ test.describe(
       },
     );
 
+    test(
+      "Esc on the New Session step gives the focus back to the sidebar's New Session",
+      { tag: "@flow:session-new" },
+      async ({ page }) => {
+        const watched = watchPage(page);
+        await openIn(page, await inProject("web"));
+        await openRail(page);
+        const opener = sidebar(page).getByRole("button", {
+          name: /^New Session/u,
+        });
+        await opener.click();
+        await expect(
+          newSession(page).getByPlaceholder("In which Project?"),
+        ).toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(newSession(page)).toBeHidden();
+        // No page opened: a keyboard user keeps their place.
+        await expect(opener).toBeFocused();
+        expectQuiet(watched);
+      },
+    );
+
     test("Enter on New Session, then Backspace on the empty Project step, goes back to the search", async ({
       page,
     }) => {

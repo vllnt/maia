@@ -235,3 +235,16 @@ export const makeSessionTestDatabase = (): DatabaseSync => {
   });
   return database;
 };
+
+/**
+ * Lets reads of `table` meet rows that its STRICT types, NOT NULL and CHECK
+ * constraints refuse to store, as a corrupt file holds them. A TEMP copy
+ * without those constraints shadows the table for every statement that names
+ * it, and the stored table stays unchanged. Edit the copy as `temp.<table>`.
+ */
+export const shadowTableWithLooseCopy = (
+  database: DatabaseSync,
+  table: string,
+): void => {
+  database.exec(`CREATE TEMP TABLE ${table} AS SELECT * FROM main.${table}`);
+};

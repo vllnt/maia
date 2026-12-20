@@ -15,6 +15,7 @@ export {
   type FinishedFireSession,
   type FireSettlement,
   type Judgement,
+  oldestUnjudgedEvent,
   routineActorId,
 } from "./fires.js";
 export {

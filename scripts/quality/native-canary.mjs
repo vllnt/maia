@@ -14,7 +14,7 @@ import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
-import { readBaselines } from "./native-gate.mjs";
+import { launchScriptc, readBaselines } from "./native-gate.mjs";
 import { checkProgram, countNames, fixedRuns } from "./native-outcome.mjs";
 import { nativeProgramRoots } from "./native-programs.mjs";
 
@@ -220,6 +220,16 @@ const canaryProgram = ({ folder, scratch, scriptc, tools }) => {
 };
 
 /**
+ * Installs the latest scriptc into `tools`, runs its launcher once when it
+ * has one (launchScriptc), and returns its compiler's path.
+ * @param {string} tools @returns {string}
+ */
+export const installTools = (tools) => {
+  install(tools, scratchRoot({ scriptc: canaryVersions.scriptc }, "tools"));
+  return launchScriptc(tools);
+};
+
+/**
  * Builds and checks every native program on the latest releases; returns
  * the Markdown report and whether every outcome held.
  * @returns {Readonly<{ passed: boolean; report: string }>}
@@ -227,8 +237,7 @@ const canaryProgram = ({ folder, scratch, scriptc, tools }) => {
 const runCanary = () => {
   const scratch = mkdtempSync(join(tmpdir(), "maia-native-canary-"));
   const tools = join(scratch, "tools");
-  install(tools, scratchRoot({ scriptc: canaryVersions.scriptc }, "tools"));
-  const scriptc = join(tools, "node_modules/scriptc/bin/scriptc.exe");
+  const scriptc = installTools(tools);
   return canaryReport(
     nativeProgramRoots.map((folder) =>
       canaryProgram({ folder, scratch, scriptc, tools }),

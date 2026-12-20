@@ -775,7 +775,9 @@ a branch without a local scriptc install.
 It builds both native programs against the latest Effect 4.x (`^4.0.0`) and
 the latest scriptc, in a scratch install outside the repository that keeps
 the dependency policy (7 days of release age, Effect and scriptc exempt),
-and runs the outcome gate's checks. The job summary lists, for each
+and runs the outcome gate's checks. Like the gate, it runs scriptc's
+`launcher.mjs --version` once after the install, which writes the
+compiler from 0.6 on. The job summary lists, for each
 program, the versions, what it measured and each candidate failure:
 
 - A failed check is a candidate failure, with scriptc's own message.
@@ -802,10 +804,12 @@ lockfile. The first `pnpm native:gate` run installs it with
 `pnpm --dir scripts/quality/native install --frozen-lockfile`, says it is a one-time
 download, and no other command installs it. A run installs again when the
 installed compiler's version differs from the pin, and it checks the package
-names before it installs anything. The install script of `scriptc`
-copies the compiler from the matching `@scriptc/cli-<platform>` optional
-package into its own `bin` folder and downloads nothing; `allowBuilds` in
-`scripts/quality/native/pnpm-workspace.yaml` lets it run. An upgrade is a pull request
+names before it installs anything. `scriptc` copies the compiler from the
+matching `@scriptc/cli-<platform>` optional package into its own `bin`
+folder and downloads nothing: up to 0.5 its install script does it, which
+`allowBuilds` in `scripts/quality/native/pnpm-workspace.yaml` lets run; from
+0.6 its launcher does it on its first run, so the gate runs
+`launcher.mjs --version` once after the install. An upgrade is a pull request
 that changes that pin and re-seeds the baselines, so its diff shows what
 moved. `scripts/quality/native` keeps the repository's dependency policy: a code owner
 reviews it, Dependabot proposes its updates, and a version installs 7 days

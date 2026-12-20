@@ -193,6 +193,7 @@ import {
   migrationOneHundredFiftyEightSql,
   migrationOneHundredFiftyFiveSql,
   migrationOneHundredFiftyFourSql,
+  migrationOneHundredFiftyNineSql,
   migrationOneHundredFiftyOneSql,
   migrationOneHundredFiftySevenSql,
   migrationOneHundredFiftySixSql,
@@ -1171,6 +1172,12 @@ const migrations: readonly Migration[] = [
     sql: migrationOneHundredFiftyEightSql,
     version: 158,
   },
+  {
+    checksum: migrationChecksum(migrationOneHundredFiftyNineSql),
+    name: "journal-running-sessions",
+    sql: migrationOneHundredFiftyNineSql,
+    version: 159,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = migrations.at(-1)?.version ?? 0;
@@ -1227,10 +1234,7 @@ export const verifyIntegrity = (database: DatabaseSync): void => {
 
 const configureSecurityPragmas = (database: DatabaseSync): void => {
   database.enableLoadExtension(false);
-  const optionalDatabase = database as unknown as {
-    readonly enableDefensive?: (active: boolean) => void;
-  };
-  optionalDatabase.enableDefensive?.(true);
+  database.enableDefensive(true);
   database.exec(`
     PRAGMA busy_timeout = ${String(sqlitePolicy.busyTimeoutMs)};
     PRAGMA foreign_keys = ON;

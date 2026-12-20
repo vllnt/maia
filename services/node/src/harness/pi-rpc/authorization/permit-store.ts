@@ -1,6 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { Schema } from "effect";
+
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { storedRowDecoder } from "../../../storage/row/index.js";
 
 import type {
   PiRpcCommandInput,
@@ -30,6 +33,12 @@ import {
 } from "./policy.js";
 import { projectPiRpcAuthorization, projectPiRpcPermit } from "./projection.js";
 import { withPiRpcReplay } from "./replay-store.js";
+
+const unsettledPermitRowSchema = Schema.Struct({ permitId: Schema.String });
+const decodeUnsettledPermitRow = storedRowDecoder(unsettledPermitRowSchema, {
+  key: "sequence",
+  table: "pi_rpc_authorization_permits",
+});
 
 type PermitIdentity = {
   readonly authorizationRevision: string;
@@ -681,9 +690,8 @@ export const listPiRpcUnsettledPermits = (
          AND state IN ('issued', 'dispatching', 'started')
        ORDER BY sequence LIMIT ?`,
     )
-    .all(revision, boundedLimit) as unknown as readonly {
-    readonly permitId: string;
-  }[];
+    .all(revision, boundedLimit)
+    .map((row) => decodeUnsettledPermitRow(row));
   return rows.map((row) =>
     projectPiRpcPermit(readPermitOrThrow(database, row.permitId)),
   );

@@ -1398,6 +1398,7 @@ const MORE_REFUSALS = [
     '"fake-planted-value editor"',
     String.raw`Expected a string matching the RegExp ^(?:\/\P{Cc}+|[A-Za-z0-9._+-]+)$`,
   ],
+  ["node.event_retention", FAKE_QUOTED, 'Expected "keep" | "prune"'],
   ["node.headless_approvals", FAKE_QUOTED, 'Expected "on" | "off"'],
   ["node.headroom_enabled", FAKE_QUOTED, "Expected boolean"],
   ["node.host_authority", FAKE_QUOTED, 'Expected "disabled" | "enabled"'],

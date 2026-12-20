@@ -14,18 +14,18 @@
   "packages": {},
   "programs": {
     "@maiaos/host-prototype": {
+      "blockers": 3,
+      "entry": "src/bin/main.ts",
+      "fences": 0,
+      "islandReasons": 40,
+      "scriptc": "0.6.0"
+    },
+    "@maiaos/model-proxy-prototype": {
       "blockers": 4,
       "entry": "src/bin/main.ts",
       "fences": 0,
-      "islandReasons": 41,
-      "scriptc": "0.5.2"
-    },
-    "@maiaos/model-proxy-prototype": {
-      "blockers": 5,
-      "entry": "src/bin/main.ts",
-      "fences": 0,
-      "islandReasons": 43,
-      "scriptc": "0.5.2"
+      "islandReasons": 42,
+      "scriptc": "0.6.0"
     }
   }
 }

@@ -20,12 +20,12 @@ import {
   advanceRunningThrough,
   countOpen,
   enqueueDelivery,
+  foldRunningThrough,
   isHookActive,
   isNotedRunning,
   MAX_PENDING,
   noteGap,
   noteLifecycle,
-  runningThrough,
   setCursor,
 } from "./queue.js";
 
@@ -164,7 +164,8 @@ const readOnce = (store: IngestStore, hook: ActiveHook, limit: number) =>
   store.reader.readPage({
     kinds: [...SOURCE_KINDS],
     limit,
-    ...(hook.cursor === "" ? {} : { since: hook.cursor }),
+    // A hook not read yet starts at its registration, so a prune past it reports the gap.
+    since: hook.cursor === "" ? String(hook.startSequence) : hook.cursor,
   });
 
 const oldestLost = (result: { readonly status: string }): string | undefined =>
@@ -204,7 +205,9 @@ const judgeEvents = (
   },
 ): void => {
   const { after, events, now, readSession } = page;
-  const through = runningThrough(database, hook.id, after);
+  // The notes account for every event up to the page's start, also one a
+  // first read skipped from a mark below the hook's registration.
+  const through = foldRunningThrough(database, hook.id, after);
   events.forEach((event) => {
     const judged = BigInt(event.seq) <= through;
     enqueueEvent(database, hook, { event, judged, now, readSession });
@@ -215,7 +218,12 @@ const judgeEvents = (
     advanceRunningThrough(database, hook.id, BigInt(last.seq));
 };
 
-/** Writes a page and its cursor together; false when a user send filled the queue since the read, so the cursor stays and the next pass reads the page again. */
+/**
+ * Writes a page and its cursor together. False when a user send filled the
+ * queue since the read, or a prune since the read deleted the page's first
+ * event: the cursor stays, and the next pass reads the page again or reports
+ * the gap.
+ */
 const storePage = (
   database: DatabaseSync,
   hook: ActiveHook,
@@ -233,6 +241,10 @@ const storePage = (
   // A removal that committed since the read leaves no note and no row behind.
   if (!isHookActive(database, webhookId)) return false;
   if (events.length > MAX_PENDING - countOpen(database, webhookId))
+    return false;
+  // The prune folded this hook's notes past those events, so judging them again would skip their stops.
+  const first = events[0];
+  if (first !== undefined && sequenceOfId(database, first.id) === undefined)
     return false;
   // A reset page holds no events; it keeps the notes, and an expired cursor's position seeds a hook with none.
   if (after !== undefined)

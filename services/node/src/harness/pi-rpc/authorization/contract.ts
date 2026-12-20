@@ -1,3 +1,5 @@
+import { Schema } from "effect";
+
 export const PI_RPC_INTEGRATION = "pi-rpc";
 export const PI_RPC_OWNER_KINDS = ["pi-rpc-probe", "pi-rpc-session"] as const;
 
@@ -6,15 +8,18 @@ export type PiRpcAuthorizationState =
   "active" | "cleanup_unknown" | "replaced" | "revoked" | "revoking";
 export type PiRpcPermitState =
   "dispatching" | "issued" | "started" | "terminal";
+export const piRpcPermitTerminalReasonSchema = Schema.Literals([
+  "cleanup_unknown",
+  "completed",
+  "expired",
+  "failed",
+  "revoked_after_start",
+  "revoked_before_start",
+  "stale_policy",
+  "stale_revision",
+]);
 export type PiRpcPermitTerminalReason =
-  | "cleanup_unknown"
-  | "completed"
-  | "expired"
-  | "failed"
-  | "revoked_after_start"
-  | "revoked_before_start"
-  | "stale_policy"
-  | "stale_revision";
+  typeof piRpcPermitTerminalReasonSchema.Type;
 
 export type PiRpcArtifactManifestEntry = {
   readonly byteCount: number;

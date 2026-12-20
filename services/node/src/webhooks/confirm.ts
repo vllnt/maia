@@ -9,14 +9,14 @@ import {
 } from "@maiaos/protocol";
 
 import { canonicalJson, hash } from "../canonical-json/index.js";
-import { journalHead } from "../events/index.js";
+import { issuedHead } from "../events/index.js";
 import {
   advanceSignedSqliteInteger,
   commitCommandInCurrentTransaction,
   type PersistedCommandResult,
 } from "../storage/journal/index.js";
 
-import { countOpen, MAX_PENDING } from "./engine/index.js";
+import { countOpen, MAX_PENDING, seedNewHook } from "./engine/index.js";
 import {
   changeBinding,
   type ChangeConfirmRequest,
@@ -160,10 +160,12 @@ const addWebhook = (
       input.webhookId,
       actorId,
       canonicalJson(input.spec),
-      journalHead(database),
+      issuedHead(database),
       now,
       now,
     );
+  // The notes start complete, so a Session that started before a prune still ends once.
+  seedNewHook(database, input.webhookId);
   return { webhookId: input.webhookId };
 };
 

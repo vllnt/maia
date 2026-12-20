@@ -227,12 +227,13 @@ export const readNativeIdentity = (
 };
 
 const turnKeySchema = Schema.Struct({
+  dispatching: Schema.Number,
   handoffFrom: Schema.NullOr(Schema.String),
   nativeTurnId: Schema.NullOr(Schema.String),
   turnId: Schema.String,
 });
 
-/** Each turn of a Session, oldest first, with the executor's own ID of it when it named one and the source of the handoff it may carry. */
+/** Each turn of a Session, oldest first, with the executor's own ID of it when it named one, whether it waits on that ID, and the source of the handoff it may carry. */
 export const readTurnKeys = (
   database: DatabaseSync,
   sessionId: string,
@@ -242,14 +243,16 @@ export const readTurnKeys = (
     database
       .prepare(
         `SELECT t.turn_id AS turnId, t.native_turn_id AS nativeTurnId,
+           (t.state = 'dispatching' AND t.native_turn_id IS NULL) AS dispatching,
            ${HANDOFF_FROM_SQL} AS handoffFrom
          FROM session_turns AS t LEFT JOIN sessions AS s USING (session_id)
          WHERE t.session_id = ? ORDER BY t.sequence`,
       )
       .all(sessionId),
-  ).map(({ handoffFrom, nativeTurnId, turnId }) => ({
+  ).map(({ dispatching, handoffFrom, nativeTurnId, turnId }) => ({
     turnId,
     ...(nativeTurnId === null ? {} : { nativeTurnId }),
+    ...(dispatching === 1 ? { dispatching: true as const } : {}),
     ...(handoffFrom === null ? {} : { handoffFrom }),
   }));
 

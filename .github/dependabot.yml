@@ -35,11 +35,16 @@ updates:
         #   lands the update with that reformat alone.
         # - react-native 0.89 does not build with Expo 57's iOS code; it
         #   moves with the Expo SDK upgrade (APP-1 lane).
+        # - skills 1.10 lists Codex's Skills from ~/.agents/skills only,
+        #   but Codex still reads $CODEX_HOME/skills too
+        #   (codex-rs/ext/skills/src/host_roots.rs), so the Node's listing
+        #   would miss Skills Codex loads (DX lane; recheck at 1.11).
         exclude-patterns:
           - "@earendil-works/*"
           - "@vllnt/eslint-config"
           - prettier
           - react-native
+          - skills
   # The native compiler's own install root, outside the workspace. The
   # operator takes scriptc releases without the wait (11 Dec 2026).
   - package-ecosystem: npm
