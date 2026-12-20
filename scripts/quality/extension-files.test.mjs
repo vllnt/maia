@@ -21,6 +21,21 @@ const manifest = JSON.stringify({
   views: ["views/board.json"],
 });
 
+/** An import, a re-export or a bare side-effect import, at a line's start. */
+const importLine = /^\s*(?:(?:import|export)\b[^;]*\bfrom\b|import\s*["'])/mu;
+
+void test("the import check sees every form that loads a module", () => {
+  [
+    'import "./side.js";',
+    "import './side.js';",
+    'import type { Shape } from "./shape.js";',
+    'export * from "./more.js";',
+  ].forEach((line) => {
+    assert.match(line, importLine);
+  });
+  assert.doesNotMatch("const imports = 1;", importLine);
+});
+
 void test("the rule is protocol's source file, which imports nothing, so it runs before a build", () => {
   const source = readFileSync(
     join(repositoryRoot, "packages/protocol/src/extension/findings.ts"),
@@ -28,7 +43,7 @@ void test("the rule is protocol's source file, which imports nothing, so it runs
   );
   assert.doesNotMatch(
     source,
-    /^\s*(?:import|export)\b[^;]*\bfrom\b/mu,
+    importLine,
     "findings.ts imports or re-exports a module; keep it import-free so the lint policy reads it from source",
   );
 });

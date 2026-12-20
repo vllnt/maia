@@ -60,13 +60,27 @@ const viewsOf = (manifest: unknown, id: string): ViewsRead => {
 type ExtensionFolder = {
   /** Every file under the folder, relative to it, `/`-separated. */
   readonly files: readonly string[];
-  /** The folder, `extensions/<publisher>/<name>`; its last two names give the id. */
+  /**
+   * The folder, `extensions/<publisher>/<name>`, with or without trailing
+   * slashes; its last two names give the id.
+   */
   readonly folder: string;
   /**
    * The decoded `extension.json`; any value but an object, such as
    * `undefined` for text that is not JSON, reads as a malformed manifest.
    */
   readonly manifest: unknown;
+};
+
+/**
+ * The folder without its trailing slashes. It reads the names once, as a
+ * pattern anchored at the end would rescan a long run of slashes.
+ */
+const withoutTrailingSlashes = (folder: string): string => {
+  const names = folder.split("/");
+  return names
+    .slice(0, names.findLastIndex((name) => name !== "") + 1)
+    .join("/");
 };
 
 /** Each file the manifest declares, with the fix for its absence. */
@@ -90,12 +104,13 @@ export const extensionFindings = ({
   folder,
   manifest,
 }: ExtensionFolder): readonly string[] => {
-  const at = (file: string): string => `${folder}/${file}`;
+  const root = withoutTrailingSlashes(folder);
+  const at = (file: string): string => `${root}/${file}`;
   if (!files.includes(MANIFEST_FILE))
     return [
       `${at(MANIFEST_FILE)}: is missing; add it with the extension's id and the views it declares`,
     ];
-  const [publisher = "", name = ""] = folder.split("/").slice(-2);
+  const [publisher = "", name = ""] = root.split("/").slice(-2);
   const read = viewsOf(manifest, `${publisher}.${name}`);
   if ("problem" in read) return [`${at(MANIFEST_FILE)}: ${read.problem}`];
   const declared = declaredFiles(read.views);
