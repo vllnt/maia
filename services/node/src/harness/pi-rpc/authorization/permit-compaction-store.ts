@@ -2,6 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Schema } from "effect";
 
+import { storedRowDecoder } from "../../../storage/schema/index.js";
+
 import {
   type PiRpcPermitTerminalReason,
   piRpcPermitTerminalReasonSchema,
@@ -31,9 +33,10 @@ const terminalPermitRowSchema = Schema.Struct({
   sequence: Schema.Number,
   terminalReason: piRpcPermitTerminalReasonSchema,
 });
-const decodeTerminalPermitRow = Schema.decodeUnknownSync(
-  terminalPermitRowSchema,
-);
+const decodeTerminalPermitRow = storedRowDecoder(terminalPermitRowSchema, {
+  key: "sequence",
+  table: "pi_rpc_authorization_permits",
+});
 
 type TerminalPermitRow = typeof terminalPermitRowSchema.Type;
 

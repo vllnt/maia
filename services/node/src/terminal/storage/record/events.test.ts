@@ -1,4 +1,3 @@
-import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -10,7 +9,7 @@ import { seedRunningLiveTerminal } from "../../../testing/live-terminal.js";
 import { listTerminalEvents } from "./events.js";
 
 describe("live Terminal event reads", () => {
-  it("refuses a stored output event, which no Terminal keeps", () => {
+  it("refuses a stored output event just past a page as corrupt storage", () => {
     const database = makeSessionTestDatabase();
     const terminalId = "terminal_events_output";
     seedRunningLiveTerminal(database, terminalId);
@@ -20,23 +19,29 @@ describe("live Terminal event reads", () => {
         `INSERT INTO temp.terminal_live_events(
           terminal_id, event_cursor, generation, event_type, metadata_json,
           recorded_at
-        ) VALUES (?, 1, 1, 'output', '{}', '2026-08-12T01:00:00.000Z')`,
+        ) VALUES
+          (?, 1, 1, 'gap', '{}', '2026-08-12T01:00:00.000Z'),
+          (?, 2, 1, 'output', '{}', '2026-08-12T01:00:01.000Z')`,
       )
-      .run(terminalId);
-    let failure: unknown;
+      .run(terminalId, terminalId);
     try {
-      listTerminalEvents(database, {
-        afterTerminalCursor: "0",
-        limit: 10,
-        terminalId,
-      });
-    } catch (error) {
-      failure = error;
+      // The bad row is the one read past a one-row page to see whether
+      // another follows: the row decode sees it, the page schema never does.
+      expect(() =>
+        listTerminalEvents(database, {
+          afterTerminalCursor: "0",
+          limit: 1,
+          terminalId,
+        }),
+      ).toThrow(
+        expect.objectContaining({
+          code: "storage_corrupt",
+          message:
+            "A stored row of terminal_live_events (key terminal_id, event_cursor) is malformed.",
+        }),
+      );
+    } finally {
+      database.close();
     }
-    // The stored row fails first and names its column; the page schema fails
-    // later and names the event field.
-    expect(failure).toBeInstanceOf(Schema.SchemaError);
-    expect(String(failure)).toContain("eventType");
-    database.close();
   });
 });

@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { MAX_INTEGRATION_AUTHORIZATION_UNSETTLED_PERMITS } from "@maiaos/protocol";
-import { Schema } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -1851,14 +1850,24 @@ describe("Claude Code integration authorization storage", () => {
         requestDigest: "digest-issue-unknown-reason",
         scopeCommandId: "scope_unknown_reason",
       }),
-    ).toThrow(Schema.SchemaError);
+    ).toThrow(
+      expect.objectContaining({
+        code: "storage_corrupt",
+        message:
+          "A stored row of integration_authorization_permits (key sequence) is malformed.",
+      }),
+    );
     database.close();
   });
 
   it("refuses a revoking permit whose stored owner kind is unknown", () => {
     const database = databaseWithUnknownOwnerKindPermit(true);
     expect(() => listCodexRevokingPermitWork(database, "1")).toThrow(
-      Schema.SchemaError,
+      expect.objectContaining({
+        code: "storage_corrupt",
+        message:
+          "A stored row of integration_authorization_permits (key sequence) is malformed.",
+      }),
     );
     database.close();
   });
@@ -1866,7 +1875,11 @@ describe("Claude Code integration authorization storage", () => {
   it("refuses an unsettled permit whose stored owner kind is unknown", () => {
     const database = databaseWithUnknownOwnerKindPermit(false);
     expect(() => listUnsettledPermits(database, "1")).toThrow(
-      Schema.SchemaError,
+      expect.objectContaining({
+        code: "storage_corrupt",
+        message:
+          "A stored row of integration_authorization_permits (key sequence) is malformed.",
+      }),
     );
     database.close();
   });

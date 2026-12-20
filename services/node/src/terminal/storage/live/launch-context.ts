@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { storedRowDecoder } from "../../../storage/schema/index.js";
 
 export type LiveTerminalLaunchContext = {
   readonly gitCommonDirectory: string;
@@ -29,7 +30,10 @@ const launchContextRowSchema = Schema.Struct({
   workingDirectory: Schema.String,
   workspaceRevision: Schema.String,
 });
-const decodeLaunchContextRow = Schema.decodeUnknownSync(launchContextRowSchema);
+const decodeLaunchContextRow = storedRowDecoder(launchContextRowSchema, {
+  key: "workspace_id",
+  table: "workspace_checkouts joined with repositories",
+});
 
 type LaunchContextRow = typeof launchContextRowSchema.Type;
 

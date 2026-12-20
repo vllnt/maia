@@ -2,6 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Schema } from "effect";
 
+import { storedRowDecoder } from "../../../../storage/schema/index.js";
+
 import {
   type PermitTerminalReason,
   permitTerminalReasonSchema,
@@ -44,9 +46,10 @@ const terminalPermitRowSchema = Schema.Struct({
   sequence: Schema.Number,
   terminalReason: permitTerminalReasonSchema,
 });
-const decodeTerminalPermitRow = Schema.decodeUnknownSync(
-  terminalPermitRowSchema,
-);
+const decodeTerminalPermitRow = storedRowDecoder(terminalPermitRowSchema, {
+  key: "sequence",
+  table: "integration_authorization_permits",
+});
 
 type TerminalPermitRow = typeof terminalPermitRowSchema.Type;
 

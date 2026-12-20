@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 
-import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -120,7 +119,13 @@ describe("live Terminal launch context", () => {
     database.exec("UPDATE temp.repositories SET root_device = NULL");
     expect(() =>
       readLiveTerminalLaunchContext(database, "workspace_01"),
-    ).toThrow(Schema.SchemaError);
+    ).toThrow(
+      expect.objectContaining({
+        code: "storage_corrupt",
+        message:
+          "A stored row of workspace_checkouts joined with repositories (key workspace_id) is malformed.",
+      }),
+    );
     database.close();
   });
 });

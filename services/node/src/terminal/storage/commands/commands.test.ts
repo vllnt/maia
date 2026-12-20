@@ -6,7 +6,6 @@ import {
   MAX_TERMINAL_MUTATION_SEQUENCE,
   MAX_TERMINAL_NATIVE_OPERATION_SEQUENCE,
 } from "@maiaos/protocol";
-import { Schema } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -1066,7 +1065,13 @@ describe("live Terminal command storage", () => {
         recordedAt: later(4),
         terminalId: terminal.id,
       }),
-    ).toThrow(Schema.SchemaError);
+    ).toThrow(
+      expect.objectContaining({
+        code: "storage_corrupt",
+        message:
+          "A stored row of terminal_live_controller_leases (key lease_id) is malformed.",
+      }),
+    );
   });
 
   it("refuses an unknown outcome whose active lease row has no id", () => {
@@ -1081,7 +1086,13 @@ describe("live Terminal command storage", () => {
         recordedAt: later(3),
         requestDigest,
       }),
-    ).toThrow(Schema.SchemaError);
+    ).toThrow(
+      expect.objectContaining({
+        code: "storage_corrupt",
+        message:
+          "A stored row of terminal_live_controller_leases (key lease_id) is malformed.",
+      }),
+    );
   });
 
   it("refuses an unknown outcome whose open controller request has no id", () => {
@@ -1103,7 +1114,13 @@ describe("live Terminal command storage", () => {
         recordedAt: later(3),
         requestDigest,
       }),
-    ).toThrow(Schema.SchemaError);
+    ).toThrow(
+      expect.objectContaining({
+        code: "storage_corrupt",
+        message:
+          "A stored row of terminal_live_controller_requests (key controller_request_id) is malformed.",
+      }),
+    );
   });
 
   it("atomically compensates only an attempted create with exact observed clean exit facts", () => {

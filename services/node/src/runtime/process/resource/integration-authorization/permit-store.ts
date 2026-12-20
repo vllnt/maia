@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
-import { Schema } from "effect";
-
+import { storedRowDecoder } from "../../../../storage/schema/index.js";
 import { makeNodeRuntimeError } from "../../../errors/index.js";
 
 import {
@@ -43,7 +42,10 @@ import {
 import { projectPermit } from "./projection.js";
 import { withReplay } from "./replay-store.js";
 
-const decodePermitRow = Schema.decodeUnknownSync(permitRowSchema);
+const decodePermitRow = storedRowDecoder(permitRowSchema, {
+  key: "sequence",
+  table: "integration_authorization_permits",
+});
 
 const UPDATE_PERMIT_TERMINAL_SQL = `UPDATE integration_authorization_permits
   SET state = 'terminal',

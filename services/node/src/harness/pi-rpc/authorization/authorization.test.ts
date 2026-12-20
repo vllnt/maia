@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
-import { Schema } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -807,7 +806,13 @@ describe("Pi RPC authorization storage", () => {
         runtimeSessionId: "runtime_unknown_reason_01",
         scopeCommandId: "scope_unknown_reason_01",
       }),
-    ).toThrow(Schema.SchemaError);
+    ).toThrow(
+      expect.objectContaining({
+        code: "storage_corrupt",
+        message:
+          "A stored row of pi_rpc_authorization_permits (key sequence) is malformed.",
+      }),
+    );
   });
 
   it("refuses an unsettled permit row without a permit id", () => {
@@ -822,7 +827,13 @@ describe("Pi RPC authorization storage", () => {
     );
     expect(() =>
       listPiRpcUnsettledPermits(database, authorization.revision),
-    ).toThrow(Schema.SchemaError);
+    ).toThrow(
+      expect.objectContaining({
+        code: "storage_corrupt",
+        message:
+          "A stored row of pi_rpc_authorization_permits (key sequence) is malformed.",
+      }),
+    );
   });
 
   it("reads a manifest entry without a path as corrupt storage", () => {

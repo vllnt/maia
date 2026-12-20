@@ -18,3 +18,4 @@ export {
   verifyIntegrity,
 } from "./migrations.js";
 export { sqlitePolicy } from "./policy.js";
+export { storedRowDecoder } from "./row.js";

@@ -22,6 +22,7 @@ import {
   NodeRuntimeError,
 } from "../../../runtime/errors/index.js";
 import { getAggregateRevision } from "../../../storage/journal/index.js";
+import { storedRowDecoder } from "../../../storage/schema/index.js";
 
 import {
   readTerminal,
@@ -157,7 +158,10 @@ const liveEventRowSchema = Schema.Struct({
   metadataJson: Schema.String,
   recordedAt: Schema.String,
 });
-const decodeLiveEventRow = Schema.decodeUnknownSync(liveEventRowSchema);
+const decodeLiveEventRow = storedRowDecoder(liveEventRowSchema, {
+  key: "terminal_id, event_cursor",
+  table: "terminal_live_events",
+});
 
 type LiveEventRow = typeof liveEventRowSchema.Type;
 

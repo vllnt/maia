@@ -26,6 +26,7 @@ import {
   findPersistedCommand,
   type PersistedCommandResult,
 } from "../../../storage/journal/index.js";
+import { storedRowDecoder } from "../../../storage/schema/index.js";
 import { inImmediateTransaction } from "../../../storage/transaction/index.js";
 import {
   activatedMutationMethodSchema,
@@ -977,7 +978,10 @@ const unknownLeaseRowSchema = Schema.Struct({
   id: Schema.String,
   revision: Schema.String,
 });
-const decodeUnknownLeaseRow = Schema.decodeUnknownSync(unknownLeaseRowSchema);
+const decodeUnknownLeaseRow = storedRowDecoder(unknownLeaseRowSchema, {
+  key: "lease_id",
+  table: "terminal_live_controller_leases",
+});
 
 const readUnknownActiveLeases = (
   database: DatabaseSync,
@@ -1002,8 +1006,9 @@ const unknownControllerRequestSchema = Schema.Struct({
   id: Schema.String,
   state: Schema.Literals(["pending", "ready"]),
 });
-const decodeUnknownControllerRequest = Schema.decodeUnknownSync(
+const decodeUnknownControllerRequest = storedRowDecoder(
   unknownControllerRequestSchema,
+  { key: "controller_request_id", table: "terminal_live_controller_requests" },
 );
 
 type UnknownControllerRequest = typeof unknownControllerRequestSchema.Type;

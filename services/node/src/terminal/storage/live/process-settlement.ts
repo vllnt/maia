@@ -7,6 +7,7 @@ import type {
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { storedRowDecoder } from "../../../storage/schema/index.js";
 import { inImmediateTransaction } from "../../../storage/transaction/index.js";
 import {
   advanceLiveTerminalSqliteInteger,
@@ -157,9 +158,10 @@ const settlementLeaseRowSchema = Schema.Struct({
   id: Schema.String,
   revision: Schema.String,
 });
-const decodeSettlementLeaseRow = Schema.decodeUnknownSync(
-  settlementLeaseRowSchema,
-);
+const decodeSettlementLeaseRow = storedRowDecoder(settlementLeaseRowSchema, {
+  key: "lease_id",
+  table: "terminal_live_controller_leases",
+});
 
 const readSettlementLeases = (
   database: DatabaseSync,
