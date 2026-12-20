@@ -1,20 +1,20 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
 import { UI_SPEC_CATALOG, uiSpecSchema } from "@maiaos/protocol";
-import { describe, expect, it } from "vitest";
 
 import board from "./board.json" with { type: "json" };
 
-describe("the Tasks board view", () => {
-  it("is a UI spec the protocol decodes unchanged", () => {
-    expect(uiSpecSchema.parse(board)).toEqual(board);
-  });
+void test("the Tasks board view is a UI spec the protocol decodes unchanged", () => {
+  assert.deepEqual(uiSpecSchema.parse(board), board);
+});
 
-  it("fills the page with one lane per catalog lane, in catalog order", () => {
-    const decoded = uiSpecSchema.parse(board);
-    const lanes = decoded.elements.board?.children.map(
-      (key) => decoded.elements[key]?.props.lane,
-    );
-    expect(decoded.slot).toBe("navigation.page");
-    expect(board.elements.board.query).toBe("board.task.list");
-    expect(lanes).toEqual(UI_SPEC_CATALOG.components.TaskLane.props.lane);
-  });
+void test("the Tasks board view fills the page with one lane per catalog lane, in catalog order", () => {
+  const decoded = uiSpecSchema.parse(board);
+  const lanes = decoded.elements.board?.children.map(
+    (key) => decoded.elements[key]?.props.lane,
+  );
+  assert.equal(decoded.slot, "navigation.page");
+  assert.equal(board.elements.board.query, "board.task.list");
+  assert.deepEqual(lanes, UI_SPEC_CATALOG.components.TaskLane.props.lane);
 });

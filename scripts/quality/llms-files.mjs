@@ -36,7 +36,7 @@ export const repositoryLinks = [
   [
     "README",
     "README.md",
-    "status by area, a quick start and the repository map",
+    "release status, platforms, prerequisites, a quick start and the repository map",
   ],
   [
     "Repository rules",

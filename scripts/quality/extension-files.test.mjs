@@ -120,9 +120,8 @@ void test("the extensions package lints and tests every publisher's folder, not 
   assert.deepEqual(
     manifest.scripts.test
       .split(/\s+/u)
-      .slice(2)
-      .filter((word) => !word.startsWith("-")),
-    [],
-    "the test script names folders; run vitest over the whole package",
+      .filter((word) => !word.startsWith("-") && word.endsWith('.test.ts"')),
+    ['"*/*/**/*.test.ts"'],
+    'the test script names folders; run node --test over "*/*/**/*.test.ts"',
   );
 });

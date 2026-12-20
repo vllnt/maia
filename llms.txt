@@ -80,7 +80,7 @@
 
 ## Repository
 
-- [README](README.md): status by area, a quick start and the repository map
+- [README](README.md): release status, platforms, prerequisites, a quick start and the repository map
 - [Repository rules](AGENTS.md): the rules of every change, with the documentation and component maps
 - [Contributing](.github/CONTRIBUTING.md): set up, checks and pull requests
 - [Code of conduct](.github/CODE_OF_CONDUCT.md): expected behaviour and how to report
