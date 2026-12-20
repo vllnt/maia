@@ -972,8 +972,8 @@
           "type services/node/src/harness/conversation/scheduler.ts"
         ],
         "services/node/src/harness/conversation/index.ts": [
-          "static services/node/src/harness/conversation/scheduler.ts",
-          "type services/node/src/harness/conversation/executor.ts"
+          "static services/node/src/harness/conversation/executor.ts",
+          "static services/node/src/harness/conversation/scheduler.ts"
         ],
         "services/node/src/harness/conversation/scheduler.ts": [
           "type services/node/src/harness/pi-managed/index.ts"
@@ -1378,12 +1378,12 @@
           "type services/node/src/session/storage/index.ts"
         ],
         "services/node/src/session/worktree/service.ts": [
-          "static services/node/src/session/worktree/context.ts",
           "static services/node/src/session/worktree/create.ts",
           "static services/node/src/session/worktree/diff.ts",
           "static services/node/src/session/worktree/lifecycle.ts",
           "static services/node/src/session/worktree/prune.ts",
-          "type services/node/src/session/storage/index.ts"
+          "type services/node/src/session/storage/index.ts",
+          "type services/node/src/session/worktree/context.ts"
         ],
         "services/node/src/storage/database/files.ts": [
           "type services/node/src/runtime/index.ts"
