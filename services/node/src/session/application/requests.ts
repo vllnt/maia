@@ -105,7 +105,7 @@ import {
   switchDigest,
   switchedExecutor,
   type SwitchTarget,
-} from "./switch.js";
+} from "./switch/index.js";
 import { waitSession } from "./wait.js";
 
 type SessionRequest = Extract<

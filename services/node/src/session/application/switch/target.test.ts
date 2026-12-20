@@ -1,7 +1,7 @@
 import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
-import { isSameBinding, switchDigest, switchedExecutor } from "./switch.js";
+import { isSameBinding, switchDigest, switchedExecutor } from "./target.js";
 
 const source = {
   connectionId: "connection_a",
