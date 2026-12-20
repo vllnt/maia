@@ -5,15 +5,16 @@ import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChild
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
 import { it } from "@effect/vitest";
+import {
+  containerCreateConfirmResultSchema,
+  containerCreatePreviewResultSchema,
+  containerListResultSchema,
+  containerRenameConfirmResultSchema,
+  containerRenamePreviewResultSchema,
+  containerShowResultSchema,
+  type RuntimeSchema,
+} from "@maiaos/protocol";
 import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
-import type {
-  ContainerCreateConfirmResult,
-  ContainerCreatePreviewResult,
-  ContainerListResult,
-  ContainerRenameConfirmResult,
-  ContainerRenamePreviewResult,
-  ContainerShowResult,
-} from "@maiaos/sdk";
 import { connectNodeApi } from "@maiaos/sdk/node";
 import {
   Clock,
@@ -125,12 +126,7 @@ const twoPhaseArguments = (action: string): readonly string[] => {
 
 const makeCli =
   (root: string, observations: Observation[]) =>
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- The built CLI JSON boundary carries the requested SDK result type.
-  <TResult>(
-    action: string,
-    input?: unknown,
-    arguments_: readonly string[] = [],
-  ) =>
+  (action: string, input?: unknown, arguments_: readonly string[] = []) =>
     Effect.gen(function* () {
       const started = yield* Clock.currentTimeMillis;
       const handle = yield* ChildProcess.make(
@@ -189,19 +185,23 @@ const makeCli =
         } as const;
       }
       expect(stderr === "").toBe(true);
-      const result = (decodeJson(stdout) as { result: { result: TResult } })
+      const result = (decodeJson(stdout) as { result: { result: unknown } })
         .result.result;
       return { code: 0, result, stderr, stdout } as const;
     }).pipe(Effect.scoped, Effect.timeout("8 seconds"));
 
-const success = <TResult>(value: {
-  readonly code: number;
-  readonly result?: TResult;
-}): TResult => {
+/** Checks a zero exit, then decodes the result with its protocol schema. */
+const success = <TResult>(
+  schema: RuntimeSchema<TResult>,
+  value: {
+    readonly code: number;
+    readonly result?: unknown;
+  },
+): TResult => {
   // Never attach proof-bearing response objects to assertion diagnostics.
   expect(value.code).toBe(0);
   if (value.result === undefined) throw new Error("Built CLI result missing.");
-  return value.result;
+  return schema.parse(value.result);
 };
 
 it.live(
@@ -239,7 +239,8 @@ it.live(
       const observations: Observation[] = [];
       const cli = makeCli(root, observations);
       const empty = success(
-        yield* cli<ContainerListResult>("list", undefined, ["--limit", "1"]),
+        containerListResultSchema,
+        yield* cli("list", undefined, ["--limit", "1"]),
       );
       expect(empty.items).toEqual([]);
       const input = {
@@ -247,9 +248,10 @@ it.live(
         name: "Personal",
       };
       const preview = success(
-        yield* cli<ContainerCreatePreviewResult>("create-preview", input),
+        containerCreatePreviewResultSchema,
+        yield* cli("create-preview", input),
       );
-      const before = success(yield* cli<ContainerListResult>("list"));
+      const before = success(containerListResultSchema, yield* cli("list"));
       expect(before.items).toEqual([]);
       const confirmation = {
         ...input,
@@ -262,11 +264,11 @@ it.live(
       });
       expect(denied.code === 0).toBe(false);
       expect(denied.stderr.includes(preview.proof)).toBe(false);
-      const createdResponse = yield* cli<ContainerCreateConfirmResult>(
-        "create-confirm",
-        confirmation,
+      const createdResponse = yield* cli("create-confirm", confirmation);
+      const created = success(
+        containerCreateConfirmResultSchema,
+        createdResponse,
       );
-      const created = success(createdResponse);
       expect(created.container.id).toBe(preview.containerId);
       expect(created.container.revision).toBe("1");
       expect(created.receipt.target).toEqual({
@@ -275,10 +277,8 @@ it.live(
       });
       expect(createdResponse.stdout.includes(preview.proof)).toBe(false);
       const duplicate = success(
-        yield* cli<ContainerCreateConfirmResult>(
-          "create-confirm",
-          confirmation,
-        ),
+        containerCreateConfirmResultSchema,
+        yield* cli("create-confirm", confirmation),
       );
       expect(duplicate.delivery).toBe("duplicate");
       expect(duplicate.receipt).toEqual(created.receipt);
@@ -289,18 +289,19 @@ it.live(
         name: "Research",
       };
       const renamePreview = success(
-        yield* cli<ContainerRenamePreviewResult>("rename-preview", renameInput),
+        containerRenamePreviewResultSchema,
+        yield* cli("rename-preview", renameInput),
       );
       const renameConfirmation = {
         ...renameInput,
         inputDigest: renamePreview.inputDigest,
         proof: renamePreview.proof,
       };
-      const renamedResponse = yield* cli<ContainerRenameConfirmResult>(
-        "rename-confirm",
-        renameConfirmation,
+      const renamedResponse = yield* cli("rename-confirm", renameConfirmation);
+      const renamed = success(
+        containerRenameConfirmResultSchema,
+        renamedResponse,
       );
-      const renamed = success(renamedResponse);
       expect(renamed.container.name).toBe("Research");
       expect(renamed.container.revision).toBe("2");
       expect(renamedResponse.stdout.includes(renamePreview.proof)).toBe(false);
@@ -310,19 +311,14 @@ it.live(
       });
       expect(stale.code === 0).toBe(false);
       const shown = success(
-        yield* cli<ContainerShowResult>("show", undefined, [
-          created.container.id,
-          "--limit",
-          "1",
-        ]),
+        containerShowResultSchema,
+        yield* cli("show", undefined, [created.container.id, "--limit", "1"]),
       );
       expect(shown.container).toEqual(renamed.container);
       expect(shown.projects).toEqual([]);
       const replay = success(
-        yield* cli<ContainerCreateConfirmResult>(
-          "create-confirm",
-          confirmation,
-        ),
+        containerCreateConfirmResultSchema,
+        yield* cli("create-confirm", confirmation),
       );
       expect(replay.container.revision).toBe("1");
       expect(replay.receipt).toEqual(created.receipt);
@@ -331,22 +327,26 @@ it.live(
         name: "Other",
       };
       const secondPreview = success(
-        yield* cli<ContainerCreatePreviewResult>("create-preview", secondInput),
+        containerCreatePreviewResultSchema,
+        yield* cli("create-preview", secondInput),
       );
       success(
-        yield* cli<ContainerCreateConfirmResult>("create-confirm", {
+        containerCreateConfirmResultSchema,
+        yield* cli("create-confirm", {
           ...secondInput,
           inputDigest: secondPreview.inputDigest,
           proof: secondPreview.proof,
         }),
       );
       const page = success(
-        yield* cli<ContainerListResult>("list", undefined, ["--limit", "1"]),
+        containerListResultSchema,
+        yield* cli("list", undefined, ["--limit", "1"]),
       );
       expect(page.items).toHaveLength(1);
       expect(typeof page.nextCursor).toBe("string");
       const next = success(
-        yield* cli<ContainerListResult>("list", undefined, [
+        containerListResultSchema,
+        yield* cli("list", undefined, [
           "--limit",
           "1",
           "--after",

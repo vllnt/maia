@@ -59,6 +59,18 @@ const signal = Effect.callback<boolean>((resume) => {
   });
 });
 
+/** Recovers from a failure by marking the worker's exit status failed. */
+const exitOnFailure = <TValue, TError, TContext>(
+  effect: Effect.Effect<TValue, TError, TContext>,
+) =>
+  effect.pipe(
+    Effect.catch(() =>
+      Effect.sync(() => {
+        process.exitCode = 1;
+      }),
+    ),
+  );
+
 type Channel = Effect.Success<typeof makeWorkerOperationChannel>;
 type DispatchOptions = {
   readonly invalid: Effect.Effect<void, WorkerChannelError>;
@@ -79,14 +91,7 @@ const dispatchLine =
         Effect.tryPromise({
           catch: () => new WorkerChannelError("write_failed"),
           try: () => worker.handle(command),
-        }).pipe(
-          Effect.catch(() =>
-            Effect.sync(() => {
-              process.exitCode = 1;
-            }),
-          ),
-          Effect.as(true),
-        ),
+        }).pipe(exitOnFailure, Effect.as(true)),
       );
     }).pipe(Effect.catch(() => options.invalid));
 
@@ -150,15 +155,6 @@ const program = Effect.scoped(
     yield* close;
     yield* FiberSet.awaitEmpty(pending);
   }),
-).pipe(
-  Effect.provide(output),
-  // Effect error recovery is not a Promise chain.
-  // eslint-disable-next-line unicorn/prefer-top-level-await
-  Effect.catch(() =>
-    Effect.sync(() => {
-      process.exitCode = 1;
-    }),
-  ),
-);
+).pipe(Effect.provide(output), exitOnFailure);
 
 await Effect.runPromise(program);

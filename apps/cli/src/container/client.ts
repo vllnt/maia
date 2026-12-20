@@ -17,59 +17,79 @@ import {
 
 import type { CliNodeOperations } from "../local-node/index.js";
 
-// eslint-disable-next-line max-lines-per-function -- Mechanical SDK bindings share one invocation-owned connector.
-export const makeContainerClient = (node: CliNodeOperations) => ({
-  confirmContainerCreate: (input: ContainerCreateConfirmParameters) =>
+const confirmContainerCreate =
+  (node: CliNodeOperations) => (input: ContainerCreateConfirmParameters) =>
     node.runValidatedNodeOperation(
       input,
       containerCreateConfirmParametersSchema,
       (client, parameters, options) =>
         client.confirmContainerCreate(parameters, options),
       { commandId: input.commandId },
-    ),
-  confirmContainerRename: (input: ContainerRenameConfirmParameters) =>
+    );
+
+const confirmContainerRename =
+  (node: CliNodeOperations) => (input: ContainerRenameConfirmParameters) =>
     node.runValidatedNodeOperation(
       input,
       containerRenameConfirmParametersSchema,
       (client, parameters, options) =>
         client.confirmContainerRename(parameters, options),
       { commandId: input.commandId },
-    ),
-  listContainerIndex: (input: ContainerIndexListParameters) =>
+    );
+
+const listContainerIndex =
+  (node: CliNodeOperations) => (input: ContainerIndexListParameters) =>
     node.runValidatedNodeOperation(
       input,
       containerIndexListParametersSchema,
       (client, parameters, options) =>
         client.listContainerIndex(parameters, options),
-    ),
-  listContainers: (input: ContainerListParameters) =>
+    );
+
+const listContainers =
+  (node: CliNodeOperations) => (input: ContainerListParameters) =>
     node.runValidatedNodeOperation(
       input,
       containerListParametersSchema,
       (client, parameters, options) =>
         client.listContainers(parameters, options),
-    ),
-  previewContainerCreate: (input: ContainerCreatePreviewParameters) =>
+    );
+
+const previewContainerCreate =
+  (node: CliNodeOperations) => (input: ContainerCreatePreviewParameters) =>
     node.runValidatedNodeOperation(
       input,
       containerCreatePreviewParametersSchema,
       (client, parameters, options) =>
         client.previewContainerCreate(parameters, options),
-    ),
-  previewContainerRename: (input: ContainerRenamePreviewParameters) =>
+    );
+
+const previewContainerRename =
+  (node: CliNodeOperations) => (input: ContainerRenamePreviewParameters) =>
     node.runValidatedNodeOperation(
       input,
       containerRenamePreviewParametersSchema,
       (client, parameters, options) =>
         client.previewContainerRename(parameters, options),
-    ),
-  showContainer: (input: ContainerShowParameters) =>
+    );
+
+const showContainer =
+  (node: CliNodeOperations) => (input: ContainerShowParameters) =>
     node.runValidatedNodeOperation(
       input,
       containerShowParametersSchema,
       (client, parameters, options) =>
         client.showContainer(parameters, options),
-    ),
+    );
+
+export const makeContainerClient = (node: CliNodeOperations) => ({
+  confirmContainerCreate: confirmContainerCreate(node),
+  confirmContainerRename: confirmContainerRename(node),
+  listContainerIndex: listContainerIndex(node),
+  listContainers: listContainers(node),
+  previewContainerCreate: previewContainerCreate(node),
+  previewContainerRename: previewContainerRename(node),
+  showContainer: showContainer(node),
 });
 
 export type ContainerCliDependencies = ReturnType<typeof makeContainerClient>;

@@ -38,9 +38,9 @@ export type ReconcileExecutionRelocationInput = {
   readonly relocationId: string;
 };
 
-// eslint-disable-next-line max-lines-per-function -- Mechanical binding keeps every Node operation on one explicit invocation connector.
-export const makeRelocateClient = (node: CliNodeOperations) => {
-  const planExecutionRelocation = (
+const planExecutionRelocation =
+  (node: CliNodeOperations) =>
+  (
     input: PlanExecutionRelocationInput,
   ): CliNodeEffect<ExecutionRelocationPlanResult> =>
     node.runValidatedNodeOperation(
@@ -50,7 +50,9 @@ export const makeRelocateClient = (node: CliNodeOperations) => {
         client.planExecutionRelocation(parameters, options),
     );
 
-  const applyExecutionRelocation = (
+const applyExecutionRelocation =
+  (node: CliNodeOperations) =>
+  (
     input: ApplyExecutionRelocationInput,
   ): CliNodeEffect<ExecutionRelocationApplyResult> => {
     return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
@@ -64,9 +66,9 @@ export const makeRelocateClient = (node: CliNodeOperations) => {
     });
   };
 
-  const showExecutionRelocation = (
-    relocationId: string,
-  ): CliNodeEffect<ExecutionRelocationShowResult> =>
+const showExecutionRelocation =
+  (node: CliNodeOperations) =>
+  (relocationId: string): CliNodeEffect<ExecutionRelocationShowResult> =>
     node.runValidatedNodeOperation(
       { relocationId },
       executionRelocationShowParametersSchema,
@@ -74,7 +76,9 @@ export const makeRelocateClient = (node: CliNodeOperations) => {
         client.showExecutionRelocation(parameters, options),
     );
 
-  const reconcileExecutionRelocation = (
+const reconcileExecutionRelocation =
+  (node: CliNodeOperations) =>
+  (
     input: ReconcileExecutionRelocationInput,
   ): CliNodeEffect<ExecutionRelocationReconcileResult> => {
     return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
@@ -88,10 +92,9 @@ export const makeRelocateClient = (node: CliNodeOperations) => {
     });
   };
 
-  return {
-    applyExecutionRelocation,
-    planExecutionRelocation,
-    reconcileExecutionRelocation,
-    showExecutionRelocation,
-  };
-};
+export const makeRelocateClient = (node: CliNodeOperations) => ({
+  applyExecutionRelocation: applyExecutionRelocation(node),
+  planExecutionRelocation: planExecutionRelocation(node),
+  reconcileExecutionRelocation: reconcileExecutionRelocation(node),
+  showExecutionRelocation: showExecutionRelocation(node),
+});

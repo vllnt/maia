@@ -19,68 +19,91 @@ import {
 
 import type { CliNodeOperations } from "../local-node/index.js";
 
-// eslint-disable-next-line max-lines-per-function -- Eight explicit SDK bindings share one invocation-owned connector.
-export const makeProjectMetadataClient = (node: CliNodeOperations) => ({
-  confirmProjectArchive: (input: ProjectArchiveConfirmParameters) =>
+const confirmProjectArchive =
+  (node: CliNodeOperations) => (input: ProjectArchiveConfirmParameters) =>
     node.runValidatedNodeOperation(
       input,
       projectArchiveConfirmParametersSchema,
       (client, parameters, options) =>
         client.confirmProjectArchive(parameters, options),
       { commandId: input.commandId },
-    ),
-  confirmProjectCreate: (input: ProjectCreateConfirmParameters) =>
+    );
+
+const confirmProjectCreate =
+  (node: CliNodeOperations) => (input: ProjectCreateConfirmParameters) =>
     node.runValidatedNodeOperation(
       input,
       projectCreateConfirmParametersSchema,
       (client, parameters, options) =>
         client.confirmProjectCreate(parameters, options),
       { commandId: input.commandId },
-    ),
-  confirmProjectRename: (input: ProjectRenameConfirmParameters) =>
+    );
+
+const confirmProjectRename =
+  (node: CliNodeOperations) => (input: ProjectRenameConfirmParameters) =>
     node.runValidatedNodeOperation(
       input,
       projectRenameConfirmParametersSchema,
       (client, parameters, options) =>
         client.confirmProjectRename(parameters, options),
       { commandId: input.commandId },
-    ),
-  confirmProjectRestore: (input: ProjectRestoreConfirmParameters) =>
+    );
+
+const confirmProjectRestore =
+  (node: CliNodeOperations) => (input: ProjectRestoreConfirmParameters) =>
     node.runValidatedNodeOperation(
       input,
       projectRestoreConfirmParametersSchema,
       (client, parameters, options) =>
         client.confirmProjectRestore(parameters, options),
       { commandId: input.commandId },
-    ),
-  previewProjectArchive: (input: ProjectArchivePreviewParameters) =>
+    );
+
+const previewProjectArchive =
+  (node: CliNodeOperations) => (input: ProjectArchivePreviewParameters) =>
     node.runValidatedNodeOperation(
       input,
       projectArchivePreviewParametersSchema,
       (client, parameters, options) =>
         client.previewProjectArchive(parameters, options),
-    ),
-  previewProjectCreate: (input: ProjectCreatePreviewParameters) =>
+    );
+
+const previewProjectCreate =
+  (node: CliNodeOperations) => (input: ProjectCreatePreviewParameters) =>
     node.runValidatedNodeOperation(
       input,
       projectCreatePreviewParametersSchema,
       (client, parameters, options) =>
         client.previewProjectCreate(parameters, options),
-    ),
-  previewProjectRename: (input: ProjectRenamePreviewParameters) =>
+    );
+
+const previewProjectRename =
+  (node: CliNodeOperations) => (input: ProjectRenamePreviewParameters) =>
     node.runValidatedNodeOperation(
       input,
       projectRenamePreviewParametersSchema,
       (client, parameters, options) =>
         client.previewProjectRename(parameters, options),
-    ),
-  previewProjectRestore: (input: ProjectRestorePreviewParameters) =>
+    );
+
+const previewProjectRestore =
+  (node: CliNodeOperations) => (input: ProjectRestorePreviewParameters) =>
     node.runValidatedNodeOperation(
       input,
       projectRestorePreviewParametersSchema,
       (client, parameters, options) =>
         client.previewProjectRestore(parameters, options),
-    ),
+    );
+
+export const makeProjectMetadataClient = (node: CliNodeOperations) => ({
+  confirmProjectArchive: confirmProjectArchive(node),
+  confirmProjectCreate: confirmProjectCreate(node),
+  confirmProjectRename: confirmProjectRename(node),
+  confirmProjectRestore: confirmProjectRestore(node),
+  previewProjectArchive: previewProjectArchive(node),
+  previewProjectCreate: previewProjectCreate(node),
+  previewProjectRename: previewProjectRename(node),
+  previewProjectRestore: previewProjectRestore(node),
 });
 
 export type ProjectMetadataCliDependencies = ReturnType<

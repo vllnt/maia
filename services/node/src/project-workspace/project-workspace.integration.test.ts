@@ -5,12 +5,13 @@ import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChild
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
 import { it } from "@effect/vitest";
-import type {
-  ProjectCreateConfirmResult,
-  ProjectCreatePreviewResult,
-  ProjectRenameConfirmResult,
-  ProjectRenamePreviewResult,
-} from "@maiaos/sdk";
+import {
+  projectCreateConfirmResultSchema,
+  projectCreatePreviewResultSchema,
+  projectRenameConfirmResultSchema,
+  projectRenamePreviewResultSchema,
+  type RuntimeSchema,
+} from "@maiaos/protocol";
 import { connectNodeApi } from "@maiaos/sdk/node";
 import {
   Clock,
@@ -115,83 +116,84 @@ const twoPhaseArguments = (action: string): readonly string[] => {
   return [action, "--input-stdin"];
 };
 
-const makeCli =
-  (root: string) =>
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- The built CLI JSON boundary carries the requested SDK result type.
-  <TResult>(action: string, input: unknown) =>
-    Effect.gen(function* () {
-      const started = yield* Clock.currentTimeMillis;
-      const handle = yield* ChildProcess.make(
-        process.execPath,
-        [
-          cliBin,
-          "--profile",
-          profile,
-          "project",
-          ...twoPhaseArguments(action),
-          "--json",
-        ],
-        {
-          cwd: root,
-          env: environment(root),
-          extendEnv: false,
-          forceKillAfter: "1 second",
-          stderr: "pipe",
-          stdin: Stream.make(Buffer.from(JSON.stringify(input))),
-          stdout: "pipe",
-        },
-      );
-      const [stdout, stderr, code] = yield* Effect.all(
-        [
-          captureCliOutput(handle.stdout, "Project CLI stdout"),
-          captureCliOutput(handle.stderr, "Project CLI stderr"),
-          handle.exitCode,
-        ],
-        { concurrency: "unbounded" },
-      );
-      const elapsedMs = (yield* Clock.currentTimeMillis) - started;
-      // Record numeric observations before budget assertions, never proof-bearing output.
-      const fs = yield* FileSystem.FileSystem;
-      yield* fs.writeFileString(
-        evidencePath,
-        `${JSON.stringify({ action, code: Number(code), elapsedMs, stderrBytes: Buffer.byteLength(stderr), stdoutBytes: Buffer.byteLength(stdout) })}\n`,
-        { flag: "a" },
-      );
-      yield* Effect.logInfo("built-project-cli-measurement", {
-        action,
-        code: Number(code),
-        elapsedMs,
-        stderrBytes: Buffer.byteLength(stderr),
-        stdoutBytes: Buffer.byteLength(stdout),
-      });
-      expect(Buffer.byteLength(stderr)).toBeLessThanOrEqual(768);
-      if (Number(code) !== 0) {
-        expect(stdout === "").toBe(true);
-        return {
-          code: Number(code),
-          errorCode: (JSON.parse(stderr) as { error: { code: string } }).error
-            .code,
-          stderr,
-          stdout,
-        } as const;
-      }
-      expect(stderr === "").toBe(true);
+const makeCli = (root: string) => (action: string, input: unknown) =>
+  Effect.gen(function* () {
+    const started = yield* Clock.currentTimeMillis;
+    const handle = yield* ChildProcess.make(
+      process.execPath,
+      [
+        cliBin,
+        "--profile",
+        profile,
+        "project",
+        ...twoPhaseArguments(action),
+        "--json",
+      ],
+      {
+        cwd: root,
+        env: environment(root),
+        extendEnv: false,
+        forceKillAfter: "1 second",
+        stderr: "pipe",
+        stdin: Stream.make(Buffer.from(JSON.stringify(input))),
+        stdout: "pipe",
+      },
+    );
+    const [stdout, stderr, code] = yield* Effect.all(
+      [
+        captureCliOutput(handle.stdout, "Project CLI stdout"),
+        captureCliOutput(handle.stderr, "Project CLI stderr"),
+        handle.exitCode,
+      ],
+      { concurrency: "unbounded" },
+    );
+    const elapsedMs = (yield* Clock.currentTimeMillis) - started;
+    // Record numeric observations before budget assertions, never proof-bearing output.
+    const fs = yield* FileSystem.FileSystem;
+    yield* fs.writeFileString(
+      evidencePath,
+      `${JSON.stringify({ action, code: Number(code), elapsedMs, stderrBytes: Buffer.byteLength(stderr), stdoutBytes: Buffer.byteLength(stdout) })}\n`,
+      { flag: "a" },
+    );
+    yield* Effect.logInfo("built-project-cli-measurement", {
+      action,
+      code: Number(code),
+      elapsedMs,
+      stderrBytes: Buffer.byteLength(stderr),
+      stdoutBytes: Buffer.byteLength(stdout),
+    });
+    expect(Buffer.byteLength(stderr)).toBeLessThanOrEqual(768);
+    if (Number(code) !== 0) {
+      expect(stdout === "").toBe(true);
       return {
-        code: 0,
-        result: (JSON.parse(stdout) as { result: { result: TResult } }).result
-          .result,
+        code: Number(code),
+        errorCode: (JSON.parse(stderr) as { error: { code: string } }).error
+          .code,
         stderr,
         stdout,
       } as const;
-    }).pipe(Effect.scoped, Effect.timeout("8 seconds"));
-const success = <TResult>(response: {
-  readonly code: number;
-  readonly result?: TResult;
-}): TResult => {
+    }
+    expect(stderr === "").toBe(true);
+    return {
+      code: 0,
+      result: (JSON.parse(stdout) as { result: { result: unknown } }).result
+        .result,
+      stderr,
+      stdout,
+    } as const;
+  }).pipe(Effect.scoped, Effect.timeout("8 seconds"));
+/** Checks a zero exit, then decodes the result with its protocol schema. */
+const success = <TResult>(
+  schema: RuntimeSchema<TResult>,
+  response: {
+    readonly code: number;
+    readonly result?: unknown;
+  },
+): TResult => {
   expect(response.code).toBe(0);
   if (response.result === undefined)
     throw new Error("Built Project CLI result missing.");
-  return response.result;
+  return schema.parse(response.result);
 };
 
 it.live(
@@ -251,7 +253,8 @@ it.live(
         name: "Notes",
       };
       const preview = success(
-        yield* cli<ProjectCreatePreviewResult>("create-preview", create),
+        projectCreatePreviewResultSchema,
+        yield* cli("create-preview", create),
       );
       const before = yield* Effect.tryPromise(() =>
         sdk.listProjects({ afterCursor: "0", limit: 10 }, options),
@@ -273,11 +276,11 @@ it.live(
         name: "Forged",
       });
       expect(changed.code === 0).toBe(false);
-      const createdResponse = yield* cli<ProjectCreateConfirmResult>(
-        "create-confirm",
-        confirmation,
+      const createdResponse = yield* cli("create-confirm", confirmation);
+      const created = success(
+        projectCreateConfirmResultSchema,
+        createdResponse,
       );
-      const created = success(createdResponse);
       expect(created.project.id).toBe(preview.projectId);
       expect(created.project.revision).toBe("1");
       expect(created.containerRevision).toBe("2");
@@ -312,7 +315,8 @@ it.live(
         projectId: created.project.id,
       };
       const renamePreview = success(
-        yield* cli<ProjectRenamePreviewResult>("rename-preview", rename),
+        projectRenamePreviewResultSchema,
+        yield* cli("rename-preview", rename),
       );
       const staleInput = {
         ...rename,
@@ -320,18 +324,19 @@ it.live(
         name: "Stale",
       };
       const stalePreview = success(
-        yield* cli<ProjectRenamePreviewResult>("rename-preview", staleInput),
+        projectRenamePreviewResultSchema,
+        yield* cli("rename-preview", staleInput),
       );
       const renameConfirmation = {
         ...rename,
         inputDigest: renamePreview.inputDigest,
         proof: renamePreview.proof,
       };
-      const renamedResponse = yield* cli<ProjectRenameConfirmResult>(
-        "rename-confirm",
-        renameConfirmation,
+      const renamedResponse = yield* cli("rename-confirm", renameConfirmation);
+      const renamed = success(
+        projectRenameConfirmResultSchema,
+        renamedResponse,
       );
-      const renamed = success(renamedResponse);
       expect(renamed.project.name).toBe("Research");
       expect(renamed.project.revision).toBe("2");
       expect(renamedResponse.stdout.includes(renamePreview.proof)).toBe(false);
@@ -342,16 +347,15 @@ it.live(
       });
       expect(stale.errorCode).toBe("storage_conflict");
       const replay = success(
-        yield* cli<ProjectCreateConfirmResult>("create-confirm", confirmation),
+        projectCreateConfirmResultSchema,
+        yield* cli("create-confirm", confirmation),
       );
       expect(replay.delivery).toBe("duplicate");
       expect(replay.project).toEqual(created.project);
       expect(replay.receipt).toEqual(created.receipt);
       const renameReplay = success(
-        yield* cli<ProjectRenameConfirmResult>(
-          "rename-confirm",
-          renameConfirmation,
-        ),
+        projectRenameConfirmResultSchema,
+        yield* cli("rename-confirm", renameConfirmation),
       );
       expect(renameReplay.delivery).toBe("duplicate");
       expect(renameReplay.receipt).toEqual(renamed.receipt);

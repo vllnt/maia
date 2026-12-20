@@ -10,11 +10,9 @@ export const interactionRevisionEffectSchema =
   aggregateRevisionEffectSchema.check(Schema.isPattern(/^[1-9]\d*$/u));
 const encoder = new TextEncoder();
 // LF, CRLF and tabs are text formatting, not terminal authority.
-const terminalControls =
-  // eslint-disable-next-line no-control-regex
-  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]|\r(?!\n)/u;
-// eslint-disable-next-line no-control-regex
-const labelControls = /[\u0000-\u001F\u007F-\u009F\u2028\u2029]/u;
+const terminalControls = /(?![\t\n\r])\p{Cc}|\r(?!\n)/u;
+// Control characters, and the line and paragraph separators.
+const labelControls = /[\p{Cc}\u2028\u2029]/u;
 const label = (maximum: number) =>
   Schema.String.check(
     Schema.isBetweenLength(1, maximum),
