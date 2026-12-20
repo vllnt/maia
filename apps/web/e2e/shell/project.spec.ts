@@ -469,7 +469,12 @@ test.describe(
       await expect(page).toHaveURL(
         `${await projectUrl("web")}?panel=automation#routines`,
       );
-      await showPanel(page);
+      // An address that names a tab opens the panel by itself once the dock
+      // reads its layout, a paint later: a click raced that and lost.
+      await expect(rightPanel(page)).toBeVisible();
+      await expect(
+        rightPanel(page).getByRole("tab", { exact: true, name: "Automation" }),
+      ).toHaveAttribute("aria-selected", "true");
       await expect(
         homeRoutinesOf(page).getByText(ROUTINES.triage.name),
       ).toBeVisible();

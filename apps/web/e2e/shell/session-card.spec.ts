@@ -147,12 +147,19 @@ const shoot = async (page: Page, name: string) => {
   await test.info().attach(name, { contentType: "image/png", path });
 };
 
+/**
+ * The Session's row once its faked pull requests have arrived. They move the
+ * row from Ready to Ready for review, and a row that changes group is a new
+ * element: focus or a pointer on the old one goes with it.
+ */
 const panelRowOf = async (page: Page, sessionId: string, theme: Theme) => {
   await openIn(page, await projectUrl("docs"), { theme });
   await showPanel(page);
-  return rightPanel(page).locator(
-    `[data-session-id="${sessionId}"] [data-session-row]`,
-  );
+  const row = rightPanel(page)
+    .getByRole("region", { exact: true, name: "Ready for review" })
+    .locator(`[data-session-id="${sessionId}"] [data-session-row]`);
+  await expect(row).toBeVisible();
+  return row;
 };
 
 test.afterEach(async ({ page }) => {
