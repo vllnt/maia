@@ -11,16 +11,10 @@ together at full speed. Maia runs the work, routes every message, traces
 every action and enforces every policy, so people set the intent and the
 rules and agents carry them out.
 
-> **Pre-release.** Much of Maia is planned, and "Source candidate" means
-> built and tested here but not release-qualified. Maia publishes `canary` builds
-> to npm only, and `latest` follows the newest one; Maia has no stable release
-> ([D-202](https://maia-os.vllnt.com/en/docs/decisions#d-202)). Install a `canary` build, or run Maia from a source
-> checkout.
-
 ## What we are building
 
-These are the design rules every change follows. The
-[status](#status) section says how much of each ships today.
+These are the design rules every change follows.
+[Release status](#release-status) says how much of each ships today.
 
 - **One authority per machine.** Each Node validates and authorizes
   operations, stores Session state, issues receipts and orders events.
@@ -75,7 +69,13 @@ has the full design, with the
 [swarm](https://maia-os.vllnt.com/en/docs/maia-swarm/architecture) and
 [clients](https://maia-os.vllnt.com/en/docs/clients/architecture) pages.
 
-## Status
+## Release status
+
+> **Pre-release.** Much of Maia is planned, and "Source candidate" means
+> built and tested here but not release-qualified. Maia publishes `canary` builds
+> to npm only, and `latest` follows the newest one; Maia has no stable release
+> ([D-202](https://maia-os.vllnt.com/en/docs/decisions#d-202)). Install a `canary` build, or run Maia from a source
+> checkout.
 
 | Area                                                                                                    | Status           |
 | ------------------------------------------------------------------------------------------------------- | ---------------- |
@@ -88,16 +88,32 @@ has the full design, with the
 | Web app (`apps/web`) and the Desktop shell (Tauri) that hosts it; the Node's local web panel            | Source candidate |
 | iOS shell (`apps/client`) hosting `apps/web` in the simulator only                                      | Source candidate |
 | Workspace Agents, multi-step Routines, organizations, enterprise controls, installer, `maia update`     | Planned          |
-| Windows                                                                                                 | Unsupported      |
 
 `maia help --json` reports which commands are implemented.
+
+## Platforms
+
+- The Node and the CLI: macOS on Apple silicon, or Linux x64. A canary
+  built without a macOS runner carries the Linux process host alone, so it
+  does not run on macOS.
+- The Desktop app: Apple silicon Macs, built from source for now.
+- The iOS shell: the simulator only.
+- Windows is not supported.
+
+## Prerequisites
+
+- Node.js 24.22.1 and pnpm.
+- A Git repository for the Project.
+- Claude Code or the Codex CLI, installed and signed in.
+- On Linux, a umask of `022` in the shell you install from, and pnpm's
+  `clone-or-copy` import method: the Node refuses a package file another user
+  could rewrite and a process host file with a second hard link. The
+  [install page](./docs/getting-started/install.mdx) says why.
 
 ## Quick start
 
 The [quick start](./docs/getting-started/quick-start.mdx) takes you from nothing
-to a running Session and explains each step. You need Node.js 24.22.1, pnpm,
-macOS or Linux, a Git repository, and Claude Code or the Codex CLI installed
-and signed in. In short:
+to a running Session and explains each step. In short:
 
 ```sh
 umask 022                                                       # Linux only, in this shell, before the install
@@ -109,8 +125,17 @@ maia setup --yes           # a worker account per signed-in CLI, and this reposi
 maia session create --base HEAD --harness claude-code --text 'Describe this repository in five lines.'
 ```
 
-The first two lines matter on Linux only; the
-[install page](./docs/getting-started/install.mdx) says why. If the last
+What you should see:
+
+- `maia node start` prints `Started the Node of profile default`, or says the
+  Node already runs.
+- `maia setup --yes` prints one line per worker account and one per Project
+  step, each with its receipt; run again, it prints `Already set up.`
+- `maia session create` prints the `stage` it reached, the `session` ID and the
+  `turn` ID. The stage `sent` means the Session started and got its first
+  message; `maia session attach <session-id>` follows the answer.
+
+The first two lines matter on Linux only (see [Prerequisites](#prerequisites)). If the last
 command reports an unknown option, the installed build is older; the quick
 start names the earlier option names. To drive Maia from Claude Code or Codex,
 see the
@@ -147,7 +172,7 @@ the Maia site per release tag:
 - [Documentation](https://maia-os.vllnt.com/en/docs)
 - [Changelog](https://maia-os.vllnt.com/en/changelog)
 
-## For AI tools
+### For AI tools
 
 - [`llms.txt`](./llms.txt): an index of the documentation and the component
   READMEs, one line each. `node scripts/quality/llms-files.mjs --full <path>`
@@ -156,6 +181,15 @@ the Maia site per release tag:
   documentation and component maps.
 - [`docs/index.mdx`](./docs/index.mdx): what Maia is, what works today and
   where to start.
+
+## Contributing
+
+For questions and bug reports, see [`SUPPORT.md`](./.github/SUPPORT.md).
+Read [`CONTRIBUTING.md`](./.github/CONTRIBUTING.md) and [`AGENTS.md`](./AGENTS.md) first.
+To run Maia from a source checkout, follow
+[Run Maia from a source checkout](./docs/contributing/development.mdx#run-maia-from-a-source-checkout)
+in the development guide, which also covers the daily loop, local gates, CI and
+troubleshooting.
 
 ## Security
 
@@ -167,15 +201,6 @@ Remote Node access and enrollment, including pairing, fall outside the
 security policy's supported scope today. The private-network listener
 uses cleartext HTTP. Use it only over an encrypted overlay or on a trusted
 network segment.
-
-## Contributing
-
-For questions and bug reports, see [`SUPPORT.md`](./.github/SUPPORT.md).
-Read [`CONTRIBUTING.md`](./.github/CONTRIBUTING.md) and [`AGENTS.md`](./AGENTS.md) first.
-To run Maia from a source checkout, follow
-[Run Maia from a source checkout](./docs/contributing/development.mdx#run-maia-from-a-source-checkout)
-in the development guide, which also covers the daily loop, local gates, CI and
-troubleshooting.
 
 ## License
 
