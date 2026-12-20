@@ -4,7 +4,11 @@ import { memo, useEffect, useMemo } from "react";
 
 import { Effect } from "effect";
 
-import { type Fault, LOCAL_SHELL_NODE, type NodeEntry } from "../../connection";
+import {
+  type Fault,
+  LOCAL_SHELL_NODE,
+  type NodeEntry,
+} from "../../../connection";
 import {
   type LiveSource,
   type NodeChoice,
@@ -12,9 +16,9 @@ import {
   useLiveSource,
   useSignInState,
   whenShown,
-} from "../../host";
+} from "../../../host";
 
-import { type FleetUpdate, hostHealthSource, hostOfEntry } from "./fleet";
+import { type FleetUpdate, hostHealthSource, hostOfEntry } from "./health";
 
 const LOCAL = [LOCAL_SHELL_NODE];
 const localRoster = {
