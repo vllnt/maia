@@ -57,11 +57,12 @@ const NODE_EXECUTABLE = "maia-node";
  * to ask about install scripts Maia does not need, and the exclusion keeps it
  * from skipping a release published within the last day. The copy import
  * gives the native process host one link: the Node refuses an artifact that
- * pnpm hard-linked from its store. The pages under
+ * pnpm hard-linked from its store. The line names `copy`: pnpm 11.28 drops
+ * `clone-or-copy` from the command line and then hard-links. The pages under
  * `docs/` and the Node's README show this line, and a test reads them.
  */
 export const nodeInstallCommand = (version: string) =>
-  `pnpm add -g --ignore-scripts --config.package-import-method=clone-or-copy --config.minimum-release-age-exclude='@maiaos/*' @maiaos/node@${version}`;
+  `pnpm add -g --ignore-scripts --config.package-import-method=copy --config.minimum-release-age-exclude='@maiaos/*' @maiaos/node@${version}`;
 
 /** `launchctl` and `systemctl` each get 30 s from `maia-node service start`. */
 const SERVICE_DEADLINE = "35 seconds";

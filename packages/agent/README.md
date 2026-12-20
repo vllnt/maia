@@ -19,7 +19,7 @@ Node.js 24.22.1.
 `maia agent` ships with the `maia` CLI:
 
 ```sh
-pnpm add -g --ignore-scripts --config.package-import-method=clone-or-copy --config.minimum-release-age-exclude='@maiaos/*' @maiaos/cli@canary
+pnpm add -g --ignore-scripts --config.package-import-method=copy --config.minimum-release-age-exclude='@maiaos/*' @maiaos/cli@canary
 ```
 
 To embed the library in your own process, first deny three install scripts
