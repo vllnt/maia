@@ -1,7 +1,8 @@
 export type {
   LiveTerminalCloseParameters,
   LiveTerminalCloseResult,
-  LiveTerminalControllerFence,
+  LiveTerminalControllerReleaseParameters,
+  LiveTerminalControllerRenewParameters,
   LiveTerminalCreateParameters,
   LiveTerminalCreateResult,
   LiveTerminalDeleteParameters,

@@ -1,8 +1,4 @@
-import type {
-  Acknowledged,
-  LiveTerminalControllerFence,
-  OutcomeUnknownFor,
-} from "../mutation/index.js";
+import type { Acknowledged, OutcomeUnknownFor } from "../mutation/index.js";
 import type { LiveTerminalExecutionCapability } from "../session/index.js";
 
 type LiveTerminalControllerLeaseBase = {
@@ -44,14 +40,8 @@ type ControllerLeaseResult<
 export type LiveTerminalControllerAcquireResult =
   ControllerLeaseResult<"terminal.controller.acquire">;
 
-export type LiveTerminalControllerRenewParameters =
-  LiveTerminalControllerFence & {
-    readonly requestedLeaseDurationMs: number;
-  };
 export type LiveTerminalControllerRenewResult =
   ControllerLeaseResult<"terminal.controller.renew">;
 
-export type LiveTerminalControllerReleaseParameters =
-  LiveTerminalControllerFence;
 export type LiveTerminalControllerReleaseResult =
   ControllerLeaseResult<"terminal.controller.release">;

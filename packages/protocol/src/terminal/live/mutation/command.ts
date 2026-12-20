@@ -33,7 +33,7 @@ export type LiveTerminalCreateResult =
     }>
   | OutcomeUnknownFor<"terminal.create">;
 
-export type LiveTerminalControllerFence = {
+type LiveTerminalControllerFence = {
   readonly commandId: string;
   readonly controller: {
     readonly epoch: string;
@@ -70,6 +70,12 @@ export type LiveTerminalSignalParameters = LiveTerminalControllerFence & {
 };
 export type LiveTerminalCloseParameters = LiveTerminalControllerFence;
 export type LiveTerminalRestartParameters = LiveTerminalControllerFence;
+export type LiveTerminalControllerRenewParameters =
+  LiveTerminalControllerFence & {
+    readonly requestedLeaseDurationMs: number;
+  };
+export type LiveTerminalControllerReleaseParameters =
+  LiveTerminalControllerFence;
 
 type TerminalSessionMutationResult<
   TMethod extends

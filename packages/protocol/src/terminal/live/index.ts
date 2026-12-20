@@ -49,9 +49,7 @@ export type {
   LiveTerminalControllerAcquireParameters,
   LiveTerminalControllerAcquireResult,
   LiveTerminalControllerLease,
-  LiveTerminalControllerReleaseParameters,
   LiveTerminalControllerReleaseResult,
-  LiveTerminalControllerRenewParameters,
   LiveTerminalControllerRenewResult,
   LiveTerminalControllerRequest,
   LiveTerminalControllerRequestParameters,
@@ -62,6 +60,8 @@ export type {
 export type {
   LiveTerminalCloseParameters,
   LiveTerminalCloseResult,
+  LiveTerminalControllerReleaseParameters,
+  LiveTerminalControllerRenewParameters,
   LiveTerminalCreateParameters,
   LiveTerminalCreateResult,
   LiveTerminalDeleteParameters,

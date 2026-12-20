@@ -5,9 +5,7 @@ import type {
   LiveTerminalControllerAcquireParameters,
   LiveTerminalControllerAcquireResult,
   LiveTerminalControllerLease,
-  LiveTerminalControllerReleaseParameters,
   LiveTerminalControllerReleaseResult,
-  LiveTerminalControllerRenewParameters,
   LiveTerminalControllerRenewResult,
   LiveTerminalControllerRequest,
   LiveTerminalControllerRequestParameters,
@@ -19,6 +17,8 @@ import * as S from "./effect-schema.js";
 import type {
   LiveTerminalCloseParameters,
   LiveTerminalCloseResult,
+  LiveTerminalControllerReleaseParameters,
+  LiveTerminalControllerRenewParameters,
   LiveTerminalCreateParameters,
   LiveTerminalCreateResult,
   LiveTerminalDeleteParameters,
