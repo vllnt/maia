@@ -14,8 +14,6 @@ export {
   runConnectionDisable,
   runConnectionEnable,
   runConnectionList,
-  runConnectionLoginComplete,
-  runConnectionLoginStart,
   runConnectionModelsList,
   runConnectionShow,
   runConnectionUsageShow,
@@ -25,22 +23,26 @@ export {
   runExecutorsList,
   runExecutorsShow,
 } from "./executors/index.js";
-export { runVendorLogin } from "./login.js";
+export {
+  callNode,
+  ConnectionNodeError,
+  findConnectionByName,
+} from "./node-call/index.js";
 export {
   describeConnection,
   formatConnectionResult,
   redactConnection,
   redactConnectionResult,
 } from "./output/index.js";
+export { runSetup } from "./setup/index.js";
 export {
-  callNode,
-  ConnectionNodeError,
-  findConnectionByName,
-} from "./resolve.js";
+  runConnectionLoginComplete,
+  runConnectionLoginStart,
+} from "./sign-in/index.js";
 export {
   runConnectionDetect,
   runConnectionInstall,
   runConnectionUpdate,
   runConnectionUpdatePolicySet,
-  runSetup,
-} from "./system.js";
+} from "./system/index.js";
+export { runVendorLogin } from "./vendor-login/index.js";

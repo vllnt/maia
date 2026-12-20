@@ -6,8 +6,6 @@ import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
-  CliArgumentError,
-  type CliDependencies,
   type CommandContext,
   type CommandEffect,
   confirmParameters,
@@ -16,66 +14,19 @@ import {
   readTwoPhaseMode,
   runTwoPhase,
   TWO_PHASE_FLAGS,
-  writeNodeResult,
 } from "../../command-line/index.js";
-import type { CliNodeResult } from "../../local-node/index.js";
-import type { Operation } from "../client/index.js";
 
 import {
-  type CliConnectionAccessResult,
   type ConnectionAccessResult,
   formatConnectionAccessResult,
 } from "./format.js";
 import {
   GRANT_SET_OPTIONS,
   POOL_SET_OPTIONS,
-  readGrantList,
   readGrantPreview,
-  readPoolList,
   readPoolPreview,
 } from "./input.js";
-
-const write =
-  (context: CommandContext) =>
-  (result: CliNodeResult<ConnectionAccessResult>): number =>
-    writeNodeResult(result, context, {
-      toResult: (value): CliConnectionAccessResult => ({
-        command: value.method,
-        result: value,
-      }),
-      toText: formatConnectionAccessResult,
-    });
-
-const unavailable = () =>
-  new CliArgumentError("Connection grants and pools are unavailable.");
-
-type Step<TInput, TResult> = (
-  dependencies: CliDependencies,
-) => Operation<TInput, TResult> | undefined;
-
-const list =
-  <TParameters>(
-    step: Step<TParameters, ConnectionAccessResult>,
-    read: (tokens: readonly string[]) => TParameters,
-  ) =>
-  (tokens: readonly string[], context: CommandContext): CommandEffect =>
-    Effect.gen(function* () {
-      const operation = step(context.dependencies);
-      if (operation === undefined) return yield* unavailable();
-      return write(context)(yield* operation(read(tokens)));
-    });
-
-/** `maia connection grant list`: which accounts each Workspace or Project may use. */
-export const runConnectionGrantList = list(
-  (dependencies) => dependencies.listConnectionGrants,
-  readGrantList,
-);
-
-/** `maia connection pool list`: the pool of each Workspace or Project. */
-export const runConnectionPoolList = list(
-  (dependencies) => dependencies.listConnectionPools,
-  readPoolList,
-);
+import { type Step, unavailable, write } from "./list.js";
 
 const PROMPT = {
   describe: (preview: ConnectionAccessResult) =>

@@ -1,221 +1,30 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { MaiaClientError, type MaiaTransport } from "@maiaos/sdk";
-import * as Effect from "effect/Effect";
+import { MaiaClientError } from "@maiaos/sdk";
 
-import { type CliIo, makeCli } from "../../index.js";
+import { makeTestCli } from "../../testing/cli.js";
+import { scriptedTransport } from "../../testing/scripted-node.js";
+
 import {
-  type ScriptedAnswer,
-  scriptedConnection,
-  scriptedConnector,
-  scriptedDependencies,
-  scriptedTransport,
-} from "../../testing/scripted-node.js";
-
-const at = "2026-10-02T12:00:00.000Z";
-const expiresAt = "2026-10-02T12:00:30.000Z";
-const proof = "p".repeat(43);
-const inputDigest = `sha256:${"b".repeat(64)}`;
-const grantId = `grant_${"a".repeat(32)}`;
-const poolId = `pool_${"c".repeat(32)}`;
-const project = { id: "project_01", kind: "project" } as const;
-const container = { id: "container_01", kind: "workspace" } as const;
-const issued = {
-  actorId: "actor_local_user",
+  answering,
+  container,
   expiresAt,
-  inputDigest,
-  issuedAt: at,
-  proof,
-} as const;
-
-const grant = {
-  connectionId: "connection_01",
-  createdAt: at,
-  grantId,
-  revision: "1",
-  schemaVersion: "maia.connection/v1",
-  scope: project,
-  state: "active",
-  updatedAt: at,
-} as const;
-const grantChange = {
-  commandId: "command_grant",
-  connectionId: "connection_01",
-  granted: true,
-  scope: project,
-} as const;
-const grantConfirmation = {
-  ...grantChange,
-  expectedRevision: "0",
-  inputDigest,
-  proof,
-} as const;
-const grantPreviewed = {
-  ...grantConfirmation,
-  ...issued,
-  method: "connection.grant.set.preview",
-} as const;
-const receipt = (
-  target: { id: string; type: string },
-  method: string,
-  commandId: string,
-) =>
-  ({
-    actorId: "actor_local_user",
-    aggregateRevision: "1",
-    commandId,
-    createdAt: at,
-    eventCursor: "3",
-    method,
-    receiptId: "receipt_01",
-    schemaVersion: 1,
-    state: "succeeded",
-    target,
-    updatedAt: at,
-  }) as const;
-const grantConfirmed = {
-  actorId: "actor_local_user",
-  commandId: "command_grant",
-  delivery: "new",
-  expectedRevision: "0",
+  fixture,
   grant,
-  inputDigest,
-  method: "connection.grant.set.confirm",
-  receipt: receipt(
-    { id: grantId, type: "connection_grant" },
-    "connection.grant.set.confirm",
-    "command_grant",
-  ),
-} as const;
-
-const pool = {
-  createdAt: at,
-  members: ["connection_01", "connection_02"],
-  mode: "rotate",
-  poolId,
-  revision: "1",
-  schemaVersion: "maia.connection/v1",
-  scope: container,
-  updatedAt: at,
-} as const;
-const poolChange = {
-  commandId: "command_pool",
-  members: ["connection_01", "connection_02"],
-  mode: "rotate",
-  scope: container,
-} as const;
-const poolConfirmation = {
-  ...poolChange,
-  expectedRevision: "0",
-  inputDigest,
-  proof,
-} as const;
-const poolPreviewed = {
-  ...poolConfirmation,
-  ...issued,
-  method: "connection.pool.set.preview",
-} as const;
-const poolConfirmed = {
-  actorId: "actor_local_user",
-  commandId: "command_pool",
-  delivery: "new",
-  expectedRevision: "0",
-  inputDigest,
-  method: "connection.pool.set.confirm",
+  grantChange,
+  grantConfirmation,
+  grantConfirmed,
+  grantId,
+  grantPreviewed,
   pool,
-  receipt: receipt(
-    { id: poolId, type: "connection_pool" },
-    "connection.pool.set.confirm",
-    "command_pool",
-  ),
-} as const;
-
-/** The CLI over a scripted Node that records request payloads; stdin is `input` as JSON. */
-const fixture = (
-  transport: (requests: unknown[]) => MaiaTransport,
-  input: unknown,
-) => {
-  const requests: unknown[] = [];
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  const io: CliIo = {
-    stderr: (text) => {
-      stderr.push(text);
-    },
-    stdin: () => Effect.sync(() => JSON.stringify(input)),
-    stdout: (text) => {
-      stdout.push(text);
-    },
-  };
-  const cli = makeCli(
-    scriptedDependencies(
-      scriptedConnector(scriptedConnection(transport(requests))),
-    ),
-  );
-  return {
-    requests,
-    run: (argv: readonly string[]) => Effect.runPromise(cli(argv, "0.0.0", io)),
-    stderr,
-    stdout,
-  };
-};
-
-const answering = (answer: ScriptedAnswer, input?: unknown) =>
-  fixture((requests) => scriptedTransport(() => answer, requests), input);
-
-void test("grant list sends its filters and prints one row per grant", async () => {
-  const output = answering({
-    ok: true,
-    result: { items: [grant], method: "connection.grant.list" },
-  });
-  assert.equal(
-    await output.run([
-      "connection",
-      "grant",
-      "list",
-      "--connection",
-      "connection_01",
-      "--project",
-      "project_01",
-      "--state",
-      "active",
-      "--limit",
-      "5",
-    ]),
-    0,
-  );
-  assert.deepEqual(output.requests, [
-    {
-      method: "connection.grant.list",
-      parameters: {
-        connectionId: "connection_01",
-        limit: 5,
-        scope: project,
-        state: "active",
-      },
-    },
-  ]);
-  assert.equal(
-    output.stdout.join(""),
-    `${grantId}\tconnection_01\tproject:project_01\tactive\trevision=1\n`,
-  );
-});
-
-void test("an empty grant list says so and a bad state never reaches the Node", async () => {
-  const empty = answering({
-    ok: true,
-    result: { items: [], method: "connection.grant.list" },
-  });
-  assert.equal(await empty.run(["connection", "grant", "list"]), 0);
-  assert.equal(empty.stdout.join(""), "No grants.\n");
-  const refused = answering({ ok: true, result: {} });
-  assert.equal(
-    await refused.run(["connection", "grant", "list", "--state", "gone"]),
-    64,
-  );
-  assert.deepEqual(refused.requests, []);
-});
+  poolChange,
+  poolConfirmation,
+  poolConfirmed,
+  poolId,
+  poolPreviewed,
+  proof,
+} from "./testing/access-node.js";
 
 void test("grant set previews a Project grant and its JSON carries the confirmation", async () => {
   const output = answering({ ok: true, result: grantPreviewed });
@@ -315,8 +124,13 @@ void test("grant set confirms a piped preview exactly and prints the receipt", a
     { method: "connection.grant.set.confirm", parameters: grantConfirmation },
   ]);
   const text = answering({ ok: true, result: grantConfirmed }, grantPreviewed);
+  const cli = makeTestCli(text.dependencies);
   assert.equal(
-    await text.run(["connection", "grant", "set", "--confirm-stdin"]),
+    await cli(
+      ["connection", "grant", "set", "--confirm-stdin"],
+      "0.0.0",
+      text.io,
+    ),
     0,
   );
   assert.equal(

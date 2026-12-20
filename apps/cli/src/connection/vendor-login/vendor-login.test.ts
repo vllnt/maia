@@ -2,15 +2,18 @@ import assert from "node:assert/strict";
 import process from "node:process";
 import test from "node:test";
 
+import type { Connection } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
+
+import { UNSET_VARIABLE, withFakeVendors } from "../testing/vendor.js";
 
 import {
   effectiveLoginOptions,
   hasLocalBrowser,
   headlessLoginHint,
   runVendorLogin,
-} from "./login.js";
-import { withFakeVendors } from "./testing/vendor.js";
+  vendorLoginArguments,
+} from "./vendor-login.js";
 
 /** One environment variable, named as the operating system names it. */
 const environment = (name: string, value: string): NodeJS.ProcessEnv =>
@@ -92,6 +95,73 @@ void test("the vendor sign-in exits with the vendor's status, 1 after a signal, 
           ),
         ),
         "failed",
+      );
+    },
+  ));
+
+const secretPath = "/Users/example/.maia/state/accounts/connection_01";
+const connection = {
+  configRoot: { kind: "maia-managed", path: secretPath },
+  connectionId: "connection_01",
+  createdAt: "2026-09-29T20:00:00.000Z",
+  executor: "codex-cli",
+  limitedUntil: JSON.parse("null") as null,
+  maxConcurrentSessions: 2,
+  name: "codex-acme",
+  revision: "1",
+  schemaVersion: "maia.connection/v1",
+  state: "enabled",
+  updatedAt: "2026-09-29T20:00:00.000Z",
+} as const satisfies Connection;
+
+void test("vendor environment sets or unsets exactly the account variable", () =>
+  withFakeVendors(
+    { claudeConfigDirectory: "/x", codexHome: "/Users/example/.codex" },
+    async (vendors) => {
+      const claude = {
+        ...connection,
+        executor: "claude-code",
+      } as const satisfies Connection;
+      const signIn = async (account: Connection) => {
+        assert.equal(
+          await Effect.runPromise(
+            runVendorLogin(account, { deviceCode: true }),
+          ),
+          0,
+        );
+        return vendors.lastRun();
+      };
+      const runs = [
+        await signIn(connection),
+        await signIn({
+          ...connection,
+          configRoot: { kind: "system-default" },
+        }),
+        await signIn(claude),
+      ];
+      assert.deepEqual(
+        runs.map((run) => [
+          run.command,
+          run.codexHome,
+          run.claudeConfigDirectory,
+        ]),
+        [
+          ["codex", secretPath, "/x"],
+          ["codex", UNSET_VARIABLE, "/x"],
+          ["claude", "/Users/example/.codex", secretPath],
+        ],
+      );
+      assert.deepEqual(vendorLoginArguments(connection, { deviceCode: true }), [
+        "login",
+        "--device-auth",
+      ]);
+      assert.deepEqual(vendorLoginArguments(claude, { deviceCode: true }), [
+        "auth",
+        "login",
+      ]);
+      assert.deepEqual(
+        runs.map((run) => run.arguments_),
+        ["login --device-auth", "login --device-auth", "auth login"],
       );
     },
   ));

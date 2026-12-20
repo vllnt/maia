@@ -12,23 +12,20 @@ import {
   type ConnectionGrantSetPreviewResult,
   type ConnectionSystemConfirmResult,
   type ProjectRegisterResult,
-  type ProtocolError,
 } from "@maiaos/sdk";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 
-import { CliArgumentError, LOCAL_NODE } from "../command-line/input/index.js";
-import { confirmParameters } from "../command-line/two-phase/index.js";
-import type {
-  CliNodeCall,
-  CliNodeEffect,
-  CliNodeResult,
-} from "../local-node/index.js";
-
-import type { SetupPlan, SetupProject } from "./setup-file.js";
+import {
+  CliArgumentError,
+  LOCAL_NODE,
+} from "../../../command-line/input/index.js";
+import { confirmParameters } from "../../../command-line/two-phase/index.js";
+import type { CliNodeCall, CliNodeEffect } from "../../../local-node/index.js";
+import { required, SetupNodeError } from "../../node-call/index.js";
+import type { SetupPlan, SetupProject } from "../plan/index.js";
 
 type Operation<TInput, TResult> = (input: TInput) => CliNodeEffect<TResult>;
 
@@ -57,34 +54,6 @@ type CommandContext = {
   readonly io: { readonly cwd?: string };
   readonly node?: string;
 };
-
-/** A Node refusal during setup, with the next step the leaf names for it. */
-export class SetupNodeError extends Data.TaggedError("SetupNodeError")<{
-  readonly error: ProtocolError;
-  readonly hint?: string;
-}> {}
-
-/** The value of a Node operation, or its refusal as a `SetupNodeError`. */
-export const required = <TValue>(
-  effect: CliNodeEffect<TValue> | undefined,
-  hint?: string,
-): Effect.Effect<
-  TValue,
-  CliArgumentError | SetupNodeError,
-  SecureRandom.SecureRandom
-> =>
-  effect === undefined
-    ? Effect.fail(new CliArgumentError("Connections are unavailable."))
-    : Effect.flatMap(effect, (result: CliNodeResult<TValue>) =>
-        result.ok
-          ? Effect.succeed(result.value)
-          : Effect.fail(
-              new SetupNodeError({
-                error: result.error,
-                ...(hint === undefined ? {} : { hint }),
-              }),
-            ),
-      );
 
 /** Why a plan has no Project step. */
 export const NO_PROJECT = {

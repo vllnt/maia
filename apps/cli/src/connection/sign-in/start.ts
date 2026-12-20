@@ -4,17 +4,42 @@ import { Effect } from "effect";
 import {
   CliArgumentError,
   type CommandContext,
+  parseOptions,
+  requirePositionals,
   writeSuccess,
-} from "../command-line/index.js";
-import { commandIdentifier } from "../local-node/index.js";
-
-import { readConnectionSignin } from "./input.js";
-import { localBrowserAvailable } from "./login.js";
+} from "../../command-line/index.js";
+import { commandIdentifier } from "../../local-node/index.js";
+import { callNode, leaf } from "../node-call/index.js";
 import {
   formatConnectionResult,
   redactConnectionResult,
-} from "./output/index.js";
-import { callNode } from "./resolve.js";
+} from "../output/index.js";
+import { localBrowserAvailable } from "../vendor-login/index.js";
+
+/** The flow a sign-in names, a device code or a pasted code; with neither, the account's executor decides. */
+const readSigninFlow = (flags: ReadonlySet<string>) => {
+  if (flags.has("--device-code") && flags.has("--pasted-code"))
+    throw new CliArgumentError(
+      "Give '--device-code' or '--pasted-code', not both.",
+    );
+  if (flags.has("--pasted-code")) return "pasted-code" as const;
+  return flags.has("--device-code") ? ("device-code" as const) : undefined;
+};
+
+/** Sign-in through the Node, for a Node on another machine or a client without a terminal. */
+const readConnectionSignin = (tokens: readonly string[]) => {
+  const parsed = parseOptions(
+    tokens,
+    new Set(["--command-id"]),
+    new Set(["--device-code", "--pasted-code"]),
+  );
+  requirePositionals(parsed.positionals, 1);
+  return {
+    commandId: parsed.options.get("--command-id"),
+    connection: parsed.positionals[0] ?? "",
+    flow: readSigninFlow(parsed.flags),
+  };
+};
 
 type SigninInput = ReturnType<typeof readConnectionSignin>;
 
@@ -80,3 +105,6 @@ export const signInThroughNode = (
       return 0;
     }),
   );
+
+/** `maia connection login start <connection>`: the Node starts the vendor sign-in. */
+export const runConnectionLoginStart = leaf(signInThroughNode);

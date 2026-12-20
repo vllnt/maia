@@ -1,221 +1,33 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import test from "node:test";
 
-import { Effect } from "effect";
-import * as Schema from "effect/Schema";
-
-import { type CliIo, makeCli } from "../index.js";
 import {
-  scriptedConnection,
-  scriptedConnector,
-  scriptedDependencies,
-  scriptedTransport,
-} from "../testing/scripted-node.js";
+  allDone,
+  both,
+  codexOnly,
+  CONFIRM,
+  confirmed,
+  digest,
+  dryRun,
+  fileOf,
+  fixture,
+  folder,
+  id,
+  type Item,
+  left,
+  PREVIEW,
+  previewOf,
+  printed,
+  proof,
+  RESUME,
+  type Step,
+  toCreate,
+} from "./testing/setup-node.js";
 
-import { setupFileSchema } from "./setup-file.js";
-
-const folder = mkdtempSync(join(tmpdir(), "maia-setup-file-"));
 test.after(() => {
   rmSync(folder, { force: true, recursive: true });
 });
-
-/** Writes one setup file and returns its path. */
-const fileOf = (name: string, content: unknown): string => {
-  const path = join(folder, `${name}.json`);
-  writeFileSync(
-    path,
-    typeof content === "string" ? content : JSON.stringify(content),
-  );
-  return path;
-};
-
-const nil = JSON.parse("null") as null;
-const at = "2026-10-02T10:00:00.000Z";
-const digest = `sha256:${"b".repeat(64)}`;
-const proof = "p".repeat(43);
-const RESUME = "maia setup --non-interactive --config <path> --yes";
-
-type Item = Readonly<Record<string, unknown>>;
-
-const left = (executor: string, reason: string, more: Item = {}): Item => ({
-  auth: "none",
-  executor,
-  reason,
-  ...more,
-});
-const codexItem = (
-  account: "create" | "existing",
-  build = "approve",
-): Item => ({
-  auth: "vendor-login",
-  connection: {
-    action: account,
-    ...(account === "existing" ? { connectionId: "connection_codex" } : {}),
-    maxConcurrentSessions: 4,
-    name: "codex",
-  },
-  executable: { action: build, path: "/opt/bin/codex", version: "0.160.0" },
-  executor: "codex-cli",
-});
-const previewOf = (claude: Item, codex: Item) => ({
-  actorId: "actor_local_user",
-  commandId: "command_setup",
-  expiresAt: "2026-10-02T10:01:00.000Z",
-  inputDigest: digest,
-  issuedAt: at,
-  items: [claude, codex],
-  maxConcurrentSessions: 4,
-  method: "connection.system.preview",
-  proof,
-});
-const signedOut = left("claude-code", "signed-out");
-const toCreate = previewOf(signedOut, codexItem("create"));
-const allDone = previewOf(signedOut, codexItem("existing", "existing"));
-
-const receipt = (method: string, target: { id: string; type: string }) => ({
-  actorId: "actor_local_user",
-  aggregateRevision: "1",
-  commandId: "setup_0123",
-  createdAt: at,
-  eventCursor: "4",
-  method,
-  receiptId: "receipt_01",
-  schemaVersion: 1,
-  state: "succeeded",
-  target,
-  updatedAt: at,
-});
-const confirmed = {
-  actorId: "actor_local_user",
-  commandId: "command_setup",
-  delivery: "new",
-  inputDigest: digest,
-  items: [
-    {
-      approvalReceipt: receipt("integration.apply.codex", {
-        id: "codex",
-        type: "integration-authorization",
-      }),
-      connection: {
-        configRoot: { kind: "system-default" },
-        connectionId: "connection_codex",
-        createdAt: at,
-        executor: "codex-cli",
-        limitedUntil: nil,
-        maxConcurrentSessions: 4,
-        name: "codex",
-        revision: "1",
-        schemaVersion: "maia.connection/v1",
-        state: "enabled",
-        updatedAt: at,
-      },
-      connectionReceipt: receipt("connection.create", {
-        id: "connection_codex",
-        type: "connection",
-      }),
-      executor: "codex-cli",
-    },
-  ],
-  method: "connection.system.confirm",
-};
-
-type Terminal = {
-  readonly answer?: string;
-  readonly interactive?: boolean;
-  readonly stdin?: string;
-};
-
-/** A CLI on a scripted Node, which refuses a method without an answer as stale. */
-const fixture = (
-  answers: Readonly<Record<string, unknown>>,
-  { answer, interactive = false, stdin }: Terminal = {},
-) => {
-  const out: string[] = [];
-  const errors: string[] = [];
-  const asked: string[] = [];
-  const requests: { readonly method: string }[] = [];
-  const io: CliIo = {
-    /** Outside a Git repository, so the plan has no Project step. */
-    cwd: folder,
-    interactive,
-    prompt: (question) =>
-      Effect.sync(() => {
-        asked.push(question);
-        return answer;
-      }),
-    stderr: (text) => errors.push(text),
-    ...(stdin === undefined ? {} : { stdin: () => Effect.succeed(stdin) }),
-    stdout: (text) => out.push(text),
-  };
-  const transport = scriptedTransport((payload) => {
-    const { method } = payload as { readonly method: string };
-    return method in answers
-      ? { ok: true, result: answers[method] }
-      : {
-          error: {
-            code: "storage_conflict",
-            message: "Stale.",
-            retryable: false,
-          },
-          ok: false,
-        };
-  }, requests);
-  const cli = makeCli(
-    scriptedDependencies(scriptedConnector(scriptedConnection(transport))),
-  );
-  return {
-    asked,
-    errors,
-    methods: () => requests.map(({ method }) => method),
-    out,
-    requests,
-    run: (argv: readonly string[]) => Effect.runPromise(cli(argv, "0.0.0", io)),
-  };
-};
-
-type Step = Readonly<Record<string, string>>;
-type Printed = {
-  readonly error?: { readonly code: string; readonly message: string };
-  readonly ok: boolean;
-  readonly result: {
-    readonly result: {
-      readonly plan?: { digest: string; steps: Step[] };
-      readonly preview?: { readonly plan: { readonly steps: readonly Step[] } };
-    };
-  };
-};
-const printed = (text: string): Printed => JSON.parse(text) as Printed;
-
-const codexOnly = fileOf("codex", {
-  executors: ["codex-cli"],
-  maxSessions: 4,
-  version: 1,
-});
-const both = fileOf("both", {
-  executors: ["codex-cli", "claude-code"],
-  maxSessions: 4,
-  version: 1,
-});
-const id = ["--command-id", "command_setup"];
-const PREVIEW = "connection.system.preview";
-const CONFIRM = "connection.system.confirm";
-
-/** The `--json --dry-run` output of a setup from `file` on a Node that answers `preview`. */
-const dryRun = async (file: string, preview: unknown = toCreate) => {
-  const run = fixture({ [PREVIEW]: preview });
-  const code = await run.run([
-    "--json",
-    "setup",
-    "--config",
-    file,
-    "--dry-run",
-    ...id,
-  ]);
-  return { code, run, text: run.out.join("") };
-};
 
 void test("a dry run prints each step and one digest, and writes nothing", async () => {
   const { code, run, text } = await dryRun(codexOnly);
@@ -511,80 +323,4 @@ void test("each reason a listed CLI waits for a person names its command, where 
     );
   });
   await Promise.all(runs);
-});
-
-void test("an unknown key is refused naming the key, never its value", async () => {
-  const run = fixture({ [PREVIEW]: toCreate });
-  const path = fileOf("named", {
-    apiKey: "sk-not-a-real-key",
-    executors: ["codex-cli"],
-    version: 1,
-  });
-  assert.equal(await run.run(["setup", "--config", path, "--dry-run"]), 64);
-  assert.deepEqual(run.requests, []);
-  assert.match(
-    run.errors.join(""),
-    /Option '--config' must not hold the key "apiKey"; its keys are "version", "executors" and "maxSessions"\./u,
-  );
-  assert.doesNotMatch(run.errors.join(""), /sk-not-a-real-key/u);
-});
-
-void test("the file is checked before any request, and no value of it is repeated", async () => {
-  const cases: (readonly [string, unknown])[] = [
-    [
-      "secret",
-      { apiKey: "sk-not-a-real-key", executors: ["codex-cli"], version: 1 },
-    ],
-    ["version", { executors: ["codex-cli"], version: 2 }],
-    ["none", { executors: [], version: 1 }],
-    ["twice", { executors: ["codex-cli", "codex-cli"], version: 1 }],
-    ["unknown", { executors: ["other-cli"], version: 1 }],
-    ["cap", { executors: ["codex-cli"], maxSessions: 65, version: 1 }],
-    ["text", "not json"],
-    ["large", { executors: ["codex-cli"], pad: "x".repeat(8192), version: 1 }],
-  ];
-  const paths = [
-    ...cases.map(([name, content]) => fileOf(name, content)),
-    join(folder, "absent.json"),
-    folder,
-  ];
-  const runs = paths.map(async (path) => {
-    const run = fixture({ [PREVIEW]: toCreate });
-    assert.equal(await run.run(["setup", "--config", path, "--yes"]), 64, path);
-    assert.deepEqual(run.requests, []);
-    assert.match(run.errors.join(""), /Option '--config' must /u);
-    assert.doesNotMatch(run.errors.join(""), /sk-not-a-real-key|other-cli/u);
-  });
-  await Promise.all(runs);
-  const twoCaps = fixture({});
-  assert.equal(
-    await twoCaps.run(["setup", "--config", codexOnly, "--max-sessions", "2"]),
-    64,
-  );
-  assert.match(
-    twoCaps.errors.join(""),
-    /Use one of '--config' or '--max-sessions'/u,
-  );
-});
-
-void test("the file's Effect Schema yields its JSON Schema", () => {
-  const { schema } = Schema.toJsonSchemaDocument(setupFileSchema, {
-    onExcessProperty: "error",
-  });
-  assert.deepEqual(schema, {
-    additionalProperties: false,
-    properties: {
-      executors: {
-        items: { enum: ["claude-code", "codex-cli"], type: "string" },
-        maxItems: 2,
-        minItems: 1,
-        type: "array",
-        uniqueItems: true,
-      },
-      maxSessions: { maximum: 64, minimum: 1, type: "integer" },
-      version: { enum: [1], type: "number" },
-    },
-    required: ["executors", "version"],
-    type: "object",
-  });
 });

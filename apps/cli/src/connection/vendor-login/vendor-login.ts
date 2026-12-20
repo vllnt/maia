@@ -11,7 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as ChildProcess from "effect/process/ChildProcess";
 
-import type { VendorLoginOptions } from "../command-line/index.js";
+import type { VendorLoginOptions } from "../../command-line/index.js";
 
 type Vendor = {
   readonly command: string;
