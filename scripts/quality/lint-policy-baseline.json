@@ -184,7 +184,6 @@
       "services/node/src/runtime/process/resource/integration-authorization/replay-store.ts": 1,
       "services/node/src/session/storage/activation-state.ts": 1,
       "services/node/src/session/storage/mailbox/mailbox.ts": 1,
-      "services/node/src/session/storage/record/transition.ts": 1,
       "services/node/src/session/stream/storage.ts": 1,
       "services/node/src/storage/journal/journal.ts": 2,
       "services/node/src/storage/schema/migrations.ts": 1,
