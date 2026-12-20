@@ -12,7 +12,11 @@ terminal, a script or another agent.
 ## Requirements
 
 - Node.js 24.22.1.
-- A running [Maia Node](https://github.com/vllnt/maia/blob/main/services/node/README.md).
+- macOS on Apple silicon or Linux x64, the platforms the Node runs on.
+  Windows is not supported.
+- A running [Maia Node](https://github.com/vllnt/maia/blob/main/services/node/README.md),
+  installed as its requirements say (on Linux, a umask of `022` and pnpm's
+  `clone-or-copy` import method).
 - Claude Code or the Codex CLI, for workers.
 
 ## Install

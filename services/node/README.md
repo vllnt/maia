@@ -15,9 +15,11 @@ receipts for swarms of AI coding agents.
 - macOS on Apple silicon or Linux x64, the platforms whose process host the
   published builds ship (Linux is a source candidate). Windows is unsupported
   and fails with `platform_unsupported`.
-- On Linux, set pnpm's `packageImportMethod` to `clone-or-copy` before you
-  install: the Node refuses a process host with a second hard link, which pnpm
-  makes on ext4. Worker containment also needs a delegated cgroup v2 subtree
+- On Linux, install from a shell with a umask of `022`: the Node refuses a
+  package file another user could rewrite. Also set pnpm's
+  `packageImportMethod` to `clone-or-copy` before you install: the Node
+  refuses a process host with a second hard link, which pnpm makes on ext4.
+  Worker containment also needs a delegated cgroup v2 subtree
   and Linux 6.12 or later
   ([operations](https://maia-os.vllnt.com/en/docs/operations)).
 - Claude Code or the Codex CLI, for workers.
