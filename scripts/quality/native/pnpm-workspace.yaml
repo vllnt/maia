@@ -6,8 +6,9 @@ saveExact: true
 strictPeerDependencies: true
 
 allowBuilds:
-  # scriptc copies its native compiler from the matching @scriptc/cli-*
-  # optional package into its bin folder; it fetches nothing.
+  # Up to 0.5, scriptc's install script copies its native compiler from the
+  # matching @scriptc/cli-* optional package into its bin folder and fetches
+  # nothing; from 0.6 its launcher does the same on its first run.
   scriptc: true
 
 # Approved by the operator (2 Oct 2026): a dependency version installs only

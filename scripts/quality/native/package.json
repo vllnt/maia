@@ -5,6 +5,6 @@
   "license": "MIT",
   "packageManager": "pnpm@11.20.0",
   "devDependencies": {
-    "scriptc": "0.5.2"
+    "scriptc": "0.6.0"
   }
 }

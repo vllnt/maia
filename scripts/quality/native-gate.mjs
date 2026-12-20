@@ -927,7 +927,8 @@ export const gateRunsLocally = (root) =>
 /**
  * The scriptc command at the version scripts/quality/native pins, installed from its
  * frozen lockfile when another version or none is there; undefined when that
- * install fails.
+ * install fails. Since 0.6 the package runs no install script: its launcher
+ * writes the compiler on its first run, so the gate runs it once.
  * @param {string} root @returns {Readonly<{ pinned: string; scriptc: string | undefined }>}
  */
 const installedScriptc = (root) => {
@@ -940,6 +941,13 @@ const installedScriptc = (root) => {
     cwd: root,
     stdio: "inherit",
   });
+  const launcher = join(root, toolsPath, "node_modules/scriptc/launcher.mjs");
+  if (!ready() && existsSync(launcher)) {
+    spawnSync(process.execPath, [launcher, "--version"], {
+      cwd: root,
+      stdio: "inherit",
+    });
+  }
   return { pinned, scriptc: ready() ? scriptc : undefined };
 };
 

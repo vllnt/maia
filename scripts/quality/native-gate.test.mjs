@@ -957,10 +957,13 @@ void test("the baseline file holds the native programs' outcome counts, and refu
 /**
  * @typedef {Readonly<{
  *   compiler?: boolean;
+ *   launcher?: boolean;
  *   manifest?: string;
  *   packages?: Readonly<Record<string, unknown>>;
  *   programs?: Readonly<Record<string, unknown>>;
  * }>} CliOptions `compiler` writes an installed compiler that exits 9,
+ * `launcher` a package launcher that writes that compiler and its pinned
+ * manifest on its first run, as scriptc 0.6 does,
  * `manifest` the text of its install manifest, and `packages` and
  * `programs` the baselines
  */
@@ -1001,9 +1004,25 @@ const cliScratch = (options, setup = {}) => {
 };
 
 /** @param {string} root @param {CliOptions} setup */
-const writeCompiler = (root, { compiler = true, manifest }) => {
+const writeCompiler = (root, { compiler = true, launcher, manifest }) => {
+  const scriptc = join(root, "scripts/quality/native/node_modules/scriptc");
+  if (launcher === true) {
+    mkdirSync(scriptc, { recursive: true });
+    writeFileSync(
+      join(scriptc, "launcher.mjs"),
+      [
+        'import { chmodSync, mkdirSync, writeFileSync } from "node:fs";',
+        'const bin = new URL("bin/", import.meta.url);',
+        "mkdirSync(bin, { recursive: true });",
+        'writeFileSync(new URL("scriptc.exe", bin), "#!/bin/sh\\nexit 9\\n");',
+        'chmodSync(new URL("scriptc.exe", bin), 0o755);',
+        `writeFileSync(new URL("scriptc.exe.json", bin), ${JSON.stringify(manifestOf(version))});`,
+        "",
+      ].join("\n"),
+    );
+  }
   if (manifest === undefined) return;
-  const bin = join(root, "scripts/quality/native/node_modules/scriptc/bin");
+  const bin = join(scriptc, "bin");
   mkdirSync(bin, { recursive: true });
   if (compiler) {
     writeFileSync(join(bin, "scriptc.exe"), "#!/bin/sh\nexit 9\n");
@@ -1119,6 +1138,12 @@ void test("a compiler other than the pinned one is installed again before it run
   assert.equal(stale.installed, true);
   assert.match(stale.output, /left no scriptc 0\.5\.2/u);
   assert.equal(stale.status, 1);
+});
+
+void test("a package that writes its compiler on first launch gets that launch after install", () => {
+  const run = cliScratch(["demo"], { launcher: true });
+  assert.equal(run.installed, true, run.output);
+  assert.doesNotMatch(run.output, /left no scriptc/u);
 });
 
 void test("an unreadable install manifest or a missing compiler is installed again", () => {
