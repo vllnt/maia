@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { inImmediateTransaction } from "../../../storage/transaction/index.js";
 import {
   grantTestConnection,
   seedTestConnection,
@@ -122,6 +123,83 @@ describe("turn lifecycle attribution and generation-scoped cost", () => {
     );
     return sessionId;
   };
+
+  it("keeps the store's error when SQLite already ended a turn send's command commit", () => {
+    const account = seedTestConnection(database, "claude-send-rollback", {
+      executor: "claude-code",
+    });
+    grantTestConnection(database, account, {
+      id: "project_01",
+      kind: "project",
+    });
+    const sessionId = makeReadyVendorSession({
+      connectionId: account,
+      model: "claude-chosen",
+      suffix: "send_rollback",
+      threadId: "thread_send_rollback",
+    });
+    database.exec(`CREATE TRIGGER send_fails BEFORE INSERT ON domain_events
+      BEGIN SELECT RAISE(ROLLBACK, 'database or disk is full'); END`);
+    let failure: unknown;
+    try {
+      send(sessionId, "command_send_rollback");
+    } catch (error) {
+      failure = error;
+    }
+    database.exec("DROP TRIGGER send_fails");
+
+    expect(String(failure)).toMatch(/database or disk is full/u);
+    expect(database.isTransaction).toBe(false);
+    expect(database.isOpen).toBe(true);
+  });
+
+  it.each([
+    { name: "its own transaction", wrap: <T>(body: () => T): T => body() },
+    {
+      name: "a savepoint of the caller's transaction",
+      wrap: <T>(body: () => T): T => inImmediateTransaction(database, body),
+    },
+  ])(
+    "keeps the store's error when SQLite already ended a turn start's event write in $name",
+    ({ wrap }) => {
+      const account = seedTestConnection(database, "claude-rollback", {
+        executor: "claude-code",
+      });
+      grantTestConnection(database, account, {
+        id: "project_01",
+        kind: "project",
+      });
+      const sessionId = makeReadyVendorSession({
+        connectionId: account,
+        model: "claude-chosen",
+        suffix: "rollback",
+        threadId: "thread_rollback",
+      });
+      const claimed = send(sessionId, "command_rollback");
+      claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:10.000Z");
+      // A failure SQLite answers by rolling the whole transaction back, as on a full disk.
+      database.exec(`CREATE TRIGGER start_fails BEFORE INSERT ON domain_events
+        WHEN NEW.event_type = 'turn.started'
+        BEGIN SELECT RAISE(ROLLBACK, 'database or disk is full'); END`);
+      let failure: unknown;
+      try {
+        wrap(() =>
+          markTurnRunning(
+            database,
+            { runtimeTurnId: "runtime_rollback", turnId: claimed.id },
+            "2026-08-10T08:00:11.000Z",
+          ),
+        );
+      } catch (error) {
+        failure = error;
+      }
+      database.exec("DROP TRIGGER start_fails");
+
+      expect(String(failure)).toMatch(/database or disk is full/u);
+      expect(database.isTransaction).toBe(false);
+      expect(database.isOpen).toBe(true);
+    },
+  );
 
   it("pins claimed binding and model across later binding switches for completed and failed turns", () => {
     const claudeAccount = seedTestConnection(database, "claude-pin", {
