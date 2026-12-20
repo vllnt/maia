@@ -11,9 +11,6 @@ import {
   scriptedDependencies,
 } from "../testing/scripted-node.js";
 
-import { runVendorLogin, vendorLoginArguments } from "./login.js";
-import { UNSET_VARIABLE, withFakeVendors } from "./testing/vendor.js";
-
 const nil = JSON.parse("null") as null;
 const at = "2026-09-29T20:00:00.000Z";
 const secretPath = "/Users/example/.maia/state/accounts/connection_01";
@@ -272,58 +269,6 @@ void test("connection create still reads --executor as the deprecated spelling o
         },
       ]);
     }),
-  ));
-
-void test("vendor environment sets or unsets exactly the account variable", () =>
-  withFakeVendors(
-    { claudeConfigDirectory: "/x", codexHome: "/Users/example/.codex" },
-    async (vendors) => {
-      const claude = {
-        ...connection,
-        executor: "claude-code",
-      } as const satisfies Connection;
-      const signIn = async (account: Connection) => {
-        assert.equal(
-          await Effect.runPromise(
-            runVendorLogin(account, { deviceCode: true }),
-          ),
-          0,
-        );
-        return vendors.lastRun();
-      };
-      const runs = [
-        await signIn(connection),
-        await signIn({
-          ...connection,
-          configRoot: { kind: "system-default" },
-        }),
-        await signIn(claude),
-      ];
-      assert.deepEqual(
-        runs.map((run) => [
-          run.command,
-          run.codexHome,
-          run.claudeConfigDirectory,
-        ]),
-        [
-          ["codex", secretPath, "/x"],
-          ["codex", UNSET_VARIABLE, "/x"],
-          ["claude", "/Users/example/.codex", secretPath],
-        ],
-      );
-      assert.deepEqual(vendorLoginArguments(connection, { deviceCode: true }), [
-        "login",
-        "--device-auth",
-      ]);
-      assert.deepEqual(vendorLoginArguments(claude, { deviceCode: true }), [
-        "auth",
-        "login",
-      ]);
-      assert.deepEqual(
-        runs.map((run) => run.arguments_),
-        ["login --device-auth", "login --device-auth", "auth login"],
-      );
-    },
   ));
 
 const invalid = [

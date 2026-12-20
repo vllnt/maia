@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { CONNECTION_TREE } from "./tree.js";
 
-void test("names an exported runner for every connection, login, integration and provider leaf", async () => {
+void test("names an exported runner for every connection and login leaf", async () => {
   const missing = await Promise.all(
     CONNECTION_TREE.leaves.map(async (row) => {
       const [load, name] = row[4].run;
