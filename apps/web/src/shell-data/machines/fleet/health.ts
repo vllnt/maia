@@ -5,18 +5,17 @@ import {
   FAULT_MESSAGES,
   LOCAL_SHELL_NODE,
   type NodeEntry,
-} from "../../connection";
-import { type LiveSource, type NodeChoice, shownAgain } from "../../host";
-import { backgroundNotificationWake } from "../../preview-shell/attention";
+} from "../../../connection";
+import { type LiveSource, type NodeChoice, shownAgain } from "../../../host";
+import { backgroundNotificationWake } from "../../../preview-shell/attention";
 import type {
   DiskIncident,
   FleetHealth,
   FleetHost,
   HealthTransition,
-} from "../../preview-shell/settings/machines";
+} from "../../../preview-shell/settings/machines";
 
-import { HOST_EVERY, readHostStatus } from "./reads";
-import { healthOf } from "./view";
+import { healthOf, HOST_EVERY, readHostStatus } from "..";
 
 export const hostOfEntry = ({ key, label }: NodeEntry): FleetHost => ({
   id: key,
