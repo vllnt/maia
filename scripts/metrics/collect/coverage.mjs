@@ -22,8 +22,9 @@ import { measured, unavailable } from "./measurement.mjs";
 /** @typedef {Readonly<{ home: string; root: string; workspaces: ReadonlyArray<WorkspacePackage> }>} CoverageContext */
 
 const suiteTimeout = 30 * 60_000;
+/** The repository's `node:test` command, from a package at any depth. */
 const nodeTestRunner =
-  "node --import ../../scripts/lib/test-environment.mjs --test";
+  /node --import (?:\.\.\/)+scripts\/lib\/test-environment\.mjs --test/u;
 const freshReportDirectory =
   "node -e \"const fs=require('node:fs');fs.rmSync('coverage',{force:true,recursive:true});fs.mkdirSync('coverage')\"";
 const nodeTestCoverage = [
@@ -63,8 +64,9 @@ const testCommand = (scripts) => {
  * @param {string} command @returns {string | undefined}
  */
 export const coverageCommand = (command) => {
-  if (command.includes(nodeTestRunner))
-    return `${freshReportDirectory} && ${command.replace(nodeTestRunner, `${nodeTestRunner} ${nodeTestCoverage}`)}`;
+  const runner = nodeTestRunner.exec(command)?.[0];
+  if (runner !== undefined)
+    return `${freshReportDirectory} && ${command.replace(runner, () => `${runner} ${nodeTestCoverage}`)}`;
   return /^vitest run\b/u.test(command)
     ? `${command} ${vitestCoverage}`
     : undefined;

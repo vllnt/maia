@@ -60,13 +60,16 @@ describe("the shell's extension registry", () => {
       views: {},
     };
     const registry = [...SHELL_EXTENSIONS, notes];
+    const registered = SHELL_EXTENSIONS.map(({ id }) => id);
+    const others = registered.filter((id) => id !== BOARD_EXTENSION);
     const idsWithout = (disabled: readonly string[]) =>
       activeExtensions(registry, disabled).map(({ id }) => id);
+    expect(registered).toContain(BOARD_EXTENSION);
     expect(DISABLED_EXTENSIONS).toEqual([]);
-    expect(idsWithout([])).toEqual([BOARD_EXTENSION, "maia.notes"]);
-    expect(idsWithout([BOARD_EXTENSION])).toEqual(["maia.notes"]);
-    expect(idsWithout(["maia.notes"])).toEqual([BOARD_EXTENSION]);
-    expect(idsWithout([BOARD_EXTENSION, "maia.notes"])).toEqual([]);
+    expect(idsWithout([])).toEqual([...registered, "maia.notes"]);
+    expect(idsWithout([BOARD_EXTENSION])).toEqual([...others, "maia.notes"]);
+    expect(idsWithout(["maia.notes"])).toEqual(registered);
+    expect(idsWithout([...registered, "maia.notes"])).toEqual([]);
   });
 });
 

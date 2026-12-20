@@ -63,6 +63,13 @@ void test("turns coverage on in a package's own node:test or Vitest command", ()
     coverageCommand("vitest run --maxWorkers=2 src"),
     'vitest run --maxWorkers=2 src --coverage.enabled --coverage.provider=v8 --coverage.reporter=lcovonly --coverage.reporter=text-summary --coverage.reportsDirectory=coverage --coverage.exclude="**/testing/**"',
   );
+  const extensions = coverageCommand(
+    'node --import ../scripts/lib/test-environment.mjs --test "*/*/**/*.test.ts"',
+  );
+  assert.match(
+    extensions ?? "",
+    /&& node --import \.\.\/scripts\/lib\/test-environment\.mjs --test --experimental-test-coverage .+ "\*\/\*\/\*\*\/\*\.test\.ts"$/u,
+  );
   assert.equal(coverageCommand("jest --ci"), undefined);
 });
 
