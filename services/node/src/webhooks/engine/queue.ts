@@ -508,19 +508,6 @@ export const foldRunningThrough = (
   return through;
 };
 
-/**
- * The last journal sequence the hook's notes account for. The first page a
- * hook reads after the upgrade seeds them, once, from the journal through
- * `after`, the position that page read after: nothing later can change the
- * answer, even an event written since the read.
- */
-export const runningThrough = (
-  database: DatabaseSync,
-  webhookId: string,
-  after: bigint,
-): bigint =>
-  markOf(database, webhookId) ?? foldRunningThrough(database, webhookId, after);
-
 /** Moves the hook's mark to the last event it judged; a replayed page never moves it back. */
 export const advanceRunningThrough = (
   database: DatabaseSync,

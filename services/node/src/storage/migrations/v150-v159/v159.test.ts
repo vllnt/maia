@@ -2,13 +2,20 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import { appendEvent, pruneOldest } from "../../../events/index.js";
+import {
+  appendEvent,
+  listAggregateEvents,
+  pruneOldest,
+} from "../../../events/index.js";
 import { readSessionRestartHandoff } from "../../../session/storage/index.js";
+import { appendNodeStarted } from "../../../webhooks/index.js";
+import { appendDerivedEvent } from "../../journal/index.js";
 import {
   applyMigrations,
   configureDatabase,
   storageCompatibilityOf,
 } from "../../schema/index.js";
+import { inImmediateTransaction } from "../../transaction/index.js";
 
 /** This migration's number; the schema it upgrades is one below. */
 const VERSION = 159;
@@ -144,4 +151,59 @@ describe(`migration ${String(VERSION)} the Node's running Sessions`, () => {
       },
     });
   });
+});
+
+/** Before the cutoff of the first prune below. */
+const pruned = "2026-11-01T10:00:00.000Z";
+
+/** Appends a Node event as the v158 writer did, without a run-state row. */
+const nodeEvent = (database: DatabaseSync, kind: string, payload: object) => {
+  inImmediateTransaction(database, () => {
+    appendDerivedEvent(database, {
+      aggregateId: "node",
+      aggregateType: "node",
+      kind,
+      payloadJson: JSON.stringify(payload),
+      recordedAt: pruned,
+    });
+  });
+};
+
+/** The Node's latest retained event, as type and payload. */
+const lastNodeEvent = (database: DatabaseSync) =>
+  listAggregateEvents(database, {
+    afterAggregateSequence: "0",
+    aggregateId: "node",
+    aggregateType: "node",
+    limit: 20,
+  })
+    .map((event) => [event.eventType, event.payloadJson])
+    .at(-1);
+
+describe(`migration ${String(VERSION)} the Node's run state`, () => {
+  it.each([
+    { previousShutdown: "unclean", run: "crashed", stopped: false },
+    { previousShutdown: "clean", run: "stopped", stopped: true },
+  ])(
+    "reports a run that $run before the upgrade as $previousShutdown after the first prune deletes it",
+    ({ previousShutdown, stopped }) => {
+      const database = openAt(VERSION - 1);
+      nodeEvent(database, "node.started", { previousShutdown: "clean" });
+      if (stopped) nodeEvent(database, "node.stopping", { reason: "stop" });
+      applyMigrations(database, VERSION, now);
+      // A later event, so the first opt-in prune can delete the run's events.
+      sessionEvents(database, "session_1", [["session.runtime.started", "{}"]]);
+      pruneOldest(database, {
+        cutoffMs: Date.parse(pruned) + 1,
+        limit: stopped ? 2 : 1,
+        maxBytes: Number.MAX_SAFE_INTEGER,
+      });
+      expect(lastNodeEvent(database)).toBeUndefined();
+      appendNodeStarted(database, now);
+      expect(lastNodeEvent(database)).toEqual([
+        "node.started",
+        JSON.stringify({ previousShutdown }),
+      ]);
+    },
+  );
 });

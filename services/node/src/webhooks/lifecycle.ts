@@ -1,6 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { listAggregateEvents } from "../events/index.js";
 import {
   appendDerivedEvent,
   getAggregateRevision,
@@ -20,19 +19,11 @@ const setRunOpen = (database: DatabaseSync, open: boolean): void => {
 /**
  * A run that began with `node.started` and never wrote `node.stopping` ended
  * in a crash. The run's state row says so even after a prune deleted those
- * events; a Node upgraded before its first start reads the journal instead.
+ * events; with no row, nothing shows the run ended cleanly.
  */
 const previousShutdown = (database: DatabaseSync): "clean" | "unclean" => {
   const state = database.prepare("SELECT open FROM node_run_state").get();
-  if (state !== undefined) return state.open === 1 ? "unclean" : "clean";
-  const revision = getAggregateRevision(database, NODE);
-  if (revision === undefined) return "clean";
-  const [last] = listAggregateEvents(database, {
-    ...NODE,
-    afterAggregateSequence: String(BigInt(revision) - 1n),
-    limit: 1,
-  });
-  return last?.eventType === "node.started" ? "unclean" : "clean";
+  return state?.open === 0 ? "clean" : "unclean";
 };
 
 /** Appends `node.started` with how the previous run ended, in the caller's transaction. */

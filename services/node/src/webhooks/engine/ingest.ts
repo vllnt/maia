@@ -20,12 +20,12 @@ import {
   advanceRunningThrough,
   countOpen,
   enqueueDelivery,
+  foldRunningThrough,
   isHookActive,
   isNotedRunning,
   MAX_PENDING,
   noteGap,
   noteLifecycle,
-  runningThrough,
   setCursor,
 } from "./queue.js";
 
@@ -205,7 +205,9 @@ const judgeEvents = (
   },
 ): void => {
   const { after, events, now, readSession } = page;
-  const through = runningThrough(database, hook.id, after);
+  // The notes account for every event up to the page's start, also one a
+  // first read skipped from a mark below the hook's registration.
+  const through = foldRunningThrough(database, hook.id, after);
   events.forEach((event) => {
     const judged = BigInt(event.seq) <= through;
     enqueueEvent(database, hook, { event, judged, now, readSession });

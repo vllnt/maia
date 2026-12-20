@@ -19,8 +19,9 @@ CREATE TABLE session_restart_handoffs (
  * `node_run_state` says whether the Node's current run is open: a start
  * opens it and an orderly stop closes it, in the same transactions as
  * their events. The next start reads it, so a crash still shows after a
- * prune deleted the run's events. An upgraded Node has no row until its
- * first start, which reads the journal as before.
+ * prune deleted the run's events. The upgrade writes it from the Node's
+ * latest event: open when that is a start, so a prune before the next start
+ * cannot hide a crash before the upgrade.
  *
  * `session_restart_handoffs` holds a Session's pending restart or switch
  * handoff: a start or switch writes it, and the first ordinary turn that
@@ -40,6 +41,12 @@ CREATE TABLE node_run_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   open INTEGER NOT NULL CHECK (open IN (0, 1))
 ) STRICT;
+INSERT INTO node_run_state(id, open)
+SELECT 1, COALESCE((
+  SELECT event_type = 'node.started' FROM domain_events
+  WHERE aggregate_type = 'node' AND aggregate_id = 'node'
+  ORDER BY aggregate_sequence DESC LIMIT 1
+), 0);
 ${sessionRestartHandoffsTableSql}
 WITH latest AS (
   SELECT aggregate_id AS session_id, event_type AS kind,

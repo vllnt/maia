@@ -423,3 +423,49 @@ describe("hooks added after a prune", () => {
     expect(sentEvents(database, added)).toEqual(sentEvents(database, hookA));
   });
 });
+
+describe("an upgraded hook whose cursor no longer verifies", () => {
+  it("delivers the end of a start between its mark and its registration once, with no gap", async () => {
+    using database = makeSessionTestDatabase();
+    const markAt = sessionEvent(
+      database,
+      "session.runtime.started",
+      "session_9",
+    );
+    const start = sessionEvent(
+      database,
+      "session.runtime.started",
+      "session_1",
+    );
+    const registration = sessionEvent(
+      database,
+      "session.runtime.started",
+      "session_8",
+    );
+    // Read up to `markAt` before the upgrade, with a cursor signed by a key since lost.
+    const lostKeyPage = await Effect.runPromise(
+      makeJournalReader({
+        database,
+        key: Effect.succeed(Buffer.alloc(32, 2)),
+        visibleKinds: () => new Set(SOURCE_KINDS),
+      }).readPage({ kinds: [...SOURCE_KINDS], limit: 1, since: "0" }),
+    );
+    if (lostKeyPage.result.status !== "ok") throw new Error("expected a page");
+    addHook(database, hookA);
+    database
+      .prepare(
+        "UPDATE webhooks SET start_sequence = ?, running_through = ?, cursor = ? WHERE webhook_id = ?",
+      )
+      .run(registration, markAt, lostKeyPage.result.next, hookA);
+    expect(markAt < start && start < registration).toBe(true);
+    // The first tick resets the cursor; the next reads from the registration.
+    await ingest(database, hookA);
+    const stop = sessionEvent(database, "session.stopped", "session_1");
+    await ingest(database, hookA);
+    await ingest(database, hookA);
+    expect({
+      gapResets: gapResets(database, hookA),
+      sent: sentEvents(database, hookA),
+    }).toEqual({ gapResets: 0, sent: [eventIdAt(database, stop)] });
+  });
+});
