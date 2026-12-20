@@ -7,8 +7,8 @@ import { layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer } from "effect";
 import { expect, vi } from "vitest";
 
-import { InstanceLock, ProfilePaths } from "../runtime/index.js";
-import { LATEST_SCHEMA_VERSION } from "../storage/schema/index.js";
+import { InstanceLock, ProfilePaths } from "../../runtime/index.js";
+import { LATEST_SCHEMA_VERSION } from "../../storage/schema/index.js";
 import {
   editedChecksum,
   futureMigration,
@@ -20,9 +20,15 @@ import {
   visitDatabase,
   withSidecars,
   writeDatabase,
-} from "../testing/database-files.js";
+} from "../../testing/database-files.js";
+import {
+  databasePathOf,
+  olderSchema,
+  prepareProfile,
+  run,
+  VERSION,
+} from "../../testing/state-check-cli.js";
 
-import { type NodeCliIo, runNodeCli } from "./node-cli.js";
 import { checkState } from "./state-check.js";
 
 const connections = vi.hoisted((): { readonly options: unknown[] } => ({
@@ -44,56 +50,12 @@ vi.mock("node:sqlite", async (importOriginal) => {
   ]);
 });
 
-const VERSION = "0.4.0-canary.7";
-const olderSchema = 12;
 const check = ["state", "check", "--json"];
-
-const databasePathOf = (root: string, profile = "default") =>
-  ProfilePaths.use((paths) =>
-    paths.locateDatabase({ profile, runtimeRootOverride: root }),
-  ).pipe(Effect.provide(ProfilePaths.layer));
-
-const prepareProfile = (
-  root: string,
-  prepare: (database: DatabaseSync) => void,
-  profile = "default",
-) =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* databasePathOf(root, profile);
-    yield* fileSystem.makeDirectory(dirname(path), {
-      mode: 0o700,
-      recursive: true,
-    });
-    yield* writeDatabase(path, prepare);
-    yield* visitDatabase(path);
-    return path;
-  });
 
 const listing = (directory: string) =>
   snapshotTree(directory).pipe(
     Effect.map((snapshot) => Object.keys(snapshot).toSorted()),
   );
-
-const run = (root: string, arguments_: readonly string[]) =>
-  Effect.gen(function* () {
-    const stderr: string[] = [];
-    const stdout: string[] = [];
-    const io: NodeCliIo = {
-      stderr: (text) => {
-        stderr.push(text);
-      },
-      stdout: (text) => {
-        stdout.push(text);
-      },
-    };
-    const exitCode = yield* runNodeCli(arguments_, {
-      io,
-      runtimeRootOverride: root,
-      version: VERSION,
-    });
-    return { exitCode, stderr: stderr.join(""), stdout: stdout.join("") };
-  });
 
 const jsonOf = (text: string): unknown => JSON.parse(text);
 
@@ -343,21 +305,6 @@ layer(NodeFileSystem.layer)("maia-node state check", (it) => {
       );
       expect(jsonOf(other.stdout)).toEqual(
         expectedJson({ present: false, verdict: "absent" }),
-      );
-    }),
-  );
-
-  it.effect("prints a readable line per profile without --json", () =>
-    Effect.gen(function* () {
-      const root = yield* scopedDirectory;
-      yield* prepareProfile(root, migratedTo(olderSchema));
-
-      const result = yield* run(root, ["state", "check"]);
-
-      expect(result.exitCode).toBe(0);
-      expect(result.stdout).toBe(
-        `Maia Node ${VERSION} reads schema ${String(LATEST_SCHEMA_VERSION)}.\n` +
-          `default: migrates (schema ${String(olderSchema)}), readable after a migration, which this build applies on start\n`,
       );
     }),
   );

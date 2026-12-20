@@ -1,12 +1,12 @@
 import { Effect, type FileSystem } from "effect";
 
-import { type NodeRuntimeError, ProfilePaths } from "../runtime/index.js";
-import { inspectDatabaseFile } from "../storage/database/index.js";
+import { type NodeRuntimeError, ProfilePaths } from "../../runtime/index.js";
+import { inspectDatabaseFile } from "../../storage/database/index.js";
 import {
   LATEST_SCHEMA_VERSION,
   type StorageCompatibility,
   type StorageVerdict,
-} from "../storage/schema/index.js";
+} from "../../storage/schema/index.js";
 
 const STATE_CHECK_SCHEMA = "maia.state-check/v1";
 
@@ -37,17 +37,6 @@ export type StateCheckOptions = {
   readonly runtimeRootOverride?: string;
   readonly version: string;
 };
-
-const VERDICT_MEANING = {
-  absent: "no database yet; this build creates one on first start",
-  diverged:
-    "its migration history differs from this build's; run the build that wrote it",
-  migrates: "readable after a migration, which this build applies on start",
-  newer: "newer than this build; run a build that supports it",
-  readable: "its schema and migration history match this build",
-  unreadable:
-    "not readable now: not a Maia database, or a schema tag that disagrees; start refuses it",
-} as const satisfies Record<StorageVerdict, string>;
 
 const resultFor = (
   options: StateCheckOptions,
@@ -92,14 +81,3 @@ export const checkState = (
     });
     return resultFor(options, yield* inspectDatabaseFile(databasePath));
   }).pipe(Effect.provide(ProfilePaths.layer));
-
-export const formatStateCheck = (result: NodeStateCheckResult): string => {
-  const lines = result.profiles.map(({ database, profile }) => {
-    const found =
-      database.schemaVersion === undefined
-        ? ""
-        : ` (schema ${String(database.schemaVersion)})`;
-    return `${profile}: ${database.verdict}${found}, ${VERDICT_MEANING[database.verdict]}`;
-  });
-  return `Maia Node ${result.version} reads schema ${String(result.reads.schemaVersion)}.\n${lines.join("\n")}\n`;
-};
