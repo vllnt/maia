@@ -185,7 +185,6 @@
       "services/node/src/session/storage/activation-state.ts": 1,
       "services/node/src/session/storage/mailbox/mailbox.ts": 1,
       "services/node/src/session/stream/storage.ts": 1,
-      "services/node/src/storage/journal/journal.ts": 1,
       "services/node/src/storage/schema/migrations.ts": 1,
       "services/node/src/terminal/storage/live/recovery.ts": 1,
       "services/node/src/terminal/storage/live/retention.ts": 1
