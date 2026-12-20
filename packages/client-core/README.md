@@ -12,12 +12,13 @@ so every client reads Maia Node state and sends requests the same way.
 > Nothing in this package is a stability promise: entry points, names and
 > shapes can change in any build.
 
-Two Maia clients share it. The Expo client,
-[`@maiaos/client`](https://github.com/vllnt/maia/blob/main/apps/client/README.md)
-(Desktop and mobile), uses it today. The `maia` CLI will use it for its
-terminal dashboard
-([D-161](https://maia-os.vllnt.com/en/docs/decisions#d-161),
-planned; the CLI does not use it yet).
+Two Maia clients use it today. The web app,
+[`apps/web`](https://github.com/vllnt/maia/blob/main/apps/web/README.md), the
+one UI every client hosts
+([D-381](https://maia-os.vllnt.com/en/docs/decisions#d-381)), reads its
+`cockpit`, `records`, `markdown`, `status-tone` and `id-generator` entry points.
+The `maia` CLI's terminal dashboard reads `cockpit`, `node-registry`,
+`presentation` and `status-tone`.
 
 ## Requirements
 
@@ -32,11 +33,38 @@ pnpm add --config.minimum-release-age-exclude='@maiaos/*' @maiaos/client-core@ca
 
 ## Usage
 
+The CLI's dashboard keeps one live cockpit per Node this way
+([`apps/cli/src/dashboard/cockpits.ts`](https://github.com/vllnt/maia/blob/main/apps/cli/src/dashboard/cockpits.ts)).
+The client supplies its own transport, a `CockpitClient` over an SDK
+connection, and the Node's process instance from `node.status`:
+
 ```ts
-import { makeNodeStatusClientService } from "@maiaos/client-core/node-status";
-import { validateVoiceProposal } from "@maiaos/client-core/single-session";
-import { makeTerminalClientService } from "@maiaos/client-core/terminal";
-import { makeWorkspaceScopeService } from "@maiaos/client-core/workspace-scope";
+import {
+  type CockpitClient,
+  type CockpitError,
+  makeCockpit,
+} from "@maiaos/client-core/cockpit";
+import {
+  LOCAL_NODE,
+  makeNodeRegistry,
+} from "@maiaos/client-core/node-registry";
+import { pollingNodeChangesLayer } from "@maiaos/client-core/presentation";
+import * as Effect from "effect/Effect";
+
+declare const client: CockpitClient;
+declare const instance: Effect.Effect<string, CockpitError>;
+
+// Needs a Scope: the cockpit keeps its state current until the scope closes.
+export const localCockpit = Effect.gen(function* () {
+  const registry = yield* makeNodeRegistry([LOCAL_NODE]);
+  const cockpit = yield* makeCockpit({
+    client,
+    instance,
+    nodeId: LOCAL_NODE.nodeId,
+    registry,
+  }).pipe(Effect.provide(pollingNodeChangesLayer("15 seconds")));
+  return cockpit.changes; // each new state of this Node's cockpit
+});
 ```
 
 Each factory returns an Effect service that the renderer composes with a
@@ -66,6 +94,7 @@ protocol client and Maia Node is the authority.
 | `dictation`                        | Composer dictation state: listening, partial text at the caret, cancel, language                                                                                                                                                       |
 | `id-generator`                     | The `IdGenerator` service and `nextUuid` and `nextCompactId`: request, command and message IDs from Effect `Random`, so a test provides a fixed generator                                                                              |
 | `markdown`                         | The Markdown an agent writes, read as plain data: fenced code, headings, lists, quotes, rules, paragraphs, bold and inline code; raw tags stay text                                                                                    |
+| `status-tone`                      | The one tone and words for each status a client shows: Sessions, executors, approvals, connections, inbox items                                                                                                                        |
 
 - **Deadlines and uncertainty.** Every request gets a unique message ID from
   the package `IdGenerator` (Effect `Random` by default) and a 5.5-second
