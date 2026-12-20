@@ -204,6 +204,22 @@ const groupLeader = (command: string) => {
   return { exited: once(leader, "exit"), processGroupId };
 };
 
+/**
+ * Starts a group whose leader forks a member, and resolves once the leader
+ * says it has: a leader killed before the fork would leave no member.
+ */
+const groupWithMember = async () => {
+  const leader = spawn("/bin/sh", ["-c", "sleep 30 & echo started; wait"], {
+    detached: true,
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  const processGroupId = leader.pid;
+  if (processGroupId === undefined) throw new Error("sh did not start");
+  const exited = once(leader, "exit");
+  await once(leader.stdout, "data");
+  return { exited, processGroupId };
+};
+
 /** Kills the group; with no member but the leader, its reaped exit empties it. */
 const endGroup = async (leader: ReturnType<typeof groupLeader>) => {
   try {
@@ -295,14 +311,14 @@ describe.runIf(process.platform === "linux")(
     });
 
     it("keeps a group whose leader ended but whose members live as alive", async () => {
-      const leader = groupLeader("sleep 30 & wait");
+      const leader = await groupWithMember();
       const record = await recordOf(leader.processGroupId);
       try {
         process.kill(leader.processGroupId, "SIGKILL");
         await leader.exited;
         await expect(checkGroup(record)).resolves.toBe("alive");
       } finally {
-        process.kill(-leader.processGroupId, "SIGKILL");
+        await endGroup(leader);
       }
     });
 
