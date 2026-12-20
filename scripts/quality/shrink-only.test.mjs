@@ -28,6 +28,7 @@ const lintPolicy = covered("lint-policy-baseline.json");
 const graph = covered("dependency-graph-baseline.json");
 const reachable = covered("reachable-files-baseline.json");
 const native = covered("native-gate-baselines.json");
+const escapes = covered("type-escapes-baseline.json");
 
 /**
  * One format: the base's document, one with an entry added, one with an
@@ -83,6 +84,14 @@ const formats = [
         withTypes: [{ "a.ts": ["static b.ts"] }, { "b.ts": ["static a.ts"] }],
       },
     },
+  },
+  {
+    added: { files: { "a.ts": { "as unknown as": 1 } }, schemaVersion: 1 },
+    base: { files: {}, schemaVersion: 1 },
+    baseline: escapes,
+    message: `${escapes.path}: "files › a.ts › as unknown as" is new since the base; ${fix}`,
+    name: "type escape counts",
+    removed: { files: {}, schemaVersion: 1 },
   },
   {
     added: {

@@ -53,6 +53,7 @@ export const baselines = [
   { path: "scripts/quality/reachable-files-baseline.json" },
   // The tests CI leaves out of the web E2E job (apps/web/playwright.config.ts).
   { path: "apps/web/playwright.ci-exclusions.json" },
+  { path: "scripts/quality/type-escapes-baseline.json" },
   {
     path: "scripts/quality/native-gate-baselines.json",
     // `native-gate --write` re-seeds the counts after a scriptc upgrade;

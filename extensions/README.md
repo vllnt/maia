@@ -81,8 +81,9 @@ pnpm --filter @maiaos/web exec vitest run src/extensions src/screens src/preview
 ```
 
 The extensions test run measures coverage of every TypeScript file an
-extension holds and fails below 100% per file. The lint and test scripts
-name each publisher's folder (`maia`); a new publisher adds its folder to
-both. The web tests check the registry against the folders on disk, the
+extension holds and fails below 100% per file. The lint, typecheck and
+test scripts, the pre-commit hook and the lint policy each cover every
+publisher's folder under `extensions/`, so a new publisher needs no edit
+to them. The web tests check the registry against the folders on disk, the
 declared view against the Tasks page, and the Node's tasks with the Board
 off.
