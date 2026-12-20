@@ -73,9 +73,10 @@ process.stdout.write("ready\\n");
 
 /**
  * A child that makes a directory, starts the owned process there, and prints
- * both; then exits at once (`exit`) or runs until a signal ends it (`run`).
+ * both; then exits at once (`exit`), runs until a signal ends it (`run`), or
+ * runs with its own SIGINT handler that exits 130 a moment later (`handle`).
  * The owned process holds the event loop, so the exit is explicit.
- * @param {"exit" | "run"} mode
+ * @param {"exit" | "handle" | "run"} mode
  * @param {string} marker
  */
 const ownerScript = (mode, marker) => `
@@ -89,14 +90,16 @@ const owned = spawn(process.execPath, ["-e", ${JSON.stringify(ownedScript(marker
 ownProcess(owned);
 await once(owned.stdout, "data");
 process.stdout.write(JSON.stringify({ path: directory.path, pid: owned.pid }) + "\\n");
-if (${JSON.stringify(mode)} === "run") setInterval(() => {}, 1000);
-else process.exit(0);
+if (${JSON.stringify(mode)} === "handle")
+  process.once("SIGINT", () => setTimeout(() => process.exit(130), 250));
+if (${JSON.stringify(mode)} === "exit") process.exit(0);
+else setInterval(() => {}, 1000);
 `;
 
 /**
  * Starts the owner and resolves once it prints its directory and the owned
  * process; rejects when it exits first.
- * @param {"exit" | "run"} mode
+ * @param {"exit" | "handle" | "run"} mode
  * @param {string} marker
  */
 const startOwner = async (mode, marker) => {
@@ -163,6 +166,24 @@ void test("stops an owned process before removing the directory when SIGINT ends
 
 void test("stops an owned process before removing the directory when SIGTERM ends the process", () =>
   stopOwnerMidRun("SIGTERM"));
+
+void test("leaves SIGINT to a once handler registered after it, while an owned process stops", async () => {
+  const markers = mkdtempSync(join(tmpdir(), "maia-temporary-marker-"));
+  const marker = join(markers, "stood");
+  try {
+    const { child, path, pid } = await startOwner("handle", marker);
+    const exited = once(child, "exit");
+    child.kill("SIGINT");
+    const [code, endedBy] = await exited;
+    assert.equal(code, 130, "its handler ends the process");
+    assert.ok(!endedBy, `${String(endedBy)} ended the process`);
+    assert.equal(isAlive(pid), false, `SIGINT left process ${String(pid)}`);
+    assert.equal(readFileSync(marker, "utf8"), "true", "it stopped first");
+    assert.equal(existsSync(path), false, `SIGINT left ${path}`);
+  } finally {
+    rmSync(markers, { force: true, recursive: true });
+  }
+});
 
 void test("stops an owned process when the process exits without stopping it", async () => {
   const markers = mkdtempSync(join(tmpdir(), "maia-temporary-marker-"));

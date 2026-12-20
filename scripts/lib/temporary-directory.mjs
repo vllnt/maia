@@ -73,14 +73,18 @@ const onExit = () => {
  * Stops the owned processes, removes the directories, then lets the signal
  * end the process as it would have without this handler, unless another
  * handler owns that decision. A second signal while the processes stop
- * ends the process at once.
+ * ends the process at once. This handler counts the other handlers when the
+ * signal arrives: a `once` listener, or one that removes itself while the
+ * processes stop, still had the signal.
  * @param {NodeJS.Signals} signal
  */
 const onSignal = (signal) => {
   process.removeListener(signal, onSignal);
+  const handledElsewhere = process.listenerCount(signal) > 0;
   const finish = () => {
     removeOwned();
-    if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+    if (!handledElsewhere && process.listenerCount(signal) === 0)
+      process.kill(process.pid, signal);
   };
   if (processes.size === 0) {
     finish();
