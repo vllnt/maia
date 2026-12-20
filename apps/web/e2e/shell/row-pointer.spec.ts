@@ -60,6 +60,11 @@ const rowOf = async (page: Page, name: string) => {
   await layNodeStatus(page, { hostName: "build-box" });
   await openIn(page, await projectUrl("docs"));
   await showPanel(page);
+  // The panel shows the Sessions alone until the Project's Home arrives, then
+  // draws them again inside it: the row is the Home's.
+  await expect(
+    rightPanel(page).getByRole("heading", { exact: true, name: "Home" }),
+  ).toBeVisible();
   const row = rightPanel(page).locator(
     `[data-session-id="${session.id}"] [data-session-row]`,
   );
@@ -67,7 +72,11 @@ const rowOf = async (page: Page, name: string) => {
   return { row, title };
 };
 
+/** The box once its open animation ends: mid-animation the zoom and slide move a popup's box. */
 const boxOf = async (locator: Locator): Promise<Box> => {
+  await locator.evaluate((element) =>
+    Promise.allSettled(element.getAnimations().map(({ finished }) => finished)),
+  );
   const box = await locator.boundingBox();
   expect(box).not.toBeNull();
   return box ?? { height: 0, width: 0, x: 0, y: 0 };
