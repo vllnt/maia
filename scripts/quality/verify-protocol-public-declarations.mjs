@@ -84,11 +84,12 @@ const maximumGraphBytes = 2_497_985 + 8 * 1024;
  * limit above. The terminal scope's split by responsibility (child-scope
  * entries for the live terminal and the wait pattern, and the model files
  * its public types name) adds their import headers to the package entry,
- * measured 2,517,071 B (2,504,400 B before the split).
+ * measured 2,517,918 B (2,504,400 B before the split). The controller fence
+ * stays private, so three parameter schemas spell out its shape as before.
  */
 export const maximumGraphBytesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
-    Object.freeze({ ["."]: 2_517_071 })
+    Object.freeze({ ["."]: 2_517_918 })
   );
 /**
  * Declaration files that each package export may reach, measured after source
