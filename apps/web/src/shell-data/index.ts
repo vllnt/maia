@@ -1,5 +1,12 @@
 export type { LiveContainer, LiveSnapshot, LiveTranscript } from "./assemble";
-export { attentionOf, shellDataOf, workspacesOf } from "./assemble";
+export {
+  agentEntriesOf,
+  attentionOf,
+  routineEntriesOf,
+  shellDataOf,
+  standInPathOf,
+  workspacesOf,
+} from "./assemble";
 export { executorOf } from "./catalog";
 export { LiveChatTools } from "./chat";
 export {
@@ -33,6 +40,7 @@ export { LiveReviewBook } from "./review";
 export { glyphOf, resultLineOf } from "./rows";
 export {
   readSettings,
+  sectionCountsOf,
   SETTINGS_PACE,
   settingsDataOf,
   type SettingsReading,
