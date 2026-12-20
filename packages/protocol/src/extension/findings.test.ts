@@ -78,6 +78,7 @@ describe("an extension folder's findings", () => {
 
   it("read a folder with trailing slashes as the same folder", () => {
     expect(findings({ folder: `${folder}/` })).toEqual([]);
+    expect(findings({ folder: `/${folder}${"/".repeat(20_000)}` })).toEqual([]);
     expect(
       findings({ files: [...files, "views/extra.ts"], folder: `${folder}//` }),
     ).toEqual([

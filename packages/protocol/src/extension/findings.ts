@@ -72,6 +72,17 @@ type ExtensionFolder = {
   readonly manifest: unknown;
 };
 
+/**
+ * The folder without its trailing slashes. It reads the names once, as a
+ * pattern anchored at the end would rescan a long run of slashes.
+ */
+const withoutTrailingSlashes = (folder: string): string => {
+  const names = folder.split("/");
+  return names
+    .slice(0, names.findLastIndex((name) => name !== "") + 1)
+    .join("/");
+};
+
 /** Each file the manifest declares, with the fix for its absence. */
 const declaredFiles = (views: readonly string[]): ReadonlyMap<string, string> =>
   new Map<string, string>([
@@ -93,7 +104,7 @@ export const extensionFindings = ({
   folder,
   manifest,
 }: ExtensionFolder): readonly string[] => {
-  const root = folder.replace(/\/+$/u, "");
+  const root = withoutTrailingSlashes(folder);
   const at = (file: string): string => `${root}/${file}`;
   if (!files.includes(MANIFEST_FILE))
     return [
