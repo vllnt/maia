@@ -1,19 +1,19 @@
 import { Effect, FileSystem } from "effect";
 
-import type { RemoteCommand } from "../remote/command/index.js";
-import { unitNameFor } from "../remote/host/index.js";
+import type { RemoteCommand } from "../../remote/command/index.js";
+import { unitNameFor } from "../../remote/host/index.js";
 import {
   readUnitState,
   startUnit,
   unitStartCommand,
-} from "../remote/install/index.js";
+} from "../../remote/install/index.js";
 import {
   ServiceError,
   type ServiceHost,
   type ServiceManager,
   type ServiceStart,
   startService,
-} from "../service/index.js";
+} from "../../service/index.js";
 
 /** Which service manager holds the profile's Node on this machine, if any. */
 export type ServiceManagerName = "launchd" | "none" | "systemd";
