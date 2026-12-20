@@ -1,0 +1,167 @@
+{
+  "schemaVersion": 1,
+  "files": {
+    "apps/web/e2e/shell/attention-notify.spec.ts": {
+      "as unknown as": 2
+    },
+    "apps/web/e2e/shell/frame.spec.ts": {
+      "as unknown as": 1
+    },
+    "apps/web/e2e/shell/shell.ts": {
+      "as unknown as": 2
+    },
+    "apps/web/e2e/shell/sidebar-width.spec.ts": {
+      "as unknown as": 1
+    },
+    "apps/web/src/new-session/dialog.test.tsx": {
+      "as unknown as": 1
+    },
+    "packages/sdk/src/node/bridge.test.ts": {
+      "as unknown as": 1
+    },
+    "packages/sdk/src/session-supervision/session-supervision.test.ts": {
+      "@ts-expect-error": 5
+    },
+    "services/node/src/agent/definition-resolver.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/application/control-request.test.ts": {
+      "as unknown as": 3
+    },
+    "services/node/src/goal/goal.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/harness/application/requests.test.ts": {
+      "as unknown as": 2
+    },
+    "services/node/src/harness/claude/claude.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/harness/claude/executor-runtime.integration.test.ts": {
+      "as unknown as": 2
+    },
+    "services/node/src/harness/claude/items.test.ts": {
+      "as unknown as": 3
+    },
+    "services/node/src/harness/claude/messages.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/harness/claude/testing/sdk-frames.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/harness/claude/testing/session-fixture.ts": {
+      "as unknown as": 2
+    },
+    "services/node/src/harness/conversation/observation.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/harness/pi-managed/session-launch.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/harness/pi-managed/session-service.test.ts": {
+      "as unknown as": 8
+    },
+    "services/node/src/harness/pi-rpc/authorization/database.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/harness/pi-rpc/authorization/permit-compaction-store.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/harness/pi-rpc/authorization/permit-store.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/harness/pi-rpc/runtime-probe.integration.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/harness/pi-rpc/session-service.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/harness/registry/registry.test.ts": {
+      "@ts-expect-error": 1
+    },
+    "services/node/src/project-workspace/application/requests.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/routine/runner/runner.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/routine/runner/scheduler.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/runtime/connection-descriptor.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/runtime/node-api/node-api.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/runtime/node-api/observation/attach.integration.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/runtime/node-api/observation/events-watch.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/runtime/process/resource/integration-authorization/permit-compaction-store.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/runtime/process/resource/integration-authorization/permit-store.ts": {
+      "as unknown as": 2
+    },
+    "services/node/src/runtime/process/resource/native-manager.integration.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/runtime/process/resource/tree/cleanup.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/runtime/process/resource/tree/process-identity.test.ts": {
+      "as unknown as": 6
+    },
+    "services/node/src/runtime/process/resource/tree/sampling.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/runtime/process/resource/tree/snapshot.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/session/testing/built-session-node.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/settings/network.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/storage/schema/migrations.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/storage/schema/migrations.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/terminal/storage/commands/commands.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/terminal/storage/commands/native.ts": {
+      "as unknown as": 2
+    },
+    "services/node/src/terminal/storage/live/controller-policy.test.ts": {
+      "as unknown as": 2
+    },
+    "services/node/src/terminal/storage/live/launch-context.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/terminal/storage/live/process-settlement.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/terminal/storage/record/events.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/testing/fake-claude-query.ts": {
+      "as unknown as": 2
+    },
+    "services/node/src/testing/pi-managed-operation-channel.ts": {
+      "as unknown as": 2
+    },
+    "services/node/src/voice/application.test.ts": {
+      "as unknown as": 1
+    },
+    "services/node/src/webhooks/engine/engine.test.ts": {
+      "as unknown as": 1
+    }
+  }
+}

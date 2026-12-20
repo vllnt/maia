@@ -211,6 +211,7 @@ export const activateRelease = (plan: InstallPlan, nonce: string) =>
     "Activate",
     renderActivateScript({
       description: `Maia Node ${plan.profile}`,
+      firstInstall: plan.mode === "install",
       manifest: plan.activeManifest,
       nonce,
       root: plan.root,

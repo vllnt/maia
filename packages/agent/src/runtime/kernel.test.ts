@@ -6,8 +6,6 @@ import test from "node:test";
 
 import {
   type AgentSession,
-  type ExtensionCommandContext,
-  type ExtensionToolContext,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
 
@@ -46,18 +44,18 @@ const withKernel = async (
   }
 };
 
-// Pi's command and tool contexts are vendor interfaces; the handlers read
-// the session manager and notifications and nothing else.
-const commandContext = ({ notes, session }: KernelFixture) =>
-  ({
-    hasUI: true,
-    sessionManager: session.sessionManager,
-    ui: {
-      notify: (text: string) => {
-        notes.push(text);
-      },
+// The session's own runner builds the command and tool contexts; a test
+// swaps in the UI methods it watches and keeps Pi's defaults for the rest.
+const commandContext = ({ notes, session }: KernelFixture) => {
+  const runner = session.extensionRunner;
+  runner.setUIContext({
+    ...runner.getUIContext(),
+    notify: (text: string) => {
+      notes.push(text);
     },
-  }) as unknown as ExtensionCommandContext;
+  });
+  return runner.createCommandContext();
+};
 
 const runCommand = async (
   fixture: KernelFixture,
@@ -73,10 +71,16 @@ const runCommand = async (
 const runTool = (fixture: KernelFixture, name: string, input: object) => {
   const tool = fixture.session.getToolDefinition(name);
   if (tool === undefined) throw new Error(`${name} is not registered.`);
-  return tool.execute("call", input, undefined, undefined, {
-    cwd: fixture.root,
-    sessionManager: fixture.session.sessionManager,
-  } as unknown as ExtensionToolContext);
+  return tool.execute(
+    "call",
+    input,
+    undefined,
+    undefined,
+    fixture.session.extensionRunner.createToolContext(
+      "call",
+      new AbortController().signal,
+    ),
+  );
 };
 
 const section = async (fixture: KernelFixture, name: string) => {
@@ -244,26 +248,27 @@ void test("the RPC kernel keeps Pi's readers and the question tool alone", async
 });
 
 void test("the question tool asks the person through the session's UI", async () => {
-  await withKernel({ rpc: true }, async ({ root, session }) => {
+  await withKernel({ rpc: true }, async ({ session }) => {
     const tool = session.getToolDefinition("question");
     if (tool === undefined) throw new Error("question is not registered.");
     const asked: string[] = [];
-    const answer = (value?: string) =>
-      tool.execute(
+    const runner = session.extensionRunner;
+    const answer = (value?: string) => {
+      runner.setUIContext({
+        ...runner.getUIContext(),
+        input: (title: string) => {
+          asked.push(title);
+          return Promise.resolve(value);
+        },
+      });
+      return tool.execute(
         "call",
         { question: "Which database?" },
         undefined,
         undefined,
-        {
-          cwd: root,
-          ui: {
-            input: (title: string) => {
-              asked.push(title);
-              return Promise.resolve(value);
-            },
-          },
-        } as unknown as ExtensionToolContext,
+        runner.createToolContext("call", new AbortController().signal),
       );
+    };
     const answered = await answer("Second");
     assert.deepEqual(answered.content, [{ text: "Second", type: "text" }]);
     const unanswered = await answer();
