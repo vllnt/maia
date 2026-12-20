@@ -23,8 +23,10 @@ import {
   type DarwinVouchedAdapter,
   type DarwinVouchedTargetExpectation,
   type InvocationAttachmentNativeLease,
+  managedPiVouchTarget,
   openDarwinVouchedTarget,
   skillsVouchTarget,
+  soleManagedPiAuthorization,
   vendorLaunchAuthorization,
   vendorLaunchIntegrations,
 } from "../launch/index.js";
@@ -501,14 +503,26 @@ const skillsLaunchTarget = (
     ? undefined
     : skillsVouchTarget(authorization.skills.artifact);
 
-const resolvedTargets = (
+/** A managed Pi launch's target, when managed Pi is its sole authority. */
+const managedPiLaunchTarget = (
+  authorization?: ProcessLaunchAuthorization,
+): DarwinVouchedTargetExpectation | undefined => {
+  const managedPi = soleManagedPiAuthorization(authorization);
+  return managedPi === undefined
+    ? undefined
+    : managedPiVouchTarget(managedPi.artifact);
+};
+
+/** The targets a launch may open: its authorization's one, or the host's own. */
+export const resolvedTargets = (
   authorization: ProcessLaunchAuthorization | undefined,
   options: PosixNativeProcessHostOptions,
 ): readonly DarwinVouchedTargetExpectation[] => {
   const target =
     vendorLaunchTarget(authorization) ??
     piRpcLaunchTarget(authorization) ??
-    skillsLaunchTarget(authorization);
+    skillsLaunchTarget(authorization) ??
+    managedPiLaunchTarget(authorization);
   return target === undefined ? options.targets : Object.freeze([target]);
 };
 

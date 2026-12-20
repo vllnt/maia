@@ -25,6 +25,7 @@ import {
   type DarwinVouchedTargetExpectation,
   identityKey,
   inspectDarwinVouchedTarget,
+  managedPiVouchTarget,
   openDarwinVouchedTarget,
   retainDarwinVouchedAuthorizationTarget,
   verifyRetainedDarwinVouchedTargetPath,
@@ -551,6 +552,112 @@ describeDarwin("darwin vouched target policy", () => {
     ]);
     expect(result.others).toMatchObject([refusal, refusal, refusal]);
   }, 60_000);
+});
+
+const managedPiEntry = "/opt/maia/agent/dist/managed-worker.mjs";
+
+const managedPiExpectation = (
+  executablePath: string,
+  sha256: string,
+): DarwinVouchedTargetExpectation => ({
+  adapter: "pi-managed",
+  adapterVersion: "0.1.0",
+  entryPath: managedPiEntry,
+  executablePath,
+  ownerKinds: ["pi-managed-session"],
+  sandboxPolicyRevision: "pi-managed-session-1",
+  sha256,
+  vouchPolicyRevision: "pi-managed-session-1",
+});
+
+const managedPiRequest = (
+  executable: string,
+): RegisteredProcessResourceLaunchRequest => ({
+  ...request(executable),
+  arguments_: [managedPiEntry],
+  environment: { ["LANG"]: "C", ["LC_ALL"]: "C" },
+  owner: {
+    commandId: "command_managed_pi_vouch",
+    kind: "pi-managed-session",
+    sessionId: "session_managed_pi_vouch",
+    workspaceId: "workspace_managed_pi_vouch",
+  },
+  selectedTier: "hard_containment",
+  standardInput: "pipe",
+});
+
+describe("the interpreter of a managed Pi Session", () => {
+  it("is admitted only for its own owner and tier, on its worker entry, at its exact path and digest", async () => {
+    const path = await sparseExecutable("node-managed-pi", 4096);
+    const target = managedPiExpectation(path, await digest(path));
+    const launch = managedPiRequest(path);
+    const { entryPath, ...withoutEntry } = target;
+    const outcome = (
+      attempt: RegisteredProcessResourceLaunchRequest,
+      expected: DarwinVouchedTargetExpectation,
+    ) =>
+      Effect.result(openDarwinVouchedTarget(attempt, [expected])).pipe(
+        Effect.map(({ _tag }) => _tag),
+      );
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const admitted = yield* openDarwinVouchedTarget(launch, [target]);
+          return {
+            adapter: admitted.adapter,
+            denied: yield* Effect.all([
+              // Another owner kind, even one that runs Pi.
+              outcome(
+                {
+                  ...launch,
+                  owner: { ...launch.owner, kind: "pi-rpc-session" },
+                },
+                target,
+              ),
+              outcome(
+                { ...launch, owner: { commandId: "c", kind: "codex-probe" } },
+                target,
+              ),
+              // A target that claims another owner kind for the same file.
+              outcome(launch, { ...target, ownerKinds: ["pi-rpc-session"] }),
+              outcome({ ...launch, selectedTier: "vouched_runtime" }, target),
+              // Another worker entry, an extra argument, or a target with no entry.
+              outcome(
+                { ...launch, arguments_: ["/opt/maia/agent/dist/other.mjs"] },
+                target,
+              ),
+              outcome(
+                { ...launch, arguments_: [managedPiEntry, "--inspect"] },
+                target,
+              ),
+              outcome(launch, withoutEntry),
+              // Another interpreter path, or a digest the file does not have.
+              outcome({ ...launch, executable: `${path}-other` }, target),
+              outcome(launch, { ...target, sha256: "0".repeat(64) }),
+            ]),
+          };
+        }),
+      ),
+    );
+
+    expect(entryPath).toBe(launch.arguments_[0]);
+    expect(result).toEqual({
+      adapter: "pi-managed",
+      denied: Array.from({ length: 9 }, () => "Failure"),
+    });
+  });
+
+  it("is the interpreter the Session's managed Pi artifact names, on that artifact's entry", () => {
+    const sha256 = "a".repeat(64);
+    expect(
+      managedPiVouchTarget({
+        entryPath: managedPiEntry,
+        interpreterPath: "/opt/node/bin/node",
+        interpreterSha256: sha256,
+        packageVersion: "0.1.0",
+      }),
+    ).toEqual(managedPiExpectation("/opt/node/bin/node", sha256));
+  });
 });
 
 const inspected = (path: string) =>

@@ -50,6 +50,7 @@ import {
   type VendorOwnerKind,
 } from "./integration-authorization/index.js";
 import {
+  soleManagedPiAuthorization,
   suppliedVendorLaunchAuthorizations,
   vendorIntegrationForOwner,
   vendorLaunchAuthorizationGrant,
@@ -902,6 +903,26 @@ const spawnProbeInTurn = (
     }),
   );
 
+/**
+ * Whether a private Pi launch passes to the base manager: a Pi RPC owner with
+ * its Pi RPC authorization, or a managed Pi owner whose managed Pi
+ * authorization is its sole one, and never a vendor authorization. The base
+ * manager still checks the launch against that authorization's artifact.
+ */
+const privatePiLaunch = (
+  request: ProcessResourceLaunchRequest,
+  authorization: ProcessLaunchAuthorization | undefined,
+): boolean => {
+  const { kind } = request.owner;
+  if (kind === "pi-managed-session")
+    return soleManagedPiAuthorization(authorization) !== undefined;
+  return (
+    (kind === "pi-rpc-probe" || kind === "pi-rpc-session") &&
+    authorization?.piRpc !== undefined &&
+    suppliedVendorLaunchAuthorizations(authorization).length === 0
+  );
+};
+
 const piRpcManagerCapabilities = (manager: ProcessResourceManagerService) => {
   const revoke = hasPiRpcAuthorizationRevocation(manager)
     ? manager[processResourceManagerRevokePiRpcAuthorization]
@@ -920,10 +941,7 @@ const piRpcManagerCapabilities = (manager: ProcessResourceManagerService) => {
             request: ProcessResourceLaunchRequest,
             authorization?: ProcessLaunchAuthorization,
           ) =>
-            (request.owner.kind === "pi-rpc-probe" ||
-              request.owner.kind === "pi-rpc-session") &&
-            authorization?.piRpc !== undefined &&
-            suppliedVendorLaunchAuthorizations(authorization).length === 0
+            privatePiLaunch(request, authorization)
               ? spawn(request, authorization)
               : Effect.fail(launchDenied()),
         }),

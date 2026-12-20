@@ -5,6 +5,7 @@ export {
   type DarwinVouchedTargetIdentity,
   type DarwinVouchedTargetLease,
   inspectDarwinVouchedTarget,
+  managedPiVouchTarget,
   openDarwinVouchedTarget,
   retainDarwinVouchedAuthorizationTarget,
   skillsVouchTarget,
@@ -35,6 +36,7 @@ export {
 export {
   managedPiAuthorizationForRequest,
   sameRequest,
+  soleManagedPiAuthorization,
 } from "./managed-pi-authority.js";
 export { piRpcAuthorizationForRequest } from "./pi-rpc-authority.js";
 export {
