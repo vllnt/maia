@@ -2,7 +2,7 @@ import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import * as S from "./effect-schema.js";
-import type { LiveTerminalResult } from "./live-contract.js";
+import type { LiveTerminalResult } from "./live/index.js";
 
 const wrap = makeEffectRuntimeSchema;
 

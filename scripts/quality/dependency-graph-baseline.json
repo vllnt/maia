@@ -459,7 +459,6 @@
         "apps/cli/src/command-tree/tree.ts": [
           "static apps/cli/src/agents/tree/index.ts",
           "static apps/cli/src/command-tree/local.ts",
-          "static apps/cli/src/connection/tree/index.ts",
           "static apps/cli/src/execution/tree/index.ts",
           "static apps/cli/src/hold/tree/index.ts",
           "static apps/cli/src/orchestration/tree/index.ts",
@@ -469,12 +468,6 @@
           "static apps/cli/src/routine/tree/index.ts",
           "static apps/cli/src/session/tree/index.ts",
           "static apps/cli/src/terminal/tree/index.ts"
-        ],
-        "apps/cli/src/connection/tree/index.ts": [
-          "static apps/cli/src/connection/tree/tree.ts"
-        ],
-        "apps/cli/src/connection/tree/tree.ts": [
-          "type apps/cli/src/command-tree/index.ts"
         ],
         "apps/cli/src/execution/tree/index.ts": [
           "static apps/cli/src/execution/tree/tree.ts"
