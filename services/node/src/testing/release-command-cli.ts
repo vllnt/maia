@@ -1,6 +1,8 @@
 import { Effect, Layer, Schema, Stdio, Stream } from "effect";
 
-import { FreeSpace } from "../../../release/index.js";
+import { type NodeCliIo, runNodeCli } from "../command-line/index.js";
+import { FreeSpace } from "../release/index.js";
+
 import {
   CANARY_2,
   fakeAssets,
@@ -10,8 +12,7 @@ import {
   NIGHTLY_3,
   platformLayer,
   type ReleaseWorld,
-} from "../../../testing/release-fixture.js";
-import { type NodeCliIo, runNodeCli } from "../../index.js";
+} from "./release-fixture.js";
 
 const releases = new Map(
   [NIGHTLY_1, NIGHTLY_2, NIGHTLY_3, CANARY_2].map(

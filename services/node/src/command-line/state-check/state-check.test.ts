@@ -21,15 +21,15 @@ import {
   withSidecars,
   writeDatabase,
 } from "../../testing/database-files.js";
-
-import { checkState } from "./state-check.js";
 import {
   databasePathOf,
   olderSchema,
   prepareProfile,
   run,
   VERSION,
-} from "./testing/cli.js";
+} from "../../testing/state-check-cli.js";
+
+import { checkState } from "./state-check.js";
 
 const connections = vi.hoisted((): { readonly options: unknown[] } => ({
   options: [],

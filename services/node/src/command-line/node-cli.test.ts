@@ -3,15 +3,15 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import type { RunDesktopNodeOptions } from "../application/index.js";
-
-import { ownProfileOption } from "./arguments/index.js";
-import { runNodeCli } from "./node-cli.js";
-import { selectProfile } from "./profile-name/index.js";
 import {
   createHarness,
   expectInvalidWithoutStartup,
   VERSION,
-} from "./testing/harness.js";
+} from "../testing/command-line-harness.js";
+
+import { ownProfileOption } from "./arguments/index.js";
+import { runNodeCli } from "./node-cli.js";
+import { selectProfile } from "./profile-name/index.js";
 
 describe("maia-node start", () => {
   it.each([[[]], [["--json"]], [["--desktop"]], [["--desktop", "--json"]]])(

@@ -3,6 +3,7 @@ import { Effect, FileSystem } from "effect";
 import { expect } from "vitest";
 
 import { acquireProcessOwnedLock, ProfilePaths } from "../../runtime/index.js";
+import { cli, jsonOf } from "../../testing/release-command-cli.js";
 import {
   NIGHTLY_1,
   NIGHTLY_2,
@@ -11,8 +12,6 @@ import {
   releaseWorld,
   setVerdict,
 } from "../../testing/release-fixture.js";
-
-import { cli, jsonOf } from "./testing/cli.js";
 
 layer(platformLayer)("maia-node release", (it) => {
   it.effect("is part of the help", () =>

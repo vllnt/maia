@@ -2,13 +2,13 @@ import { layer } from "@effect/vitest";
 import { Effect } from "effect";
 import { expect } from "vitest";
 
+import { cli, jsonOf } from "../../../testing/release-command-cli.js";
 import {
   NIGHTLY_1,
   NIGHTLY_2,
   platformLayer,
   releaseWorld,
 } from "../../../testing/release-fixture.js";
-import { cli, jsonOf } from "../testing/cli.js";
 
 /** `release use <target> --confirm-stdin` for the default profile. */
 const confirmUse = (target: string) => [

@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { createHarness, VERSION } from "../../testing/command-line-harness.js";
 import { runNodeCli } from "../index.js";
-import { createHarness, VERSION } from "../testing/harness.js";
 
 describe("maia-node version", () => {
   const commit = "0123456789abcdef0123456789abcdef01234567";

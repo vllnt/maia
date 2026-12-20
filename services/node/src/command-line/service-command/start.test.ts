@@ -6,12 +6,16 @@ import { Effect, FileSystem } from "effect";
 import { expect } from "vitest";
 
 import {
+  cli,
+  cliOn,
+  fakeSystemd,
+  jsonOf,
+} from "../../testing/service-command-cli.js";
+import {
   fakeServiceManager,
   SERVICE_LABEL,
   serviceWorld,
 } from "../../testing/user-service.js";
-
-import { cli, cliOn, fakeSystemd, jsonOf } from "./testing/cli.js";
 
 layer(NodeFileSystem.layer)("maia-node service", (it) => {
   it.effect(

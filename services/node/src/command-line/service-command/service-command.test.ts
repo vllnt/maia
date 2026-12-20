@@ -5,6 +5,7 @@ import { layer } from "@effect/vitest";
 import { Effect, FileSystem } from "effect";
 import { expect } from "vitest";
 
+import { cli, jsonOf } from "../../testing/service-command-cli.js";
 import {
   fakeServiceManager,
   SERVICE_LABEL,
@@ -13,7 +14,6 @@ import {
 } from "../../testing/user-service.js";
 
 import { SERVICE_USAGE } from "./parse.js";
-import { cli, jsonOf } from "./testing/cli.js";
 
 const DIGEST = "a".repeat(64);
 

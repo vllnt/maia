@@ -25,7 +25,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessHandle } from "effect/process/ChildProcessSpawner";
 import { expect } from "vitest";
 
-import { builtNodeHomeEnvironment } from "../../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "./built-node-environment.js";
 
 export const PROFILES = [
   "built-isolation-alpha",
@@ -35,7 +35,7 @@ export const EXACT_NODE = process.execPath;
 const MAX_CAPTURE_BYTES = 64 * 1024;
 const MAX_OBSERVABILITY_BYTES = 4 * 1024 * 1024;
 export const BUILT_NODE = fileURLToPath(
-  new URL("../../../dist/bin/maia-node.mjs", import.meta.url),
+  new URL("../../dist/bin/maia-node.mjs", import.meta.url),
 );
 
 export const platformLayer = Layer.mergeAll(

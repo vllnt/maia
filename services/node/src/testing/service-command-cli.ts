@@ -1,12 +1,10 @@
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { Effect, Layer, Schema } from "effect";
 
-import { RemoteCommand } from "../../../remote/command/index.js";
-import type {
-  fakeServiceManager,
-  ServiceWorld,
-} from "../../../testing/user-service.js";
-import { runNodeCli } from "../../index.js";
+import { runNodeCli } from "../command-line/index.js";
+import { RemoteCommand } from "../remote/command/index.js";
+
+import type { fakeServiceManager, ServiceWorld } from "./user-service.js";
 
 export const jsonOf = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Unknown),

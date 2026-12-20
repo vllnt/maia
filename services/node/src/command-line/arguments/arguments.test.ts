@@ -1,12 +1,12 @@
 import { LOCAL_NODE_MAX_PROFILE_LENGTH } from "@maiaos/protocol/node-profile";
 import { describe, expect, it } from "vitest";
 
-import { selectProfile } from "../profile-name/index.js";
 import {
   createHarness,
   expectInvalidWithoutStartup,
   VERSION,
-} from "../testing/harness.js";
+} from "../../testing/command-line-harness.js";
+import { selectProfile } from "../profile-name/index.js";
 
 import {
   isInformationalCommand,

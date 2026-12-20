@@ -8,8 +8,11 @@ import { describe, expect, it } from "vitest";
 
 import type { RunDesktopNodeOptions } from "../../application/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  expectInvalidWithoutStartup,
+  VERSION,
+} from "../../testing/command-line-harness.js";
 import { runNodeCli } from "../index.js";
-import { expectInvalidWithoutStartup, VERSION } from "../testing/harness.js";
 
 describe("maia-node error file option", () => {
   const WRITABLE_PACKAGE =

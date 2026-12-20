@@ -2,12 +2,10 @@ import { dirname } from "node:path";
 
 import { Effect, FileSystem } from "effect";
 
-import { ProfilePaths } from "../../../runtime/index.js";
-import {
-  visitDatabase,
-  writeDatabase,
-} from "../../../testing/database-files.js";
-import { type NodeCliIo, runNodeCli } from "../../index.js";
+import { type NodeCliIo, runNodeCli } from "../command-line/index.js";
+import { ProfilePaths } from "../runtime/index.js";
+
+import { visitDatabase, writeDatabase } from "./database-files.js";
 
 /** The state check of a `maia-node` command line, on profiles a test prepares under a root. */
 export const VERSION = "0.4.0-canary.7";
