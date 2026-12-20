@@ -11,6 +11,7 @@ import {
   type TerminalEventsListResult,
   terminalEventsListResultSchema,
 } from "@maiaos/protocol";
+import { Schema } from "effect";
 
 import {
   listAggregateEventsPage,
@@ -143,14 +144,22 @@ const enforceEventPageBytes = (result: TerminalEventsListResult): void => {
 };
 
 /** Output is never stored, so no durable event carries it (D-175). */
-type LiveEventRow = {
-  readonly cursor: string;
-  readonly eventType:
-    "cleanup" | "controller-revoked" | "exit" | "gap" | "lifecycle-transition";
-  readonly generation: number;
-  readonly metadataJson: string;
-  readonly recordedAt: string;
-};
+const liveEventRowSchema = Schema.Struct({
+  cursor: Schema.String,
+  eventType: Schema.Literals([
+    "cleanup",
+    "controller-revoked",
+    "exit",
+    "gap",
+    "lifecycle-transition",
+  ]),
+  generation: Schema.Number,
+  metadataJson: Schema.String,
+  recordedAt: Schema.String,
+});
+const decodeLiveEventRow = Schema.decodeUnknownSync(liveEventRowSchema);
+
+type LiveEventRow = typeof liveEventRowSchema.Type;
 
 const readLiveEventRows = (
   database: DatabaseSync,
@@ -169,7 +178,8 @@ const readLiveEventRows = (
       parameters.terminalId,
       BigInt(parameters.afterTerminalCursor),
       parameters.limit + 1,
-    ) as unknown as readonly LiveEventRow[];
+    )
+    .map((row) => decodeLiveEventRow(row));
 
 const projectLiveEvent = (
   row: LiveEventRow,

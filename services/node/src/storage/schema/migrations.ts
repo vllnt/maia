@@ -1227,10 +1227,7 @@ export const verifyIntegrity = (database: DatabaseSync): void => {
 
 const configureSecurityPragmas = (database: DatabaseSync): void => {
   database.enableLoadExtension(false);
-  const optionalDatabase = database as unknown as {
-    readonly enableDefensive?: (active: boolean) => void;
-  };
-  optionalDatabase.enableDefensive?.(true);
+  database.enableDefensive(true);
   database.exec(`
     PRAGMA busy_timeout = ${String(sqlitePolicy.busyTimeoutMs)};
     PRAGMA foreign_keys = ON;

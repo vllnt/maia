@@ -1,6 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { PermitTerminalReason, VendorIntegration } from "./contract.js";
+import { Schema } from "effect";
+
+import {
+  type PermitTerminalReason,
+  permitTerminalReasonSchema,
+  type VendorIntegration,
+} from "./contract.js";
 import { MAX_TERMINAL_PERMITS, TERMINAL_RETENTION_MS } from "./policy.js";
 
 const SELECT_AGED_TERMINAL_SQL = `SELECT
@@ -33,11 +39,16 @@ DO UPDATE SET count = count + excluded.count`;
 const DELETE_PERMIT_SEQUENCE_SQL =
   "DELETE FROM integration_authorization_permits WHERE sequence = ?";
 
-type TerminalPermitRow = {
-  readonly authorizationRevision: number;
-  readonly sequence: number;
-  readonly terminalReason: PermitTerminalReason;
-};
+const terminalPermitRowSchema = Schema.Struct({
+  authorizationRevision: Schema.Number,
+  sequence: Schema.Number,
+  terminalReason: permitTerminalReasonSchema,
+});
+const decodeTerminalPermitRow = Schema.decodeUnknownSync(
+  terminalPermitRowSchema,
+);
+
+type TerminalPermitRow = typeof terminalPermitRowSchema.Type;
 
 type TerminalRollupEntry = {
   count: number;
@@ -93,7 +104,8 @@ const selectTerminalRows = (
 ): readonly TerminalPermitRow[] =>
   database
     .prepare(query)
-    .all(...values) as unknown as readonly TerminalPermitRow[];
+    .all(...values)
+    .map((row) => decodeTerminalPermitRow(row));
 
 const evictTerminalRows = (
   database: DatabaseSync,

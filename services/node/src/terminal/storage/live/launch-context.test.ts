@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -11,6 +12,7 @@ import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,
   sessionTestRecordedAt,
+  shadowTableWithLooseCopy,
 } from "../../../testing/database.js";
 
 import { readLiveTerminalLaunchContext } from "./launch-context.js";
@@ -105,6 +107,20 @@ describe("live Terminal launch context", () => {
       workingDirectory: worktree.plannedPath,
     });
     expect(context.rootPath).not.toBe(projectRoot);
+    database.close();
+  });
+
+  it("refuses a stored repository identity that is not text", () => {
+    const database = makeSessionTestDatabase();
+    seedSessionTestPrimaryCheckout(database, {
+      path: projectRoot,
+      workspaceId: "workspace_01",
+    });
+    shadowTableWithLooseCopy(database, "repositories");
+    database.exec("UPDATE temp.repositories SET root_device = NULL");
+    expect(() =>
+      readLiveTerminalLaunchContext(database, "workspace_01"),
+    ).toThrow(Schema.SchemaError);
     database.close();
   });
 });

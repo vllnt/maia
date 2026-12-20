@@ -1,16 +1,22 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
+import { Schema } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { makeMigratedTestDatabase } from "../../../testing/database.js";
+import {
+  makeMigratedTestDatabase,
+  shadowTableWithLooseCopy,
+} from "../../../testing/database.js";
 
+import { readPiRpcManifestEntryRows } from "./database.js";
 import {
   applyPiRpcIntegrationAuthorization,
   beginPiRpcIntegrationRevocation,
   createPiRpcIntegrationPlan,
   dispatchPiRpcIntegrationPermit,
   issuePiRpcIntegrationPermit,
+  listPiRpcUnsettledPermits,
   type PiRpcArtifactManifestEntry,
   type PiRpcIntegrationPlanTarget,
   readPiRpcIntegrationPlan,
@@ -771,5 +777,68 @@ describe("Pi RPC authorization storage", () => {
         )
         .get(),
     ).toBeUndefined();
+  });
+
+  it("refuses an aged terminal permit with an unknown reason instead of rolling it up", () => {
+    const database = makeDatabase();
+    const plan = makePlan(database).plan;
+    const authorization = applyPlan(database).authorization;
+    const nowMs = Date.parse(later(10_000));
+    // With CHECK ignored, a read that did not decode would roll the reason up.
+    database.exec("PRAGMA ignore_check_constraints = ON");
+    shadowTableWithLooseCopy(database, "pi_rpc_authorization_permits");
+    database
+      .prepare(
+        `INSERT INTO temp.pi_rpc_authorization_permits(
+          sequence, authorization_revision, state, terminal_at_ms,
+          terminal_reason
+        ) VALUES (1, 1, 'terminal', ?, 'unknown')`,
+      )
+      .run(nowMs - PI_RPC_TERMINAL_RETENTION_MS - 1);
+    expect(() =>
+      issuePiRpcIntegrationPermit(database, {
+        ...permitIdentity(plan, authorization),
+        commandId: "permit_unknown_reason_01",
+        fenceId: "fence_unknown_reason_01",
+        ownerKind: "pi-rpc-probe",
+        permitId: "permit_unknown_reason_01",
+        recordedAt: new Date(nowMs).toISOString(),
+        requestDigest: digest("unknown reason"),
+        runtimeSessionId: "runtime_unknown_reason_01",
+        scopeCommandId: "scope_unknown_reason_01",
+      }),
+    ).toThrow(Schema.SchemaError);
+  });
+
+  it("refuses an unsettled permit row without a permit id", () => {
+    const database = makeDatabase();
+    makePlan(database);
+    const authorization = applyPlan(database).authorization;
+    shadowTableWithLooseCopy(database, "pi_rpc_authorization_permits");
+    database.exec(
+      `INSERT INTO temp.pi_rpc_authorization_permits(
+        sequence, authorization_revision, state
+      ) VALUES (1, 1, 'issued')`,
+    );
+    expect(() =>
+      listPiRpcUnsettledPermits(database, authorization.revision),
+    ).toThrow(Schema.SchemaError);
+  });
+
+  it("reads a manifest entry without a path as corrupt storage", () => {
+    const database = makeDatabase();
+    const plan = makePlan(database).plan;
+    shadowTableWithLooseCopy(database, "pi_rpc_artifact_manifest_entries");
+    database.exec(
+      "UPDATE temp.pi_rpc_artifact_manifest_entries SET relative_path = NULL WHERE ordinal = 0",
+    );
+    expectRuntimeCode(
+      () =>
+        readPiRpcManifestEntryRows(
+          database,
+          plan.target.artifact.closureSha256,
+        ),
+      "storage_corrupt",
+    );
   });
 });

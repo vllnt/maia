@@ -973,33 +973,40 @@ const readUnknownMutationAuthority = (
 
 type NativeUnknownAuthority = ReturnType<typeof readUnknownMutationAuthority>;
 
+const unknownLeaseRowSchema = Schema.Struct({
+  id: Schema.String,
+  revision: Schema.String,
+});
+const decodeUnknownLeaseRow = Schema.decodeUnknownSync(unknownLeaseRowSchema);
+
 const readUnknownActiveLeases = (
   database: DatabaseSync,
   authority: NativeUnknownAuthority,
 ) =>
-  (
-    database
-      .prepare(
-        `SELECT lease_id AS id, CAST(revision AS TEXT) AS revision
-         FROM terminal_live_controller_leases
-         WHERE terminal_id = ? AND generation = ? AND state = 'active'`,
-      )
-      .all(
-        authority.mutation.terminalId,
-        authority.mutation.generation,
-      ) as unknown as readonly {
-      readonly id: string;
-      readonly revision: string;
-    }[]
-  ).map((lease) => ({
-    id: lease.id,
-    revision: advanceLiveTerminalSqliteInteger(lease.revision),
-  }));
+  database
+    .prepare(
+      `SELECT lease_id AS id, CAST(revision AS TEXT) AS revision
+       FROM terminal_live_controller_leases
+       WHERE terminal_id = ? AND generation = ? AND state = 'active'`,
+    )
+    .all(authority.mutation.terminalId, authority.mutation.generation)
+    .map((row) => {
+      const lease = decodeUnknownLeaseRow(row);
+      return {
+        id: lease.id,
+        revision: advanceLiveTerminalSqliteInteger(lease.revision),
+      };
+    });
 
-type UnknownControllerRequest = {
-  readonly id: string;
-  readonly state: "pending" | "ready";
-};
+const unknownControllerRequestSchema = Schema.Struct({
+  id: Schema.String,
+  state: Schema.Literals(["pending", "ready"]),
+});
+const decodeUnknownControllerRequest = Schema.decodeUnknownSync(
+  unknownControllerRequestSchema,
+);
+
+type UnknownControllerRequest = typeof unknownControllerRequestSchema.Type;
 
 const readUnknownControllerRequests = (
   database: DatabaseSync,
@@ -1012,10 +1019,8 @@ const readUnknownControllerRequests = (
        WHERE terminal_id = ? AND generation = ?
          AND state IN ('pending', 'ready')`,
     )
-    .all(
-      authority.mutation.terminalId,
-      authority.mutation.generation,
-    ) as unknown as readonly UnknownControllerRequest[];
+    .all(authority.mutation.terminalId, authority.mutation.generation)
+    .map((row) => decodeUnknownControllerRequest(row));
 
 const makeNativeUnknownResult = (
   authority: NativeUnknownAuthority,

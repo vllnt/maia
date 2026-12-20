@@ -6,6 +6,7 @@ import {
   MAX_TERMINAL_MUTATION_SEQUENCE,
   MAX_TERMINAL_NATIVE_OPERATION_SEQUENCE,
 } from "@maiaos/protocol";
+import { Schema } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -13,7 +14,10 @@ import {
   LATEST_SCHEMA_VERSION,
   migrationInternals,
 } from "../../../storage/schema/index.js";
-import { seedSessionTestProject } from "../../../testing/database.js";
+import {
+  seedSessionTestProject,
+  shadowTableWithLooseCopy,
+} from "../../../testing/database.js";
 import {
   claimLiveTerminalMutationDispatch,
   markLiveTerminalMutationAttempted,
@@ -150,6 +154,17 @@ describe("live Terminal command storage", () => {
       recordedAt: later(2),
     });
     return { mutation, requestDigest };
+  };
+
+  const insertLeaseWithoutId = (terminalId: string) => {
+    shadowTableWithLooseCopy(database, "terminal_live_controller_leases");
+    database
+      .prepare(
+        `INSERT INTO temp.terminal_live_controller_leases(
+          lease_id, terminal_id, generation, revision, state
+        ) VALUES (NULL, ?, 1, 1, 'active')`,
+      )
+      .run(terminalId);
   };
 
   it("refuses interactive Terminal preparation while the Project is archived", () => {
@@ -1038,6 +1053,57 @@ describe("live Terminal command storage", () => {
       cleanup: { failure, reason: "host_failed", state: "unknown" },
       state: "disconnected",
     });
+  });
+
+  it("refuses a settlement whose active lease row has no id", () => {
+    const terminal = createRunning();
+    insertLeaseWithoutId(terminal.id);
+    expect(() =>
+      recordLiveTerminalProcessSettlement(database, {
+        cleanup: "unknown",
+        exit: { failed: true },
+        generation: 1,
+        recordedAt: later(4),
+        terminalId: terminal.id,
+      }),
+    ).toThrow(Schema.SchemaError);
+  });
+
+  it("refuses an unknown outcome whose active lease row has no id", () => {
+    const { mutation, requestDigest } = createAttempted(
+      "command_create_lease_without_id",
+    );
+    insertLeaseWithoutId(mutation.terminalId);
+    expect(() =>
+      recordLiveTerminalNativeOutcomeUnknown(database, {
+        commandId: mutation.commandId,
+        reason: "host_failed",
+        recordedAt: later(3),
+        requestDigest,
+      }),
+    ).toThrow(Schema.SchemaError);
+  });
+
+  it("refuses an unknown outcome whose open controller request has no id", () => {
+    const { mutation, requestDigest } = createAttempted(
+      "command_create_request_without_id",
+    );
+    shadowTableWithLooseCopy(database, "terminal_live_controller_requests");
+    database
+      .prepare(
+        `INSERT INTO temp.terminal_live_controller_requests(
+          controller_request_id, terminal_id, generation, state
+        ) VALUES (NULL, ?, 1, 'ready')`,
+      )
+      .run(mutation.terminalId);
+    expect(() =>
+      recordLiveTerminalNativeOutcomeUnknown(database, {
+        commandId: mutation.commandId,
+        reason: "host_failed",
+        recordedAt: later(3),
+        requestDigest,
+      }),
+    ).toThrow(Schema.SchemaError);
   });
 
   it("atomically compensates only an attempted create with exact observed clean exit facts", () => {

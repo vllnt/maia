@@ -1,6 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { PiRpcPermitTerminalReason } from "./contract.js";
+import { Schema } from "effect";
+
+import {
+  type PiRpcPermitTerminalReason,
+  piRpcPermitTerminalReasonSchema,
+} from "./contract.js";
 import {
   PI_RPC_MAX_TERMINAL_PERMITS,
   PI_RPC_TERMINAL_RETENTION_MS,
@@ -21,11 +26,16 @@ WHERE state = 'terminal'
 ORDER BY terminal_at_ms ASC, sequence ASC
 LIMIT ?`;
 
-type TerminalPermitRow = {
-  readonly authorizationRevision: number;
-  readonly sequence: number;
-  readonly terminalReason: PiRpcPermitTerminalReason;
-};
+const terminalPermitRowSchema = Schema.Struct({
+  authorizationRevision: Schema.Number,
+  sequence: Schema.Number,
+  terminalReason: piRpcPermitTerminalReasonSchema,
+});
+const decodeTerminalPermitRow = Schema.decodeUnknownSync(
+  terminalPermitRowSchema,
+);
+
+type TerminalPermitRow = typeof terminalPermitRowSchema.Type;
 
 type TerminalRollupEntry = {
   count: number;
@@ -38,7 +48,10 @@ const selectTerminalRows = (
   query: string,
   value: number,
 ): readonly TerminalPermitRow[] =>
-  database.prepare(query).all(value) as unknown as readonly TerminalPermitRow[];
+  database
+    .prepare(query)
+    .all(value)
+    .map((row) => decodeTerminalPermitRow(row));
 
 const groupTerminalRows = (
   rows: readonly TerminalPermitRow[],
