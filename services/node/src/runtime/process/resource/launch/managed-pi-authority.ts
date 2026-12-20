@@ -132,3 +132,20 @@ export const managedPiAuthorizationForRequest = (
     ? authorization
     : undefined;
 };
+
+/**
+ * The managed Pi authorization of a launch that carries no other authority,
+ * or nothing: a launch with managed Pi beside Pi RPC, a vendor or Skills
+ * authorization gets none.
+ */
+export const soleManagedPiAuthorization = (
+  launchAuthorization?: ProcessLaunchAuthorization,
+): ManagedPiLaunchAuthorization | undefined => {
+  const authorization = launchAuthorization?.managedPi;
+  if (authorization === undefined) return;
+  return Object.entries(launchAuthorization ?? {}).every(
+    ([kind, value]) => kind === "managedPi" || value === undefined,
+  )
+    ? authorization
+    : undefined;
+};
