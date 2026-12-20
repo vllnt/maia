@@ -206,6 +206,18 @@ const scopeStepLines = () =>
     .trim()
     .split("\n");
 
+/** @param {string} plan */
+const planGlobs = (plan) => {
+  const line = scopeStepLines().find((step) =>
+    step.endsWith(`--github-output ${plan} plan`),
+  );
+  assert.ok(line, plan);
+  return Array.from(
+    line.matchAll(/--path '?([^' ]+)'?/gu),
+    (match) => match[1] ?? "",
+  );
+};
+
 /** Reduces `true`, `false`, `&&`, `||` and parentheses. @param {string} text @returns {boolean} */
 const reduceBooleans = (text) => {
   const group = /\(([^()]*)\)/u;
@@ -2146,13 +2158,7 @@ void test("the primitives part runs the differential suite on the Node and CLI i
 void test("a change to the differential suite alone starts the job that runs it", () => {
   // The suite's runner, goldens and probe select the tooling scope alone, so
   // the journey plan names them as paths too.
-  const line =
-    scopeStepLines().find((candidate) =>
-      candidate.endsWith("--github-output journey plan"),
-    ) ?? "";
-  const globs = [...line.matchAll(/--path '?([^' ]+)'?/gu)].map(
-    ([, glob = ""]) => glob,
-  );
+  const globs = planGlobs("journey");
   [
     "scripts/quality/test-diff.mjs",
     "scripts/quality/fixtures/host-abi-vectors.json",
@@ -2232,6 +2238,12 @@ const linuxHostTestFiles = [
   "src/remote/host/unit.integration.test.ts",
 ];
 
+const assertRunsLinuxHost = (/** @type {string} */ path) => {
+  const nativeGlobs = planGlobs("native");
+  assert.ok(existsSync(`${repositoryRoot}/${path}`), path);
+  assert.equal(planForPaths({ paths: [path] }, nativeGlobs).run, true, path);
+};
+
 void test("the Linux process host job requires the real host for exactly its eight suites, and a change to any of them or to Session, approval or storage code runs it", () => {
   const run = String(
     workflowStep(
@@ -2245,67 +2257,36 @@ void test("the Linux process host job requires the real host for exactly its eig
   assert.ok(flag >= 0 && flag < run.search(/^ +-- /mu), run);
   const listed = /\/vitest" run --maxWorkers=2 (.+)$/u.exec(run)?.[1] ?? "";
   assert.deepEqual(listed.split(" "), linuxHostTestFiles);
-  const nativeLine = scopeStepLines().find((line) =>
-    line.endsWith("--github-output native plan"),
-  );
-  const native = Array.from(
-    String(nativeLine).matchAll(/--path '?([^' ]+)'?/gu),
-    (match) => match[1] ?? "",
-  );
   [
-    ...linuxHostTestFiles.map((file) => {
-      assert.ok(existsSync(`${repositoryRoot}/services/node/${file}`), file);
-      return `services/node/${file}`;
-    }),
+    ...linuxHostTestFiles.map((file) => `services/node/${file}`),
     "services/node/src/approval/respond.ts",
     "services/node/src/session/activity/index.ts",
     "services/node/src/storage/database/index.ts",
-  ].forEach((path) => {
-    assert.equal(planForPaths({ paths: [path] }, native).run, true, path);
-  });
+  ].forEach(assertRunsLinuxHost);
 });
 
 void test("the native path plan covers root Cargo, toolchain, crates, and terminal screen service", () => {
-  const nativeLine = scopeStepLines().find((line) =>
-    line.endsWith("--github-output native plan"),
-  );
-  const native = Array.from(
-    String(nativeLine).matchAll(/--path '?([^' ]+)'?/gu),
-    (match) => match[1] ?? "",
-  );
   [
     "Cargo.toml",
     "Cargo.lock",
     "rust-toolchain.toml",
     "crates/maia-screen/src/lib.rs",
     "services/node/src/terminal/screen/service.ts",
-  ].forEach((path) => {
-    assert.equal(planForPaths({ paths: [path] }, native).run, true, path);
-  });
+  ].forEach(assertRunsLinuxHost);
 });
 
 void test("a change in any native host folder that holds the helper's launch, connection or sequence code runs the Linux process host job", () => {
-  const nativeLine = scopeStepLines().find((line) =>
-    line.endsWith("--github-output native plan"),
-  );
-  const native = Array.from(
-    String(nativeLine).matchAll(/--path '?([^' ]+)'?/gu),
-    (match) => match[1] ?? "",
-  );
+  const root = "services/node/src/runtime/process/resource/native-host";
   [
-    "artifact/binding.ts",
-    "bootstrap/helper-process.ts",
-    "connection/connection.ts",
-    "linux/helper-placement.ts",
-    "observation/state.ts",
-    "sequence/sequence.ts",
-    "terminal/operations.ts",
-    "wire/outbound.ts",
-  ].forEach((file) => {
-    const path = `services/node/src/runtime/process/resource/native-host/${file}`;
-    assert.ok(existsSync(`${repositoryRoot}/${path}`), path);
-    assert.equal(planForPaths({ paths: [path] }, native).run, true, path);
-  });
+    `${root}/artifact/binding.ts`,
+    `${root}/bootstrap/helper-process.ts`,
+    `${root}/connection/connection.ts`,
+    `${root}/linux/helper-placement.ts`,
+    `${root}/observation/state.ts`,
+    `${root}/sequence/sequence.ts`,
+    `${root}/terminal/operations.ts`,
+    `${root}/wire/outbound.ts`,
+  ].forEach(assertRunsLinuxHost);
 });
 
 void test("both native host jobs format-check, clippy, test and release-build maia-screen on the pinned toolchain", () => {
@@ -3053,12 +3034,7 @@ void test("the CLI differential suite runs the Node build's suite on macOS, with
 });
 
 void test("a pull request runs the CLI differential suite only for a change to the CLI, the suite or this workflow", () => {
-  const line = scopeStepLines().find((candidate) =>
-    candidate.endsWith("--github-output cli plan"),
-  );
-  const globs = [...String(line).matchAll(/--path '?([^ ']+)'?/gu)].map(
-    ([, glob]) => String(glob),
-  );
+  const globs = planGlobs("cli");
   const runs = (/** @type {ReadonlyArray<string>} */ paths) =>
     planForPaths({ paths: [...paths] }, globs).run;
   [

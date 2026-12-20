@@ -176,11 +176,17 @@ const preparedForLaunch = (launchFrame: Buffer) => {
   };
 };
 
-const startRunningSequence = (): ProcessHostProtocolSequence => {
+/** A sequence that has accepted LAUNCH and PREPARED: the one place for a LEASE. */
+const preparedSequence = (): ProcessHostProtocolSequence => {
   const sequence = new ProcessHostProtocolSequence(nonce);
   const launchFrame = encodedFrame(messageAt(0));
   sequence.accept(launchFrame);
   sequence.accept(encodedFrame(preparedForLaunch(launchFrame)));
+  return sequence;
+};
+
+const startRunningSequence = (): ProcessHostProtocolSequence => {
+  const sequence = preparedSequence();
   sequence.accept(encodedFrame(messageAt(1)));
   sequence.accept(encodedFrame(messageAt(6)));
   return sequence;
@@ -363,15 +369,6 @@ const leasePayload = (milliseconds: number, tokenBytes = 32): Buffer => {
   const payload = Buffer.alloc(4 + tokenBytes, 0x77);
   payload.writeUInt32BE(milliseconds, 0);
   return payload;
-};
-
-/** A sequence that has accepted LAUNCH and PREPARED: the one place for a LEASE. */
-const preparedSequence = (): ProcessHostProtocolSequence => {
-  const sequence = new ProcessHostProtocolSequence(nonce);
-  const launchFrame = encodedFrame(messageAt(0));
-  sequence.accept(launchFrame);
-  sequence.accept(encodedFrame(preparedForLaunch(launchFrame)));
-  return sequence;
 };
 
 /** A sequence a Node that starts again builds for a running Terminal whose last operation it stored. */

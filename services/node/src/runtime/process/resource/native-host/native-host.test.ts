@@ -53,18 +53,13 @@ const snapshotPayload = (index: number): ProcessHostSnapshotPayload => {
   };
 };
 
-const temporaryRoot = async (): Promise<string> => {
-  const root = await mkdtemp(join(tmpdir(), "maia-native-host-"));
-  roots.push(root);
-  return root;
-};
-
 const artifactFixture = async (): Promise<{
   readonly expectation: NativeProcessHostArtifactExpectation;
   readonly path: string;
   readonly root: string;
 }> => {
-  const root = await temporaryRoot();
+  const root = await mkdtemp(join(tmpdir(), "maia-native-host-"));
+  roots.push(root);
   const path = join(root, "maia-process-host-darwin-arm64");
   const content = Buffer.from("qualified native host fixture\n", "utf8");
   await writeFile(path, content, { mode: 0o700 });
