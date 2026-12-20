@@ -1,7 +1,23 @@
 import assert from "node:assert/strict";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import process from "node:process";
 import test from "node:test";
 
-import { canaryCounts, canaryReport, canarySection } from "./native-canary.mjs";
+import {
+  canaryCounts,
+  canaryReport,
+  canarySection,
+  installTools,
+} from "./native-canary.mjs";
 import { countsText } from "./native-outcome.mjs";
 
 const baseline = {
@@ -148,4 +164,43 @@ void test("the report's introduction claims no build when no candidate built", (
   );
   assert.match(report, /model-proxy-prototype: candidate fails[\s\S]*SC8005/u);
   assert.doesNotMatch(report, advice);
+});
+
+/**
+ * A pnpm that installs a scriptc package the way 0.6 ships: a launcher
+ * that writes the compiler on its first run, and no compiler yet.
+ * @param {string} root @returns {string} the folder holding that pnpm
+ */
+const launcherOnlyPnpm = (root) => {
+  const bin = join(root, "bin");
+  mkdirSync(bin);
+  const launcher = [
+    'import { mkdirSync, writeFileSync } from "node:fs";',
+    'const bin = new URL("bin/", import.meta.url);',
+    "mkdirSync(bin, { recursive: true });",
+    'writeFileSync(new URL("scriptc.exe", bin), "#!/bin/sh\\nexit 9\\n");',
+  ].join("\n");
+  writeFileSync(
+    join(bin, "pnpm"),
+    `#!/bin/sh\nmkdir -p node_modules/scriptc\ncat > node_modules/scriptc/launcher.mjs <<'EOF'\n${launcher}\nEOF\n`,
+  );
+  chmodSync(join(bin, "pnpm"), 0o755);
+  return bin;
+};
+
+void test("the canary's scriptc install ends with a compiler when the package writes it on first launch", () => {
+  const root = mkdtempSync(join(tmpdir(), "native-canary-tools-"));
+  const path = process.env.PATH;
+  try {
+    process.env.PATH = `${launcherOnlyPnpm(root)}${delimiter}${path ?? ""}`;
+    const scriptc = installTools(join(root, "tools"));
+    assert.equal(
+      scriptc,
+      join(root, "tools/node_modules/scriptc/bin/scriptc.exe"),
+    );
+    assert.ok(existsSync(scriptc), "no compiler after the install");
+  } finally {
+    process.env.PATH = path;
+    rmSync(root, { force: true, recursive: true });
+  }
 });

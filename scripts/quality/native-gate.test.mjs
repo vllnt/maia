@@ -957,13 +957,14 @@ void test("the baseline file holds the native programs' outcome counts, and refu
 /**
  * @typedef {Readonly<{
  *   compiler?: boolean;
- *   launcher?: boolean;
+ *   launcher?: "fails" | "writes";
  *   manifest?: string;
  *   packages?: Readonly<Record<string, unknown>>;
  *   programs?: Readonly<Record<string, unknown>>;
  * }>} CliOptions `compiler` writes an installed compiler that exits 9,
- * `launcher` a package launcher that writes that compiler and its pinned
- * manifest on its first run, as scriptc 0.6 does,
+ * `launcher` a package launcher that, on its first run, either writes
+ * that compiler and its pinned manifest, as scriptc 0.6 does, or exits 1
+ * without writing them,
  * `manifest` the text of its install manifest, and `packages` and
  * `programs` the baselines
  */
@@ -1006,7 +1007,11 @@ const cliScratch = (options, setup = {}) => {
 /** @param {string} root @param {CliOptions} setup */
 const writeCompiler = (root, { compiler = true, launcher, manifest }) => {
   const scriptc = join(root, "scripts/quality/native/node_modules/scriptc");
-  if (launcher === true) {
+  if (launcher === "fails") {
+    mkdirSync(scriptc, { recursive: true });
+    writeFileSync(join(scriptc, "launcher.mjs"), "process.exit(1);\n");
+  }
+  if (launcher === "writes") {
     mkdirSync(scriptc, { recursive: true });
     writeFileSync(
       join(scriptc, "launcher.mjs"),
@@ -1141,9 +1146,18 @@ void test("a compiler other than the pinned one is installed again before it run
 });
 
 void test("a package that writes its compiler on first launch gets that launch after install", () => {
-  const run = cliScratch(["demo"], { launcher: true });
+  const run = cliScratch(["demo"], { launcher: "writes" });
   assert.equal(run.installed, true, run.output);
   assert.doesNotMatch(run.output, /left no scriptc/u);
+  // The gate then runs the compiler the launch wrote, which exits 9.
+  assert.match(run.output, /scriptc exited 9/u);
+});
+
+void test("a launcher that writes no compiler fails the gate after install", () => {
+  const run = cliScratch(["demo"], { launcher: "fails" });
+  assert.equal(run.installed, true, run.output);
+  assert.match(run.output, /left no scriptc 0\.5\.2/u);
+  assert.equal(run.status, 1);
 });
 
 void test("an unreadable install manifest or a missing compiler is installed again", () => {
