@@ -4,14 +4,11 @@ import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
 import { rowOverheadBytes } from "./row-overhead.js";
 
-/** Rows recorded longer ago than this have expired. A constant until Node settings exist. */
+/** Rows recorded longer ago than this have expired. */
 export const retentionMaxAgeMs = 14 * 24 * 60 * 60 * 1000;
 
 /** A safety valve: the journal prunes before 14 days when it passes this size. */
 export const retentionMaxBytes = 64 * 1024 * 1024;
-
-/** Internal gate: off until the Node has an explicit retention opt-in, which replaces it. Webhooks no longer read the start events pruning deletes: each hook notes the Sessions it heard start. limits.test.ts holds this gate shut until then. */
-export const retentionEnabled = false as boolean;
 
 /** How far the journal runs past its limits. */
 export type EventRetention = {

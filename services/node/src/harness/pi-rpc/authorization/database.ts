@@ -1,5 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { Option, Schema } from "effect";
+
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+
 import type {
   PiRpcAuthorizationState,
   PiRpcOwnerKind,
@@ -54,13 +58,25 @@ export type PiRpcManifestRow = {
   readonly totalBytes: number;
 };
 
-export type PiRpcManifestEntryRow = {
-  readonly byteCount: number;
-  readonly executable: number;
-  readonly ordinal: number;
-  readonly relativePath: string;
-  readonly sha256: string;
-};
+const manifestEntryRowSchema = Schema.Struct({
+  byteCount: Schema.Number,
+  executable: Schema.Number,
+  ordinal: Schema.Number,
+  relativePath: Schema.String,
+  sha256: Schema.String,
+});
+export type PiRpcManifestEntryRow = typeof manifestEntryRowSchema.Type;
+
+/** A manifest entry of the wrong shape is corrupt storage, as every other persisted manifest fault is. */
+const decodeManifestEntryRow = (row: unknown): PiRpcManifestEntryRow =>
+  Option.getOrThrowWith(
+    Schema.decodeUnknownOption(manifestEntryRowSchema)(row),
+    () =>
+      makeNodeRuntimeError(
+        "storage_corrupt",
+        "The persisted Pi RPC artifact manifest is invalid.",
+      ),
+  );
 
 export type PiRpcAuthorizationRow = Omit<
   PiRpcPlanRow,
@@ -211,7 +227,8 @@ export const readPiRpcManifestEntryRows = (
        FROM pi_rpc_artifact_manifest_entries WHERE closure_sha256 = ?
        ORDER BY ordinal ASC`,
     )
-    .all(closureSha256) as unknown as readonly PiRpcManifestEntryRow[];
+    .all(closureSha256)
+    .map((row) => decodeManifestEntryRow(row));
 
 const readAuthorization = (
   database: DatabaseSync,

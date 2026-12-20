@@ -62,7 +62,9 @@ const setup = Effect.gen(function* () {
   const status = makeEventJournalStatus(database);
   return {
     database,
-    operations: makeEventJournalDatabaseOperations(database, semaphore, status),
+    operations: makeEventJournalDatabaseOperations(database, semaphore, {
+      status,
+    }),
     semaphore,
     status,
   };
@@ -228,7 +230,9 @@ describe("event journal pruning against SQLite", () => {
       const operations = makeEventJournalDatabaseOperations(
         failingCheckpoint(database),
         semaphore,
-        status,
+        {
+          status,
+        },
       );
       const batch = yield* operations.pruneEventJournalBatch({
         cutoffMs: recorded + 1,
@@ -308,7 +312,9 @@ describe("event journal pruning against SQLite", () => {
       const operations = makeEventJournalDatabaseOperations(
         database,
         semaphore,
-        status,
+        {
+          status,
+        },
       );
       yield* TestClock.setTime(recorded + 15 * day);
       reader.exec("BEGIN");

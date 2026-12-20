@@ -19,6 +19,9 @@ Node.js 24.22.1.
 pnpm add --config.minimum-release-age-exclude='@maiaos/*' @maiaos/protocol@canary
 ```
 
+`@canary` moves with each build; to get the same build every time, name
+an exact version instead, such as `@maiaos/protocol@0.1.0-canary.<n>`.
+
 ## Usage
 
 Validate a Maia payload with a runtime schema:
@@ -40,6 +43,170 @@ if (parsed.success) console.log(MAIA_PROTOCOL_VERSION, parsed.data.limit);
 Every schema exposes `parse` and `safeParse`, and its TypeScript type is
 inferred from it. To call a running Node, use
 [`@maiaos/sdk`](https://github.com/vllnt/maia/blob/main/packages/sdk/README.md).
+
+## Static extensions
+
+A static extension is a folder of JSON files that Maia's shell renders,
+with no code that runs in it. `extensions/<publisher>/<name>/` holds:
+
+- `extension.json`: its `id` (`<publisher>.<name>`), `title`,
+  `description` and the `views` it declares;
+- each declared view, such as `views/demo.json`: a UI spec the protocol's
+  `uiSpecSchema` decodes;
+- a test beside the manifest and each view, named after it:
+  `extension.test.ts`, `views/demo.test.ts`.
+
+`@maiaos/protocol/extension` exports `extensionFindings`, the rule Maia's
+own lint policy runs on this layout, `extensionManifestSchema`, which fails
+on any key it does not name, and the `ExtensionManifest` type.
+
+### Check, test and build
+
+Start in an empty folder with this `package.json`, then run the install
+line above:
+
+```json
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node check.mjs",
+    "test": "node --test \"extensions/**/*.test.ts\"",
+    "build": "node check.mjs && node build.mjs"
+  }
+}
+```
+
+`check.mjs` prints each finding with its fix and fails if there is one.
+`extensionFindings` takes a folder's files, relative to it, and its
+decoded manifest, `undefined` when `extension.json` is not JSON; it reads
+no files.
+
+```js
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { extensionFindings } from "@maiaos/protocol/extension";
+
+const folders = (path) =>
+  readdirSync(path, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => join(path, entry.name));
+const manifestOf = (folder) => {
+  try {
+    return JSON.parse(readFileSync(join(folder, "extension.json"), "utf8"));
+  } catch {
+    return undefined;
+  }
+};
+const findings = folders("extensions")
+  .flatMap(folders)
+  .flatMap((folder) =>
+    extensionFindings({
+      files: readdirSync(folder, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => relative(folder, join(entry.parentPath, entry.name))),
+      folder,
+      manifest: manifestOf(folder),
+    }),
+  );
+for (const finding of findings) console.log(finding);
+process.exitCode = findings.length > 0 ? 1 : 0;
+```
+
+`build.mjs` writes what the shell reads, each manifest and its declared
+views, to `dist/<publisher>/<name>/`; a static extension compiles nothing.
+
+```js
+import { cpSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+rmSync("dist", { force: true, recursive: true });
+for (const publisher of readdirSync("extensions")) {
+  for (const name of readdirSync(join("extensions", publisher))) {
+    const folder = join("extensions", publisher, name);
+    const manifest = JSON.parse(
+      readFileSync(join(folder, "extension.json"), "utf8"),
+    );
+    for (const file of ["extension.json", ...manifest.views])
+      cpSync(join(folder, file), join("dist", publisher, name, file));
+  }
+}
+```
+
+An extension with one view, `extensions/example/demo/`:
+
+`extension.json`
+
+```json
+{
+  "id": "example.demo",
+  "title": "Demo",
+  "description": "A demo extension.",
+  "views": ["views/demo.json"]
+}
+```
+
+`views/demo.json`, the smallest view: an empty task board in a page
+section.
+
+```json
+{
+  "catalog": "maia.ui-spec.catalog/v1",
+  "elements": {
+    "board": {
+      "actions": [],
+      "children": [],
+      "props": {},
+      "query": "board.task.list",
+      "type": "TaskBoard"
+    }
+  },
+  "root": "board",
+  "slot": "page.section"
+}
+```
+
+The tests run on Node's own test runner, which strips the types from a
+`.ts` file. `extension.test.ts`:
+
+```ts
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { extensionManifestSchema } from "@maiaos/protocol/extension";
+
+test("the manifest decodes and names its folder", () => {
+  const manifest = extensionManifestSchema.parse(
+    JSON.parse(
+      readFileSync(new URL("extension.json", import.meta.url), "utf8"),
+    ),
+  );
+  assert.equal(manifest.id, "example.demo");
+});
+```
+
+`views/demo.test.ts`:
+
+```ts
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { uiSpecSchema } from "@maiaos/protocol";
+
+test("the view is a UI spec the protocol decodes unchanged", () => {
+  const view = JSON.parse(
+    readFileSync(new URL("demo.json", import.meta.url), "utf8"),
+  );
+  assert.deepEqual(uiSpecSchema.parse(view), view);
+});
+```
+
+`pnpm check`, `pnpm test` and `pnpm build` then pass. Remove
+`views/demo.test.ts` and `pnpm check` prints:
+
+```text
+extensions/example/demo/views/demo.test.ts: is missing; add the test of views/demo.json beside it
+```
 
 ## Status
 

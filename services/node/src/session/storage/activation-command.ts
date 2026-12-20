@@ -57,6 +57,7 @@ import {
   statementWithBigInts,
   updateSessionState,
 } from "./record/index.js";
+import { notePendingHandoff } from "./restart-handoff.js";
 import { requireNotArchived } from "./worktree/index.js";
 
 type StartSessionInput = {
@@ -493,6 +494,7 @@ const inPlaceSwitchDeps = {
   insertSessionExecutorBinding,
   inTransaction,
   nextSession,
+  notePendingHandoff,
   openQuestionSql,
   pendingApprovalSql,
   readSession,

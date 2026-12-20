@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { RoutineSchedule } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { appendEvent } from "../events/index.js";
+import { appendEvent, pruneOldest } from "../events/index.js";
 import { storeConnection } from "../storage/transaction/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
 
@@ -11,6 +11,7 @@ import type { RoutineRequest } from "./contract.js";
 import {
   claimDueFires,
   failStaleLaunches,
+  oldestUnjudgedEvent,
   recordRequestedFire,
   settleFire,
 } from "./fires.js";
@@ -332,6 +333,49 @@ describe("routine store", () => {
       expect(cursorsAtHead(database)).toBe(1);
       expect(claimEvents(database)).toEqual([]);
       expect(eventFires(database)).toHaveLength(2);
+    });
+
+    it("fires for a waiting event a prune reached while the previous fire's turn ran", () => {
+      create(database, "command_event_prune", { schedule: eventSchedule });
+      appendSessionEvent(database, "session_one");
+      const [first] = claimEvents(database);
+      if (first === undefined) throw new Error("claim");
+      const waiting = appendSessionEvent(database, "session_two");
+      seedTurn(database, {
+        sessionId: "session_own",
+        state: "running",
+        turnId: "turn_own",
+      });
+      settleFire(storeConnection(database), {
+        fireId: first.fireId,
+        now: tick(),
+        settlement: {
+          outcome: "started",
+          sessionId: "session_own",
+          turnId: "turn_own",
+        },
+      });
+      appendApprovalRequested(database, "session_other");
+      const rows = Number(
+        database.prepare("SELECT count(*) AS n FROM domain_events").get()?.n,
+      );
+      // Everything but the newest row qualifies, the waiting event included, as the Node's prune runs it.
+      pruneOldest(
+        database,
+        {
+          cutoffMs: Number.MAX_SAFE_INTEGER,
+          limit: rows - 1,
+          maxBytes: Number.MAX_SAFE_INTEGER,
+        },
+        { keepFrom: () => oldestUnjudgedEvent(database) },
+      );
+      completeTurn(database, "turn_own");
+      expect(claimEvents(database)).toHaveLength(1);
+      expect(eventFires(database).at(-1)).toMatchObject({
+        eventId: waiting.id,
+        missed: 0,
+        outcome: "launching",
+      });
     });
 
     it("claims no more event fires than the tick's limit and leaves the rest for the next tick", () => {

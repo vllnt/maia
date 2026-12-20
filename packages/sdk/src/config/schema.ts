@@ -242,6 +242,14 @@ const nodeFields = {
   ),
   editorArguments: Schema.optionalKey(editorArguments),
   editorCommand: Schema.optionalKey(editorCommand),
+  eventRetention: Schema.Literals(["keep", "prune"]).pipe(
+    Schema.annotate({
+      default: "keep",
+      description:
+        "`prune` deletes journal events older than 14 days, or the oldest first while the journal passes 64 MiB, and the deletion cannot be undone; `keep` deletes none.",
+    }),
+    Schema.withDecodingDefaultTypeKey(Effect.succeed("keep" as const)),
+  ),
   headlessApprovals: Schema.Literals(["on", "off"]).pipe(
     Schema.annotate({
       default: "on",
@@ -369,6 +377,7 @@ export const maiaConfigSchema = Schema.Struct({
       defaultAccountSessions: "default_account_sessions",
       editorArguments: "editor_arguments",
       editorCommand: "editor_command",
+      eventRetention: "event_retention",
       headlessApprovals: "headless_approvals",
       headroomEnabled: "headroom_enabled",
       hostAuthority: "host_authority",

@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { listAggregateEvents } from "../events/index.js";
+import { listAggregateEvents, pruneOldest } from "../events/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
 
 import { makeRefusalLimiter } from "./database-operations.js";
@@ -52,6 +52,39 @@ describe("node lifecycle events", () => {
       kind: "node.started",
       payload: { previousShutdown: "unclean" },
     });
+  });
+
+  it("reports a stop after a prune deleted the run's events as clean", () => {
+    appendNodeStarted(database, at);
+    appendNodeStopping(database, { reason: "stop", recordedAt: at });
+    appendUpdateDone(database, { recordedAt: at, to: "1.0.0", updateId });
+    expect(
+      pruneOldest(database, {
+        cutoffMs: Date.parse(at) + 1,
+        limit: 2,
+        maxBytes: Number.MAX_SAFE_INTEGER,
+      }).deleted,
+    ).toBe(2);
+    appendNodeStarted(database, at);
+    expect(eventsOf(database, "node", "node")).toEqual([
+      { kind: "node.started", payload: { previousShutdown: "clean" } },
+    ]);
+  });
+
+  it("reports a crash after a prune deleted the run's start as unclean", () => {
+    appendNodeStarted(database, at);
+    appendUpdateDone(database, { recordedAt: at, to: "1.0.0", updateId });
+    expect(
+      pruneOldest(database, {
+        cutoffMs: Date.parse(at) + 1,
+        limit: 1,
+        maxBytes: Number.MAX_SAFE_INTEGER,
+      }).deleted,
+    ).toBe(1);
+    appendNodeStarted(database, at);
+    expect(eventsOf(database, "node", "node")).toEqual([
+      { kind: "node.started", payload: { previousShutdown: "unclean" } },
+    ]);
   });
 
   it("journals a memory crossing on its own subject, so an unclean shutdown still shows", () => {

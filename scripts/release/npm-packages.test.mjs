@@ -94,6 +94,7 @@ const packageBinary = (id) => {
 const protocolModules = [
   { modulePath: "agent/definition", subpath: "agent-definition" },
   { modulePath: "executor/index", subpath: "executor" },
+  { modulePath: "extension/index", subpath: "extension" },
   { modulePath: "feature/index", subpath: "feature-registry" },
   { modulePath: "local-node/node-profile", subpath: "node-profile" },
   { modulePath: "voice/orchestrator", subpath: "voice-orchestrator" },

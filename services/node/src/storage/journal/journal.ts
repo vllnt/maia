@@ -12,6 +12,7 @@ import {
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   discardBeforeCommit,
+  inImmediateTransaction,
   noteFollowUpCommand,
   noteTransactionCommand,
   runBeforeCommit,
@@ -390,35 +391,32 @@ const writeNewCommand = (
   return commitNewCommand({ ...write, recordedAt }, aggregateRevision);
 };
 
+/** The command's next revision, or a conflict when another write moved it first. */
+const nextRevision = (
+  write: Pick<JournalWrite, "database" | "input">,
+): bigint => {
+  const revision = readAggregateRevision(write.database, write.input);
+  if (revision !== write.input.expectedRevision) {
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The aggregate revision changed before the command was committed.",
+      true,
+    );
+  }
+  return advanceSignedSqliteInteger(revision);
+};
+
+// The shared transaction owns the rollback, so a failure SQLite already
+// rolled back keeps its own error.
 const transactNewCommand = (
   write: CommandTransaction,
-): PersistedCommandResult => {
-  beginWrite(write.database);
-  try {
+): PersistedCommandResult =>
+  inImmediateTransaction(write.database, () => {
     const concurrent = findReceipt(write.database, write.input.commandId);
-    if (concurrent !== undefined) {
-      const duplicate = duplicateResult(concurrent, write.input);
-      write.database.exec("COMMIT");
-      return duplicate;
-    }
-    const revision = readAggregateRevision(write.database, write.input);
-    if (revision !== write.input.expectedRevision) {
-      throw makeNodeRuntimeError(
-        "storage_conflict",
-        "The aggregate revision changed before the command was committed.",
-        true,
-      );
-    }
-    const result = writeNewCommand(write, advanceSignedSqliteInteger(revision));
-    runBeforeCommit(write.database);
-    write.database.exec("COMMIT");
-    return result;
-  } catch (error) {
-    discardBeforeCommit(write.database);
-    write.database.exec("ROLLBACK");
-    throw error;
-  }
-};
+    return concurrent === undefined
+      ? writeNewCommand(write, nextRevision(write))
+      : duplicateResult(concurrent, write.input);
+  });
 
 export const commitCommandWithMutation = (
   write: CommandTransaction,
@@ -465,34 +463,13 @@ const commitReceiptMutationBody = (
 
 const transactNewCommandWithReceiptMutation = (
   write: ReceiptMutationTransaction,
-): PersistedCommandResult => {
-  beginWrite(write.database);
-  try {
+): PersistedCommandResult =>
+  inImmediateTransaction(write.database, () => {
     const concurrent = findReceipt(write.database, write.input.commandId);
-    if (concurrent !== undefined) {
-      const duplicate = duplicateResult(concurrent, write.input);
-      write.database.exec("COMMIT");
-      return duplicate;
-    }
-    const revision = readAggregateRevision(write.database, write.input);
-    if (revision !== write.input.expectedRevision) {
-      throw makeNodeRuntimeError(
-        "storage_conflict",
-        "The aggregate revision changed before the command was committed.",
-        true,
-      );
-    }
-    const aggregateRevision = advanceSignedSqliteInteger(revision);
-    const result = commitReceiptMutationBody(write, aggregateRevision);
-    runBeforeCommit(write.database);
-    write.database.exec("COMMIT");
-    return result;
-  } catch (error) {
-    discardBeforeCommit(write.database);
-    write.database.exec("ROLLBACK");
-    throw error;
-  }
-};
+    return concurrent === undefined
+      ? commitReceiptMutationBody(write, nextRevision(write))
+      : duplicateResult(concurrent, write.input);
+  });
 
 /**
  * Live terminal mutation finality is DB-linked to command_receipts. This
@@ -713,27 +690,28 @@ const commitFollowUpEvent = (
 
 /**
  * A follow-up event commits on its own, or as a savepoint of the caller's
- * open transaction so a composite command stays atomic.
+ * open transaction so a composite command stays atomic. A failure SQLite
+ * already answered by ending the transaction keeps its own error.
  */
 const transactFollowUpEvent = (
   write: FollowUpWrite,
   decoded: ReturnType<typeof decodeFollowUpEvent>,
 ): { readonly aggregateRevision: string; readonly eventCursor: string } => {
-  const nested = write.database.isTransaction;
-  write.database.exec(nested ? "SAVEPOINT follow_up_event" : "BEGIN IMMEDIATE");
-  if (!nested) discardBeforeCommit(write.database);
+  if (!write.database.isTransaction)
+    return inImmediateTransaction(write.database, () =>
+      commitFollowUpEvent(write, decoded),
+    );
+  write.database.exec("SAVEPOINT follow_up_event");
   try {
     const result = commitFollowUpEvent(write, decoded);
-    if (!nested) runBeforeCommit(write.database);
-    write.database.exec(nested ? "RELEASE follow_up_event" : "COMMIT");
+    write.database.exec("RELEASE follow_up_event");
     return result;
   } catch (error) {
-    if (!nested) discardBeforeCommit(write.database);
-    write.database.exec(
-      nested
-        ? "ROLLBACK TO follow_up_event; RELEASE follow_up_event"
-        : "ROLLBACK",
-    );
+    // The caller's transaction settles the rest; SQLite may have ended it already.
+    if (write.database.isTransaction)
+      write.database.exec(
+        "ROLLBACK TO follow_up_event; RELEASE follow_up_event",
+      );
     throw error;
   }
 };

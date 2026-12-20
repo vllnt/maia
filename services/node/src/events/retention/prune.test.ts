@@ -103,6 +103,10 @@ const timeout = (database: DatabaseSync): number =>
   Number(database.prepare("PRAGMA busy_timeout").get()?.timeout);
 
 const noLimit = { cutoffMs: 0, limit: 1000, maxBytes: Number.MAX_SAFE_INTEGER };
+/** A caller step that refuses, so the batch must roll back. */
+const refuse = () => {
+  throw new Error("not ready");
+};
 const total = (database: DatabaseSync): number =>
   database.prepare("SELECT total_changes() AS n").get()?.n as number;
 
@@ -115,6 +119,34 @@ describe("pruneOldest selection", () => {
       cutoffMs: start + 2500,
     });
     expect(result).toEqual({ bySize: false, deleted: 3, more: false });
+    expect(rows(database)).toEqual([4, 5]);
+  });
+
+  it("lets its caller catch up first, in the batch's transaction, with the last sequence it deletes", () => {
+    const database = openJournal();
+    [0, 1, 2, 3, 4].forEach((second) => append(database, second));
+    const seen: (readonly [bigint, number])[] = [];
+    const record = (through: bigint) => {
+      seen.push([through, rows(database).length]);
+    };
+    pruneOldest(
+      database,
+      { ...noLimit, cutoffMs: start + 2500 },
+      {
+        beforeDelete: record,
+      },
+    );
+    pruneOldest(database, noLimit, { beforeDelete: record });
+    expect(seen).toEqual([[3n, 5]]);
+    expect(() =>
+      pruneOldest(
+        database,
+        { ...noLimit, cutoffMs: start + 10_000 },
+        {
+          beforeDelete: refuse,
+        },
+      ),
+    ).toThrow("not ready");
     expect(rows(database)).toEqual([4, 5]);
   });
 

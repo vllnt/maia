@@ -11,7 +11,10 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../../../storage/schema/index.js";
-import { makeMigratedTestDatabase } from "../../../../testing/database.js";
+import {
+  makeMigratedTestDatabase,
+  shadowTableWithLooseCopy,
+} from "../../../../testing/database.js";
 import { NodeRuntimeError } from "../../../errors/index.js";
 
 import {
@@ -27,6 +30,7 @@ import {
   issueCodexIntegrationPermit,
   issueIntegrationPermit,
   listCodexRevokingPermitWork,
+  listUnsettledPermits,
   readCodexPlan,
   readIntegrationPlan,
   settleCodexIntegrationPermit,
@@ -182,6 +186,48 @@ afterEach(async () => {
     roots.splice(0).map((root) => rm(root, { force: true, recursive: true })),
   );
 });
+
+const databaseWithUnknownOwnerKindPermit = (
+  dispatched: boolean,
+): DatabaseSync => {
+  const database = createDatabase();
+  createPlan(database, {
+    commandId: "command_plan_owner_kind",
+    planId: "plan_owner_kind",
+    recordedAt: "2026-08-16T18:00:00.000Z",
+    requestDigest: "digest-plan-owner-kind",
+  });
+  applyPlan(database, {
+    commandId: "command_apply_owner_kind",
+    planId: "plan_owner_kind",
+    recordedAt: "2026-08-16T18:00:01.000Z",
+    requestDigest: "digest-apply-owner-kind",
+  });
+  const issued = issueCodexIntegrationPermit(database, {
+    commandId: "command_issue_owner_kind",
+    fenceId: "fence_owner_kind",
+    ownerKind: "codex-probe",
+    policy: policyV1,
+    recordedAt: "2026-08-16T18:00:02.000Z",
+    requestDigest: "digest-issue-owner-kind",
+    scopeCommandId: "scope_owner_kind",
+  });
+  if (dispatched) {
+    dispatchCodexIntegrationPermit(database, {
+      commandId: "command_dispatch_owner_kind",
+      permitId: issued.permit.id,
+      policy: policyV1,
+      recordedAt: "2026-08-16T18:00:02.500Z",
+      requestDigest: "digest-dispatch-owner-kind",
+      revision: "1",
+    });
+  }
+  shadowTableWithLooseCopy(database, "integration_authorization_permits");
+  database.exec(
+    "UPDATE temp.integration_authorization_permits SET owner_kind = 'unknown'",
+  );
+  return database;
+};
 
 describe("integration authorization storage", () => {
   it("stores a bounded five-minute Codex plan with stable command replay", () => {
@@ -1763,6 +1809,78 @@ describe("Claude Code integration authorization storage", () => {
     expect(
       showCodexIntegrationAuthorization(database)?.authorization.state,
     ).toBe("active");
+    database.close();
+  });
+
+  it("refuses an aged terminal permit with an unknown reason instead of rolling it up", () => {
+    const database = createDatabase();
+    createPlan(database, {
+      commandId: "command_plan_unknown_reason",
+      planId: "plan_unknown_reason",
+      recordedAt: "2026-08-16T19:00:00.000Z",
+      requestDigest: "digest-plan-unknown-reason",
+    });
+    applyPlan(database, {
+      commandId: "command_apply_unknown_reason",
+      planId: "plan_unknown_reason",
+      recordedAt: "2026-08-16T19:00:01.000Z",
+      requestDigest: "digest-apply-unknown-reason",
+    });
+    const nowMs = Date.parse("2026-08-16T19:01:00.000Z");
+    // With CHECK ignored, a read that did not decode would roll the reason up.
+    database.exec("PRAGMA ignore_check_constraints = ON");
+    shadowTableWithLooseCopy(database, "integration_authorization_permits");
+    database
+      .prepare(
+        `INSERT INTO temp.integration_authorization_permits(
+          sequence, integration, authorization_revision, state, terminal_at_ms,
+          terminal_reason
+        ) VALUES (1, 'codex', 1, 'terminal', ?, 'unknown')`,
+      )
+      .run(
+        nowMs - integrationAuthorizationStoragePolicy.terminalRetentionMs - 1,
+      );
+    expect(() =>
+      issueCodexIntegrationPermit(database, {
+        commandId: "command_issue_unknown_reason",
+        fenceId: "fence_unknown_reason",
+        ownerKind: "codex-probe",
+        policy: policyV1,
+        recordedAt: "2026-08-16T19:01:00.000Z",
+        requestDigest: "digest-issue-unknown-reason",
+        scopeCommandId: "scope_unknown_reason",
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "storage_corrupt",
+        message:
+          "A stored row of integration_authorization_permits (key sequence) is malformed.",
+      }),
+    );
+    database.close();
+  });
+
+  it("refuses a revoking permit whose stored owner kind is unknown", () => {
+    const database = databaseWithUnknownOwnerKindPermit(true);
+    expect(() => listCodexRevokingPermitWork(database, "1")).toThrow(
+      expect.objectContaining({
+        code: "storage_corrupt",
+        message:
+          "A stored row of integration_authorization_permits (key sequence) is malformed.",
+      }),
+    );
+    database.close();
+  });
+
+  it("refuses an unsettled permit whose stored owner kind is unknown", () => {
+    const database = databaseWithUnknownOwnerKindPermit(false);
+    expect(() => listUnsettledPermits(database, "1")).toThrow(
+      expect.objectContaining({
+        code: "storage_corrupt",
+        message:
+          "A stored row of integration_authorization_permits (key sequence) is malformed.",
+      }),
+    );
     database.close();
   });
 });

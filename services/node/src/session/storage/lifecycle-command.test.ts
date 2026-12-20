@@ -171,6 +171,28 @@ describe("Session stop and resume storage", () => {
     database.close();
   });
 
+  it("keeps the store's error when SQLite already ended the stop's transaction", () => {
+    const sessionId = makeReadySession(database);
+    // A failure SQLite answers by rolling the whole transaction back, as on a full disk.
+    database.exec(`CREATE TRIGGER stop_fails BEFORE UPDATE ON session_runtime_activations
+      BEGIN SELECT RAISE(ROLLBACK, 'database or disk is full'); END`);
+    let failure: unknown;
+    try {
+      stop(database, {
+        commandId: "command_stop",
+        expectedRevision: "3",
+        sessionId,
+      });
+    } catch (error) {
+      failure = error;
+    }
+    database.exec("DROP TRIGGER stop_fails");
+
+    expect(String(failure)).toMatch(/database or disk is full/u);
+    expect(database.isTransaction).toBe(false);
+    expect(readSession(database, sessionId)).toMatchObject({ revision: "3" });
+  });
+
   it("stops a running Session, settles its turns and replays the receipt", () => {
     const sessionId = makeReadySession(database);
     const running = send(database, {
