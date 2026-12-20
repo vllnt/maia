@@ -163,13 +163,15 @@ ALTER TABLE sessions DROP COLUMN tool_selection_revision;`;
 export const dropProjectArchivedAtSql =
   "ALTER TABLE projects DROP COLUMN archived_at;";
 
-/** Gives current Session code its v154 current-binding view and turn attribution columns on a legacy store. */
+/** Gives current Session code its v154 current-binding view and turn attribution columns, and v159's handoff table, on a legacy store. */
 export const addSessionBindingSequenceSql = `ALTER TABLE session_executor_bindings ADD COLUMN sequence INTEGER NOT NULL DEFAULT 1;
 ${sessionCurrentBindingViewSql}
-${turnAttributionColumnsSql}`;
+${turnAttributionColumnsSql}
+${sessionRestartHandoffsTableSql}`;
 
-/** Removes migration 154's view, turn attribution columns and sequence column before dropping legacy tables. */
-export const dropSessionBindingSequenceSql = `DROP VIEW session_current_binding;
+/** Removes migration 154's view, turn attribution columns and sequence column, and v159's handoff table, before dropping legacy tables. */
+export const dropSessionBindingSequenceSql = `DROP TABLE session_restart_handoffs;
+DROP VIEW session_current_binding;
 ALTER TABLE session_turns DROP COLUMN requested_model;
 ALTER TABLE session_turns DROP COLUMN activation_command_id;
 ALTER TABLE session_turns DROP COLUMN runtime_thread_id;
@@ -283,8 +285,7 @@ const writerRelationsSql =
   migrationOneHundredFortyNineSql +
   seedTriggersTableSql +
   migrationOneHundredFiftyThreeSql +
-  addSessionBindingSequenceSql +
-  sessionRestartHandoffsTableSql;
+  addSessionBindingSequenceSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
@@ -296,7 +297,6 @@ const dropProjectPagesSql = `DROP TABLE project_page_revisions;
     DELETE FROM aggregate_revisions WHERE aggregate_type = 'project_page';`;
 
 const restoreSessionTablesSql = `
-    DROP TABLE session_restart_handoffs;
     ${dropTurnResumesSql}
     DROP TABLE session_background_marks;
     ${dropToolSelectionRevisionSql}
