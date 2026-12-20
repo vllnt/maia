@@ -118,24 +118,26 @@ see the
 
 ## Repository map
 
-| Path                                                       | What it is                                                              |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------- |
-| [`apps/cli`](./apps/cli/README.md)                         | `@maiaos/cli`: the `maia` command and MCP server                        |
-| [`apps/desktop`](./apps/desktop/README.md)                 | Tauri desktop shell hosting the web UI's static export                  |
-| [`apps/client`](./apps/client/README.md)                   | The iOS shell: a native host for the web UI's static export             |
-| [`apps/panel`](./apps/panel/README.md)                     | `@maiaos/panel`: the local web panel a Node serves                      |
-| [`apps/web`](./apps/web/README.md)                         | `@maiaos/web`: the Maia web app                                         |
-| [`packages/protocol`](./packages/protocol/README.md)       | `@maiaos/protocol`: operation registry, schemas, errors, receipts       |
-| [`packages/sdk`](./packages/sdk/README.md)                 | `@maiaos/sdk`: typed TypeScript client for Maia Node                    |
-| [`packages/agent`](./packages/agent/README.md)             | `@maiaos/agent`: `maia agent` and the managed worker                    |
-| [`packages/client-core`](./packages/client-core/README.md) | `@maiaos/client-core`: client use cases between renderers and the SDK   |
-| [`packages/web-ui`](./packages/web-ui/README.md)           | `@maiaos/web-ui`: shared web screens                                    |
-| [`services/node`](./services/node/README.md)               | `@maiaos/node`: Maia Node, the local authority                          |
-| [`extensions`](./extensions/README.md)                     | `@maiaos/extensions`: the default extensions, UI specs over the catalog |
-| [`plugins/maia`](./plugins/maia)                           | Claude Code and Codex plugin: `maia-orchestration` Skill and `maia mcp` |
-| [`crates/maia-screen`](./crates/maia-screen)               | Rust terminal screen engine                                             |
-| [`docs`](./docs/index.mdx)                                 | The public documentation, as MDX pages                                  |
-| [`scripts`](./scripts/README.md)                           | Repository tooling, quality checks and release scripts                  |
+| Path                                                                           | What it is                                                              |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| [`apps/cli`](./apps/cli/README.md)                                             | `@maiaos/cli`: the `maia` command and MCP server                        |
+| [`apps/desktop`](./apps/desktop/README.md)                                     | Tauri desktop shell hosting the web UI's static export                  |
+| [`apps/client`](./apps/client/README.md)                                       | The iOS shell: a native host for the web UI's static export             |
+| [`apps/panel`](./apps/panel/README.md)                                         | `@maiaos/panel`: the local web panel a Node serves                      |
+| [`apps/web`](./apps/web/README.md)                                             | `@maiaos/web`: the Maia web app                                         |
+| [`packages/protocol`](./packages/protocol/README.md)                           | `@maiaos/protocol`: operation registry, schemas, errors, receipts       |
+| [`packages/sdk`](./packages/sdk/README.md)                                     | `@maiaos/sdk`: typed TypeScript client for Maia Node                    |
+| [`packages/agent`](./packages/agent/README.md)                                 | `@maiaos/agent`: `maia agent` and the managed worker                    |
+| [`packages/client-core`](./packages/client-core/README.md)                     | `@maiaos/client-core`: client use cases between renderers and the SDK   |
+| [`packages/web-ui`](./packages/web-ui/README.md)                               | `@maiaos/web-ui`: shared web screens                                    |
+| [`services/node`](./services/node/README.md)                                   | `@maiaos/node`: Maia Node, the local authority                          |
+| [`services/host-prototype`](./services/host-prototype/README.md)               | Private prototype of the host process, evidence for the native build    |
+| [`services/model-proxy-prototype`](./services/model-proxy-prototype/README.md) | Private prototype of the model proxy, evidence for the native build     |
+| [`extensions`](./extensions/README.md)                                         | `@maiaos/extensions`: the default extensions, UI specs over the catalog |
+| [`plugins/maia`](./plugins/maia)                                               | Claude Code and Codex plugin: `maia-orchestration` Skill and `maia mcp` |
+| [`crates/maia-screen`](./crates/maia-screen)                                   | Rust terminal screen engine                                             |
+| [`docs`](./docs/index.mdx)                                                     | The public documentation, as MDX pages                                  |
+| [`scripts`](./scripts/README.md)                                               | Repository tooling, quality checks and release scripts                  |
 
 ## Documentation
 
