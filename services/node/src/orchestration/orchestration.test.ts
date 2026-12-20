@@ -11,13 +11,19 @@ import {
 } from "../terminal/storage/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
 
-import { createOrchestrationRun } from "./storage.js";
+import {
+  acknowledgeOrchestrationDelivery,
+  checkOrchestrationInbox,
+  createOrchestrationRun,
+} from "./storage.js";
 
 const actorId = "actor_local_user";
 const recordedAt = "2026-08-11T20:00:00.000Z";
 const holdId = `hold_${"e".repeat(32)}`;
+const digest = (value: unknown): string =>
+  createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
-describe("Run dispatch admission under an emergency hold", () => {
+describe("orchestration Run commands", () => {
   let database: DatabaseSync;
   let terminalId = "";
 
@@ -64,9 +70,7 @@ describe("Run dispatch admission under an emergency hold", () => {
       {
         actorId,
         parameters,
-        requestDigest: createHash("sha256")
-          .update(JSON.stringify(parameters))
-          .digest("hex"),
+        requestDigest: digest(parameters),
       },
       recordedAt,
     );
@@ -98,5 +102,52 @@ describe("Run dispatch admission under an emergency hold", () => {
       `UPDATE holds SET state = 'released', revision = 2 WHERE hold_id = '${holdId}'`,
     );
     assert.equal(createRun("command_run_released").delivery, "new");
+  });
+
+  test("keeps the store's error when SQLite already ended an acknowledgement replay's receipt write", () => {
+    const created = createRun("command_run_ack");
+    const owner = {
+      id: created.aggregate.dispatch.id,
+      kind: "dispatch" as const,
+    };
+    const inbox = checkOrchestrationInbox(
+      database,
+      { coordinatorEpoch: 1, limit: 8, owner, runId: created.aggregate.run.id },
+      recordedAt,
+    );
+    const first = {
+      commandId: "command_ack_01",
+      coordinatorEpoch: 1 as const,
+      deliveryId: created.initialDelivery.id,
+      expectedMailboxRevision: inbox.mailbox.revision,
+      owner,
+      runId: created.aggregate.run.id,
+    };
+    const acknowledged = acknowledgeOrchestrationDelivery(
+      database,
+      { actorId, parameters: first, requestDigest: digest(first) },
+      recordedAt,
+    );
+    // The repeat carries a new command ID, so it writes its own receipt.
+    const replay = {
+      ...first,
+      commandId: "command_ack_02",
+      expectedMailboxRevision: acknowledged.mailbox.revision,
+    };
+    // A failure SQLite answers by rolling the whole transaction back, as on a full disk.
+    database.exec(`CREATE TRIGGER receipt_fails BEFORE INSERT ON command_receipts
+      BEGIN SELECT RAISE(ROLLBACK, 'database or disk is full'); END`);
+
+    assert.throws(
+      () =>
+        acknowledgeOrchestrationDelivery(
+          database,
+          { actorId, parameters: replay, requestDigest: digest(replay) },
+          recordedAt,
+        ),
+      /database or disk is full/u,
+    );
+    assert.equal(database.isTransaction, false);
+    assert.equal(database.isOpen, true);
   });
 });

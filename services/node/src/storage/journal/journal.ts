@@ -11,11 +11,9 @@ import {
 } from "../../events/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
-  discardBeforeCommit,
   inImmediateTransaction,
   noteFollowUpCommand,
   noteTransactionCommand,
-  runBeforeCommit,
 } from "../transaction/index.js";
 
 import { advanceSignedSqliteInteger } from "./sqlite-integer.js";
@@ -371,12 +369,6 @@ type CommandTransaction = Omit<JournalWrite, "recordedAt"> & {
   readonly mutate: (recordedAt: string) => void;
   readonly recordedAt: (() => string) | string;
 };
-/** Opens a write transaction with no command or mark left from an earlier one. */
-const beginWrite = (database: DatabaseSync): void => {
-  database.exec("BEGIN IMMEDIATE");
-  discardBeforeCommit(database);
-};
-
 const noMutation = (): void => undefined;
 
 const writeNewCommand = (
@@ -549,28 +541,18 @@ const persistIdempotentReceipt = (
 const transactIdempotentReceipt = (
   write: IdempotentCommandWrite,
   parsed: PersistedCommand,
-): PersistedCommandResult => {
-  beginWrite(write.database);
-  try {
+): PersistedCommandResult =>
+  inImmediateTransaction(write.database, () => {
     const concurrent = findReceipt(write.database, parsed.commandId);
-    const result =
-      concurrent === undefined
-        ? persistIdempotentReceipt(
-            write,
-            parsed,
-            requireIdempotentSource(write, parsed),
-          )
-        : duplicateResult(concurrent, parsed);
-    if (concurrent === undefined) write.validate();
-    runBeforeCommit(write.database);
-    write.database.exec("COMMIT");
+    if (concurrent !== undefined) return duplicateResult(concurrent, parsed);
+    const result = persistIdempotentReceipt(
+      write,
+      parsed,
+      requireIdempotentSource(write, parsed),
+    );
+    write.validate();
     return result;
-  } catch (error) {
-    discardBeforeCommit(write.database);
-    write.database.exec("ROLLBACK");
-    throw error;
-  }
-};
+  });
 
 export const commitIdempotentCommandReceipt = (
   write: IdempotentCommandWrite,
