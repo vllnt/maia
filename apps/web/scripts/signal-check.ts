@@ -55,7 +55,8 @@ const isUp = (run: readonly Row[]): boolean => {
   const node = run.find(({ command }) => command.includes("maia-node.mjs"));
   return (
     node !== undefined &&
-    run.some(({ command }) => command.includes("server.js")) &&
+    // Next renames its process once it starts.
+    run.some(({ command }) => command.startsWith("next-server")) &&
     run.some(
       ({ command, ppid }) => ppid === node.pid && command.includes("codex"),
     )
