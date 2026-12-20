@@ -46,6 +46,7 @@ type NativeIdentity = NonNullable<
 
 /** A Maia turn of the Session and the executor's own key for it, when it kept one. */
 type TurnKey = {
+  readonly dispatching?: true;
   readonly handoffFrom?: string;
   readonly nativeTurnId?: string;
   readonly turnId: string;
@@ -57,6 +58,8 @@ type Handoff = { readonly from: string; readonly key: string };
 type Target = {
   /** The account folder the read opens, and no other. */
   readonly configRoot: ConfigRoot;
+  /** The Session's one dispatched turn whose native key the Node has not saved yet; absent when no turn, or more than one, waits on its key. */
+  readonly dispatching?: string;
   readonly executor: NativeExecutor;
   /** The Session's first message, which alone may carry a handoff; absent for any other Session. */
   readonly handoff?: Handoff;
@@ -107,6 +110,15 @@ const turnsByKey = (keys: readonly TurnKey[]): ReadonlyMap<string, string> =>
     ),
   );
 
+/** The Session's dispatched turn, when no other turn waits on a native key. */
+const dispatchingOf = (keys: readonly TurnKey[]): string | undefined => {
+  const waiting = keys.filter(
+    ({ dispatching, nativeTurnId }) =>
+      dispatching === true && nativeTurnId === undefined,
+  );
+  return waiting.length === 1 ? waiting[0]?.turnId : undefined;
+};
+
 const handoffOf = (keys: readonly TurnKey[]): Handoff | undefined => {
   const first = keys.find(({ handoffFrom }) => handoffFrom !== undefined);
   return first?.handoffFrom === undefined || first.nativeTurnId === undefined
@@ -131,8 +143,10 @@ const sessionTarget = Effect.fn("Discovery.sessionHistoryTarget")(function* (
   const executor = yield* vendorExecutor(identity);
   const keys = yield* services.database.readSessionTurnKeys(sessionId);
   const handoff = handoffOf(keys);
+  const dispatching = dispatchingOf(keys);
   return {
     configRoot,
+    ...(dispatching === undefined ? {} : { dispatching }),
     executor,
     ...(handoff === undefined ? {} : { handoff }),
     nativeId: identity.nativeId,
@@ -243,12 +257,43 @@ const claudeHistory = (services: HistoryServices, target: Target) =>
     })),
   );
 
+type CodexItems = Effect.Success<ReturnType<HistoryServices["codex"]["items"]>>;
+
+/**
+ * The Maia turn of each native key, with the dispatched turn on the key Codex
+ * wrote before the Node saved it: Codex writes a turn's items before it
+ * answers the turn's start, and that answer alone gives the Node the key. The
+ * read names that turn when its items are the thread's last and carry one key
+ * the Node does not know, after an item whose key it does, and in no other
+ * case: any other unknown key, such as a native session's turns from before
+ * Maia, stays unnamed. Once the Node saves the key, the read names the same
+ * turn through it.
+ */
+const withDispatching = (
+  items: CodexItems,
+  { dispatching, turns }: Target,
+): ReadonlyMap<string, string> => {
+  if (dispatching === undefined) return turns;
+  const lastKnown = items.findLastIndex(
+    ({ turnId }) => turnId !== undefined && turns.has(turnId),
+  );
+  if (lastKnown === -1) return turns;
+  const unknown = new Set(
+    items.slice(lastKnown + 1).map(({ turnId }) => turnId),
+  );
+  const [key] = unknown;
+  return unknown.size === 1 && key !== undefined
+    ? new Map([...turns, [key, dispatching]])
+    : turns;
+};
+
 /** Codex returns the thread's items; Maia keeps the requested slice. */
 const codexHistory = (services: HistoryServices, target: Target) =>
   services.codex.items(target.nativeId, target.configRoot).pipe(
     Effect.map((items) => {
       /** The first item of the handoff's turn: the message it started with. */
-      const { handoff, turns } = target;
+      const { handoff } = target;
+      const turns = withDispatching(items, target);
       const first =
         handoff === undefined
           ? -1

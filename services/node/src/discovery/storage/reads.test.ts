@@ -14,6 +14,7 @@ const turnsOf = (
     readonly id: string;
     readonly nativeTurnId?: string;
     readonly sessionId: string;
+    readonly state?: "dispatching";
   }[],
 ) => {
   const database = makeMigratedTestDatabase(now);
@@ -22,14 +23,15 @@ const turnsOf = (
     `INSERT INTO session_turns(turn_id, session_id, sequence, command_id,
       state, input_text, native_turn_id, revision, session_revision,
       created_at, updated_at)
-      VALUES (?, ?, ?, ?, 'queued', 'ask', ?, 1, 1, ?, ?)`,
+      VALUES (?, ?, ?, ?, ?, 'ask', ?, 1, 1, ?, ?)`,
   );
-  turns.forEach(({ id, nativeTurnId, sessionId }, index) => {
+  turns.forEach(({ id, nativeTurnId, sessionId, state }, index) => {
     insert.run(
       id,
       sessionId,
       index + 1,
       `command_${id}`,
+      state ?? "queued",
       nativeTurnId ?? sqlNull,
       now,
       now,
@@ -51,6 +53,18 @@ describe("a Session's turn keys", () => {
       { turnId: "turn_2" },
     ]);
     expect(readTurnKeys(database, "session_none")).toEqual([]);
+  });
+
+  it("reports a dispatched turn that waits on the executor's own ID", () => {
+    const database = turnsOf([
+      { id: "turn_1", nativeTurnId: "codex-a", sessionId: "session_1" },
+      { id: "turn_2", sessionId: "session_1", state: "dispatching" },
+    ]);
+
+    expect(readTurnKeys(database, "session_1")).toEqual([
+      { nativeTurnId: "codex-a", turnId: "turn_1" },
+      { dispatching: true, turnId: "turn_2" },
+    ]);
   });
 });
 

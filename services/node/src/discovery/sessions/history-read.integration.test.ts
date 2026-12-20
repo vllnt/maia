@@ -70,6 +70,103 @@ const historyOf = (
     ),
   );
 
+/** The text and the Maia turn of each message a Session's history read returns. */
+const namedHistoryOf = (
+  services: Effect.Success<typeof accountNode>["services"],
+  sessionId: string,
+) =>
+  executeDiscoveryRequest(services, {
+    method: "session.history.read",
+    parameters: { limit: 10, target: { kind: "session", sessionId } },
+  }).pipe(
+    Effect.flatMap((result) =>
+      result.method === "session.history.read"
+        ? Effect.succeed(
+            result.messages.map(({ text, turnId }) => ({ text, turnId })),
+          )
+        : Effect.die("A history page was expected."),
+    ),
+  );
+
+/** Sends a turn to a ready Session and dispatches it, as the scheduler does before the executor answers. */
+const dispatchedTurn = Effect.fn("dispatchedTurn")(function* (
+  fixture: Effect.Success<typeof accountNode>["fixture"],
+  sessionId: string,
+) {
+  const { session } = yield* fixture.database.showSession(sessionId);
+  const { turn } = yield* fixture.send(sessionId, session.revision);
+  yield* fixture.database.claimNextQueuedTurn(sessionId);
+  return turn.id;
+});
+
+describe("a history read racing the turn's native key save (FORK-TURNID)", () => {
+  it.effect(
+    "names the dispatching turn on a Codex reply read before its native key is saved, and the same turn once the key is saved",
+    () =>
+      Effect.gen(function* () {
+        const node = yield* accountNode;
+        const work = yield* node.fixture.connect("codex-work");
+        const { identity, sessionId } = yield* node.onAccount(work);
+        if (
+          identity?.account.kind !== "maia-managed" ||
+          identity.nativeId === undefined
+        )
+          return yield* Effect.die(
+            "The Session runs on a Maia-managed account.",
+          );
+        const { database } = node.fixture;
+        const first = yield* dispatchedTurn(node.fixture, sessionId);
+        yield* database.markTurnRunning({
+          nativeTurnId: "turn_0",
+          runtimeTurnId: "runtime_first",
+          turnId: first,
+        });
+        yield* database.completeTurn({
+          responseText: "First answer.",
+          turnId: first,
+        });
+        const second = yield* dispatchedTurn(node.fixture, sessionId);
+        // Codex keeps a paginated thread's items one turn per page, keyed turn_<page>.
+        const folder = identity.account.path;
+        const thread = identity.nativeId;
+        yield* Effect.promise(async () => {
+          await mkdir(folder, { recursive: true });
+          await writeFile(
+            join(folder, "threads.json"),
+            JSON.stringify({
+              items: {
+                [thread]: [
+                  { id: "a1", text: "First answer.", type: "agentMessage" },
+                  { id: "b1", text: "Second answer.", type: "agentMessage" },
+                ],
+              },
+              threads: [
+                codexThread({
+                  cwd: "/work/app",
+                  historyMode: "paginated",
+                  id: thread,
+                  updatedAt: 1_790_000_000,
+                }),
+              ],
+            }),
+          );
+        });
+        const named = [
+          { text: "First answer.", turnId: first },
+          { text: "Second answer.", turnId: second },
+        ];
+
+        expect(yield* namedHistoryOf(node.services, sessionId)).toEqual(named);
+        yield* database.markTurnRunning({
+          nativeTurnId: "turn_1",
+          runtimeTurnId: "runtime_second",
+          turnId: second,
+        });
+        expect(yield* namedHistoryOf(node.services, sessionId)).toEqual(named);
+      }).pipe(Effect.scoped),
+  );
+});
+
 describe("a Session's history on its own account (HISTORY-ACCOUNT)", () => {
   it.effect(
     "reads a Codex Session on a Maia-managed account from that account's folder, not the user's or another account's",

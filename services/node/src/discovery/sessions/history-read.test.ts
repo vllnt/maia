@@ -263,6 +263,104 @@ describe("the Maia turn of a history message", () => {
   );
 });
 
+/** A Codex reply of the native turn `turnId`. */
+const reply = (said: string, turnId: string): CodexThreadItem => ({
+  item: { text: said, type: "agentMessage" },
+  turnId,
+});
+
+/** The Session's turns: `turn_1` ran under `codex-a`; the scheduler dispatched `turn_2`, which waits on its native key. */
+const dispatched: readonly SessionTurnKey[] = [
+  { nativeTurnId: "codex-a", turnId: "turn_1" },
+  { dispatching: true, turnId: "turn_2" },
+];
+
+describe("a Codex turn read before the Node saves its native key", () => {
+  it.effect(
+    "names the dispatched turn on every item of the one key Codex wrote after the last key the Node saved",
+    () =>
+      Effect.gen(function* () {
+        const node = services("codex-cli", {
+          items: [
+            reply("before", "codex-pre"),
+            reply("one", "codex-a"),
+            reply("two", "codex-b"),
+            reply("two more", "codex-b"),
+          ],
+          turns: dispatched,
+        });
+
+        expect(yield* read(session, node)).toEqual([
+          undefined,
+          "turn_1",
+          "turn_2",
+          "turn_2",
+        ]);
+      }),
+  );
+
+  it.effect(
+    "names no turn on an unknown key while no turn is dispatching",
+    () =>
+      Effect.gen(function* () {
+        const node = services("codex-cli", {
+          items: [reply("one", "codex-a"), reply("two", "codex-b")],
+          turns: [
+            { nativeTurnId: "codex-a", turnId: "turn_1" },
+            { turnId: "turn_2" },
+          ],
+        });
+
+        expect(yield* read(session, node)).toEqual(["turn_1", undefined]);
+      }),
+  );
+
+  it.effect(
+    "leaves items unnamed while a turn is dispatching and no item carries a key the Node saved",
+    () =>
+      Effect.gen(function* () {
+        const node = services("codex-cli", {
+          items: [reply("before", "codex-pre")],
+          turns: [{ dispatching: true, turnId: "turn_1" }],
+        });
+
+        expect(yield* read(session, node)).toEqual([undefined]);
+      }),
+  );
+
+  it.effect(
+    "names no turn when two unknown keys follow the last known one",
+    () =>
+      Effect.gen(function* () {
+        const node = services("codex-cli", {
+          items: [
+            reply("one", "codex-a"),
+            reply("two", "codex-b"),
+            reply("three", "codex-c"),
+          ],
+          turns: dispatched,
+        });
+
+        expect(yield* read(session, node)).toEqual([
+          "turn_1",
+          undefined,
+          undefined,
+        ]);
+      }),
+  );
+
+  it.effect("names no turn when two turns are dispatching", () =>
+    Effect.gen(function* () {
+      const node = services("codex-cli", {
+        items: [reply("one", "codex-a"), reply("two", "codex-b")],
+        turns: [...dispatched, { dispatching: true, turnId: "turn_3" }],
+      });
+
+      expect(yield* read(session, node)).toEqual(["turn_1", undefined]);
+    }),
+  );
+});
+
 /** A fork's first turn, and the same text pasted into a later message. */
 const handedOff = forkHandoff(
   "session_source",
