@@ -12,13 +12,22 @@ so every client reads Maia Node state and sends requests the same way.
 > Nothing in this package is a stability promise: entry points, names and
 > shapes can change in any build.
 
-Two Maia clients use it today. The web app,
-[`apps/web`](https://github.com/vllnt/maia/blob/main/apps/web/README.md), the
-one UI every client hosts
-([D-381](https://maia-os.vllnt.com/en/docs/decisions#d-381)), reads its
-`cockpit`, `records`, `markdown`, `status-tone` and `id-generator` entry points.
-The `maia` CLI's terminal dashboard reads `cockpit`, `node-registry`,
-`presentation` and `status-tone`.
+Three Maia clients use it today:
+
+- The web app,
+  [`apps/web`](https://github.com/vllnt/maia/blob/main/apps/web/README.md), the
+  one UI every client hosts
+  ([D-381](https://maia-os.vllnt.com/en/docs/decisions#d-381)), reads its
+  `cockpit`, `records`, `markdown`, `status-tone` and `id-generator` entry
+  points.
+- The `maia` CLI reads `cockpit`, `node-registry`, `presentation` and
+  `status-tone`. Its terminal dashboard is built on `cockpit`,
+  `node-registry` and `presentation`.
+- The local web panel,
+  [`apps/panel`](https://github.com/vllnt/maia/blob/main/apps/panel/README.md),
+  reads `id-generator` itself, and `markdown`, `node-status`, `presentation`
+  and `records` through the shared screens of
+  [`@maiaos/web-ui`](https://github.com/vllnt/maia/blob/main/packages/web-ui/README.md).
 
 ## Requirements
 
