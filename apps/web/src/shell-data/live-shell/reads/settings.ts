@@ -19,27 +19,25 @@ import {
 
 import { answerOf, readingWhen } from "./follow";
 
-/** The settings read every 30 seconds. */
-const SETTINGS_SOURCE: LiveSource<SettingsReading, Fault> = {
-  ...SETTINGS_PACE,
-  onDefect: "offline",
-  read: readSettings,
-};
+/**
+ * The settings read every 30 seconds while `open` holds. The call builds the
+ * source, never the module's load: this module loads inside the shell-data
+ * index's import cycle, before `SETTINGS_PACE` and `readSettings` exist.
+ */
+export const settingsSourceOf = (
+  open: boolean,
+): LiveSource<Option.Option<SettingsReading>, Fault> =>
+  readingWhen(
+    { ...SETTINGS_PACE, onDefect: "offline", read: readSettings },
+    open,
+  );
 
 /**
  * The Node's settings while a Settings page is open: the parts side by side
  * in one pass. The last answer stays until the next.
  */
 export const useSettingsReads = (open: boolean) =>
-  answerOf(
-    useLiveSource(
-      useMemo(
-        (): LiveSource<Option.Option<SettingsReading>, Fault> =>
-          readingWhen(SETTINGS_SOURCE, open),
-        [open],
-      ),
-    ),
-  );
+  answerOf(useLiveSource(useMemo(() => settingsSourceOf(open), [open])));
 
 /** Settings from the Node's last settings read and the snapshot, for one Workspace. */
 export const settingsOf = (

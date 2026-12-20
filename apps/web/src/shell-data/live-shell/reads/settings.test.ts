@@ -1,9 +1,15 @@
 import { Option } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { LiveSnapshot, SettingsReading } from "../..";
+import {
+  type LiveSnapshot,
+  readSettings,
+  SETTINGS_PACE,
+  type SettingsReading,
+} from "../..";
 
-import { settingsOf } from "./settings";
+import { NOTHING } from "./follow";
+import { settingsOf, settingsSourceOf } from "./settings";
 
 const NOTHING_READ: SettingsReading = {
   check: Option.none(),
@@ -53,5 +59,26 @@ describe("settingsOf", () => {
       settingsOf(NOTHING_READ, live, { counts, workspaceId: "workspace_gone" })
         .projects,
     ).toEqual([]);
+  });
+});
+
+// The test imports the shell-data index first, as the app does, so this
+// module loads inside the index's import cycle.
+describe("settingsSourceOf", () => {
+  it("reads the Node's settings at their pace while a Settings page is open", () => {
+    const source = settingsSourceOf(true);
+
+    expect(readSettings).toBeDefined();
+    expect(source.every).toBe(SETTINGS_PACE.every);
+    expect(source.wake).toBe(SETTINGS_PACE.wake);
+    expect(source.onDefect).toBe("offline");
+    expect(source.read).not.toBe(NOTHING);
+  });
+
+  it("reads nothing while no Settings page is open", () => {
+    const source = settingsSourceOf(false);
+
+    expect(source.every).toBe(SETTINGS_PACE.every);
+    expect(source.read).toBe(NOTHING);
   });
 });
