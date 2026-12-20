@@ -36,33 +36,21 @@ import {
   outgoingObjects,
   outgoingProblems,
 } from "../quality/public-check/outgoing.mjs";
+import { checkChange as checkSize } from "../quality/size-gate/size-gate.mjs";
 
 import { runHook, timeStep } from "./hook.mjs";
 
 /**
- * Before a push, stops at once when a pushed commit has no signature (the
- * repository refuses them, D-135). A ref whose new commits this clone cannot
- * establish, or that number over 10,000, gets a "not checked" note
- * (GitHub enforces signatures), and the public-data step refuses it. It then stops a pushed ref whose history reaches a root
- * commit other than the one `.github/history-root` names (a clone that cannot
- * tell gets a note, since CI checks it too). Then the public-data rules of
- * outgoing.mjs and the genericity scan read every commit and annotated tag
- * the push sends (a scan without terms gives a note, since CI fails
- * closed), then the pull request draft the branch names, if any, then the
- * quick checks (`pnpm check:changed --quick`): format of the changed files,
- * the lint, documentation and growth policies, and the tooling lint and
- * typecheck when a script changed. They build no package, run no test and
- * take no host lock, so a push takes about a minute and never waits for
- * another one. CI runs these checks again with every package lint, typecheck,
- * build and test, and is the gate a change must pass to merge. A push of
- * branch deletions or of nothing skips both. A push that fast-forwards a
- * branch the remote already has checks what changed since the remote's
- * commit. A push whose trees this machine already passed the quick checks or
- * the full local gate on (a stamp from `pnpm check:changed`, with or without
- * `--quick`) skips the quick checks and checks the growth budget alone. Every
- * destination and every ref, tags included, gets the checks. Last, a note
- * names the paragraph the pull request description needs for the change's
- * acceptance trailers; it never stops a push.
+ * Reject unsigned commits (D-135) and foreign history roots. Unreadable
+ * ranges and ranges over 10,000 commits get a signature note and fail the
+ * public-data check. Scan outgoing commits and annotated tags for private
+ * data and genericity, then check any configured draft before running
+ * `pnpm check:changed --quick`. A fast-forward checks changes
+ * since the remote commit. A matching tree stamp skips the quick command,
+ * but both budgets still read the whole change and its commit trailers.
+ * Check every destination and ref, including tags. Skip these checks when
+ * the push is empty or every update deletes a ref. The final note lists
+ * the trailers CI requires in the pull request description at merge.
  */
 
 /** @typedef {import("../quality/gate-stamp.mjs").Stamp} Stamp */
@@ -551,10 +539,17 @@ export const draftStep = (root, base, environment) => {
 };
 
 /**
- * The growth budget depends on commit messages (a `Growth-Accepted` trailer),
- * which a tree does not fix, so a push that skips the gate still checks it.
+ * The same tree can have different Size-Accepted and Growth-Accepted trailers.
  * @param {string} root @param {string} base
  */
+const sizeStep = (root, base) =>
+  timeStep("Size gate", () => {
+    const size = checkSize(root, { base, head: "HEAD" });
+    const problems = size.fails ? size.text.split("\n") : [];
+    return Promise.resolve({ problems });
+  });
+
+/** @param {string} root @param {string} base */
 const growthStep = (root, base) =>
   timeStep("Growth budget", () => {
     const growth = changeGrowth(root, base);
@@ -777,8 +772,10 @@ const gatedOutcome = async ({ base, gate, root }, updates, steps) => {
       ? undefined
       : passedStamps(updates, { base: since ?? base, required, root });
   if (stamps !== undefined) {
+    const size = await sizeStep(root, base);
+    const growth = await growthStep(root, base);
     return {
-      steps: [...steps, await growthStep(root, base)],
+      steps: [...steps, size, growth],
       summary: `signatures passed; ${describeStamps(stamps)}`,
     };
   }

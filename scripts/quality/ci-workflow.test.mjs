@@ -664,12 +664,15 @@ void test("a failed scope job runs every gate, even when it left a false output 
   });
 });
 
-/** Every job that waits for the scope job, read from the workflow. */
-const scopeDependents = () =>
+/** @param {string} job */
+const jobsWaitingFor = (job) =>
   jobNames.filter((name) => {
     const { needs } = workflowJob(name);
-    return name !== "result" && [needs].flat().includes("scope");
+    return [needs].flat().includes(job);
   });
+
+const scopeDependents = () =>
+  jobsWaitingFor("scope").filter((name) => name !== "result");
 
 const unknownScopeAction = "./.github/actions/unknown-scope";
 /** The one step of the local unknown-scope action. */
@@ -1572,7 +1575,7 @@ const growthStepEnvironment = {
     "${{ github.event_name == 'push' && '--each-commit' || '' }}",
 };
 
-void test("checks the growth budget in a job only the CI result job waits on", () => {
+void test("checks size and growth in a job only the CI result job waits on", () => {
   const growth = workflowJob("growth");
   assert.equal(growth.needs, undefined);
   assert.equal(growth.if, undefined);
@@ -1583,10 +1586,12 @@ void test("checks the growth budget in a job only the CI result job waits on", (
   const step = workflowStep(growth, "Check the growth budget");
   assert.equal(step.if, undefined);
   assert.deepEqual(step.env, growthStepEnvironment);
-  assert.match(
-    String(step.run),
-    /node scripts\/quality\/growth\.mjs --base "\$GROWTH_BASE" \$\{GROWTH_EACH_COMMIT:\+"\$GROWTH_EACH_COMMIT"\}\n/u,
-  );
+  const flags =
+    '--base "$GROWTH_BASE" ${GROWTH_EACH_COMMIT:+"$GROWTH_EACH_COMMIT"}';
+  ["size-gate/size-gate.mjs", "growth.mjs"].forEach((script) => {
+    const command = `node scripts/quality/${script} ${flags}\n`;
+    assert.ok(String(step.run).includes(command), command);
+  });
   assert.ok(!String(step.run).includes("--each-commit"), String(step.run));
   workflowJobs.forEach((name) => {
     assert.ok(
@@ -1594,11 +1599,7 @@ void test("checks the growth budget in a job only the CI result job waits on", (
       name,
     );
   });
-  jobNames.forEach((name) => {
-    const { needs } = workflowJob(name);
-    const waits = Array.isArray(needs) ? needs : [needs];
-    assert.equal(waits.includes("growth"), name === "result", name);
-  });
+  assert.deepEqual(jobsWaitingFor("growth"), ["result"]);
 });
 
 void test("scans the commits for secrets on every event, in a job only the CI result job waits on", () => {
@@ -1623,11 +1624,7 @@ void test("scans the commits for secrets on every event, in a job only the CI re
       (event) => `\${{ github.event_name == '${event}' }}`,
     ),
   );
-  jobNames.forEach((name) => {
-    const { needs } = workflowJob(name);
-    const waits = Array.isArray(needs) ? needs : [needs];
-    assert.equal(waits.includes("secret-scan"), name === "result", name);
-  });
+  assert.deepEqual(jobsWaitingFor("secret-scan"), ["result"]);
 });
 
 const contentStepName =

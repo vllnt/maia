@@ -18,11 +18,13 @@ import {
 } from "../lib/process.mjs";
 import { runGate } from "../quality/check-changed.mjs";
 import { runStamped } from "../quality/gate-stamp.mjs";
+import { changeGrowth, growthVerdict } from "../quality/growth.mjs";
 import {
   historyRootFile,
   historyRootFix,
   prePublicCarry,
 } from "../quality/history-root.mjs";
+import { checkChange as checkSize } from "../quality/size-gate/size-gate.mjs";
 
 import {
   checkSignatures,
@@ -766,7 +768,7 @@ void test("scans a stamped tree too, and the stamp still skips the gate", async 
   assert.deepEqual(gateCalls, []);
   assert.deepEqual(
     outcome.steps.map(({ name }) => name),
-    ["Commit signatures", "Genericity", "Growth budget"],
+    ["Commit signatures", "Genericity", "Size gate", "Growth budget"],
   );
 });
 
@@ -1190,57 +1192,49 @@ void test("refuses an unsigned push even when its tree has a stamp", async (cont
   assert.equal(outcome.summary, "unsigned commits");
 });
 
-/**
- * `pushRepository` plus a signed commit of 450 budgeted source lines on
- * `second`, stamped by a gate since `second`, as the growth budget counts it.
- * @param {import("node:test").TestContext} context
- */
-const growthRepository = (context) => {
-  const { initial, root, second } = pushRepository(context);
-  const big = signedCommit(root, second, {
-    files: { ["big.mjs"]: "export const x = 1;\n".repeat(450) },
-    message: "feat: big",
-  });
+/** Run both budgets before changing the trailers. @param {string} root @param {string} base */
+const stampBudgets = (root, base) => {
   const exit = runGate({
-    base: initial,
+    base,
     dryRun: false,
-    execute: () => 0,
+    execute: () =>
+      Number(
+        checkSize(root, { base, head: "HEAD" }).fails ||
+          growthVerdict(changeGrowth(root, base)) === "fail",
+      ),
     quick: true,
     root,
-    since: second,
   });
-  assert.equal(exit, 0, "the fixture's gate stamped the tree");
-  return { big, initial, root, second };
+  assert.equal(exit, 0);
 };
 
-void test("a stamped tree still pays for its growth", async (context) => {
-  const { big, initial, root, second } = growthRepository(context);
-  const refused = await decide(root, update(big, second), initial);
-  assert.deepEqual(refused.gateCalls, []);
-  assert.deepEqual(
-    refused.outcome.steps.map(({ name, problems }) => [
-      name,
-      problems.length > 0,
-    ]),
-    [
-      ["Commit signatures", false],
-      ["Growth budget", true],
-    ],
-  );
-});
-
-void test("a trailer in a new commit accepts the growth of a stamped tree", async (context) => {
-  const { initial, root, second } = growthRepository(context);
-  const trailer = signedCommit(root, second, {
-    message:
-      "chore: accept the growth\n\nGrowth-Accepted: the fixture needs it",
+void test("a stamped tree still needs separate size and growth approvals", async (context) => {
+  const { root, second } = pushRepository(context);
+  const base = signedCommit(root, second, {
+    files: { ["big.mjs"]: "work();\n".repeat(400) },
   });
-  const accepted = await decide(root, update(trailer, second), initial);
-  assert.deepEqual(accepted.gateCalls, []);
-  assert.equal(
-    accepted.outcome.steps.every(({ problems }) => problems.length === 0),
-    true,
-  );
+  const size = "Size-Accepted: big.mjs the fixture grows an existing file";
+  const growth = "Growth-Accepted: the fixture adds 450 source lines";
+  const both = `${size}\n${growth}`;
+  signedCommit(root, base, {
+    files: { ["big.mjs"]: "work();\n".repeat(850) },
+    message: `feat: big\n\n${both}`,
+  });
+  stampBudgets(root, base);
+  const failures = async (/** @type {string} */ trailers) => {
+    const tip = signedCommit(root, base, {
+      message: `chore: same tree\n\n${trailers}`,
+    });
+    const { gateCalls, outcome } = await decide(root, update(tip, base), base);
+    assert.deepEqual(gateCalls, [], "the tree stamp covers the quick checks");
+    return outcome.steps
+      .filter(({ problems }) => problems.length > 0)
+      .map(({ name }) => name);
+  };
+  assert.deepEqual(await failures(growth), ["Size gate"]);
+  assert.deepEqual(await failures(size), ["Growth budget"]);
+  assert.deepEqual(await failures(""), ["Size gate", "Growth budget"]);
+  assert.deepEqual(await failures(both), []);
 });
 
 /**
@@ -1310,6 +1304,7 @@ void test("skips the gate for an empty signed commit pushed after a gate since t
     followUp.outcome.steps.map(({ name, problems }) => [name, problems.length]),
     [
       ["Commit signatures", 0],
+      ["Size gate", 0],
       ["Growth budget", 0],
     ],
   );
@@ -1378,6 +1373,7 @@ void test("reuses a coverage-backed base stamp on a repeat fast-forward push", a
     repeat.outcome.steps.map(({ name, problems }) => [name, problems.length]),
     [
       ["Commit signatures", 0],
+      ["Size gate", 0],
       ["Growth budget", 0],
     ],
   );

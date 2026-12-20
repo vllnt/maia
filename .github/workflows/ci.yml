@@ -356,7 +356,7 @@ jobs:
     # (scripts/quality/change-guard.mjs imports Node built-ins only) and take
     # seconds, so they share this job instead of queueing three more. Each step
     # reports on its own: the later ones run unless cancelled, so an overrun
-    # never hides a secret. The full history (a few megabytes) keeps a pull
+    # never hides a secret. The full history keeps a pull
     # request far behind main from reading old commits' acceptances across a
     # shallow boundary. Only the CI result job waits on it.
     runs-on: ubuntu-latest
@@ -376,12 +376,9 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-      # The merge queue can land several pull requests in one push to main,
-      # each a squash commit that passed the budget alone: a push measures
-      # each of its commits on its own, never their sum. A pull request also
-      # counts the Growth-Accepted lines in the last paragraph of its
-      # description, read with the token, so accepting growth is an edit and
-      # a rerun.
+      # A push to main can land several squash commits. Check size and growth
+      # for each with its own trailers. Pull requests also read acceptance
+      # lines from the description, so an edit and rerun can accept growth.
       - name: Check the growth budget
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -389,6 +386,7 @@ jobs:
           GROWTH_EACH_COMMIT: ${{ github.event_name == 'push' && '--each-commit' || '' }}
         run: |
           if git cat-file -e "$GROWTH_BASE^{commit}" 2>/dev/null; then
+            node scripts/quality/size-gate/size-gate.mjs --base "$GROWTH_BASE" ${GROWTH_EACH_COMMIT:+"$GROWTH_EACH_COMMIT"}
             node scripts/quality/growth.mjs --base "$GROWTH_BASE" ${GROWTH_EACH_COMMIT:+"$GROWTH_EACH_COMMIT"}
           else
             echo "::notice::No commit $GROWTH_BASE to measure growth against; skipped."

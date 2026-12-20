@@ -92,10 +92,10 @@ of your checkout against its merge base, with the CLI size that job requires
 and the `Metrics-Accepted` trailers of your own commits
 ([benchmarks](./benchmarks.mdx#regression-policy)). The first run on a base
 builds it in a temporary worktree; later runs from any worktree of the clone
-reuse its clean snapshot ([base cache](./benchmarks.mdx#history)). The growth
-budget runs last.
+reuse its clean snapshot ([base cache](./benchmarks.mdx#history)). The size
+gate and growth budget run last.
 `--base <ref>` picks another base, `--since <ref>` checks only what changed
-after a later commit (the growth budget still measures the whole change), and
+after a later commit (size and growth still measure the whole change), and
 `--dry-run` prints the plan. With `--since`, the format check and the script
 lint read the changed files that differ from the commit of the base that the
 branch last merged: files that a merge of the base brought in are the base's,
@@ -110,8 +110,8 @@ summary its own run reported.
 `pnpm check:changed --quick` runs the checks that build no package:
 Prettier on the changed files, ESLint on the changed scripts, the policy
 checks, the tooling typecheck when a script changed, the
-[related tests](#git-hooks) from source, and the growth budget. The pre-push
-hook runs it. It takes no host lock and reads no memory
+[related tests](#git-hooks) from source, the size gate and the growth budget.
+The pre-push hook runs it. It takes no host lock and reads no memory
 floor, so a push never waits for another gate. Run the tests of the package
 you changed while you work (`pnpm --filter <package> test`, and `lint` and
 `typecheck` the same way); CI runs every check the change can affect and is the gate a pull request must pass to merge
@@ -1104,8 +1104,8 @@ directory that predates the hand-over (for example a bare clone's leftover
   no memory floor, so pushes never queue behind one another.
   Lint, typecheck, build and every test of the affected packages run in CI,
   which a pull request must pass to merge. The hook checks the working tree, not only the pushed commits, so
-  uncommitted files take part, as in `pnpm check:changed`; the growth budget
-  counts commits only. A follow-up push to a branch the remote already has
+  uncommitted files take part, as in `pnpm check:changed`. Size and growth
+  count commits only. A follow-up push to a branch the remote already has
   passes `--since <remote commit>`, so a documentation commit on a large
   branch takes seconds. When that push carries a merge of `origin/main`, the
   format check and the script lint skip the files that equal the main commit
@@ -1173,8 +1173,9 @@ directory that predates the hand-over (for example a bare clone's leftover
   (uncached when `scripts/eslint/` changed), tooling typecheck, and capped
   related test target actually ran. A multi-ref push, a non-`HEAD` push, or a
   stamp missing complete coverage fails closed and runs the quick checks.
-  The signature and growth checks still run, so an empty commit or a push right
-  after the gate takes seconds. Commit first, then run
+  The hook still checks signatures, file and folder limits, and the growth
+  budget. Commits with identical trees can carry different acceptance
+  trailers. Commit first, then run
   `pnpm check:changed --quick`: the first push of the branch and follow-up
   pushes whose required checks were all covered run the quick checks once, not
   twice (measured: the hook after a quick pass took
@@ -1293,6 +1294,50 @@ paragraph of the pull request description, so accepting it takes an edit
 of the description and a rerun of the job, no new commit
 ([benchmarks](./benchmarks.mdx)). No test holds a fixed byte ceiling for the
 CLI, so a size raise never edits a test (D-458).
+
+## Size gate
+
+`pnpm check:size` keeps folders and files from growing past their limits.
+It counts what a revision tracks:
+
+- A folder under `apps`, `packages`, `services`, `crates`, `scripts` or
+  `extensions` is over its limit with more than 10 direct files of any
+  kind. `testing/` folders count like any other.
+- A code file anywhere (`.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`,
+  `.mjs`, `.cjs`, `.rs`) is over its limit with more than 400 lines,
+  counted as `git grep -c ''` counts them.
+
+By default it compares HEAD with its merge base with `origin/main`
+(`--base <ref>` changes it) and fails on a new or worsening violation: a
+folder or file that goes over its limit, a folder over it that gains
+files, or a file over it that grows. Violations that stay or shrink pass,
+and a file or folder moved with `git mv` is judged against its old path,
+so a pure split passes. `pnpm check:changed` runs it before the growth
+budget. The CI growth job runs it on each pull request, merge group and
+push to `main`, in the growth budget step and before the budget, so a size
+failure stops that step before the budget reports. On a push to `main`,
+`--each-commit` checks each landed commit against its first parent and
+reads that commit's own reasons, even when several changes land together.
+
+A `Size-Accepted: <path> <reason>` line accepts the growth of one existing
+offender, named by its exact repository path, for this change only: in a
+commit since the merge base, or in the last paragraph of the pull request
+description, which the squash message keeps. Maintainers accept only the
+minimum that an urgent fix, a required regression test or a prerequisite
+split needs when splitting first would delay it, and the reason stays in
+the squash message. The line never accepts a new violation, a line whose
+path does not grow while over its limit fails the gate, and the next
+change that grows the same path needs its own line.
+
+`pnpm check:size --strict [--rev <ref>]` lists every violation a revision
+has, accepted or not, and fails while any remains.
+
+The gate counts more than the `maia-source` folder-size rule. That rule
+counts implementation files only: tests, `index.ts`, declaration files and
+the direct fixtures of a scope's `testing/` folder are free
+([source organization](./source-organization.mdx)). The gate counts every
+direct tracked file, fixtures included, so a folder can pass the lint rule
+and still be over the gate's limit.
 
 ## Commit identity
 

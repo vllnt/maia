@@ -45,6 +45,37 @@ import {
 import { coveringStamp } from "./gate-stamp.mjs";
 import { maximumToolingFiles } from "./related-tests.mjs";
 
+const policies = [
+  "lint policy",
+  "documentation policy",
+  "documentation contract",
+  "registry parity",
+  "cli grammar",
+  "cli qualification",
+  "headless surface",
+  "path references",
+  "environment variables",
+  "add harness",
+  "test quarantine",
+  "known test failures",
+  "shrink-only baselines",
+  "type escapes",
+  "catalog lock",
+];
+const budgets = ["size gate", "growth budget"];
+
+/** @param {ReadonlyArray<import("./check-changed.mjs").GateStep>} steps @param {string} base */
+const assertBudgetBase = (steps, base) => {
+  const last = steps.slice(-2);
+  assert.deepEqual(
+    last.map(({ name }) => name),
+    budgets,
+  );
+  last.forEach((step) => {
+    assert.deepEqual(step.arguments.slice(1), ["--base", base]);
+  });
+};
+
 const environment = { ["MAIA_HOME"]: "/tmp/maia-check-home" };
 
 /** @param {import("./change-scope.mjs").ChangeScope} scope */
@@ -61,31 +92,10 @@ void test("documentation changes run the format and policy checks", () => {
   const steps = plan({ kind: "none", reason: "docs" });
   assert.deepEqual(
     steps.map(({ name }) => name),
-    [
-      "format (2 changed file(s))",
-      "lint policy",
-      "documentation policy",
-      "documentation contract",
-      "registry parity",
-      "cli grammar",
-      "cli qualification",
-      "headless surface",
-      "path references",
-      "environment variables",
-      "add harness",
-      "test quarantine",
-      "known test failures",
-      "shrink-only baselines",
-      "type escapes",
-      "catalog lock",
-      "growth budget",
-    ],
+    ["format (2 changed file(s))", ...policies, ...budgets],
   );
   assert.deepEqual(steps[0]?.arguments.slice(-2), ["README.md", "turbo.json"]);
-  assert.deepEqual(steps.at(-1)?.arguments.slice(-2), [
-    "--base",
-    "origin/main",
-  ]);
+  assertBudgetBase(steps, "origin/main");
 });
 
 void test("the format check covers MDX pages but not the lockfile", () => {
@@ -115,12 +125,12 @@ void test("package changes add tooling tests and scoped Turborepo tasks", () => 
     names: ["@maiaos/cli"],
     reason: "cli",
   });
-  const packages = steps.at(-3);
+  const packages = steps.at(-4);
   assert.deepEqual(steps.map(({ name }) => name).slice(16), [
     "tooling tests",
     "packages: lint, typecheck, build, test",
     "exact metrics",
-    "growth budget",
+    ...budgets,
   ]);
   assert.deepEqual(packages?.arguments.slice(-1), ["--filter=@maiaos/cli"]);
   assert.equal(packages?.environment, environment);
@@ -144,7 +154,7 @@ void test("a suite over the CI-only size runs its related tests, and CI its whol
     "packages: test (@maiaos/node in CI, related tests here)",
     "related tests",
     "exact metrics",
-    "growth budget",
+    ...budgets,
   ]);
   const [built, tested] = steps.filter(({ turboRun }) => turboRun === true);
   assert.deepEqual(built?.arguments.slice(1, 4), [
@@ -206,24 +216,21 @@ void test("the quick checks never hand Prettier or ESLint an empty or too narrow
 });
 
 void test("the quick checks build no package and run the related tests alone", () => {
-  const policies = plan({ kind: "none", reason: "docs" }).map(
-    ({ name }) => name,
-  );
   // A root change formats its own files here; CI formats the repository.
   const format = "format (3 changed file(s))";
   assert.equal(plan({ kind: "all", reason: "turbo.json" })[0]?.name, "format");
   assert.deepEqual(
     quick({ kind: "packages", names: ["@maiaos/node"], reason: "node" }),
-    [format, ...policies.slice(1, -1), "related tests", "growth budget"],
+    [format, ...policies, "related tests", ...budgets],
   );
   // ESLint reads the changed scripts here; CI lints them all.
   assert.deepEqual(quick({ kind: "all", reason: "turbo.json" }), [
     format,
-    ...policies.slice(1, -1),
+    ...policies,
     "tooling lint (1 changed file(s))",
     "tooling typecheck",
     "related tests",
-    "growth budget",
+    ...budgets,
   ]);
   // A documentation change runs them too: a test can read a README.
   assert.ok(quick({ kind: "none", reason: "docs" }).includes("related tests"));
@@ -265,26 +272,12 @@ void test("a change to scripts no package reaches runs the tooling checks and no
     steps.map(({ name }) => name),
     [
       "format (2 changed file(s))",
-      "lint policy",
-      "documentation policy",
-      "documentation contract",
-      "registry parity",
-      "cli grammar",
-      "cli qualification",
-      "headless surface",
-      "path references",
-      "environment variables",
-      "add harness",
-      "test quarantine",
-      "known test failures",
-      "shrink-only baselines",
-      "type escapes",
-      "catalog lock",
+      ...policies,
       "tooling lint",
       "tooling typecheck",
       "tooling tests",
       "exact metrics",
-      "growth budget",
+      ...budgets,
     ],
   );
 });
@@ -302,9 +295,9 @@ void test("a script a package reaches adds the tooling checks to its packages", 
     "tooling tests",
     "packages: lint, typecheck, build, test",
     "exact metrics",
-    "growth budget",
+    ...budgets,
   ]);
-  assert.deepEqual(steps.at(-3)?.arguments.slice(-1), ["--filter=@maiaos/cli"]);
+  assert.deepEqual(steps.at(-4)?.arguments.slice(-1), ["--filter=@maiaos/cli"]);
 });
 
 void test("a quality script and a Markdown file plan the tooling checks and no package step", () => {
@@ -447,7 +440,7 @@ void test("root changes run every check without package filters", () => {
     "packages: test (@maiaos/node in CI, related tests here)",
     "related tests",
     "exact metrics",
-    "growth budget",
+    ...budgets,
   ]);
   const [built, tested] = steps.filter(({ turboRun }) => turboRun === true);
   assert.equal(
@@ -485,7 +478,7 @@ void test("parses the base, since and dry-run options", () => {
   });
 });
 
-void test("checks what changed since a commit but measures growth from the base", () => {
+void test("checks what changed since a commit but measures both budgets from the base", () => {
   const since = "refs/maia/no-such-commit";
   const { from, scope, steps } = planChange({
     base: "origin/main",
@@ -498,10 +491,7 @@ void test("checks what changed since a commit but measures growth from the base"
     scope.reason,
     /^no merge base between refs\/maia\/no-such-commit /u,
   );
-  assert.deepEqual(steps.at(-1)?.arguments.slice(-2), [
-    "--base",
-    "origin/main",
-  ]);
+  assertBudgetBase(steps, "origin/main");
 });
 
 /** @param {string} root @param {ReadonlyArray<string>} arguments_ */
@@ -598,7 +588,7 @@ void test("the plan of a push that carries a merge of the base formats its own f
     assert.equal(steps[0]?.arguments.at(-1), "own/second.md");
     assert.ok(steps.some((step) => step.name === "tooling lint"));
     assert.ok(steps.some((step) => step.name === "tooling typecheck"));
-    assert.deepEqual(steps.at(-1)?.arguments.slice(-2), ["--base", "main"]);
+    assertBudgetBase(steps, "main");
   });
 });
 
@@ -827,7 +817,7 @@ void test("a push of a merged base alone formats and lints no file, and keeps th
   assert.equal(names[0], "lint policy");
   assert.ok(!names.some((name) => name.startsWith("tooling lint")));
   assert.ok(names.includes("tooling typecheck"));
-  assert.equal(names.at(-1), "growth budget");
+  assert.deepEqual(names.slice(-2), budgets);
 });
 
 void test("a merged change to the lint rules still lints every script, uncached for rule code edits", () => {

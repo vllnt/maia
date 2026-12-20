@@ -31,29 +31,20 @@ import { summarizeFlag, turboRunVerdict } from "./turbo-run.mjs";
 export { ownChangedPaths } from "./change-scope.mjs";
 
 /**
- * The local gate runs the checks that a change since the base can affect.
- * Every change runs the format, policy and growth checks. Package changes add the tooling tests and Turborepo
- * lint, typecheck, build and test for the affected packages and their
- * dependents. A change to scripts that no package task reaches runs the
- * tooling lint, typecheck and tests, and no package task; a script a package
- * reaches adds the packages that reach it. Every change CI's Metrics job
- * measures adds its exact metrics (size and health) against the merge base,
- * with the CLI size it requires and the change's own Metrics-Accepted
- * trailers. Root changes run every check.
- * Package tests get a throwaway MAIA_HOME. `pnpm check` stays the full gate,
- * and a push to main tests every package after a change to the tooling
- * alone. A pass on a clean tree leaves a stamp (gate-stamp.mjs) that lets a
- * push of that tree skip the hook's checks. The gate refuses a host with too
- * little available memory before its first check (gate-memory.mjs).
+ * Every change runs format, policy, size and growth checks. Package changes
+ * add tooling tests and Turborepo lint, typecheck, build and test for the
+ * affected packages and dependents. Scripts add tooling lint, typecheck and
+ * tests, plus the packages that reach them. Root changes run every check.
+ * Match CI's Metrics job against the merge base, including CLI size and
+ * the change's Metrics-Accepted trailers. Package tests get a throwaway
+ * MAIA_HOME. Full runs check available memory first (gate-memory.mjs).
  *
- * `--quick` is what the pre-push hook runs: the checks that build no package
- * (format of the changed files, the policies, the tooling lint and typecheck
- * when a script changed, the tests related to the change from source, at most
- * a cap of them (related-tests.mjs), the growth budget). It takes no
- * host lock and reads no memory floor, so pushes never queue behind one
- * another. A pass on a clean tree leaves the same stamp, so the push that
- * follows does not run the quick checks a second time. CI runs every check,
- * the quick ones included, and is the gate a change must pass to merge.
+ * Pre-push runs `--quick` without a build, host lock or memory floor. It
+ * checks changed files, policies, tooling lint and typecheck for scripts,
+ * capped related tests (related-tests.mjs) and both budgets. A clean pass
+ * leaves a tree stamp (gate-stamp.mjs). The hook can reuse checks of the
+ * same tree but always checks the commit-dependent size and growth budgets.
+ * CI runs every applicable check before merge. `pnpm check` runs them all.
  */
 
 /** @typedef {import("./change-scope.mjs").ChangeScope} ChangeScope */
@@ -113,8 +104,7 @@ const defaultGateOptions = { dryRun: false };
 
 /**
  * `--base` is the change's base; `--since` narrows the checks to what
- * changed after a later commit, while the growth budget still measures the
- * whole change.
+ * changed after a later commit. Both budgets still measure the whole change.
  * @param {ReadonlyArray<string>} arguments_
  * @param {GateOptions} [parsed]
  * @returns {GateOptions}
@@ -335,12 +325,16 @@ const exactMetricsStep = (root, base) => {
   };
 };
 
-/** Last, so a budget overrun never hides a failing check. @param {string} root @param {string} base @returns {GateStep} */
-const growthStep = (root, base) => ({
-  arguments: [join(root, "scripts/quality/growth.mjs"), "--base", base],
-  command: process.execPath,
-  name: "growth budget",
-});
+/** Last, so a budget overrun never hides a failing check. @param {string} root @param {string} base @returns {ReadonlyArray<GateStep>} */
+const budgetSteps = (root, base) =>
+  [
+    { name: "size gate", script: "size-gate/size-gate.mjs" },
+    { name: "growth budget", script: "growth.mjs" },
+  ].map(({ name, script }) => ({
+    arguments: [join(root, "scripts/quality", script), "--base", base],
+    command: process.execPath,
+    name,
+  }));
 
 /**
  * A Vitest package with more test files than this runs its related tests in
@@ -577,7 +571,7 @@ export const planGate = (input) => {
       : toolingSteps(input)),
     ...plannedTests(input),
     ...(quick || scope.kind === "none" ? [] : [exactMetricsStep(root, base)]),
-    growthStep(root, base),
+    ...budgetSteps(root, base),
   ];
 };
 
@@ -674,7 +668,7 @@ export const runSteps = (steps, root) => {
 
 /**
  * The checks for what changed since `since`, or since the base without it;
- * the growth budget measures the whole change from the base either way. The
+ * size and growth always measure the whole change against the base. The
  * scope keeps every path changed since `since`, so a merge of the base still
  * runs repository-wide tooling and policy checks while file-specific format
  * and script lint narrow to `ownChangedPaths`.
