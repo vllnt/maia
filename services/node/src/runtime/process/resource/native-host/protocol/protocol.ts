@@ -32,4 +32,3 @@ export {
   encodeProcessHostMessage,
   makeProcessHostPreparedReceipt,
 } from "./message.js";
-export { ProcessHostProtocolSequence } from "./sequence.js";

@@ -97,19 +97,23 @@ const decodeFrameType = (
     throw failProcessHostProtocol("frame_invalid");
   }
   const type = frame.readUInt16BE(10);
-  if (
-    (expected === undefined && !isMessageType(type)) ||
-    (expected !== undefined && type !== expected)
-  ) {
+  if (!isMessageType(type) || (expected !== undefined && type !== expected)) {
     throw failProcessHostProtocol("frame_invalid");
   }
-  return type as ProcessHostMessageType;
+  return type;
+};
+
+/** A decoded frame whose nonce and payload view the buffer that held it. */
+type ProcessHostFrameView = {
+  readonly nonce: Buffer;
+  readonly payload: Buffer;
+  readonly type: ProcessHostMessageType;
 };
 
 const decodeProcessHostFrameBuffer = (
   frame: Buffer,
   expected?: ProcessHostMessageType,
-): ProcessHostFrame => {
+): ProcessHostFrameView => {
   const type = decodeFrameType(frame, expected);
   const payloadLength = frame.readUInt32BE(12);
   if (payloadLength > PROCESS_HOST_MAX_PAYLOAD_BYTES) {
@@ -132,17 +136,13 @@ export const decodeOwnedProcessHostFrame = (
   return decodeProcessHostFrameBuffer(input);
 };
 
-export const decodeOwnedProcessHostFrameOfType = <
-  TType extends ProcessHostMessageType,
->(
+/** Decodes a frame of the expected type, and refuses a frame of any other. */
+export const decodeOwnedProcessHostFrameOfType = (
   input: Buffer,
-  expected: TType,
-): Extract<ProcessHostFrame, { readonly type: TType }> => {
+  expected: ProcessHostMessageType,
+): ProcessHostFrameView => {
   validateFrameInputLength(input);
-  return decodeProcessHostFrameBuffer(input, expected) as Extract<
-    ProcessHostFrame,
-    { readonly type: TType }
-  >;
+  return decodeProcessHostFrameBuffer(input, expected);
 };
 
 export const decodeProcessHostFrame = (input: Uint8Array): ProcessHostFrame => {

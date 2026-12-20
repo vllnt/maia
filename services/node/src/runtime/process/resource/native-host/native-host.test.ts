@@ -12,7 +12,10 @@ import {
   type NativeProcessHostArtifactExpectation,
   openNativeProcessHostArtifact,
 } from "./artifact/index.js";
-import { makeNativeProcessHostOutput } from "./output.js";
+import {
+  makeNativeProcessHostOutput,
+  NativeProcessHostState,
+} from "./observation/index.js";
 import {
   encodeProcessHostMessage,
   PROCESS_HOST_FRAME_HEADER_BYTES,
@@ -24,7 +27,6 @@ import {
   processHostMessageType,
   type ProcessHostSnapshotPayload,
 } from "./protocol/index.js";
-import { NativeProcessHostState } from "./state.js";
 
 const roots: string[] = [];
 const nonce = Buffer.alloc(PROCESS_HOST_NONCE_BYTES, 90);

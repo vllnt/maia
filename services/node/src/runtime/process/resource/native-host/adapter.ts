@@ -29,8 +29,8 @@ import {
 import type {
   NativeProcessHostBootstrap,
   NativeProcessHostTransport,
-} from "./bootstrap.js";
-import { NativeProcessHostConnection } from "./connection.js";
+} from "./bootstrap/index.js";
+import { NativeProcessHostConnection } from "./connection/index.js";
 import type {
   NativeProcessHostAdapterService,
   NativeProcessHostAdoptedProcess,
@@ -43,15 +43,15 @@ import {
   attachNativeProcessHost,
   type NativeProcessHostAttachment,
 } from "./lease/index.js";
-import { makeNativeProcessHostOutput } from "./output.js";
+import { makeNativeProcessHostOutput } from "./observation/index.js";
 import {
   encodeProcessHostMessage,
   isLinuxProcessHostTarget,
   PROCESS_HOST_NONCE_BYTES,
   type ProcessHostLaunchPayload,
   processHostMessageType,
-  ProcessHostProtocolSequence,
 } from "./protocol/index.js";
+import { ProcessHostProtocolSequence } from "./sequence/index.js";
 
 type AdmissionDisposition = "fenced" | "released" | "uncommitted";
 

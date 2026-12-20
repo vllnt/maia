@@ -3,6 +3,7 @@ export {
   type NativeProcessHostArtifactLease,
   openNativeProcessHostArtifact,
 } from "./artifact.js";
+export { verifyArtifactBinding } from "./binding.js";
 export {
   currentNativeHostPlatform,
   hardContainmentTarget,

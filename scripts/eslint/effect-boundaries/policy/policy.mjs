@@ -150,7 +150,7 @@ const boundaryAdapters = [
       "services/node/src/runtime/process/resource/launch/managed-pi-artifact.ts",
       "services/node/src/runtime/process/resource/launch/skills-package.ts",
       "services/node/src/runtime/process/resource/native-host/artifact/artifact.ts",
-      "services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts",
+      "services/node/src/runtime/process/resource/native-host/artifact/binding.ts",
       "services/node/src/runtime/profile-paths.ts",
       "services/node/src/secret-store/credential-files.ts",
       "services/node/src/secret-store/marker.ts",
@@ -232,8 +232,9 @@ const boundaryAdapters = [
     adapter: "Native process host",
     allows: ["restricted-imports/childProcess"],
     files: [
-      "services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts",
-      "services/node/src/runtime/process/resource/native-host/windows-bootstrap.ts",
+      "services/node/src/runtime/process/resource/native-host/bootstrap/helper-process.ts",
+      "services/node/src/runtime/process/resource/native-host/bootstrap/windows-bootstrap.ts",
+      "services/node/src/runtime/process/resource/native-host/linux/landlock-abi.ts",
       "services/node/src/runtime/process/resource/tree/owned-tree.ts",
     ],
     reason:

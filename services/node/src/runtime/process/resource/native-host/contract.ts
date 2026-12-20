@@ -7,35 +7,26 @@ import type {
   ManagedTerminalControl,
   ProcessCleanupOutcome,
   ProcessLaunchAuthorization,
-  ProcessTreeContainment,
   RegisteredProcessResourceLaunchRequest,
 } from "../contract/index.js";
 
+import type { NativeProcessHostLeaseHandle } from "./connection/index.js";
+import type {
+  NativeProcessHostObservedSnapshot,
+  NativeProcessHostPrepared,
+  NativeProcessHostSamplingDiagnostics,
+} from "./observation/index.js";
 import type {
   ProcessHostLease,
-  ProcessHostSamplingMetrics,
-  ProcessHostSnapshotPayload,
   ProcessHostTargetTriple,
 } from "./protocol/index.js";
 
-export type NativeProcessHostPrepared = {
-  readonly capabilityBitmap: bigint;
-  /** Where the host keeps the tree, when its bootstrap can say. */
-  readonly containment?: ProcessTreeContainment;
-  readonly selectedTier: RegisteredProcessResourceLaunchRequest["selectedTier"];
-  readonly targetTriple: ProcessHostTargetTriple;
-};
-
-export type NativeProcessHostObservedSnapshot = ProcessHostSnapshotPayload & {
-  readonly observedAt: string;
-};
-
-export type NativeProcessHostSamplingDiagnostics = {
-  readonly host?: ProcessHostSamplingMetrics;
-  readonly observedAtMilliseconds: readonly number[];
-  readonly retainedSampleCount: number;
-  readonly sampleCount: number;
-};
+export type { NativeProcessHostLeaseHandle } from "./connection/index.js";
+export type {
+  NativeProcessHostObservedSnapshot,
+  NativeProcessHostPrepared,
+  NativeProcessHostSamplingDiagnostics,
+} from "./observation/index.js";
 
 export type NativeProcessHostRegistration = {
   readonly treeId: string;
@@ -76,16 +67,6 @@ export type NativeProcessHostAdoption = {
   readonly registerPrepared: NativeProcessHostLaunch["registerPrepared"];
   readonly request: RegisteredProcessResourceLaunchRequest;
   readonly token: ProcessHostLease["token"];
-};
-
-/**
- * What a launch that granted a lease leaves with its Node: the launch nonce a
- * later Node needs to adopt the tree, and `keep`, which lets the helper keep
- * the tree when the scope that holds the process ends.
- */
-export type NativeProcessHostLeaseHandle = {
-  readonly keep: Effect.Effect<void>;
-  readonly nonce: Uint8Array;
 };
 
 export type NativeProcessHostProcess = {

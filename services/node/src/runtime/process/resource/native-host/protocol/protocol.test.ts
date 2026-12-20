@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
+import { ProcessHostProtocolSequence } from "../sequence/index.js";
+
 import {
   decodeProcessHostLaunchPayload,
   encodeProcessHostLaunchPayload,
@@ -24,7 +26,6 @@ import {
   type ProcessHostLaunchPayload,
   type ProcessHostMessage,
   processHostMessageType,
-  ProcessHostProtocolSequence,
 } from "./protocol.js";
 
 const nonce = Buffer.alloc(PROCESS_HOST_NONCE_BYTES, 90);
