@@ -76,6 +76,15 @@ describe("an extension folder's findings", () => {
     });
   });
 
+  it("read a folder with trailing slashes as the same folder", () => {
+    expect(findings({ folder: `${folder}/` })).toEqual([]);
+    expect(
+      findings({ files: [...files, "views/extra.ts"], folder: `${folder}//` }),
+    ).toEqual([
+      `${folder}/views/extra.ts: is not declared; list it under "views" in ${folder}/extension.json, or remove it`,
+    ]);
+  });
+
   it("take the id from the folder's last two names, wherever the checkout sits", () => {
     expect(findings({ folder: `/checkout/${folder}` })).toEqual([]);
     expect(findings({ folder: "/checkout/extensions/example/demo" })).toEqual([

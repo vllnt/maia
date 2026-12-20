@@ -60,7 +60,10 @@ const viewsOf = (manifest: unknown, id: string): ViewsRead => {
 type ExtensionFolder = {
   /** Every file under the folder, relative to it, `/`-separated. */
   readonly files: readonly string[];
-  /** The folder, `extensions/<publisher>/<name>`; its last two names give the id. */
+  /**
+   * The folder, `extensions/<publisher>/<name>`, with or without trailing
+   * slashes; its last two names give the id.
+   */
   readonly folder: string;
   /**
    * The decoded `extension.json`; any value but an object, such as
@@ -90,12 +93,13 @@ export const extensionFindings = ({
   folder,
   manifest,
 }: ExtensionFolder): readonly string[] => {
-  const at = (file: string): string => `${folder}/${file}`;
+  const root = folder.replace(/\/+$/u, "");
+  const at = (file: string): string => `${root}/${file}`;
   if (!files.includes(MANIFEST_FILE))
     return [
       `${at(MANIFEST_FILE)}: is missing; add it with the extension's id and the views it declares`,
     ];
-  const [publisher = "", name = ""] = folder.split("/").slice(-2);
+  const [publisher = "", name = ""] = root.split("/").slice(-2);
   const read = viewsOf(manifest, `${publisher}.${name}`);
   if ("problem" in read) return [`${at(MANIFEST_FILE)}: ${read.problem}`];
   const declared = declaredFiles(read.views);
