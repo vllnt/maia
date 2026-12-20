@@ -23,6 +23,7 @@ import { NODE_PACKAGE_EXECUTABLE_FILES } from "../t0/schema.mjs";
 
 import {
   ambientCredentials,
+  assertPortableLinks,
   assertPublicMarkdown,
   describeNodeProcessHosts,
   expectedPackedEntryPoints,
@@ -947,9 +948,95 @@ void test("rejects each class of private data in a packed README, naming the cla
 
 void test("accepts the six current canary package READMEs", () => {
   RELEASE_PACKAGES.forEach(({ directory, id }) => {
-    assertPublicMarkdown(
-      readFileSync(join(repositoryRoot, directory, "README.md"), "utf8"),
-      `${id} README`,
+    const readme = readFileSync(
+      join(repositoryRoot, directory, "README.md"),
+      "utf8",
+    );
+    assertPublicMarkdown(readme, `${id} README`);
+    assertPortableLinks(readme, `${id} README`);
+  });
+});
+
+void test("rejects a packed README link that resolves in a source checkout alone", () => {
+  withTemporary((directory) => {
+    makeCanaryTarballs(directory, (id) =>
+      id === "@maiaos/node"
+        ? (packageDirectory) => {
+            writeFileSync(
+              join(packageDirectory, "README.md"),
+              "# Node\n\nSee [install](../../docs/getting-started/install.mdx).\n",
+            );
+          }
+        : undefined,
+    );
+    assert.throws(
+      () => verifyNpmTarballs({ directory, version: canaryVersion }),
+      /package\/README\.md links to \.\.\/\.\.\/docs\/getting-started\/install\.mdx \(line 3\), which resolves in a source checkout alone/u,
+    );
+  });
+});
+
+void test("accepts a README link that is absolute or an anchor, and skips fenced and inline code", () => {
+  const portable = [
+    "[site](https://maia-os.vllnt.com/en/docs)",
+    "[mail](mailto:security@example.com)",
+    "[below](#links)",
+    "[ref]: https://github.com/vllnt/maia",
+    '<a href="https://github.com/vllnt/maia">repo</a>',
+    "```md\n[local](./docs/index.mdx)\n```",
+    "```md\n```text\n[local](./docs/index.mdx)\n```",
+    "Write `[guide](./x.md)` in local docs only.",
+    "Call `handlers[key](value)` here.",
+    'Avoid `<a href="./x.md">` in a package README.',
+    "Quote ``a `[b](./c)` d`` whole.",
+    "[note]`code`(not-a-link)",
+    "`code`[ref]: ./x.md",
+    "<https://example.com/?src=local>",
+    "See https://example.com/?utm_source=x&src=readme for details.",
+    "<a data-href=./x.md>x</a>",
+    '<a data-href="./x.md">x</a>',
+    '<img data-src="./x.png">',
+    "<img data-src=./x.png>",
+    "Use src=local for testing.",
+  ].join("\n\n");
+  assertPortableLinks(portable, "portable");
+});
+
+/**
+ * README inputs that link inside a source checkout alone, with the target and
+ * the line the error names once a two-line title precedes them.
+ * @type {ReadonlyArray<readonly [string, string, number]>}
+ */
+const checkoutOnlyLinks = [
+  ["[guide](./AGENTS.md)", "./AGENTS.md", 3],
+  ["[docs]: docs/index.mdx", "docs/index.mdx", 3],
+  ['<img src="assets/logo.png">', "assets/logo.png", 3],
+  ["[spaced]( <../README.md> )", "../README.md", 3],
+  ["```sh\na\nb\n```\n\n[after](./LICENSE)", "./LICENSE", 8],
+  ["<a href=./x.md>x</a>", "./x.md", 3],
+  ["<a HREF='./x.md'>x</a>", "./x.md", 3],
+  ['<IMG SRC="./logo.png">', "./logo.png", 3],
+  [`<a href="./it's.md">x</a>`, "./it's.md", 3],
+  ["`[a](./b)`\n\n[after](./LICENSE)", "./LICENSE", 5],
+  ["``` `a` ```\n\n[between](./x.md)\n\n``` `b` ```", "./x.md", 5],
+  ["[`@maiaos/node`]: ../../docs/install.mdx", "../../docs/install.mdx", 3],
+  ['<a title="t"\n  href = "./x.md">x</a>', "./x.md", 4],
+  ['<img alt="a" src="https://example.com/a.png" href="./x.md">', "./x.md", 3],
+  ["Text `open\r\n\r\n[local](./x.md)\r\n\r\nUse `code` here.", "./x.md", 5],
+];
+
+void test("names a README link that resolves in a source checkout alone, and its line", () => {
+  checkoutOnlyLinks.forEach(([markdown, target, line]) => {
+    assert.throws(
+      () => {
+        assertPortableLinks(`# Title\n\n${markdown}\n`, "local");
+      },
+      (error) =>
+        error instanceof Error &&
+        error.message.startsWith(
+          `local links to ${target} (line ${String(line)})`,
+        ),
+      markdown,
     );
   });
 });

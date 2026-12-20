@@ -100,6 +100,8 @@ macOS or Linux, a Git repository, and Claude Code or the Codex CLI installed
 and signed in. In short:
 
 ```sh
+umask 022                                                       # Linux only, in this shell, before the install
+pnpm config set package-import-method clone-or-copy --global    # Linux only, once, before the install
 pnpm add -g --ignore-scripts --config.minimum-release-age-exclude='@maiaos/*' @maiaos/cli@canary @maiaos/node@canary
 cd <path-to-your-repository>
 maia node start            # starts the Node in the background, waits until ready
@@ -107,10 +109,11 @@ maia setup --yes           # a worker account per signed-in CLI, and this reposi
 maia session create --base HEAD --harness claude-code --text 'Describe this repository in five lines.'
 ```
 
-On Linux, set the umask and pnpm's import method before the install; the
-quick start has the lines. If the last command reports an unknown option, the installed build is
-older; the quick start names the earlier option names. To drive Maia from Claude
-Code or Codex, see the
+The first two lines matter on Linux only; the
+[install page](./docs/getting-started/install.mdx) says why. If the last
+command reports an unknown option, the installed build is older; the quick
+start names the earlier option names. To drive Maia from Claude Code or Codex,
+see the
 [coordinator plugin](https://maia-os.vllnt.com/en/docs/maia-swarm/external-executors#coordinator-plugin-and-maia-mcp).
 
 ## Repository map
