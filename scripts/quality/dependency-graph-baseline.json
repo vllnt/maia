@@ -4,203 +4,17 @@
     "static": [],
     "withLazy": [
       {
-        "apps/cli/src/address-space/address-space.ts": [
-          "static apps/cli/src/command-tree/index.ts",
-          "static apps/cli/src/fleet/index.ts",
-          "static apps/cli/src/reference/index.ts"
-        ],
-        "apps/cli/src/address-space/index.ts": [
-          "static apps/cli/src/address-space/address-space.ts"
-        ],
         "apps/cli/src/command-tree/commands.ts": [
           "static apps/cli/src/command-tree/completion.ts"
         ],
         "apps/cli/src/command-tree/completion.ts": [
           "static apps/cli/src/command-tree/tree.ts"
         ],
-        "apps/cli/src/command-tree/help.ts": [
-          "static apps/cli/src/command-tree/tree.ts"
-        ],
-        "apps/cli/src/command-tree/index.ts": [
-          "static apps/cli/src/command-tree/help.ts",
-          "static apps/cli/src/command-tree/suggest.ts",
-          "static apps/cli/src/command-tree/tree.ts"
-        ],
         "apps/cli/src/command-tree/local.ts": [
-          "lazy apps/cli/src/command-tree/commands.ts",
-          "lazy apps/cli/src/mcp/index.ts"
-        ],
-        "apps/cli/src/command-tree/suggest.ts": [
-          "static apps/cli/src/command-tree/tree.ts"
+          "lazy apps/cli/src/command-tree/commands.ts"
         ],
         "apps/cli/src/command-tree/tree.ts": [
-          "static apps/cli/src/command-tree/local.ts",
-          "static apps/cli/src/execution/tree/index.ts",
-          "static apps/cli/src/project-workspace/tree/index.ts",
-          "static apps/cli/src/reference/tree/index.ts",
-          "static apps/cli/src/routine/tree/index.ts",
-          "static apps/cli/src/session/tree/index.ts"
-        ],
-        "apps/cli/src/execution/tree/index.ts": [
-          "static apps/cli/src/execution/tree/tree.ts"
-        ],
-        "apps/cli/src/execution/tree/tree.ts": [
-          "lazy apps/cli/src/project-workspace/index.ts"
-        ],
-        "apps/cli/src/fleet/fleet.ts": [
-          "static apps/cli/src/reference/index.ts"
-        ],
-        "apps/cli/src/fleet/index.ts": [
-          "static apps/cli/src/fleet/fleet.ts"
-        ],
-        "apps/cli/src/mcp/commands.ts": [
-          "lazy apps/cli/src/mcp/server.ts",
-          "static apps/cli/src/fleet/index.ts"
-        ],
-        "apps/cli/src/mcp/index.ts": [
-          "static apps/cli/src/mcp/commands.ts"
-        ],
-        "apps/cli/src/mcp/routing.ts": [
-          "static apps/cli/src/fleet/index.ts"
-        ],
-        "apps/cli/src/mcp/server.ts": [
-          "static apps/cli/src/mcp/routing.ts"
-        ],
-        "apps/cli/src/project-guard/commands.ts": [
-          "static apps/cli/src/address-space/index.ts"
-        ],
-        "apps/cli/src/project-guard/index.ts": [
-          "static apps/cli/src/project-guard/commands.ts"
-        ],
-        "apps/cli/src/project-workspace/commands.ts": [
-          "static apps/cli/src/address-space/index.ts",
-          "static apps/cli/src/project-workspace/output/index.ts"
-        ],
-        "apps/cli/src/project-workspace/index.ts": [
-          "static apps/cli/src/project-workspace/commands.ts",
-          "static apps/cli/src/project-workspace/metadata-commands.ts"
-        ],
-        "apps/cli/src/project-workspace/metadata-commands.ts": [
-          "static apps/cli/src/project-workspace/output/index.ts"
-        ],
-        "apps/cli/src/project-workspace/output/human.ts": [
-          "static apps/cli/src/address-space/index.ts"
-        ],
-        "apps/cli/src/project-workspace/output/index.ts": [
-          "static apps/cli/src/project-workspace/output/human.ts"
-        ],
-        "apps/cli/src/project-workspace/tree/index.ts": [
-          "static apps/cli/src/project-workspace/tree/tree.ts"
-        ],
-        "apps/cli/src/project-workspace/tree/tree.ts": [
-          "lazy apps/cli/src/project-guard/index.ts",
-          "lazy apps/cli/src/project-workspace/index.ts"
-        ],
-        "apps/cli/src/reference/commands.ts": [
-          "static apps/cli/src/reference/resolve.ts"
-        ],
-        "apps/cli/src/reference/index.ts": [
-          "static apps/cli/src/reference/commands.ts",
-          "static apps/cli/src/reference/resolve.ts"
-        ],
-        "apps/cli/src/reference/resolve.ts": [
-          "static apps/cli/src/command-tree/index.ts"
-        ],
-        "apps/cli/src/reference/tree/index.ts": [
-          "static apps/cli/src/reference/tree/tree.ts"
-        ],
-        "apps/cli/src/reference/tree/tree.ts": [
-          "lazy apps/cli/src/reference/index.ts"
-        ],
-        "apps/cli/src/routine/commands.ts": [
-          "static apps/cli/src/address-space/index.ts",
-          "static apps/cli/src/routine/output/index.ts"
-        ],
-        "apps/cli/src/routine/index.ts": [
-          "static apps/cli/src/routine/commands.ts"
-        ],
-        "apps/cli/src/routine/output/format.ts": [
-          "static apps/cli/src/address-space/index.ts"
-        ],
-        "apps/cli/src/routine/output/index.ts": [
-          "static apps/cli/src/routine/output/format.ts"
-        ],
-        "apps/cli/src/routine/tree/index.ts": [
-          "static apps/cli/src/routine/tree/tree.ts"
-        ],
-        "apps/cli/src/routine/tree/tree.ts": [
-          "lazy apps/cli/src/routine/index.ts"
-        ],
-        "apps/cli/src/session/agent-permission.ts": [
-          "static apps/cli/src/session/output/index.ts"
-        ],
-        "apps/cli/src/session/approval/commands.ts": [
-          "static apps/cli/src/address-space/index.ts",
-          "static apps/cli/src/session/approval/output/index.ts"
-        ],
-        "apps/cli/src/session/approval/index.ts": [
-          "static apps/cli/src/session/approval/commands.ts"
-        ],
-        "apps/cli/src/session/approval/output/format.ts": [
-          "static apps/cli/src/address-space/index.ts"
-        ],
-        "apps/cli/src/session/approval/output/index.ts": [
-          "static apps/cli/src/session/approval/output/format.ts"
-        ],
-        "apps/cli/src/session/attach-render.ts": [
-          "static apps/cli/src/session/output/index.ts"
-        ],
-        "apps/cli/src/session/attach.ts": [
-          "static apps/cli/src/session/attach-render.ts"
-        ],
-        "apps/cli/src/session/client.ts": [
-          "static apps/cli/src/session/agent-permission.ts"
-        ],
-        "apps/cli/src/session/coding-commands.ts": [
-          "static apps/cli/src/session/output/index.ts"
-        ],
-        "apps/cli/src/session/commands.ts": [
-          "static apps/cli/src/address-space/index.ts",
-          "static apps/cli/src/fleet/index.ts",
-          "static apps/cli/src/session/create-tasks.ts",
-          "static apps/cli/src/session/output/index.ts"
-        ],
-        "apps/cli/src/session/create-tasks.ts": [
-          "static apps/cli/src/session/output/index.ts"
-        ],
-        "apps/cli/src/session/index.ts": [
-          "static apps/cli/src/session/agent-permission.ts",
-          "static apps/cli/src/session/attach.ts",
-          "static apps/cli/src/session/client.ts",
-          "static apps/cli/src/session/coding-commands.ts",
-          "static apps/cli/src/session/commands.ts"
-        ],
-        "apps/cli/src/session/output/human.ts": [
-          "static apps/cli/src/session/output/tasks.ts"
-        ],
-        "apps/cli/src/session/output/index.ts": [
-          "static apps/cli/src/session/output/human.ts",
-          "static apps/cli/src/session/output/tasks.ts"
-        ],
-        "apps/cli/src/session/output/tasks.ts": [
-          "static apps/cli/src/address-space/index.ts"
-        ],
-        "apps/cli/src/session/tree/index.ts": [
-          "static apps/cli/src/session/tree/tree.ts"
-        ],
-        "apps/cli/src/session/tree/tree.ts": [
-          "lazy apps/cli/src/session/approval/index.ts",
-          "lazy apps/cli/src/session/index.ts",
-          "lazy apps/cli/src/session/turn/index.ts"
-        ],
-        "apps/cli/src/session/turn/commands.ts": [
-          "static apps/cli/src/session/turn/output.ts"
-        ],
-        "apps/cli/src/session/turn/index.ts": [
-          "static apps/cli/src/session/turn/commands.ts"
-        ],
-        "apps/cli/src/session/turn/output.ts": [
-          "static apps/cli/src/session/output/index.ts"
+          "static apps/cli/src/command-tree/local.ts"
         ]
       }
     ],
@@ -208,7 +22,6 @@
       {
         "apps/cli/src/address-space/address-space.ts": [
           "static apps/cli/src/command-line/index.ts",
-          "static apps/cli/src/command-tree/index.ts",
           "static apps/cli/src/fleet/index.ts",
           "static apps/cli/src/reference/index.ts"
         ],
@@ -232,22 +45,13 @@
         "apps/cli/src/agents/output/index.ts": [
           "static apps/cli/src/agents/output/format.ts"
         ],
-        "apps/cli/src/agents/tree/index.ts": [
-          "static apps/cli/src/agents/tree/tree.ts"
-        ],
-        "apps/cli/src/agents/tree/tree.ts": [
-          "lazy apps/cli/src/agents/index.ts",
-          "type apps/cli/src/command-tree/index.ts"
-        ],
         "apps/cli/src/command-line/context.ts": [
           "type apps/cli/src/agents/index.ts",
-          "type apps/cli/src/connection/index.ts",
           "type apps/cli/src/container/index.ts",
           "type apps/cli/src/execution/index.ts",
           "type apps/cli/src/hold/index.ts",
           "type apps/cli/src/import/index.ts",
           "type apps/cli/src/integration/index.ts",
-          "type apps/cli/src/login/index.ts",
           "type apps/cli/src/mcp/index.ts",
           "type apps/cli/src/orchestration/index.ts",
           "type apps/cli/src/port-lease/index.ts",
@@ -267,118 +71,6 @@
         "apps/cli/src/command-line/index.ts": [
           "type apps/cli/src/command-line/context.ts"
         ],
-        "apps/cli/src/command-receipt/command.ts": [
-          "static apps/cli/src/command-line/index.ts",
-          "static apps/cli/src/command-receipt/compact-list.ts"
-        ],
-        "apps/cli/src/command-receipt/compact-list.ts": [
-          "static apps/cli/src/command-line/index.ts"
-        ],
-        "apps/cli/src/command-receipt/index.ts": [
-          "static apps/cli/src/command-receipt/command.ts",
-          "static apps/cli/src/command-receipt/compact-list.ts"
-        ],
-        "apps/cli/src/command-tree/commands.ts": [
-          "static apps/cli/src/command-line/index.ts",
-          "static apps/cli/src/command-tree/completion.ts"
-        ],
-        "apps/cli/src/command-tree/completion.ts": [
-          "static apps/cli/src/command-tree/tree.ts"
-        ],
-        "apps/cli/src/command-tree/help.ts": [
-          "static apps/cli/src/command-tree/tree.ts",
-          "type apps/cli/src/command-tree/row.ts"
-        ],
-        "apps/cli/src/command-tree/index.ts": [
-          "static apps/cli/src/command-tree/help.ts",
-          "static apps/cli/src/command-tree/suggest.ts",
-          "static apps/cli/src/command-tree/tree.ts",
-          "type apps/cli/src/command-tree/commands.ts",
-          "type apps/cli/src/command-tree/row.ts"
-        ],
-        "apps/cli/src/command-tree/local.ts": [
-          "lazy apps/cli/src/command-tree/commands.ts",
-          "lazy apps/cli/src/dashboard/index.ts",
-          "lazy apps/cli/src/mcp/index.ts",
-          "lazy apps/cli/src/presentation/index.ts",
-          "lazy apps/cli/src/status/index.ts",
-          "type apps/cli/src/command-tree/row.ts"
-        ],
-        "apps/cli/src/command-tree/row.ts": [
-          "type apps/cli/src/command-line/index.ts"
-        ],
-        "apps/cli/src/command-tree/suggest.ts": [
-          "static apps/cli/src/command-tree/tree.ts"
-        ],
-        "apps/cli/src/command-tree/tree.ts": [
-          "static apps/cli/src/agents/tree/index.ts",
-          "static apps/cli/src/command-tree/local.ts",
-          "static apps/cli/src/connection/tree/index.ts",
-          "static apps/cli/src/execution/tree/index.ts",
-          "static apps/cli/src/hold/tree/index.ts",
-          "static apps/cli/src/orchestration/tree/index.ts",
-          "static apps/cli/src/project-workspace/tree/index.ts",
-          "static apps/cli/src/reference/tree/index.ts",
-          "static apps/cli/src/remote-node/tree/index.ts",
-          "static apps/cli/src/routine/tree/index.ts",
-          "static apps/cli/src/session/tree/index.ts",
-          "static apps/cli/src/terminal/tree/index.ts",
-          "type apps/cli/src/command-tree/row.ts"
-        ],
-        "apps/cli/src/connection/access/commands.ts": [
-          "static apps/cli/src/command-line/index.ts",
-          "static apps/cli/src/connection/access/format.ts",
-          "static apps/cli/src/connection/access/input.ts"
-        ],
-        "apps/cli/src/connection/access/format.ts": [
-          "static apps/cli/src/command-line/index.ts"
-        ],
-        "apps/cli/src/connection/access/index.ts": [
-          "static apps/cli/src/connection/access/commands.ts"
-        ],
-        "apps/cli/src/connection/access/input.ts": [
-          "static apps/cli/src/command-line/index.ts"
-        ],
-        "apps/cli/src/connection/client.ts": [
-          "static apps/cli/src/connection/access/index.ts"
-        ],
-        "apps/cli/src/connection/commands.ts": [
-          "static apps/cli/src/command-line/index.ts",
-          "static apps/cli/src/connection/input.ts",
-          "static apps/cli/src/connection/resolve.ts",
-          "static apps/cli/src/connection/signin.ts"
-        ],
-        "apps/cli/src/connection/index.ts": [
-          "static apps/cli/src/connection/access/index.ts",
-          "static apps/cli/src/connection/client.ts",
-          "static apps/cli/src/connection/commands.ts",
-          "static apps/cli/src/connection/resolve.ts",
-          "static apps/cli/src/connection/system.ts"
-        ],
-        "apps/cli/src/connection/input.ts": [
-          "static apps/cli/src/command-line/index.ts"
-        ],
-        "apps/cli/src/connection/resolve.ts": [
-          "type apps/cli/src/command-line/index.ts"
-        ],
-        "apps/cli/src/connection/signin.ts": [
-          "static apps/cli/src/command-line/index.ts",
-          "static apps/cli/src/connection/input.ts",
-          "static apps/cli/src/connection/resolve.ts"
-        ],
-        "apps/cli/src/connection/system.ts": [
-          "static apps/cli/src/command-line/index.ts"
-        ],
-        "apps/cli/src/connection/tree/index.ts": [
-          "static apps/cli/src/connection/tree/tree.ts"
-        ],
-        "apps/cli/src/connection/tree/tree.ts": [
-          "lazy apps/cli/src/connection/index.ts",
-          "lazy apps/cli/src/integration/index.ts",
-          "lazy apps/cli/src/login/index.ts",
-          "lazy apps/cli/src/provider/index.ts",
-          "type apps/cli/src/command-tree/index.ts"
-        ],
         "apps/cli/src/container/commands.ts": [
           "static apps/cli/src/command-line/index.ts",
           "static apps/cli/src/container/output/index.ts"
@@ -392,46 +84,11 @@
         "apps/cli/src/container/output/index.ts": [
           "static apps/cli/src/container/output/format.ts"
         ],
-        "apps/cli/src/context/commands.ts": [
-          "static apps/cli/src/command-line/index.ts"
-        ],
-        "apps/cli/src/context/index.ts": [
-          "static apps/cli/src/context/commands.ts"
-        ],
-        "apps/cli/src/dashboard/dashboard.ts": [
-          "static apps/cli/src/command-line/index.ts",
-          "static apps/cli/src/dashboard/frame.ts"
-        ],
-        "apps/cli/src/dashboard/draw.ts": [
-          "static apps/cli/src/command-line/index.ts"
-        ],
-        "apps/cli/src/dashboard/frame.ts": [
-          "static apps/cli/src/command-line/index.ts",
-          "static apps/cli/src/dashboard/tree.ts"
-        ],
-        "apps/cli/src/dashboard/index.ts": [
-          "static apps/cli/src/dashboard/dashboard.ts"
-        ],
-        "apps/cli/src/dashboard/status-bar.ts": [
-          "type apps/cli/src/dashboard/draw.ts"
-        ],
-        "apps/cli/src/dashboard/tree.ts": [
-          "static apps/cli/src/dashboard/draw.ts",
-          "static apps/cli/src/dashboard/status-bar.ts"
-        ],
         "apps/cli/src/execution/index.ts": [
           "static apps/cli/src/execution/relocation.ts"
         ],
         "apps/cli/src/execution/relocation.ts": [
           "static apps/cli/src/command-line/index.ts"
-        ],
-        "apps/cli/src/execution/tree/index.ts": [
-          "static apps/cli/src/execution/tree/tree.ts"
-        ],
-        "apps/cli/src/execution/tree/tree.ts": [
-          "lazy apps/cli/src/execution/index.ts",
-          "lazy apps/cli/src/project-workspace/index.ts",
-          "type apps/cli/src/command-tree/index.ts"
         ],
         "apps/cli/src/fleet/fleet.ts": [
           "static apps/cli/src/command-line/index.ts",
@@ -453,16 +110,6 @@
         "apps/cli/src/hold/output/index.ts": [
           "static apps/cli/src/hold/output/format.ts"
         ],
-        "apps/cli/src/hold/tree/index.ts": [
-          "static apps/cli/src/hold/tree/tree.ts"
-        ],
-        "apps/cli/src/hold/tree/tree.ts": [
-          "lazy apps/cli/src/command-receipt/index.ts",
-          "lazy apps/cli/src/context/index.ts",
-          "lazy apps/cli/src/hold/index.ts",
-          "lazy apps/cli/src/port-lease/index.ts",
-          "type apps/cli/src/command-tree/index.ts"
-        ],
         "apps/cli/src/import/commands.ts": [
           "static apps/cli/src/command-line/index.ts",
           "static apps/cli/src/import/input.ts",
@@ -482,49 +129,6 @@
         ],
         "apps/cli/src/integration/index.ts": [
           "static apps/cli/src/integration/commands.ts"
-        ],
-        "apps/cli/src/login/agent-provider.ts": [
-          "static apps/cli/src/command-line/index.ts",
-          "static apps/cli/src/login/failure.ts"
-        ],
-        "apps/cli/src/login/commands.ts": [
-          "static apps/cli/src/command-line/index.ts",
-          "static apps/cli/src/connection/index.ts",
-          "static apps/cli/src/login/agent-provider.ts",
-          "static apps/cli/src/login/failure.ts",
-          "static apps/cli/src/login/gateway.ts",
-          "static apps/cli/src/login/menu.ts",
-          "static apps/cli/src/login/vendor-account.ts",
-          "static apps/cli/src/login/vendor-input.ts"
-        ],
-        "apps/cli/src/login/failure.ts": [
-          "static apps/cli/src/command-line/index.ts",
-          "static apps/cli/src/connection/index.ts"
-        ],
-        "apps/cli/src/login/gateway.ts": [
-          "static apps/cli/src/command-line/index.ts",
-          "static apps/cli/src/connection/index.ts"
-        ],
-        "apps/cli/src/login/index.ts": [
-          "static apps/cli/src/login/commands.ts",
-          "type apps/cli/src/login/agent-provider.ts"
-        ],
-        "apps/cli/src/login/menu.ts": [
-          "static apps/cli/src/command-line/index.ts",
-          "static apps/cli/src/connection/index.ts",
-          "static apps/cli/src/login/agent-provider.ts",
-          "static apps/cli/src/login/failure.ts",
-          "static apps/cli/src/login/vendor-account.ts",
-          "static apps/cli/src/login/vendor-input.ts"
-        ],
-        "apps/cli/src/login/vendor-account.ts": [
-          "static apps/cli/src/command-line/index.ts",
-          "static apps/cli/src/connection/index.ts",
-          "static apps/cli/src/login/failure.ts",
-          "static apps/cli/src/login/vendor-input.ts"
-        ],
-        "apps/cli/src/login/vendor-input.ts": [
-          "static apps/cli/src/command-line/index.ts"
         ],
         "apps/cli/src/mcp/commands.ts": [
           "lazy apps/cli/src/mcp/server.ts",
@@ -555,14 +159,6 @@
         ],
         "apps/cli/src/orchestration/output/index.ts": [
           "static apps/cli/src/orchestration/output/human.ts"
-        ],
-        "apps/cli/src/orchestration/tree/index.ts": [
-          "static apps/cli/src/orchestration/tree/tree.ts"
-        ],
-        "apps/cli/src/orchestration/tree/tree.ts": [
-          "lazy apps/cli/src/orchestration/index.ts",
-          "lazy apps/cli/src/run-ledger/index.ts",
-          "type apps/cli/src/command-tree/index.ts"
         ],
         "apps/cli/src/port-lease/commands.ts": [
           "static apps/cli/src/command-line/index.ts",
@@ -630,21 +226,6 @@
         "apps/cli/src/project-workspace/output/metadata.ts": [
           "static apps/cli/src/command-line/index.ts"
         ],
-        "apps/cli/src/project-workspace/tree/index.ts": [
-          "static apps/cli/src/project-workspace/tree/tree.ts"
-        ],
-        "apps/cli/src/project-workspace/tree/tree.ts": [
-          "lazy apps/cli/src/container/index.ts",
-          "lazy apps/cli/src/project-guard/index.ts",
-          "lazy apps/cli/src/project-workspace/index.ts",
-          "type apps/cli/src/command-tree/index.ts"
-        ],
-        "apps/cli/src/provider/commands.ts": [
-          "static apps/cli/src/command-line/index.ts"
-        ],
-        "apps/cli/src/provider/index.ts": [
-          "static apps/cli/src/provider/commands.ts"
-        ],
         "apps/cli/src/reference/commands.ts": [
           "static apps/cli/src/command-line/index.ts",
           "static apps/cli/src/reference/resolve.ts"
@@ -654,15 +235,7 @@
           "static apps/cli/src/reference/resolve.ts"
         ],
         "apps/cli/src/reference/resolve.ts": [
-          "static apps/cli/src/command-line/index.ts",
-          "static apps/cli/src/command-tree/index.ts"
-        ],
-        "apps/cli/src/reference/tree/index.ts": [
-          "static apps/cli/src/reference/tree/tree.ts"
-        ],
-        "apps/cli/src/reference/tree/tree.ts": [
-          "lazy apps/cli/src/reference/index.ts",
-          "type apps/cli/src/command-tree/index.ts"
+          "static apps/cli/src/command-line/index.ts"
         ],
         "apps/cli/src/remote-node/commands.ts": [
           "static apps/cli/src/command-line/index.ts",
@@ -673,15 +246,6 @@
         ],
         "apps/cli/src/remote-node/text.ts": [
           "static apps/cli/src/command-line/index.ts"
-        ],
-        "apps/cli/src/remote-node/tree/index.ts": [
-          "static apps/cli/src/remote-node/tree/tree.ts"
-        ],
-        "apps/cli/src/remote-node/tree/tree.ts": [
-          "lazy apps/cli/src/remote-node/index.ts",
-          "lazy apps/cli/src/status/index.ts",
-          "lazy apps/cli/src/team-workspace/index.ts",
-          "type apps/cli/src/command-tree/index.ts"
         ],
         "apps/cli/src/routine/commands.ts": [
           "static apps/cli/src/address-space/index.ts",
@@ -701,13 +265,6 @@
         ],
         "apps/cli/src/routine/output/index.ts": [
           "static apps/cli/src/routine/output/format.ts"
-        ],
-        "apps/cli/src/routine/tree/index.ts": [
-          "static apps/cli/src/routine/tree/tree.ts"
-        ],
-        "apps/cli/src/routine/tree/tree.ts": [
-          "lazy apps/cli/src/routine/index.ts",
-          "type apps/cli/src/command-tree/index.ts"
         ],
         "apps/cli/src/run-ledger/commands.ts": [
           "static apps/cli/src/command-line/index.ts",
@@ -824,17 +381,6 @@
         "apps/cli/src/session/task-file.ts": [
           "static apps/cli/src/command-line/index.ts"
         ],
-        "apps/cli/src/session/tree/index.ts": [
-          "static apps/cli/src/session/tree/tree.ts"
-        ],
-        "apps/cli/src/session/tree/tree.ts": [
-          "lazy apps/cli/src/import/index.ts",
-          "lazy apps/cli/src/session/approval/index.ts",
-          "lazy apps/cli/src/session/index.ts",
-          "lazy apps/cli/src/session/interaction/index.ts",
-          "lazy apps/cli/src/session/turn/index.ts",
-          "type apps/cli/src/command-tree/index.ts"
-        ],
         "apps/cli/src/session/turn/commands.ts": [
           "static apps/cli/src/command-line/index.ts",
           "static apps/cli/src/session/turn/output.ts",
@@ -847,16 +393,6 @@
         "apps/cli/src/session/turn/output.ts": [
           "static apps/cli/src/command-line/index.ts",
           "static apps/cli/src/session/output/index.ts"
-        ],
-        "apps/cli/src/status/command.ts": [
-          "static apps/cli/src/command-line/index.ts"
-        ],
-        "apps/cli/src/status/doctor.ts": [
-          "static apps/cli/src/command-line/index.ts"
-        ],
-        "apps/cli/src/status/index.ts": [
-          "static apps/cli/src/status/command.ts",
-          "static apps/cli/src/status/doctor.ts"
         ],
         "apps/cli/src/team-workspace/ceremony.ts": [
           "static apps/cli/src/command-line/index.ts"
@@ -890,12 +426,108 @@
         ],
         "apps/cli/src/terminal/output/index.ts": [
           "static apps/cli/src/terminal/output/human.ts"
+        ]
+      },
+      {
+        "apps/cli/src/agents/tree/index.ts": [
+          "static apps/cli/src/agents/tree/tree.ts"
+        ],
+        "apps/cli/src/agents/tree/tree.ts": [
+          "type apps/cli/src/command-tree/index.ts"
+        ],
+        "apps/cli/src/command-tree/commands.ts": [
+          "static apps/cli/src/command-tree/completion.ts"
+        ],
+        "apps/cli/src/command-tree/completion.ts": [
+          "static apps/cli/src/command-tree/tree.ts"
+        ],
+        "apps/cli/src/command-tree/help.ts": [
+          "static apps/cli/src/command-tree/tree.ts"
+        ],
+        "apps/cli/src/command-tree/index.ts": [
+          "static apps/cli/src/command-tree/help.ts",
+          "static apps/cli/src/command-tree/suggest.ts",
+          "static apps/cli/src/command-tree/tree.ts",
+          "type apps/cli/src/command-tree/commands.ts"
+        ],
+        "apps/cli/src/command-tree/local.ts": [
+          "lazy apps/cli/src/command-tree/commands.ts"
+        ],
+        "apps/cli/src/command-tree/suggest.ts": [
+          "static apps/cli/src/command-tree/tree.ts"
+        ],
+        "apps/cli/src/command-tree/tree.ts": [
+          "static apps/cli/src/agents/tree/index.ts",
+          "static apps/cli/src/command-tree/local.ts",
+          "static apps/cli/src/connection/tree/index.ts",
+          "static apps/cli/src/execution/tree/index.ts",
+          "static apps/cli/src/hold/tree/index.ts",
+          "static apps/cli/src/orchestration/tree/index.ts",
+          "static apps/cli/src/project-workspace/tree/index.ts",
+          "static apps/cli/src/reference/tree/index.ts",
+          "static apps/cli/src/remote-node/tree/index.ts",
+          "static apps/cli/src/routine/tree/index.ts",
+          "static apps/cli/src/session/tree/index.ts",
+          "static apps/cli/src/terminal/tree/index.ts"
+        ],
+        "apps/cli/src/connection/tree/index.ts": [
+          "static apps/cli/src/connection/tree/tree.ts"
+        ],
+        "apps/cli/src/connection/tree/tree.ts": [
+          "type apps/cli/src/command-tree/index.ts"
+        ],
+        "apps/cli/src/execution/tree/index.ts": [
+          "static apps/cli/src/execution/tree/tree.ts"
+        ],
+        "apps/cli/src/execution/tree/tree.ts": [
+          "type apps/cli/src/command-tree/index.ts"
+        ],
+        "apps/cli/src/hold/tree/index.ts": [
+          "static apps/cli/src/hold/tree/tree.ts"
+        ],
+        "apps/cli/src/hold/tree/tree.ts": [
+          "type apps/cli/src/command-tree/index.ts"
+        ],
+        "apps/cli/src/orchestration/tree/index.ts": [
+          "static apps/cli/src/orchestration/tree/tree.ts"
+        ],
+        "apps/cli/src/orchestration/tree/tree.ts": [
+          "type apps/cli/src/command-tree/index.ts"
+        ],
+        "apps/cli/src/project-workspace/tree/index.ts": [
+          "static apps/cli/src/project-workspace/tree/tree.ts"
+        ],
+        "apps/cli/src/project-workspace/tree/tree.ts": [
+          "type apps/cli/src/command-tree/index.ts"
+        ],
+        "apps/cli/src/reference/tree/index.ts": [
+          "static apps/cli/src/reference/tree/tree.ts"
+        ],
+        "apps/cli/src/reference/tree/tree.ts": [
+          "type apps/cli/src/command-tree/index.ts"
+        ],
+        "apps/cli/src/remote-node/tree/index.ts": [
+          "static apps/cli/src/remote-node/tree/tree.ts"
+        ],
+        "apps/cli/src/remote-node/tree/tree.ts": [
+          "type apps/cli/src/command-tree/index.ts"
+        ],
+        "apps/cli/src/routine/tree/index.ts": [
+          "static apps/cli/src/routine/tree/tree.ts"
+        ],
+        "apps/cli/src/routine/tree/tree.ts": [
+          "type apps/cli/src/command-tree/index.ts"
+        ],
+        "apps/cli/src/session/tree/index.ts": [
+          "static apps/cli/src/session/tree/tree.ts"
+        ],
+        "apps/cli/src/session/tree/tree.ts": [
+          "type apps/cli/src/command-tree/index.ts"
         ],
         "apps/cli/src/terminal/tree/index.ts": [
           "static apps/cli/src/terminal/tree/tree.ts"
         ],
         "apps/cli/src/terminal/tree/tree.ts": [
-          "lazy apps/cli/src/terminal/index.ts",
           "type apps/cli/src/command-tree/index.ts"
         ]
       },
@@ -1340,8 +972,8 @@
           "type services/node/src/harness/conversation/scheduler.ts"
         ],
         "services/node/src/harness/conversation/index.ts": [
-          "static services/node/src/harness/conversation/executor.ts",
-          "static services/node/src/harness/conversation/scheduler.ts"
+          "static services/node/src/harness/conversation/scheduler.ts",
+          "type services/node/src/harness/conversation/executor.ts"
         ],
         "services/node/src/harness/conversation/scheduler.ts": [
           "type services/node/src/harness/pi-managed/index.ts"
@@ -1746,12 +1378,12 @@
           "type services/node/src/session/storage/index.ts"
         ],
         "services/node/src/session/worktree/service.ts": [
+          "static services/node/src/session/worktree/context.ts",
           "static services/node/src/session/worktree/create.ts",
           "static services/node/src/session/worktree/diff.ts",
           "static services/node/src/session/worktree/lifecycle.ts",
           "static services/node/src/session/worktree/prune.ts",
-          "type services/node/src/session/storage/index.ts",
-          "type services/node/src/session/worktree/context.ts"
+          "type services/node/src/session/storage/index.ts"
         ],
         "services/node/src/storage/database/files.ts": [
           "type services/node/src/runtime/index.ts"

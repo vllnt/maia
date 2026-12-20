@@ -19,8 +19,8 @@ import {
   writeNodeResult,
 } from "../../command-line/index.js";
 import type { CliNodeResult } from "../../local-node/index.js";
+import type { Operation } from "../client/index.js";
 
-import type { Operation } from "./client.js";
 import {
   type CliConnectionAccessResult,
   type ConnectionAccessResult,

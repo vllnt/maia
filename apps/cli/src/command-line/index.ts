@@ -1,9 +1,12 @@
 export { cliBuildCommit } from "./build-commit.js";
 export {
+  type AgentProviderAccess,
   type CliDependencies,
   type CliServices,
   type CommandContext,
   type CommandEffect,
+  type VendorLogin,
+  type VendorLoginOptions,
 } from "./context.js";
 export { decodeJsonText, jsonLine } from "./emit/index.js";
 export {

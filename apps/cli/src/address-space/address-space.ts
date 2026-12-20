@@ -19,7 +19,7 @@ import {
   reportError,
   writeSuccess,
 } from "../command-line/index.js";
-import { type LeafRoute, ROUTE_ARGUMENT } from "../command-tree/index.js";
+import { type LeafRoute, ROUTE_ARGUMENT } from "../command-tree/usage/index.js";
 import {
   failureOf,
   type FleetNode,

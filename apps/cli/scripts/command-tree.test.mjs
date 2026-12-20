@@ -439,7 +439,7 @@ void test("a filled placeholder follows the name grammar of the command tree", (
     changeUsage("cancel").replace("<id>", "<a.b-c1>"),
   );
   const grammar = readFileSync(
-    join(repository, "apps/cli/src/command-tree/grammar.ts"),
+    join(repository, "apps/cli/src/command-tree/usage/grammar.ts"),
     "utf8",
   );
   assert.ok(

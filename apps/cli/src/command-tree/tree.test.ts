@@ -10,12 +10,6 @@ import {
 } from "../testing/node-operation-registry.js";
 import { assertPinned } from "../testing/pins.js";
 
-import { parseUsage } from "./grammar.js";
-import {
-  REFERENCE_PLACEHOLDER,
-  REFERENCE_USAGE,
-  ROUTE_ARGUMENT,
-} from "./placeholder.js";
 import {
   commandTree,
   createTreeDigest,
@@ -27,6 +21,12 @@ import {
   treeNodes,
   treeUsages,
 } from "./tree.js";
+import {
+  parseUsage,
+  REFERENCE_PLACEHOLDER,
+  REFERENCE_USAGE,
+  ROUTE_ARGUMENT,
+} from "./usage/index.js";
 
 /** Operations that create, revise and disable, or apply and roll back, share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
@@ -706,4 +706,15 @@ void test("each MCP server change goes through a preview and a confirmation, and
       ],
     ],
   );
+});
+
+void test("parses every authored usage into a path and named arguments", () => {
+  treeUsages().forEach((usage) => {
+    const form = parseUsage(usage);
+    assert.ok(form.path.length > 0, usage);
+    assert.ok(
+      form.args.every((argument) => argument.name.length > 0),
+      usage,
+    );
+  });
 });

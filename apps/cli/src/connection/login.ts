@@ -11,6 +11,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as ChildProcess from "effect/process/ChildProcess";
 
+import type { VendorLoginOptions } from "../command-line/index.js";
+
 type Vendor = {
   readonly command: string;
   readonly loginArguments: readonly string[];
@@ -34,8 +36,6 @@ export const vendorEnvironmentChanges = (
       ? connection.configRoot.path
       : undefined,
 });
-
-export type VendorLoginOptions = { readonly deviceCode: boolean };
 
 /** Vendor sign-in arguments: Codex signs in with a ChatGPT account (browser or device code). */
 export const vendorLoginArguments = (

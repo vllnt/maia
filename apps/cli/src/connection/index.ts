@@ -7,7 +7,7 @@ export {
 export {
   type ConnectionCliDependencies,
   makeConnectionClient,
-} from "./client.js";
+} from "./client/index.js";
 export {
   runConnectionCapacitySet,
   runConnectionCreate,
@@ -19,7 +19,6 @@ export {
   runConnectionModelsList,
   runConnectionShow,
   runConnectionUsageShow,
-  type VendorLogin,
 } from "./commands.js";
 export {
   runExecutorsDetect,

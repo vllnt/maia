@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { exampleFor, parseUsage } from "./grammar.js";
-import { treeUsages } from "./tree.js";
 
 void test("reads path words, positionals, options and their types", () => {
   assert.deepEqual(
@@ -77,17 +76,6 @@ void test("reads choices, repeats, literal values and the -- separator", () => {
     ).args.map((argument) => argument.name),
     ["<instance-id>", "--", "<absolute-executable>", "arguments"],
   );
-});
-
-void test("parses every authored usage into a path and named arguments", () => {
-  treeUsages().forEach((usage) => {
-    const form = parseUsage(usage);
-    assert.ok(form.path.length > 0, usage);
-    assert.ok(
-      form.args.every((argument) => argument.name.length > 0),
-      usage,
-    );
-  });
 });
 
 void test("reads a short and long option as one, and composite values as text", () => {

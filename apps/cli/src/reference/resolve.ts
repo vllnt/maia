@@ -22,7 +22,7 @@ import {
   parseUsage,
   REFERENCE_PLACEHOLDER,
   type TreeArgument,
-} from "../command-tree/index.js";
+} from "../command-tree/usage/index.js";
 import type { CliNodeCall } from "../local-node/index.js";
 
 type ResolveParameters = LocalNodeCallParameters<"reference.resolve">;
