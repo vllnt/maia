@@ -11,7 +11,7 @@ const SRC = resolve(import.meta.dirname, "..");
  * of them (usage, gateway models, results) are not yet one list the page
  * can name, so it stays open until they are.
  */
-const EVERY_CHANGE_ALLOWED = new Set(["shell-data/live-shell.tsx"]);
+const EVERY_CHANGE_ALLOWED = new Set(["shell-data/live-shell/reads/reads.ts"]);
 
 /** Every source file under `src`, tests left out. */
 const sourcesIn = (folder: string): readonly string[] =>

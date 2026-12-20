@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import type { FleetHost } from "../../preview-shell/settings/machines";
+import type { FleetHost } from "../../../preview-shell/settings/machines";
 
-import { applyFleetUpdate, EMPTY_FLEET } from "./fleet";
+import { applyFleetUpdate, EMPTY_FLEET } from "./health";
 
 const NOW = Date.parse("2026-08-01T12:00:00Z");
 const remote: FleetHost = { id: "remote:build", name: "Build" };
