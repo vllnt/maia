@@ -396,6 +396,41 @@ describe("a Codex turn read before the Node saves its native key", () => {
         expect(yield* read(session, node)).toEqual(["turn_1", "turn_2"]);
       }),
   );
+
+  it.effect(
+    "names a turn the scheduler dispatched while the read took Codex's items",
+    () =>
+      Effect.gen(function* () {
+        let turns: readonly SessionTurnKey[] = [
+          { nativeTurnId: "codex-a", turnId: "turn_1" },
+          { turnId: "turn_2" },
+        ];
+        const node = services("codex-cli", {
+          items: [reply("one", "codex-a"), reply("two", "codex-b")],
+          turns: [],
+        });
+        // The scheduler dispatches turn_2, and Codex writes its reply, while the read takes the items.
+        const racing = {
+          ...node,
+          codex: {
+            items: (...input: Parameters<typeof node.codex.items>) =>
+              node.codex.items(...input).pipe(
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    turns = dispatched;
+                  }),
+                ),
+              ),
+          },
+          database: {
+            ...node.database,
+            readSessionTurnKeys: () => Effect.sync(() => turns),
+          },
+        };
+
+        expect(yield* read(session, racing)).toEqual(["turn_1", "turn_2"]);
+      }),
+  );
 });
 
 /** A fork's first turn, and the same text pasted into a later message. */
