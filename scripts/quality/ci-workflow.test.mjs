@@ -2042,9 +2042,11 @@ void test("the Node tests run in nine shards, so a run stays under 8 minutes", (
   assert.equal(workflowJob("test-node")["timeout-minutes"], 15);
 });
 
-void test("the browser flows run in three Playwright shards and the primitives beside them", () => {
+void test("the browser flows run in twelve Playwright shards and the primitives beside them", () => {
   // In one job they took 7.8 to 10.2 minutes on 8 December, over the
   // 10-minute limit of a required job: the browser flows held 6.4 of them.
+  // Twelve specs held three shards to 6.0 to 7.1 minutes in December; every
+  // spec of the web config is 1,002 tests against their 140.
   const job = workflowJob("web-e2e");
   assert.equal(job.name, "Web start-Session E2E (${{ matrix.part }})");
   assert.equal(job["runs-on"], hosted);
@@ -2058,25 +2060,22 @@ void test("the browser flows run in three Playwright shards and the primitives b
       return [`browser ${shard}`, shard];
     }),
   );
-  assert.equal(browsers.length, 3);
+  assert.equal(browsers.length, 12);
   assert.deepEqual(
     entries.filter(({ part }) => part === "primitives"),
-    [{ artifact: "primitives", part: "primitives" }],
+    [{ part: "primitives" }],
   );
-  // Every instance uploads under its own name: upload-artifact refuses a
-  // name another instance of the run already took.
-  const artifacts = entries.map(({ artifact }) => artifact);
-  assert.equal(new Set(artifacts).size, entries.length);
 });
 
 void test("each web E2E instance runs only its part and names its artifacts", () => {
   const job = workflowJob("web-e2e");
-  const flows = workflowStep(job, "Run the Session and Machines browser flows");
-  assert.ok(
-    String(flows.run).split(/\s+/u).includes("e2e/shell/session-panel.spec.ts"),
-  );
-  assert.ok(
-    String(flows.run).split(/\s+/u).includes("e2e/shell/keyboard-only.spec.ts"),
+  const flows = workflowStep(job, "Run the browser flows");
+  // Every spec of the web config runs: a file list would leave the rest unrun.
+  assert.doesNotMatch(String(flows.run), /\.spec\.ts\b/u);
+  // The list reporter logs each test's result in the job.
+  assert.match(
+    String(flows.run),
+    /--project=desktop --project=mobile --reporter=list/u,
   );
   assert.equal(flows.if, "${{ matrix.part != 'primitives' }}");
   assert.match(String(flows.run), / --shard=\$\{\{ matrix\.shard \}\}$/u);
@@ -2084,13 +2083,15 @@ void test("each web E2E instance runs only its part and names its artifacts", ()
     workflowStep(job, "Run the agent collaboration primitives").if,
     "${{ matrix.part == 'primitives' }}",
   );
+  // Every instance uploads under its own name: upload-artifact refuses a
+  // name another instance of the run already took.
   [
     "Keep composer action screenshots",
     "Keep the traces of a failed run",
   ].forEach((name) => {
     assert.match(
       String(requireRecord(workflowStep(job, name).with).name),
-      /-\$\{\{ matrix\.artifact \}\}$/u,
+      /-\$\{\{ strategy\.job-index \}\}$/u,
       name,
     );
   });

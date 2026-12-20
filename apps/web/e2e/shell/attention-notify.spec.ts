@@ -26,6 +26,11 @@ import { openIn, projectUrl, stackOf, urlOf } from "./shell.ts";
 /** The Sessions this file's tests started, which each test stops when it ends. */
 const started: string[] = [];
 
+// A `node.status` read still in flight when the test ends: its handler finds its response disposed.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test.afterEach(async () => {
   const stack = await stackOf();
   await Promise.all(
