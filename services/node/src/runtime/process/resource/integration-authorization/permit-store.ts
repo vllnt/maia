@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
+import { storedRowDecoder } from "../../../../storage/row/index.js";
 import { makeNodeRuntimeError } from "../../../errors/index.js";
 
 import {
@@ -11,6 +12,7 @@ import {
   type OwnerKindOf,
   type PermitProjection,
   type PermitRow,
+  permitRowSchema,
   type PermitTerminalReason,
   type ReplayResult,
   type VendorIntegration,
@@ -39,6 +41,11 @@ import {
 } from "./policy.js";
 import { projectPermit } from "./projection.js";
 import { withReplay } from "./replay-store.js";
+
+const decodePermitRow = storedRowDecoder(permitRowSchema, {
+  key: "sequence",
+  table: "integration_authorization_permits",
+});
 
 const UPDATE_PERMIT_TERMINAL_SQL = `UPDATE integration_authorization_permits
   SET state = 'terminal',
@@ -1059,10 +1066,8 @@ export const listCodexRevokingPermitWork = (
   authorizationRevision: string,
 ): readonly PermitProjection[] => {
   const parsedRevision = parseAuthorizationRevision(authorizationRevision);
-  const rows = database
-    .prepare(LIST_REVOKING_WORK_SQL)
-    .all(parsedRevision) as unknown as readonly PermitRow[];
-  return rows.map((row) => projectPermit(row));
+  const rows = database.prepare(LIST_REVOKING_WORK_SQL).all(parsedRevision);
+  return rows.map((row) => projectPermit(decodePermitRow(row)));
 };
 
 export const listUnsettledPermits = (
@@ -1080,8 +1085,8 @@ export const listUnsettledPermits = (
   const boundedLimit = Math.min(limit, MAX_UNSETTLED_PER_AUTHORIZATION);
   const rows = database
     .prepare(LIST_UNSETTLED_PERMITS_SQL)
-    .all(parsedRevision, boundedLimit) as unknown as readonly PermitRow[];
-  return rows.map((row) => projectPermit(row));
+    .all(parsedRevision, boundedLimit);
+  return rows.map((row) => projectPermit(decodePermitRow(row)));
 };
 
 export const listCodexUnsettledPermits = listUnsettledPermits;

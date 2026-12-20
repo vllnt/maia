@@ -11,6 +11,7 @@ import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,
   sessionTestRecordedAt,
+  shadowTableWithLooseCopy,
 } from "../../../testing/database.js";
 
 import { readLiveTerminalLaunchContext } from "./launch-context.js";
@@ -105,6 +106,26 @@ describe("live Terminal launch context", () => {
       workingDirectory: worktree.plannedPath,
     });
     expect(context.rootPath).not.toBe(projectRoot);
+    database.close();
+  });
+
+  it("refuses a stored repository identity that is not text", () => {
+    const database = makeSessionTestDatabase();
+    seedSessionTestPrimaryCheckout(database, {
+      path: projectRoot,
+      workspaceId: "workspace_01",
+    });
+    shadowTableWithLooseCopy(database, "repositories");
+    database.exec("UPDATE temp.repositories SET root_device = NULL");
+    expect(() =>
+      readLiveTerminalLaunchContext(database, "workspace_01"),
+    ).toThrow(
+      expect.objectContaining({
+        code: "storage_corrupt",
+        message:
+          "A stored row of workspace_checkouts joined with repositories (key workspace_id) is malformed.",
+      }),
+    );
     database.close();
   });
 });

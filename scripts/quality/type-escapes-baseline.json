@@ -61,15 +61,6 @@
     "services/node/src/harness/pi-managed/session-service.test.ts": {
       "as unknown as": 8
     },
-    "services/node/src/harness/pi-rpc/authorization/database.ts": {
-      "as unknown as": 1
-    },
-    "services/node/src/harness/pi-rpc/authorization/permit-compaction-store.ts": {
-      "as unknown as": 1
-    },
-    "services/node/src/harness/pi-rpc/authorization/permit-store.ts": {
-      "as unknown as": 1
-    },
     "services/node/src/harness/pi-rpc/runtime-probe.integration.test.ts": {
       "as unknown as": 1
     },
@@ -100,12 +91,6 @@
     "services/node/src/runtime/node-api/observation/events-watch.test.ts": {
       "as unknown as": 1
     },
-    "services/node/src/runtime/process/resource/integration-authorization/permit-compaction-store.ts": {
-      "as unknown as": 1
-    },
-    "services/node/src/runtime/process/resource/integration-authorization/permit-store.ts": {
-      "as unknown as": 2
-    },
     "services/node/src/runtime/process/resource/native-manager.integration.test.ts": {
       "as unknown as": 1
     },
@@ -130,26 +115,11 @@
     "services/node/src/storage/schema/migrations.test.ts": {
       "as unknown as": 1
     },
-    "services/node/src/storage/schema/migrations.ts": {
-      "as unknown as": 1
-    },
     "services/node/src/terminal/storage/commands/commands.test.ts": {
       "as unknown as": 1
     },
-    "services/node/src/terminal/storage/commands/native.ts": {
-      "as unknown as": 2
-    },
     "services/node/src/terminal/storage/live/controller-policy.test.ts": {
       "as unknown as": 2
-    },
-    "services/node/src/terminal/storage/live/launch-context.ts": {
-      "as unknown as": 1
-    },
-    "services/node/src/terminal/storage/live/process-settlement.ts": {
-      "as unknown as": 1
-    },
-    "services/node/src/terminal/storage/record/events.ts": {
-      "as unknown as": 1
     },
     "services/node/src/testing/fake-claude-query.ts": {
       "as unknown as": 2
