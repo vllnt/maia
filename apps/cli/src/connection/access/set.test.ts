@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { MaiaClientError } from "@maiaos/sdk";
 
+import { makeTestCli } from "../../testing/cli.js";
 import { scriptedTransport } from "../../testing/scripted-node.js";
 
 import {
@@ -123,8 +124,13 @@ void test("grant set confirms a piped preview exactly and prints the receipt", a
     { method: "connection.grant.set.confirm", parameters: grantConfirmation },
   ]);
   const text = answering({ ok: true, result: grantConfirmed }, grantPreviewed);
+  const cli = makeTestCli(text.dependencies);
   assert.equal(
-    await text.run(["connection", "grant", "set", "--confirm-stdin"]),
+    await cli(
+      ["connection", "grant", "set", "--confirm-stdin"],
+      "0.0.0",
+      text.io,
+    ),
     0,
   );
   assert.equal(

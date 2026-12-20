@@ -145,12 +145,13 @@ export const fixture = (
       stdout.push(text);
     },
   };
-  const cli = makeCli(
-    scriptedDependencies(
-      scriptedConnector(scriptedConnection(transport(requests))),
-    ),
+  const dependencies = scriptedDependencies(
+    scriptedConnector(scriptedConnection(transport(requests))),
   );
+  const cli = makeCli(dependencies);
   return {
+    dependencies,
+    io,
     requests,
     run: (argv: readonly string[]) => Effect.runPromise(cli(argv, "0.0.0", io)),
     stderr,
