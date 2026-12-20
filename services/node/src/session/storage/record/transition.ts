@@ -8,10 +8,7 @@ import {
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import { advanceSignedSqliteInteger } from "../../../storage/journal/index.js";
-import {
-  discardBeforeCommit,
-  runBeforeCommit,
-} from "../../../storage/transaction/index.js";
+import { inImmediateTransaction } from "../../../storage/transaction/index.js";
 import { markSessionActivity } from "../../activity/index.js";
 import {
   projectStoredSession,
@@ -91,21 +88,12 @@ export const clearSessionUsageLimit = (
     .run(sessionId);
 };
 
-/** Runs `body` in one immediate transaction, rolled back on any failure. */
+/**
+ * Runs `body` in one immediate transaction, rolled back on any failure. The
+ * shared transaction owns the rollback, so a failure SQLite already rolled
+ * back keeps its own error.
+ */
 export const inTransaction = <TValue>(
   database: DatabaseSync,
   body: () => TValue,
-): TValue => {
-  database.exec("BEGIN IMMEDIATE");
-  discardBeforeCommit(database);
-  try {
-    const value = body();
-    runBeforeCommit(database);
-    database.exec("COMMIT");
-    return value;
-  } catch (error) {
-    discardBeforeCommit(database);
-    database.exec("ROLLBACK");
-    throw error;
-  }
-};
+): TValue => inImmediateTransaction(database, body);
