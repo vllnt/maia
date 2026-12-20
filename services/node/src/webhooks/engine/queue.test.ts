@@ -372,6 +372,22 @@ describe("hooks added after a prune", () => {
     expect(gapResets(database, added)).toBe(1);
   });
 
+  it("counts no gap for a hook added to a journal a prune emptied", async () => {
+    using database = makeSessionTestDatabase();
+    const only = sessionEvent(database, "session.runtime.started");
+    pruneThrough(database, only);
+    const added = await addConfirmed(database);
+    // The registration position is the sequence the journal last issued, not its empty head.
+    const { start } = database
+      .prepare(
+        "SELECT start_sequence AS start FROM webhooks WHERE webhook_id = ?",
+      )
+      .get(added) as { start: number };
+    expect(BigInt(start)).toBe(only);
+    await ingest(database, added);
+    expect(gapResets(database, added)).toBe(0);
+  });
+
   it("notes, on a journal never pruned, what reading the whole journal gives", async () => {
     using database = makeSessionTestDatabase();
     addHook(database, hookA);

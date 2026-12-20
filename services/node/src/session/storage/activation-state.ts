@@ -272,13 +272,16 @@ export const completeSessionActivation = (
 ): Session => {
   if (isStaleActivationAttempt(database, input.sessionId, input.stopRevision))
     return readSession(database, input.sessionId);
-  const [activation, session] = requireCompletionState(database, input);
-  appendCompletionEvent({
-    activation,
-    completion: input,
-    database,
-    recordedAt,
-    session,
+  // The start and its kept handoff commit together, or neither does.
+  inTransaction(database, () => {
+    const [activation, session] = requireCompletionState(database, input);
+    appendCompletionEvent({
+      activation,
+      completion: input,
+      database,
+      recordedAt,
+      session,
+    });
   });
   return readSession(database, input.sessionId);
 };

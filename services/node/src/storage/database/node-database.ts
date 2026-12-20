@@ -516,7 +516,10 @@ import {
   schemaTagForVersion,
   verifyIntegrity,
 } from "../schema/index.js";
-import { storeConnection } from "../transaction/index.js";
+import {
+  inImmediateTransaction,
+  storeConnection,
+} from "../transaction/index.js";
 
 import {
   type EventJournalHealth,
@@ -1864,13 +1867,14 @@ const makeTurnDispatchOperations = (
     withSessionWrite(
       semaphore,
       "The running turn could not be persisted.",
-      (recordedAt) => {
-        const turn = markTurnRunning(database, input, recordedAt);
-        // An ordinary turn's start delivers the Session's pending handoff.
-        if (isDeclaredCommand?.(turn.input.text) === false)
-          acknowledgeHandoff(database, turn.sessionId);
-        return turn;
-      },
+      (recordedAt) =>
+        // An ordinary turn's start delivers the Session's pending handoff, in one commit.
+        inImmediateTransaction(database, () => {
+          const turn = markTurnRunning(database, input, recordedAt);
+          if (isDeclaredCommand?.(turn.input.text) === false)
+            acknowledgeHandoff(database, turn.sessionId);
+          return turn;
+        }),
     ),
   reconcileInFlightTurns: () =>
     withSessionWrite(
