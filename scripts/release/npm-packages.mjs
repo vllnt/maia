@@ -230,12 +230,15 @@ const fencedCode =
   /^ {0,3}(?:(`{3,})[^`\n]*\n[\s\S]*?^ {0,3}\1`*[ \t]*\r?$|(~{3,})[^\n]*\n[\s\S]*?^ {0,3}\2~*[ \t]*\r?$)/gmu;
 // A code span: a backtick run, then text with no blank line, then a run of
 // the same length.
-const inlineCode = /(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)/gu;
+const inlineCode =
+  /(?<!`)(`+)(?!`)(?:(?!\r?\n[ \t]*\r?\n)[\s\S])*?(?<!`)\1(?!`)/gu;
 const linkTargets =
-  /\]\(\s*<?([^\s)>]+)|^ {0,3}\[[^\]\n]+\]:\s*<?([^\s>]+)|\b(?:href|src)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))/gimu;
+  /\]\(\s*<?([^\s)>]+)|^ {0,3}\[[^\]\n]+\]:\s*<?([^\s>]+)|(?<=<[a-z][^<>]*\s)(?:href|src)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))/gimu;
 const portableTarget = /^(?:[a-z][a-z0-9+.-]*:|#)/iu;
+// Blanked code keeps its lines and columns, so no text joins across it; an
+// href or src attribute counts when it sits in an HTML tag.
 /** @param {string} code */
-const blankKeepingLines = (code) => code.replaceAll(/[^\n]/gu, "");
+const blankKeepingLines = (code) => code.replaceAll(/[^\n]/gu, " ");
 /** @param {RegExpMatchArray} match */
 const targetOf = (match) =>
   match.slice(1).find((group) => group !== undefined) ?? "";
