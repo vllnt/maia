@@ -8,6 +8,7 @@ import {
   Layer,
   Logger,
   Ref,
+  type Result,
   type Scope,
   Stream,
 } from "effect";
@@ -20,18 +21,23 @@ import {
 
 import {
   hasAdoption,
+  hasAuthorizedSpawn,
   type ManagedInteractiveTerminalProcess,
   type ManagedProcess,
   type ManagedProcessExit,
   type ManagedTerminalAdoption,
   type ManagedTerminalControl,
   type ProcessCleanupOutcome,
+  type ProcessLaunchAuthorization,
   type ProcessResourceLaunchRequest,
   processResourceManagerAdopt,
+  processResourceManagerAuthorizedSpawn,
   type ProcessResourceManagerService,
   processResourcePolicy,
   TERMINAL_PATH,
 } from "./contract/index.js";
+import { withCodexIntegrationAuthorization } from "./integration-authorization-manager.js";
+import { managedPiAuthorizationForRequest } from "./launch/index.js";
 import {
   CgroupDelegation,
   HelperPlacement,
@@ -51,6 +57,17 @@ import {
   KeepTerminals,
   makeNativeProcessResourceManager,
 } from "./native-manager.js";
+import { codexAuthorizationHooks } from "./testing/codex-authorization.js";
+import { managedPiLaunch } from "./testing/managed-pi-launch.js";
+import {
+  baseRequest,
+  fakeHealth,
+  fakeManaged,
+} from "./testing/manager-stub.js";
+import {
+  piRpcAuthorization,
+  piRpcRequest,
+} from "./testing/pi-rpc-authorization.js";
 
 type NativeProcessHostLaunch = Parameters<
   NativeProcessHostAdapterService["launch"]
@@ -715,5 +732,151 @@ describe("native ProcessResourceManager Terminal placement", () => {
       lines: [],
       placement: undefined,
     });
+  });
+});
+
+type AuthorizedCall = {
+  readonly authorization?: ProcessLaunchAuthorization;
+  readonly request: ProcessResourceLaunchRequest;
+};
+
+/** What the native manager says when its own artifact check refuses a launch. */
+const nativeRefusal = "The native check refuses this managed Pi launch.";
+
+/**
+ * The wrapper a Linux release Node puts over its native manager, over a base
+ * whose authorized spawn runs the native manager's own managed Pi check.
+ */
+const wrappedManager = Effect.fn("ManagedPiWrapperTest.wrap")(function* () {
+  const root = yield* Effect.promise(() =>
+    mkdtemp(join(tmpdir(), "maia-managed-pi-wrapper-")),
+  );
+  roots.push(root);
+  const calls = yield* Ref.make<readonly AuthorizedCall[]>([]);
+  const manager: ProcessResourceManagerService & {
+    readonly [processResourceManagerAuthorizedSpawn]: (
+      request: ProcessResourceLaunchRequest,
+      authorization?: ProcessLaunchAuthorization,
+    ) => ReturnType<ProcessResourceManagerService["spawn"]>;
+  } = {
+    activeCount: Effect.succeed(0),
+    health: Effect.succeed(fakeHealth()),
+    [processResourceManagerAuthorizedSpawn]: (request, authorization) =>
+      Ref.update(calls, (current) => [
+        ...current,
+        { authorization, request },
+      ]).pipe(
+        Effect.andThen(
+          request.owner.kind === "pi-managed-session" &&
+            managedPiAuthorizationForRequest(request, authorization) ===
+              undefined
+            ? Effect.fail(
+                makeNodeRuntimeError("transport_failed", nativeRefusal),
+              )
+            : Effect.succeed(fakeManaged()),
+        ),
+      ),
+    refresh: Effect.void,
+    spawn: () => Effect.succeed(fakeManaged()),
+  };
+  const wrapped = yield* withCodexIntegrationAuthorization({
+    databasePath: join(root, "node.sqlite"),
+    enabled: true,
+    manager,
+  });
+  if (!hasAuthorizedSpawn(wrapped))
+    throw new Error("expected the wrapper to keep the authorized spawn");
+  return { calls, spawn: wrapped[processResourceManagerAuthorizedSpawn] };
+});
+
+const outcomeOf = (
+  result: Result.Result<unknown, { readonly message: string }>,
+): string => (result._tag === "Failure" ? result.failure.message : "launched");
+
+describe("a managed Pi launch through the vendor authorization wrapper", () => {
+  it("reaches the native manager with its own authorization alone, whose artifact check still decides", async () => {
+    const managed = managedPiLaunch(baseRequest());
+    const observed = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { calls, spawn } = yield* wrappedManager();
+          const launched = yield* Effect.result(
+            spawn(managed.launchRequest, { managedPi: managed }),
+          );
+          const otherEntry = yield* Effect.result(
+            spawn(managed.launchRequest, {
+              managedPi: {
+                ...managed,
+                artifact: {
+                  ...managed.artifact,
+                  entryPath: `${managed.artifact.entryPath}.other`,
+                },
+              },
+            }),
+          );
+          return {
+            calls: yield* Ref.get(calls),
+            outcomes: [launched, otherEntry].map(outcomeOf),
+          };
+        }),
+      ),
+    );
+
+    expect(observed.outcomes).toEqual(["launched", nativeRefusal]);
+    expect(observed.calls.map(({ authorization }) => authorization)).toEqual([
+      { managedPi: managed },
+      {
+        managedPi: expect.objectContaining({
+          launchRequest: managed.launchRequest,
+        }),
+      },
+    ]);
+  });
+
+  it("refuses another owner, a missing authorization and mixed authority before the native manager, and keeps the Pi RPC path", async () => {
+    const managed = managedPiLaunch(baseRequest());
+    const piRpc = piRpcRequest(baseRequest());
+    const observed = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { calls, spawn } = yield* wrappedManager();
+          const attempts = [
+            spawn(
+              { ...managed.launchRequest, owner: baseRequest().owner },
+              { managedPi: managed },
+            ),
+            spawn(managed.launchRequest),
+            spawn(managed.launchRequest, {
+              managedPi: managed,
+              piRpc: piRpcAuthorization(piRpc),
+            }),
+            spawn(managed.launchRequest, {
+              codex: codexAuthorizationHooks(),
+              managedPi: managed,
+            }),
+            spawn(managed.launchRequest, {
+              managedPi: managed,
+              skills: {} as NonNullable<ProcessLaunchAuthorization["skills"]>,
+            }),
+            spawn(piRpc, { piRpc: piRpcAuthorization(piRpc) }),
+          ];
+          const outcomes = yield* Effect.forEach(attempts, (attempt) =>
+            Effect.result(attempt).pipe(Effect.map(outcomeOf)),
+          );
+          return { calls: yield* Ref.get(calls), outcomes };
+        }),
+      ),
+    );
+
+    expect(observed.outcomes).toEqual([
+      ...Array.from(
+        { length: 5 },
+        () => "The process consumer is not source-enabled.",
+      ),
+      "launched",
+    ]);
+    expect(observed.calls.map(({ request }) => request.owner.kind)).toEqual([
+      "pi-rpc-probe",
+    ]);
   });
 });

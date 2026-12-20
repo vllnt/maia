@@ -26,13 +26,10 @@ import {
   hasAuthorizedSpawn,
   hasIntegrationAuthorizationRevocation,
   hasPiRpcAuthorizationRevocation,
-  type ManagedProcess,
-  type PiRpcLaunchAuthorization,
   type ProcessLaunchAuthorization,
   type ProcessResourceLaunchRequest,
   processResourceManagerAdopt,
   processResourceManagerAuthorizedSpawn,
-  type ProcessResourceManagerHealth,
   processResourceManagerRevokeIntegrationAuthorization,
   processResourceManagerRevokePiRpcAuthorization,
   type ProcessResourceManagerService,
@@ -54,104 +51,21 @@ import {
   startCodexIntegrationPermit,
 } from "./integration-authorization/index.js";
 import { withCodexIntegrationAuthorization } from "./integration-authorization-manager.js";
+import {
+  baseRequest,
+  fakeHealth,
+  fakeManaged,
+} from "./testing/manager-stub.js";
+import {
+  piRpcAuthorization,
+  piRpcRequest,
+} from "./testing/pi-rpc-authorization.js";
 import type {
   ProcessTreeContainmentCheck,
   ProcessTreeContainmentChecker,
 } from "./tree/index.js";
 
 const roots: string[] = [];
-
-const fakeHealth = (): ProcessResourceManagerHealth => ({
-  activeTrees: 0,
-  admission: {
-    availableTrees: 128,
-    capacity: 128,
-    queuedSpawns: 0,
-    state: "available",
-    usedTrees: 0,
-  },
-  capability: {
-    hardLimitEnforcement: "unavailable",
-    metricSampling: "host_sampled",
-    mode: "macos_cooperative",
-    observedPressureTermination: "disabled",
-    releaseQualified: false,
-    sourceCandidate: true,
-  },
-  cleanupUnknownTrees: 0,
-  fencedTrees: 0,
-  nextStep: "none",
-  observations: {} as ProcessResourceManagerHealth["observations"],
-  pressure: "healthy",
-  supervision: { trackedTrees: 0, watcherFibers: 0 },
-});
-
-const fakeManaged = (): ManagedProcess =>
-  ({ control: "process" }) as ManagedProcess;
-
-const baseRequest = (): ProcessResourceLaunchRequest => ({
-  arguments_: ["status"],
-  environment: { ["LANG"]: "C" },
-  executable: "/opt/maia/bin/codex",
-  limits: {
-    maximumCpuTimeMilliseconds: 60_000,
-    maximumMemoryBytes: 512 * 1024 * 1024,
-    maximumProcessCount: 8,
-    maximumWallTimeMilliseconds: 120_000,
-  },
-  owner: { commandId: "command_probe_01", kind: "codex-probe" },
-  standardInput: "ignore",
-  streamLimits: {
-    maximumDataChunkBytes: 16 * 1024,
-    maximumPendingInputBytes: 64 * 1024,
-    maximumPendingOutputBytes: 256 * 1024,
-  },
-  workingDirectory: "/tmp",
-});
-
-const piRequest = (): PiRpcLaunchAuthorization["launchRequest"] => ({
-  ...baseRequest(),
-  arguments_: ["/opt/pi/dist/cli.js", "--mode", "rpc"],
-  executable: "/opt/node/bin/node",
-  owner: {
-    commandId: "command_pi_probe_01",
-    kind: "pi-rpc-probe",
-    sessionId: "session_pi_probe_01",
-  },
-  standardInput: "pipe",
-});
-
-const piAuthorization = (
-  request: PiRpcLaunchAuthorization["launchRequest"],
-): PiRpcLaunchAuthorization => ({
-  artifact: {
-    entryPath: "/opt/pi/dist/cli.js",
-    entrySha256: "a".repeat(64),
-    interpreterPath: "/opt/node/bin/node",
-    interpreterSha256: "b".repeat(64),
-    interpreterVersion: "24.22.1",
-    packageClosureSha256: "c".repeat(64),
-    packageName: "@earendil-works/pi-coding-agent",
-    packageVersion: "0.84.2",
-  },
-  authorizationRevision: "pi_revision_1",
-  fenceId: "fence_pi_probe_01",
-  launchRequest: request,
-  nativeSession: {
-    activation: { kind: "fresh" },
-    directory: "/tmp/pi/sessions",
-    id: "session_pi_probe_01",
-  },
-  onLaunchFailed: () => Effect.void,
-  onPreparedToStart: () => Effect.void,
-  onTreeSettled: () => Effect.void,
-  permitId: "permit_pi_probe_01",
-  policy: {
-    adapterVersion: "pi-rpc-v1",
-    conversationPolicyRevision: "adr-009-pi-rpc-conversation-v1",
-    vouchPolicyRevision: "adr-009-pi-rpc-vouch-v1",
-  },
-});
 
 type AuthorizedCall = {
   readonly authorization?: ProcessLaunchAuthorization;
@@ -435,10 +349,10 @@ const observePrivatePiCapabilities = Effect.fn(
   if (generatedCodex === undefined)
     throw new Error("expected generated Codex authorization");
   const privateManager = requirePrivatePiManager(wrapped);
-  const request = piRequest();
+  const request = piRpcRequest(baseRequest());
   const piLaunch = yield* Effect.result(
     privateManager[processResourceManagerAuthorizedSpawn](request, {
-      piRpc: piAuthorization(request),
+      piRpc: piRpcAuthorization(request),
     }),
   );
   const injectedCodex = yield* Effect.result(
