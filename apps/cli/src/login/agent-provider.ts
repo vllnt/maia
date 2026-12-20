@@ -7,25 +7,13 @@ import type {
 import { Effect } from "effect";
 
 import {
+  type AgentProviderAccess,
   CliArgumentError,
   type CommandContext,
   recoverStdin,
 } from "../command-line/index.js";
 
 import { safeLoginError } from "./failure.js";
-
-/**
- * The Maia agent's model providers: Pi's catalog and Pi's own sign-in. Maia
- * stores one credential per provider, so a second sign-in replaces the first.
- */
-export type AgentProviderAccess = {
-  readonly list: () => Effect.Effect<readonly MaiaAgentProvider[], unknown>;
-  readonly login: (input: {
-    readonly authType: MaiaProviderAuthType;
-    readonly interaction: MaiaLoginInteraction;
-    readonly providerId: string;
-  }) => Effect.Effect<void, unknown>;
-};
 
 /** The agent package's Promise API, lifted once. */
 const defaultAccess: AgentProviderAccess = {

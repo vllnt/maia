@@ -1,5 +1,4 @@
 import {
-  type Connection,
   connectionCapacitySetParametersSchema,
   connectionCreateParametersSchema,
   connectionListParametersSchema,
@@ -37,7 +36,6 @@ import {
   readConnectionTarget,
   readConnectionUsage,
 } from "./input.js";
-import type { VendorLoginOptions } from "./login.js";
 import {
   type ConnectionResult,
   formatConnectionResult,
@@ -388,8 +386,3 @@ const stateLeaf = (state: "disabled" | "enabled") =>
 export const runConnectionEnable = stateLeaf("enabled");
 /** `maia connection disable <connection>`. */
 export const runConnectionDisable = stateLeaf("disabled");
-
-export type VendorLogin = (
-  connection: Connection,
-  options: VendorLoginOptions,
-) => Effect.Effect<number, unknown>;

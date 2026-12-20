@@ -234,7 +234,7 @@ const optionToken = ({ field, required, schema, value }) => {
 
 /**
  * Fails when a filled field's placeholder is not one `<name>`, with the
- * name pattern of `src/command-tree/grammar.ts`: any other text would read
+ * name pattern of `src/command-tree/usage/grammar.ts`: any other text would read
  * as a choice, a list or part of the next option, and `--help --json` would
  * type the option wrong.
  * @param {RowSetting} setting

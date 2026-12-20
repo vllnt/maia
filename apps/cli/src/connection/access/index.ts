@@ -1,4 +1,3 @@
-export { makeConnectionAccessClient } from "./client.js";
 export {
   runConnectionGrantList,
   runConnectionGrantSet,

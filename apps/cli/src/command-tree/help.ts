@@ -1,4 +1,3 @@
-import { exampleFor, parseUsage, type TreeArgument } from "./grammar.js";
 import type { TreeLeafKind } from "./row.js";
 import {
   commandTree,
@@ -10,6 +9,7 @@ import {
   type TreeNode,
   treeNodes,
 } from "./tree.js";
+import { exampleFor, parseUsage, type TreeArgument } from "./usage/index.js";
 
 /** The stable machine contract every command keeps; text may change, this may not. */
 export const CLI_CONTRACT = {

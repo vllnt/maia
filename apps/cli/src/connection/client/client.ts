@@ -40,9 +40,12 @@ import {
   type InstalledHarnessListResult,
 } from "@maiaos/sdk";
 
-import type { CliNodeEffect, CliNodeOperations } from "../local-node/index.js";
+import type {
+  CliNodeEffect,
+  CliNodeOperations,
+} from "../../local-node/index.js";
 
-import { makeConnectionAccessClient } from "./access/index.js";
+import { makeConnectionAccessClient } from "./access.js";
 
 const readClient = (node: CliNodeOperations) => ({
   listConnectionModels: (input: ConnectionModelsListParameters) =>

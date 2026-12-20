@@ -27,13 +27,13 @@ import { WEBHOOKS_TREE } from "../webhooks/tree/index.js";
 
 import { LOCAL_TREE } from "./local.js";
 import type {
-  LeafRoute,
   LeafRow,
   RunnerReference,
   TreeFragment,
   TreeLeafKind,
   TreeOperation,
 } from "./row.js";
+import type { LeafRoute } from "./usage/index.js";
 
 export type TreeAvailability = "implemented" | "source_implemented_candidate";
 

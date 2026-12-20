@@ -22,3 +22,6 @@ export const REFERENCE_USAGE = new RegExp(
  */
 export const ROUTE_ARGUMENT =
   /^(?:--|<(?:[a-z]+-)*?)(approval|command|inbox|project|routine|session|terminal|turn|workspace)(?:-id(?:\|.+)?>)?$/u;
+
+/** A route argument, or alternatives such as `--project` and `--workspace`, of which a command gives one. */
+export type LeafRoute = readonly [string, string] | string;
