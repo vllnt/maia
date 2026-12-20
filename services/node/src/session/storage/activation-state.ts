@@ -34,6 +34,7 @@ import {
   type SessionEventWrite,
   sessionRuntimeProfile,
 } from "./record/index.js";
+import { notePendingHandoff } from "./restart-handoff.js";
 
 export const claimQueuedSessionActivation = (
   database: DatabaseSync,
@@ -226,6 +227,15 @@ type CompletionEventInput = {
   readonly session: StoredSession;
 };
 
+/** A fresh runtime waits for its first ordinary turn; its handoff outlives a prune. */
+const noteFreshRuntime = (input: CompletionEventInput): void => {
+  if (input.activation.status === "recovering") return;
+  notePendingHandoff(input.database, {
+    recordedAt: input.recordedAt,
+    sessionId: input.session.id,
+  });
+};
+
 const appendCompletionEvent = (input: CompletionEventInput): void => {
   const revision = advanceSignedSqliteInteger(input.session.revision);
   appendActivationEvent({
@@ -252,6 +262,7 @@ const appendCompletionEvent = (input: CompletionEventInput): void => {
     recordedAt: input.recordedAt,
     session: input.session,
   });
+  noteFreshRuntime(input);
 };
 
 export const completeSessionActivation = (
@@ -261,13 +272,16 @@ export const completeSessionActivation = (
 ): Session => {
   if (isStaleActivationAttempt(database, input.sessionId, input.stopRevision))
     return readSession(database, input.sessionId);
-  const [activation, session] = requireCompletionState(database, input);
-  appendCompletionEvent({
-    activation,
-    completion: input,
-    database,
-    recordedAt,
-    session,
+  // The start and its kept handoff commit together, or neither does.
+  inTransaction(database, () => {
+    const [activation, session] = requireCompletionState(database, input);
+    appendCompletionEvent({
+      activation,
+      completion: input,
+      database,
+      recordedAt,
+      session,
+    });
   });
   return readSession(database, input.sessionId);
 };

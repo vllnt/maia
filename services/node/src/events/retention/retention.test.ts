@@ -208,11 +208,9 @@ const timedStore = (database: DatabaseSync, path: string) =>
   Effect.gen(function* () {
     const semaphore = yield* Semaphore.make(1);
     const status = makeEventJournalStatus(database);
-    const operations = makeEventJournalDatabaseOperations(
-      database,
-      semaphore,
+    const operations = makeEventJournalDatabaseOperations(database, semaphore, {
       status,
-    );
+    });
     const batches: Window[] = [];
     const truncates: Window[] = [];
     /** CPU milliseconds of this process for each prune batch. */

@@ -20,6 +20,7 @@ const NODE_DEFAULTS: NodeSettings = {
   autoResumeLimit: 3,
   compileCache: true,
   defaultAccountSessions: 2,
+  eventRetention: "keep",
   headlessApprovals: "on",
   headroomEnabled: true,
   hostAuthority: "disabled",
@@ -296,6 +297,12 @@ const NODE_KEYS: readonly {
     refused: ['"my editor"', '"bin/edit"', '""', "5"],
   },
   {
+    accepted: ['"prune"', "prune"],
+    key: "event_retention",
+    property: "eventRetention",
+    refused: ['"delete"', '""', "true"],
+  },
+  {
     accepted: ['"off"', "off"],
     key: "headless_approvals",
     property: "headlessApprovals",
@@ -401,7 +408,7 @@ const NODE_KEYS: readonly {
   },
 ];
 
-void test("the node table holds the nineteen keys, fifteen of them once environment variables", () => {
+void test("the node table holds the twenty keys, fifteen of them once environment variables", () => {
   assert.deepEqual(
     NODE_KEYS.map(({ key }) => key),
     [
@@ -410,6 +417,7 @@ void test("the node table holds the nineteen keys, fifteen of them once environm
       "default_account_sessions",
       "editor_arguments",
       "editor_command",
+      "event_retention",
       "headless_approvals",
       "headroom_enabled",
       "host_authority",

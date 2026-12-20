@@ -193,6 +193,7 @@ import {
   migrationOneHundredFiftyEightSql,
   migrationOneHundredFiftyFiveSql,
   migrationOneHundredFiftyFourSql,
+  migrationOneHundredFiftyNineSql,
   migrationOneHundredFiftyOneSql,
   migrationOneHundredFiftySevenSql,
   migrationOneHundredFiftySixSql,
@@ -1170,6 +1171,12 @@ const migrations: readonly Migration[] = [
     name: "webhook-session-running",
     sql: migrationOneHundredFiftyEightSql,
     version: 158,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFiftyNineSql),
+    name: "journal-running-sessions",
+    sql: migrationOneHundredFiftyNineSql,
+    version: 159,
   },
 ];
 

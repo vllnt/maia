@@ -326,8 +326,7 @@ const makePiTurnOperations = (
     services.database.settleRuntimeTurnInterrupt(turnId).pipe(Effect.asVoid),
   onSignal: (input) =>
     services.database.setTurnSignal(input).pipe(Effect.asVoid),
-  onStarted: (input) =>
-    services.database.markTurnRunning(input).pipe(Effect.asVoid),
+  onStarted: (input) => startTurn(services, activation, input),
   readAttachments: (turnId) => services.database.readTurnAttachments(turnId),
   readSettings: services.database
     .readSessionRuntimeSettings(activation.sessionId)
@@ -338,6 +337,21 @@ const activationCommand =
   (services: SessionActivationServices, activation: SessionRuntimeActivation) =>
   (text: string) =>
     isDeclaredCommandLine(services.executors, activation.executor?.kind, text);
+
+/** An ordinary turn's start delivers the Session's pending handoff; a command's does not. */
+const startTurn = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  input: Parameters<
+    SessionActivationServices["database"]["markTurnRunning"]
+  >[0],
+) =>
+  services.database
+    .markTurnRunning({
+      ...input,
+      isDeclaredCommand: activationCommand(services, activation),
+    })
+    .pipe(Effect.asVoid);
 
 const endTag = (e: { readonly executor: string; readonly model?: string }) =>
   e.model ? `${e.executor}/${e.model}` : e.executor;

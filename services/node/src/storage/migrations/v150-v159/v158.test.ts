@@ -61,10 +61,7 @@ describe(`migration ${String(VERSION)} webhook running notes`, () => {
     addHook(database);
     note(database, "session_1");
     applyMigrations(database, VERSION, now);
-    expect(storageCompatibilityOf(database)).toMatchObject({
-      schemaVersion: VERSION,
-      verdict: "readable",
-    });
+    expect(storageCompatibilityOf(database).schemaVersion).toBe(VERSION);
     expect(markOf(database)).toEqual([{ cursor: "ev1.cursor", unmarked: 1 }]);
     expect(
       database

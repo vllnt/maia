@@ -116,6 +116,15 @@ export const journalHead = (database: DatabaseSync): bigint => {
   return decodeSeq(statement.get()).seq;
 };
 
+/** The newest sequence the journal ever issued; a prune never lowers it, even to an empty journal. */
+export const issuedHead = (database: DatabaseSync): bigint => {
+  const statement = database.prepare(
+    "SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'domain_events'), 0) AS seq",
+  );
+  statement.setReadBigInts(true);
+  return decodeSeq(statement.get()).seq;
+};
+
 /** Where the read starts, resolved before the journal bounds come back. */
 type Start =
   | { readonly after: bigint; readonly claims?: ClaimedPosition }
@@ -520,28 +529,120 @@ export const readJournalNodeId = (database: DatabaseSync): string => {
 const marksFor = (kinds: readonly string[]): string =>
   kinds.map(() => "?").join(", ");
 
+/** An identity and the kind of its latest event in a range. */
+export type LatestKind = { readonly id: string; readonly kind: string };
+
 /**
- * The identities whose latest event of the given kinds before a sequence is
- * one of `latest`. Hooks seed their notes of running Sessions with it.
+ * Each identity's latest event of the given kinds after `after` and up to
+ * `through`, both bounds sequences and `through` included. Hooks fold their
+ * notes of running Sessions forward with it.
  */
-export const identitiesLatestIn = (
+export const latestKindsIn = (
   database: DatabaseSync,
   input: {
-    readonly before: bigint;
+    readonly after: bigint;
     readonly kinds: readonly string[];
-    readonly latest: readonly string[];
+    readonly through: bigint;
   },
-): string[] => {
+): LatestKind[] => {
   // SQLite takes a bare column from the row that holds MAX().
-  return database
+  const statement = database.prepare(
+    `SELECT aggregate_id AS id, event_type AS kind, MAX(global_sequence)
+     FROM domain_events
+     WHERE event_type IN (${marksFor(input.kinds)})
+       AND global_sequence > ? AND global_sequence <= ?
+     GROUP BY aggregate_id ORDER BY aggregate_id`,
+  );
+  statement.setReadBigInts(true);
+  return statement
+    .all(...input.kinds, input.after, input.through)
+    .map((row) => ({ id: String(row.id), kind: String(row.kind) }));
+};
+
+/**
+ * Where a cursor this key signed for the filter stands, expired or not,
+ * while it fits the journal: the same Node and epoch, and not past the
+ * head. Nothing otherwise.
+ */
+export const cursorPosition = (
+  database: DatabaseSync,
+  input: {
+    readonly filter: CursorFilter;
+    readonly key: Buffer;
+    readonly token: string;
+  },
+): bigint | undefined => {
+  const claims = authenticClaims(
+    input.key,
+    input.token,
+    filterDigest(input.filter),
+  );
+  if (claims === undefined) return undefined;
+  const statement = database.prepare(
+    `SELECT epoch, node_id AS nodeId, COALESCE(
+       (SELECT seq FROM sqlite_sequence WHERE name = 'domain_events'), 0) AS head
+     FROM event_journal_meta`,
+  );
+  statement.setReadBigInts(true);
+  const journal = statement.get();
+  const after = BigInt(claims.seq);
+  return claims.epoch === journal?.epoch &&
+    claims.node === journal.nodeId &&
+    typeof journal.head === "bigint" &&
+    after <= journal.head
+    ? after
+    : undefined;
+};
+
+/** The last journal sequence the Node's set of running Sessions accounts for. */
+export const runningSessionsMark = (database: DatabaseSync): bigint => {
+  const select = database.prepare(
+    "SELECT running_through AS through FROM event_journal_meta",
+  );
+  select.setReadBigInts(true);
+  const { through } = select.get() ?? {};
+  return typeof through === "bigint" ? through : 0n;
+};
+
+/** The Sessions the journal left running at the set's mark. */
+export const listRunningSessions = (database: DatabaseSync): string[] =>
+  database
     .prepare(
-      `SELECT latest.aggregate_id AS id FROM (
-         SELECT aggregate_id, event_type, MAX(global_sequence) FROM domain_events
-         WHERE event_type IN (${marksFor(input.kinds)}) AND global_sequence < ?
-         GROUP BY aggregate_id
-       ) AS latest WHERE latest.event_type IN (${marksFor(input.latest)})
-       ORDER BY latest.aggregate_id`,
+      "SELECT session_id AS id FROM journal_running_sessions ORDER BY session_id",
     )
-    .all(...input.kinds, input.before, ...input.latest)
+    .all()
     .map((row) => String(row.id));
+
+/**
+ * Moves the Node's set of running Sessions forward through `through`: each
+ * Session's latest event of `kinds` after the mark adds it when that kind is
+ * one of `starts`, and removes it otherwise. A prune runs it before each
+ * delete, so the set keeps a Session whose start the delete takes.
+ */
+export const foldRunningSessions = (
+  database: DatabaseSync,
+  input: {
+    readonly kinds: readonly string[];
+    readonly starts: ReadonlySet<string>;
+    readonly through: bigint;
+  },
+): void => {
+  const mark = runningSessionsMark(database);
+  if (mark >= input.through) return;
+  const insert = database.prepare(
+    "INSERT OR IGNORE INTO journal_running_sessions(session_id) VALUES (?)",
+  );
+  const remove = database.prepare(
+    "DELETE FROM journal_running_sessions WHERE session_id = ?",
+  );
+  latestKindsIn(database, {
+    after: mark,
+    kinds: input.kinds,
+    through: input.through,
+  }).forEach(({ id, kind }) => {
+    (input.starts.has(kind) ? insert : remove).run(id);
+  });
+  database
+    .prepare("UPDATE event_journal_meta SET running_through = ?")
+    .run(input.through);
 };

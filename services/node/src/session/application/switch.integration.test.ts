@@ -9,6 +9,7 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
+import { pruneOldest } from "../../events/index.js";
 import type { ExecutorRuntimeService } from "../../harness/conversation/index.js";
 import type {
   PiManagedRuntimeService,
@@ -34,6 +35,7 @@ import {
   steerUnsupported,
   testRegistration,
 } from "../../testing/executor-registry.js";
+import { appendNodeStopping } from "../../webhooks/index.js";
 import { sendTurnRequest } from "../turn/application/index.js";
 
 import { executeSessionRequest } from "./requests.js";
@@ -848,6 +850,88 @@ describe("SW1a2 in-place switch, Goal migration, Pi parity and durable fence", (
         return yield* Effect.die("Switch confirm expected.");
       return { confirm: c, preview: p };
     });
+
+  it.effect(
+    "keeps a pending switch handoff across a prune that deletes the switch and the new runtime's start",
+    () =>
+      Effect.gen(function* () {
+        const fx = yield* makeInPlaceFixture();
+        const sid = fx.sessionId;
+        const send = (commandId: string, text: string) =>
+          Effect.gen(function* () {
+            const { session } = yield* fx.database.showSession(sid);
+            return yield* sendTurnRequest(
+              fx.services,
+              {
+                method: "turn.send",
+                parameters: {
+                  commandId,
+                  expectedRevision: session.revision,
+                  input: { text, type: "text" },
+                  sessionId: sid,
+                },
+              },
+              actorId,
+            );
+          });
+        yield* send("cmd_p1", "Start on Claude.");
+        const claudeAct = fx.activations[0];
+        if (!claudeAct) return yield* Effect.die("Missing Claude activation.");
+        yield* runNextTurn(
+          claudeAct,
+          openTurnContext(claudeAct.input.turnContext),
+          {
+            costUsd: 0.01,
+            text: "Claude answered.",
+          },
+        );
+        yield* inPlaceSwitch(fx.services, {
+          commandId: "cmd_p_sw",
+          sessionId: sid,
+          target: { connectionId: fx.codexConn, executor: EXECUTOR_IDS.codex },
+        });
+        const codexAct = fx.activations[1];
+        if (codexAct?.kind !== "vendor")
+          return yield* Effect.die("Missing Codex activation.");
+        // A newer row on another subject, so the prune can take every Session event.
+        appendNodeStopping(fx.rawDb, {
+          reason: "stop",
+          recordedAt: "2026-11-03T10:00:00.000Z",
+        });
+        const rows = Number(
+          fx.rawDb.prepare("SELECT count(*) AS n FROM domain_events").get()?.n,
+        );
+        pruneOldest(fx.rawDb, {
+          cutoffMs: Number.MAX_SAFE_INTEGER,
+          limit: rows - 1,
+          maxBytes: Number.MAX_SAFE_INTEGER,
+        });
+        yield* send("cmd_p2", "Continue on Codex.");
+        const claimed = yield* codexAct.input.turns.claimNext();
+        expect(claimed?.input.text).toContain(
+          "switched claude-code -> codex-cli",
+        );
+        // A claim retried before the turn starts still finds the handoff.
+        const pending = yield* fx.database.readSessionRestartHandoff({
+          isDeclaredCommand: () => false,
+          sessionId: sid,
+        });
+        expect(pending?.switched).toMatchObject({
+          from: { executor: EXECUTOR_IDS.claudeCode },
+          to: { executor: EXECUTOR_IDS.codex },
+        });
+        yield* codexAct.input.turns.onStarted({
+          runtimeTurnId: "rt_pruned",
+          turnId: claimed?.id ?? "",
+        });
+        expect(
+          yield* fx.database.readSessionRestartHandoff({
+            isDeclaredCommand: () => false,
+            sessionId: sid,
+          }),
+        ).toBeUndefined();
+      }),
+  );
 
   it.effect(
     "round-trips Claude -> Codex -> Pi -> Claude on one Session with active Goal, DoD evidence, budget, queued turn, secret redaction and zero nesting",

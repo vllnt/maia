@@ -10,6 +10,10 @@ import { describe, expect } from "vitest";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
+  CurrentNodeSettings,
+  defaultNodeSettings,
+} from "../../settings/index.js";
+import {
   makeEventJournalDatabaseOperations,
   makeEventJournalStatus,
 } from "../../storage/database/index.js";
@@ -113,7 +117,7 @@ const aged = (cutoffs: readonly number[]) =>
   cutoffs.filter((cutoff) => cutoff > 0).length;
 
 describe("the event pruner", () => {
-  it.effect("builds nothing while the gate is off", () =>
+  it.effect("builds nothing while the Node keeps its events, the default", () =>
     Effect.gen(function* () {
       const { state, store } = scriptedStore(idle);
       yield* Effect.scoped(
@@ -122,7 +126,26 @@ describe("the event pruner", () => {
           yield* TestClock.adjust("1 hour");
         }),
       );
+      expect(defaultNodeSettings.eventRetention).toBe("keep");
       expect(state.batches).toBe(0);
+    }),
+  );
+
+  it.effect("runs once the Node opts in to pruning", () =>
+    Effect.gen(function* () {
+      const { state, store } = scriptedStore(idle);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* startEventPruner(store).pipe(
+            Effect.provideService(CurrentNodeSettings, {
+              ...defaultNodeSettings,
+              eventRetention: "prune",
+            }),
+          );
+          yield* TestClock.adjust("60 seconds");
+          expect(state.batches).toBe(1);
+        }),
+      );
     }),
   );
 
@@ -583,11 +606,9 @@ const realJournal = Effect.acquireRelease(
       );
     });
     const semaphore = yield* Semaphore.make(1);
-    const store = makeEventJournalDatabaseOperations(
-      database,
-      semaphore,
-      makeEventJournalStatus(database),
-    );
+    const store = makeEventJournalDatabaseOperations(database, semaphore, {
+      status: makeEventJournalStatus(database),
+    });
     return { database, directory, semaphore, store };
   }),
   ({ database, directory }) =>

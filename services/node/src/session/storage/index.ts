@@ -82,7 +82,11 @@ export {
   statementWithBigInts,
   usageLimitSnoozedSql,
 } from "./record/index.js";
-export { readSessionRestartHandoff } from "./restart-handoff.js";
+export {
+  acknowledgeHandoff,
+  notePendingHandoff,
+  readSessionRestartHandoff,
+} from "./restart-handoff.js";
 export { searchSessions } from "./search/index.js";
 export {
   makeToolSelectionDatabaseOperations,

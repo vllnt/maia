@@ -1,6 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { listAggregateEvents } from "../events/index.js";
 import {
   appendDerivedEvent,
   getAggregateRevision,
@@ -8,16 +7,23 @@ import {
 
 const NODE = { aggregateId: "node", aggregateType: "node" } as const;
 
-/** A run that began with `node.started` and never wrote `node.stopping` ended in a crash. */
+/** Records whether the current run is open, in the caller's transaction. */
+const setRunOpen = (database: DatabaseSync, open: boolean): void => {
+  database
+    .prepare(
+      "INSERT INTO node_run_state(id, open) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET open = excluded.open",
+    )
+    .run(open ? 1 : 0);
+};
+
+/**
+ * A run that began with `node.started` and never wrote `node.stopping` ended
+ * in a crash. The run's state row says so even after a prune deleted those
+ * events; with no row, nothing shows the run ended cleanly.
+ */
 const previousShutdown = (database: DatabaseSync): "clean" | "unclean" => {
-  const revision = getAggregateRevision(database, NODE);
-  if (revision === undefined) return "clean";
-  const [last] = listAggregateEvents(database, {
-    ...NODE,
-    afterAggregateSequence: String(BigInt(revision) - 1n),
-    limit: 1,
-  });
-  return last?.eventType === "node.started" ? "unclean" : "clean";
+  const state = database.prepare("SELECT open FROM node_run_state").get();
+  return state?.open === 0 ? "clean" : "unclean";
 };
 
 /** Appends `node.started` with how the previous run ended, in the caller's transaction. */
@@ -33,6 +39,7 @@ export const appendNodeStarted = (
     }),
     recordedAt,
   });
+  setRunOpen(database, true);
 };
 
 /** Appends `node.stopping`, in the caller's transaction. */
@@ -46,6 +53,7 @@ export const appendNodeStopping = (
     payloadJson: JSON.stringify({ reason: input.reason }),
     recordedAt: input.recordedAt,
   });
+  setRunOpen(database, false);
 };
 
 /** Appends `update.done` once per update ID; a repeat call finds the event and adds none. */
