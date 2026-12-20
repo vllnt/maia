@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
-import { storedRowDecoder } from "../../../storage/schema/index.js";
+import { storedRowDecoder } from "../../../storage/row/index.js";
 
 import type {
   PiRpcCommandInput,

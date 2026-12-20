@@ -22,7 +22,7 @@ import {
   NodeRuntimeError,
 } from "../../../runtime/errors/index.js";
 import { getAggregateRevision } from "../../../storage/journal/index.js";
-import { storedRowDecoder } from "../../../storage/schema/index.js";
+import { storedRowDecoder } from "../../../storage/row/index.js";
 
 import {
   readTerminal,

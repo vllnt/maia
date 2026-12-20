@@ -7,7 +7,7 @@ import type {
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
-import { storedRowDecoder } from "../../../storage/schema/index.js";
+import { storedRowDecoder } from "../../../storage/row/index.js";
 import { inImmediateTransaction } from "../../../storage/transaction/index.js";
 import {
   advanceLiveTerminalSqliteInteger,

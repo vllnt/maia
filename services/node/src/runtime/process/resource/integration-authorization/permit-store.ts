@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
-import { storedRowDecoder } from "../../../../storage/schema/index.js";
+import { storedRowDecoder } from "../../../../storage/row/index.js";
 import { makeNodeRuntimeError } from "../../../errors/index.js";
 
 import {

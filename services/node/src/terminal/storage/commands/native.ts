@@ -26,7 +26,7 @@ import {
   findPersistedCommand,
   type PersistedCommandResult,
 } from "../../../storage/journal/index.js";
-import { storedRowDecoder } from "../../../storage/schema/index.js";
+import { storedRowDecoder } from "../../../storage/row/index.js";
 import { inImmediateTransaction } from "../../../storage/transaction/index.js";
 import {
   activatedMutationMethodSchema,
