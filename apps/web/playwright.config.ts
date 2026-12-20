@@ -1,9 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
 
-import { webPorts } from "./scripts/ports.ts";
-
-const { next } = webPorts().e2e;
-
 /**
  * What the phone width skips besides the export's specs: the specs that
  * check no layout, so desktop alone runs them. The Node's change stream
@@ -33,10 +29,11 @@ const TABLETS_SKIP = [
 ];
 
 /**
- * The web app runs in a real browser against a test Node. Next serves the
- * production build here (`pnpm build` first); the spec starts the Node and
- * the HTTPS front, because the front needs the Node's port. One worker: the
- * host runs other builds, so the specs run one at a time.
+ * The web app runs in a real browser against a test Node. Global setup
+ * starts Next on the production build (`pnpm build` first), not Playwright's
+ * web server, so a signal that ends the run stops it too; the spec starts
+ * the Node and the HTTPS front, because the front needs the Node's port.
+ * One worker: the host runs other builds, so the specs run one at a time.
  */
 export default defineConfig({
   expect: { timeout: 15_000 },
@@ -117,13 +114,6 @@ export default defineConfig({
     // The front's certificate is self-signed and made for the run.
     ignoreHTTPSErrors: true,
     trace: "retain-on-failure",
-  },
-  webServer: {
-    command: "node .next/standalone/apps/web/server.js",
-    env: { ["HOSTNAME"]: "127.0.0.1", ["PORT"]: String(next) },
-    reuseExistingServer: false,
-    timeout: 60_000,
-    url: `http://127.0.0.1:${String(next)}/sessions`,
   },
   workers: 1,
 });

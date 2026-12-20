@@ -24,6 +24,7 @@ import { connectNodeApi } from "@maiaos/sdk/node";
 import {
   makeTemporaryDirectory,
   nodeRootFolder,
+  ownProcess,
 } from "../../../scripts/lib/temporary-directory.mjs";
 
 import { heldAtAdmission, printedRefusal } from "./admission.ts";
@@ -279,6 +280,8 @@ const launch = (root: string, environment: NodeJS.ProcessEnv) => {
     [NODE_BIN, "--desktop", "--profile", PROFILE, "--json"],
     { cwd: root, env: environment, stdio: ["ignore", "pipe", "pipe"] },
   );
+  // A signal that ends the run stops the Node, and its Codex with it, before its root goes.
+  ownProcess(child);
   const record = `node-${basename(root)}.log`;
   [child.stdout, child.stderr].forEach((stream) => {
     const lines = lineSplitter((line) => {
