@@ -167,15 +167,18 @@ section.
 ```
 
 The tests run on Node's own test runner, which strips the types from a
-`.ts` file. `extension.test.ts`:
+`.ts` file; Maia's own extensions use the same form. `void` marks the
+promise `test` returns, which the runner awaits itself.
+`extension.test.ts`:
 
 ```ts
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+
 import { extensionManifestSchema } from "@maiaos/protocol/extension";
 
-test("the manifest decodes and names its folder", () => {
+void test("the manifest decodes and names its folder", () => {
   const manifest = extensionManifestSchema.parse(
     JSON.parse(
       readFileSync(new URL("extension.json", import.meta.url), "utf8"),
@@ -191,9 +194,10 @@ test("the manifest decodes and names its folder", () => {
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+
 import { uiSpecSchema } from "@maiaos/protocol";
 
-test("the view is a UI spec the protocol decodes unchanged", () => {
+void test("the view is a UI spec the protocol decodes unchanged", () => {
   const view = JSON.parse(
     readFileSync(new URL("demo.json", import.meta.url), "utf8"),
   );

@@ -13,7 +13,7 @@
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content",
-    "test": "vitest run --maxWorkers=1 --coverage",
+    "test": "node --import ../scripts/lib/test-environment.mjs --test --test-concurrency=2 --experimental-test-coverage --test-coverage-include=\"*/*/**/*.ts\" --test-coverage-exclude=\"**/*.test.ts\" --test-coverage-lines=100 --test-coverage-branches=100 \"*/*/**/*.test.ts\"",
     "typecheck": "tsc --project tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo"
   },
   "engines": {
@@ -23,11 +23,8 @@
     "@maiaos/protocol": "workspace:*",
     "@types/node": "catalog:",
     "@typescript/native": "catalog:",
-    "@vitest/coverage-v8": "catalog:",
     "@vllnt/typescript": "catalog:",
     "eslint": "catalog:",
-    "typescript": "catalog:",
-    "vite": "catalog:",
-    "vitest": "catalog:"
+    "typescript": "catalog:"
   }
 }

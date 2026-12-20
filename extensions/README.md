@@ -48,8 +48,9 @@ extensions statically; nothing loads at runtime.
    `extensionOf(manifest, { "views/<view>.json": view })`, importing the
    manifest and each view from `@maiaos/extensions`. `extensionOf` keeps
    only the views the manifest declares.
-4. Run the focused checks below. The registry test fails until the
-   registry lists exactly the folders under `extensions/`.
+4. Run all five focused checks below, the web tests included; each must
+   pass. The web registry test, `apps/web/src/extensions/registry.test.ts`,
+   fails until the registry lists exactly the folders under `extensions/`.
 
 ## Turn an extension off
 
@@ -83,8 +84,12 @@ pnpm lint:policy
 pnpm --filter @maiaos/web exec vitest run src/extensions src/screens src/preview-shell/rail
 ```
 
-The extensions test run measures coverage of every TypeScript file an
-extension holds and fails below 100% per file. The lint, typecheck and
+Every test is a `node:test` file, `void test(...)` with Node's
+`assert`, in the form the
+[protocol README](../packages/protocol/README.md#check-test-and-build)
+shows outside this repository; the extensions test runs them with
+`node --test` and fails below 100% line and branch coverage of the
+TypeScript files an extension holds. The lint, typecheck and
 test scripts, the pre-commit hook and the lint policy each cover every
 publisher's folder under `extensions/`, so a new publisher needs no edit
 to them. The web tests check the registry against the folders on disk, the

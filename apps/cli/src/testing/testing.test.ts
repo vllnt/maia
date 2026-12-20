@@ -474,7 +474,8 @@ const STDOUT_WRITERS: readonly (readonly [path: string, why: string])[] = [
     "command-tree/commands.ts",
     "a completion script is shell text, not a result",
   ],
-  ["connection/system.ts", "writes JSON when --json is set"],
+  ["connection/node-call/system-call.ts", "writes JSON when --json is set"],
+  ["connection/setup/setup.ts", "prints the plan text only without --json"],
   ["remote-node/commands.ts", "writes JSON when --json is set"],
   ["session/attach.ts", "writes one JSON frame per line when --json is set"],
   [
@@ -741,10 +742,11 @@ const execSetup = (argv: readonly string[]) =>
 
 /**
  * The JSON success writers besides `command-line/emit/output.ts`: `setup`
- * (connection/system.ts) and `node list` (remote-node/commands.ts, which
- * manages this machine and so refuses --node). The other writers print no
- * JSON success: session/attach.ts streams NDJSON frames, bootstrap/run.ts
- * writes install failures, and `completion` prints shell text.
+ * (connection/node-call/system-call.ts) and `node list`
+ * (remote-node/commands.ts, which manages this machine and so refuses
+ * --node). The other writers print no JSON success: session/attach.ts
+ * streams NDJSON frames, bootstrap/run.ts writes install failures, and
+ * `completion` prints shell text.
  */
 void test("setup and node list print one ok:true line under --json", async () => {
   const local = await execSetup([

@@ -9,11 +9,13 @@ import { EXECUTION_TREE } from "../execution/tree/index.js";
 import { PR_TREE } from "../github/tree/index.js";
 import { GOAL_TREE } from "../goal/tree/index.js";
 import { SAFETY_TREE } from "../hold/tree/index.js";
+import { INTEGRATION_TREE } from "../integration/tree/index.js";
 import { MIGRATE_TREE } from "../migrate/tree/index.js";
 import { RUN_TREE } from "../orchestration/tree/index.js";
 import { PANEL_TREE } from "../panel/tree/index.js";
 import { PRINCIPAL_TREE } from "../principal/tree/index.js";
 import { PROJECT_TREE } from "../project-workspace/tree/index.js";
+import { PROVIDER_TREE } from "../provider/tree/index.js";
 import { REFERENCE_TREE } from "../reference/tree/index.js";
 import { NODE_TREE } from "../remote-node/tree/index.js";
 import { ROUTINE_TREE } from "../routine/tree/index.js";
@@ -27,13 +29,13 @@ import { WEBHOOKS_TREE } from "../webhooks/tree/index.js";
 
 import { LOCAL_TREE } from "./local.js";
 import type {
-  LeafRoute,
   LeafRow,
   RunnerReference,
   TreeFragment,
   TreeLeafKind,
   TreeOperation,
 } from "./row.js";
+import type { LeafRoute } from "./usage/index.js";
 
 export type TreeAvailability = "implemented" | "source_implemented_candidate";
 
@@ -72,6 +74,8 @@ export type TreeNode = {
 export const TREE_FRAGMENTS: readonly TreeFragment[] = [
   NODE_TREE,
   CONNECTION_TREE,
+  INTEGRATION_TREE,
+  PROVIDER_TREE,
   SESSION_TREE,
   RUN_TREE,
   BOARD_TREE,

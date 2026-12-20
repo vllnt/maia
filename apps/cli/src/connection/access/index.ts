@@ -1,7 +1,2 @@
-export { makeConnectionAccessClient } from "./client.js";
-export {
-  runConnectionGrantList,
-  runConnectionGrantSet,
-  runConnectionPoolList,
-  runConnectionPoolSet,
-} from "./commands.js";
+export { runConnectionGrantList, runConnectionPoolList } from "./list.js";
+export { runConnectionGrantSet, runConnectionPoolSet } from "./set.js";
