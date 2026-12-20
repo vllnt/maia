@@ -883,8 +883,8 @@ export const baselinedNames = (baselines) => [
 ];
 
 /**
- * The installed compiler's version, from the manifest its install script
- * writes; empty before that script has run.
+ * The installed compiler's version, from the manifest written with it;
+ * empty before the compiler is there.
  * @param {string} scriptc @returns {string}
  */
 const installedVersion = (scriptc) => {
@@ -908,11 +908,35 @@ const pinnedScriptc = (root) => {
       record(readJson(join(root, toolsPath, "package.json"))).devDependencies,
     ).scriptc,
   );
-  // The package's own executable: install replaces its placeholder, which
-  // exits 1 with a message, with the platform compiler.
-  const scriptc = join(root, toolsPath, "node_modules/scriptc/bin/scriptc.exe");
+  // The platform compiler, which the package writes on install (up to 0.5)
+  // or on its launcher's first run (from 0.6).
+  const scriptc = compilerPath(join(root, toolsPath));
   const ready = () => pinned !== "" && installedVersion(scriptc) === pinned;
   return { pinned, ready, scriptc };
+};
+
+/** @param {string} tools a folder whose node_modules holds scriptc */
+const compilerPath = (tools) =>
+  join(tools, "node_modules/scriptc/bin/scriptc.exe");
+
+/**
+ * Writes the compiler of the scriptc package installed under `tools` and
+ * returns its path. Up to 0.5 the package's install script copies the
+ * compiler; from 0.6 it runs no install script and its launcher,
+ * `launcher.mjs`, writes the compiler on its first run, so this runs it
+ * once. It does nothing for a package without a launcher.
+ * @param {string} tools a folder whose node_modules holds scriptc
+ * @returns {string} the compiler's path
+ */
+export const launchScriptc = (tools) => {
+  const launcher = join(tools, "node_modules/scriptc/launcher.mjs");
+  if (existsSync(launcher)) {
+    spawnSync(process.execPath, [launcher, "--version"], {
+      cwd: tools,
+      stdio: "inherit",
+    });
+  }
+  return compilerPath(tools);
 };
 
 /**
@@ -927,8 +951,8 @@ export const gateRunsLocally = (root) =>
 /**
  * The scriptc command at the version scripts/quality/native pins, installed from its
  * frozen lockfile when another version or none is there; undefined when that
- * install fails. Since 0.6 the package runs no install script: its launcher
- * writes the compiler on its first run, so the gate runs it once.
+ * install fails. When the compiler is still missing after the install,
+ * the launcher's first run writes it (launchScriptc).
  * @param {string} root @returns {Readonly<{ pinned: string; scriptc: string | undefined }>}
  */
 const installedScriptc = (root) => {
@@ -937,17 +961,13 @@ const installedScriptc = (root) => {
   console.info(
     `native:gate: installing scriptc ${pinned} into ${toolsPath}, a one-time download of about 0.8 GB`,
   );
-  spawnSync("pnpm", ["--dir", toolsPath, "install", "--frozen-lockfile"], {
-    cwd: root,
-    stdio: "inherit",
-  });
-  const launcher = join(root, toolsPath, "node_modules/scriptc/launcher.mjs");
-  if (!ready() && existsSync(launcher)) {
-    spawnSync(process.execPath, [launcher, "--version"], {
-      cwd: root,
-      stdio: "inherit",
-    });
-  }
+  const install = spawnSync(
+    "pnpm",
+    ["--dir", toolsPath, "install", "--frozen-lockfile"],
+    { cwd: root, stdio: "inherit" },
+  );
+  // A failed install may leave an older package's launcher: never run it.
+  if (install.status === 0 && !ready()) launchScriptc(join(root, toolsPath));
   return { pinned, scriptc: ready() ? scriptc : undefined };
 };
 

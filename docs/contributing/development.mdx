@@ -774,7 +774,9 @@ a branch without a local scriptc install.
 It builds both native programs against the latest Effect 4.x (`^4.0.0`) and
 the latest scriptc, in a scratch install outside the repository that keeps
 the dependency policy (7 days of release age, Effect and scriptc exempt),
-and runs the outcome gate's checks. The job summary lists, for each
+and runs the outcome gate's checks. Like the gate, it runs scriptc's
+`launcher.mjs --version` once after the install, which writes the
+compiler from 0.6 on. The job summary lists, for each
 program, the versions, what it measured and each candidate failure:
 
 - A failed check is a candidate failure, with scriptc's own message.
