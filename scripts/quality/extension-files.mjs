@@ -1,106 +1,22 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, posix, relative } from "node:path";
+import { join, relative } from "node:path";
+
+import { extensionFindings } from "../../packages/protocol/src/extension/findings.ts";
 
 /**
- * Each extension holds what its `extension.json` declares and no more: the
- * manifest, its test, each view it names and each view's test beside it
- * (extensions/README.md). The lint policy runs this over the working tree.
+ * Each extension holds what its `extension.json` declares and no more
+ * (extensions/README.md). The rule is `@maiaos/protocol/extension`'s
+ * `extensionFindings`, read here from its source, which imports nothing, so
+ * the lint policy runs it before any build; this adapter walks the working
+ * tree, decodes each manifest and hands it each folder.
  */
 
 const container = "extensions";
 const manifestFile = "extension.json";
-const manifestTest = "extension.test.ts";
-
-/** @param {string} view */
-const testOf = (view) => view.replace(/\.[^./]+$/u, ".test.ts");
-
-/** A view is a `.json` file in the extension's own folder, never its manifest. @param {string} view */
-const isViewPath = (view) =>
-  view !== manifestFile && /^(?:[\w-]+\/)*[\w-]+\.json$/u.test(view);
 
 /** The package's dot folders, dependencies and coverage report. @param {string} name */
 const isSkipped = (name) =>
   name.startsWith(".") || name === "coverage" || name === "node_modules";
-
-/** @param {string} text @returns {unknown} */
-const parsed = (text) => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
-};
-
-/**
- * The views a manifest declares, or why it declares none.
- * @param {string} text @param {string} id
- * @returns {Readonly<{ problem: string } | { views: ReadonlyArray<string> }>}
- */
-const viewsOf = (text, id) => {
-  const manifest = parsed(text);
-  if (
-    typeof manifest !== "object" ||
-    manifest === null ||
-    Array.isArray(manifest)
-  )
-    return { problem: `is not a JSON object; declare its id and views` };
-  const { id: named, views } =
-    /** @type {{ id?: unknown; views?: unknown }} */ (manifest);
-  if (named !== id)
-    return { problem: `names id ${JSON.stringify(named)}; name it "${id}"` };
-  if (
-    !Array.isArray(views) ||
-    views.length === 0 ||
-    !views.every((view) => typeof view === "string")
-  )
-    return { problem: `declares no views; list each view file under "views"` };
-  const misnamed = views.find((view) => !isViewPath(view));
-  return misnamed === undefined
-    ? { views }
-    : {
-        problem: `declares the view ${JSON.stringify(misnamed)}; name a .json file in the extension's folder other than ${manifestFile}`,
-      };
-};
-
-/**
- * What one extension folder holds that its manifest does not declare, and
- * what the manifest declares that the folder lacks, each with its fix.
- * `manifest` holds the text of `extension.json`, which `files` lists when
- * the folder has one.
- * @param {Readonly<{ files: ReadonlyArray<string>; folder: string; manifest: string }>} extension
- * @returns {ReadonlyArray<string>}
- */
-export const extensionFindings = ({ files, folder, manifest }) => {
-  const at = (/** @type {string} */ file) => posix.join(folder, file);
-  if (!files.includes(manifestFile))
-    return [
-      `${at(manifestFile)}: is missing; add it with the extension's id and the views it declares`,
-    ];
-  const id = folder.split("/").slice(1).join(".");
-  const read = viewsOf(manifest, id);
-  if ("problem" in read) return [`${at(manifestFile)}: ${read.problem}`];
-  /** @type {ReadonlyArray<readonly [string, string]>} each declared file, with the fix for its absence */
-  const viewFiles = read.views.flatMap((view) => [
-    [view, `add it, or remove it from "views" in ${manifestFile}`],
-    [testOf(view), `add the test of ${view} beside it`],
-  ]);
-  const declared = new Map([
-    [manifestFile, ""],
-    [manifestTest, `add the test of ${manifestFile}`],
-    ...viewFiles,
-  ]);
-  return [
-    ...files
-      .filter((file) => !declared.has(file))
-      .map(
-        (file) =>
-          `${at(file)}: is not declared; list it under "views" in ${at(manifestFile)}, or remove it`,
-      ),
-    ...[...declared]
-      .filter(([file]) => !files.includes(file))
-      .map(([file, fix]) => `${at(file)}: is missing; ${fix}`),
-  ];
-};
 
 /** @param {string} root @param {string} folder */
 const entriesOf = (root, folder) =>
@@ -108,10 +24,17 @@ const entriesOf = (root, folder) =>
     .filter((entry) => !isSkipped(entry.name))
     .toSorted((left, right) => left.name.localeCompare(right.name));
 
-/** @param {string} root @param {string} folder */
+/**
+ * The decoded manifest; nothing for a manifest that is absent or not JSON.
+ * @param {string} root @param {string} folder
+ * @returns {unknown}
+ */
 const readManifest = (root, folder) => {
-  const path = join(root, folder, manifestFile);
-  return existsSync(path) ? readFileSync(path, "utf8") : "";
+  try {
+    return JSON.parse(readFileSync(join(root, folder, manifestFile), "utf8"));
+  } catch {
+    return;
+  }
 };
 
 /** @param {string} root @param {string} folder */

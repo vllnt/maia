@@ -41,6 +41,38 @@ Every schema exposes `parse` and `safeParse`, and its TypeScript type is
 inferred from it. To call a running Node, use
 [`@maiaos/sdk`](https://github.com/vllnt/maia/blob/main/packages/sdk/README.md).
 
+Check a static extension, `extensions/<publisher>/<name>/`, with the same
+rule Maia's own lint policy runs:
+
+```ts
+import {
+  extensionFindings,
+  extensionManifestSchema,
+} from "@maiaos/protocol/extension";
+
+const manifest = {
+  description: "A demo extension.",
+  id: "example.demo",
+  title: "Demo",
+  views: ["views/demo.json"],
+};
+extensionManifestSchema.parse(manifest);
+const findings = extensionFindings({
+  files: ["extension.json", "extension.test.ts", "views/demo.json"],
+  folder: "extensions/example/demo",
+  manifest,
+});
+console.log(findings);
+// [ 'extensions/example/demo/views/demo.test.ts: is missing; add the test of views/demo.json beside it' ]
+```
+
+`extensionManifestSchema` parses `extension.json` and fails on any key it
+does not name. `extensionFindings` takes the folder's files, relative to
+it, and its decoded manifest, and returns each finding with its fix; it
+reads no files, so you walk the folder yourself. The
+`@maiaos/protocol/extension` subpath exports these two and the
+`ExtensionManifest` type; it adds an entry and changes no other export.
+
 ## Status
 
 **Source candidate.** This package is the single source of truth for Maia's
