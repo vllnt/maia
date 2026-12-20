@@ -2879,6 +2879,11 @@
     "agentWorkerOperationResponseSchema": "value",
     "encodeAgentDefinition": "value"
   },
+  "./extension": {
+    "extensionFindings": "value",
+    "ExtensionManifest": "type",
+    "extensionManifestSchema": "value"
+  },
   "./executor": {
     "APPROVAL_EXECUTOR_IDS": "value",
     "EXECUTOR_CAPABILITIES": "value",
