@@ -27,7 +27,7 @@ receipts for swarms of AI coding agents.
 ## Install
 
 ```sh
-pnpm add -g --ignore-scripts --config.minimum-release-age-exclude='@maiaos/*' @maiaos/node@canary
+pnpm add -g --ignore-scripts --config.package-import-method=copy --config.minimum-release-age-exclude='@maiaos/*' @maiaos/node@canary
 ```
 
 Install the [`maia` CLI](https://github.com/vllnt/maia/blob/main/apps/cli/README.md)

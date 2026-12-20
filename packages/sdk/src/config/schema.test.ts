@@ -65,6 +65,7 @@ void test("every key has a type, a range, and a default unless it is unset by de
       "node.default_account_sessions",
       "node.editor_arguments",
       "node.editor_command",
+      "node.event_retention",
       "node.headless_approvals",
       "node.headroom_enabled",
       "node.host_authority",
@@ -208,6 +209,13 @@ void test("the generated JSON Schema is pinned", () => {
             maxLength: 4096,
             minLength: 1,
             pattern: String.raw`^(?:\/\P{Cc}+|[A-Za-z0-9._+-]+)$`,
+            type: "string",
+          },
+          ["event_retention"]: {
+            default: "keep",
+            description:
+              "`prune` deletes journal events older than 14 days, or the oldest first while the journal passes 64 MiB, and the deletion cannot be undone; `keep` deletes none.",
+            enum: ["keep", "prune"],
             type: "string",
           },
           ["headless_approvals"]: {
@@ -426,6 +434,7 @@ void test("the published JSON Schema accepts and refuses what the decoder does",
       {
         node: {
           ["compile_cache"]: false,
+          ["event_retention"]: "prune",
           ["headless_approvals"]: "off",
           ["host_authority"]: "enabled",
           ["port_range"]: "41000-45095",
@@ -449,6 +458,7 @@ void test("the published JSON Schema accepts and refuses what the decoder does",
     [{ node: { ["min_disk_free_gib"]: -1 } }, false],
     [{ node: { ["min_disk_free_gib"]: 10.5 } }, false],
     [{ node: { ["headless_approvals"]: "yes" } }, false],
+    [{ node: { ["event_retention"]: "delete" } }, false],
     [{ node: { ["secret_store"]: "keychain" } }, false],
     [{ node: { ["editor_command"]: "my-editor" } }, true],
     [{ node: { ["editor_command"]: "/opt/My Editor/bin/edit" } }, true],

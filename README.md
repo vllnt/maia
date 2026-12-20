@@ -118,7 +118,7 @@ to a running Session and explains each step. In short:
 ```sh
 umask 022                                                       # Linux only, in this shell, before the install
 pnpm config set package-import-method clone-or-copy --global    # Linux only, once, before the install
-pnpm add -g --ignore-scripts --config.minimum-release-age-exclude='@maiaos/*' @maiaos/cli@canary @maiaos/node@canary
+pnpm add -g --ignore-scripts --config.package-import-method=copy --config.minimum-release-age-exclude='@maiaos/*' @maiaos/cli@canary @maiaos/node@canary
 cd <path-to-your-repository>
 maia node start            # starts the Node in the background, waits until ready
 maia setup --yes           # a worker account per signed-in CLI, and this repository as a Project

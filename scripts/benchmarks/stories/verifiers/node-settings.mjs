@@ -59,6 +59,7 @@ const DOCUMENTED = [
     "default_account_sessions",
     "editor_arguments",
     "editor_command",
+    "event_retention",
     "headless_approvals",
     "headroom_enabled",
     "host_authority",

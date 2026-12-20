@@ -82,6 +82,7 @@ const BAD = [
   ["node", "port_range", quoted],
   ["node", "headless_approvals", quoted],
   ["node", "host_authority", quoted],
+  ["node", "event_retention", quoted],
   ["node", "secret_store", quoted],
   ["node", "turn_attachment_max_bytes", `${TOO_BIG}0`],
   ["node", "turn_attachment_types", quoted],

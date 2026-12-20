@@ -7,7 +7,15 @@ import {
 } from "@maiaos/protocol";
 
 import { decodeJsonObject } from "../../canonical-json/index.js";
-import { identitiesLatestIn } from "../../events/index.js";
+import {
+  cursorPosition,
+  foldRunningSessions,
+  journalHead,
+  latestKindsIn,
+  listRunningSessions,
+  runningSessionsMark,
+} from "../../events/index.js";
+import { SOURCE_KINDS } from "../hook/index.js";
 
 /** Parked deliveries a hook keeps; older ones drop and `droppedParked` counts them. */
 export const MAX_PARKED = 100;
@@ -421,36 +429,83 @@ const RUNNING_KINDS = new Set([
 ]);
 const ENDING_KINDS = new Set(["session.archived", "session.stopped"]);
 
+/** Hands each Session's latest lifecycle event in (after, through] to `apply`: true for a start or resume, false for a stop or archive. */
+const foldLatest = (
+  database: DatabaseSync,
+  range: { readonly after: bigint; readonly through: bigint },
+  apply: (sessionId: string, running: boolean) => void,
+): void => {
+  latestKindsIn(database, {
+    ...range,
+    kinds: [...RUNNING_KINDS, ...ENDING_KINDS],
+  }).forEach(({ id, kind }) => {
+    apply(id, RUNNING_KINDS.has(kind));
+  });
+};
+
 /**
- * The last journal sequence the hook's notes account for. The first page a
- * hook reads after the upgrade seeds them, once, from the journal through
- * `after`, the position that page read after: nothing later can change the
- * answer, even an event written since the read.
+ * Seeds a new hook: the Sessions the Node's running set holds, then the
+ * journal's events after that set's mark, through the head. The notes match
+ * what reading the whole journal would give, also after a prune, and the
+ * mark sits at the head, where the hook starts.
  */
-export const runningThrough = (
+export const seedNewHook = (
   database: DatabaseSync,
   webhookId: string,
-  after: bigint,
-): bigint => {
+): void => {
+  const mark = runningSessionsMark(database);
+  const insert = database.prepare(
+    "INSERT OR IGNORE INTO webhook_session_running(webhook_id, session_id) VALUES (?, ?)",
+  );
+  listRunningSessions(database).forEach((sessionId) => {
+    insert.run(webhookId, sessionId);
+  });
+  database
+    .prepare("UPDATE webhooks SET running_through = ? WHERE webhook_id = ?")
+    .run(mark, webhookId);
+  const head = journalHead(database);
+  foldRunningThrough(database, webhookId, head > mark ? head : mark);
+};
+
+/** The hook's mark, or nothing for a hook not seeded yet. */
+export const markOf = (
+  database: DatabaseSync,
+  webhookId: string,
+): bigint | undefined => {
   const select = database.prepare(
     "SELECT running_through AS through FROM webhooks WHERE webhook_id = ?",
   );
   select.setReadBigInts(true);
-  const row = select.get(webhookId);
-  if (typeof row?.through === "number" || typeof row?.through === "bigint")
-    return BigInt(row.through);
+  const { through } = select.get(webhookId) ?? {};
+  return typeof through === "bigint" ? through : undefined;
+};
+
+/**
+ * Moves the hook's notes and mark from its mark, or from the journal's
+ * start for a hook not seeded yet, through `through`: each Session's latest
+ * lifecycle event in that range sets or clears its note. A mark already at
+ * or past `through` stays.
+ */
+export const foldRunningThrough = (
+  database: DatabaseSync,
+  webhookId: string,
+  through: bigint,
+): bigint => {
+  const mark = markOf(database, webhookId);
+  if (mark !== undefined && mark >= through) return mark;
   const insert = database.prepare(
     "INSERT OR IGNORE INTO webhook_session_running(webhook_id, session_id) VALUES (?, ?)",
   );
-  identitiesLatestIn(database, {
-    before: after + 1n,
-    kinds: [...RUNNING_KINDS, ...ENDING_KINDS],
-    latest: [...RUNNING_KINDS],
-  }).forEach((sessionId) => insert.run(webhookId, sessionId));
+  const remove = database.prepare(
+    "DELETE FROM webhook_session_running WHERE webhook_id = ? AND session_id = ?",
+  );
+  foldLatest(database, { after: mark ?? 0n, through }, (id, running) => {
+    (running ? insert : remove).run(webhookId, id);
+  });
   database
     .prepare("UPDATE webhooks SET running_through = ? WHERE webhook_id = ?")
-    .run(after, webhookId);
-  return after;
+    .run(through, webhookId);
+  return through;
 };
 
 /** Moves the hook's mark to the last event it judged; a replayed page never moves it back. */
@@ -496,4 +551,55 @@ export const noteLifecycle = (
         "DELETE FROM webhook_session_running WHERE webhook_id = ? AND session_id = ?",
       )
       .run(webhookId, event.subject.id);
+};
+
+/** Where a hook would read next: its signed cursor's position, or the journal's start for none or one that fails its checks. */
+const readPosition = (
+  database: DatabaseSync,
+  key: Buffer,
+  cursor: string,
+): bigint =>
+  (cursor === ""
+    ? undefined
+    : cursorPosition(database, {
+        filter: { kinds: SOURCE_KINDS },
+        key,
+        token: cursor,
+      })) ?? 0n;
+
+/**
+ * Readies every active hook, in the prune's own transaction, for a prune
+ * that deletes the journal through `through`, so no hook needs a deleted
+ * event afterwards. A hook not seeded yet, such as one the engine never
+ * reached or whose spec no longer parses, seeds through the later of its
+ * read position and `through`; a seeded hook folds its notes forward to
+ * `through`. The Node's own running set moves first, for hooks added
+ * later. A hook does not send the events it had not read when they
+ * went; its next read reports the gap.
+ */
+export const prepareHooksForPrune = (
+  database: DatabaseSync,
+  key: Buffer,
+  through: bigint,
+): void => {
+  foldRunningSessions(database, {
+    kinds: [...RUNNING_KINDS, ...ENDING_KINDS],
+    starts: RUNNING_KINDS,
+    through,
+  });
+  database
+    .prepare(
+      "SELECT webhook_id AS id, cursor FROM webhooks WHERE state = 'active' ORDER BY sequence",
+    )
+    .all()
+    .forEach((row) => {
+      const id = String(row.id);
+      const read = readPosition(database, key, String(row.cursor));
+      const seeded = markOf(database, id) !== undefined;
+      foldRunningThrough(
+        database,
+        id,
+        !seeded && read > through ? read : through,
+      );
+    });
 };

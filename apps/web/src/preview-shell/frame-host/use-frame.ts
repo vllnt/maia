@@ -403,6 +403,15 @@ const pressOf = (event: KeyboardEvent) => ({
 export const restoreFocus =
   (opener: { readonly current: HTMLElement | null }) => (event: Event) => {
     event.preventDefault();
+    const active = document.activeElement;
+    const dialog = event.target instanceof Node ? event.target : undefined;
+    // Something outside the closing dialog took the focus, such as the page it opened: it keeps it.
+    if (
+      active !== null &&
+      active !== document.body &&
+      !(dialog?.contains(active) ?? false)
+    )
+      return;
     if (opener.current !== null && isVisible(opener.current))
       opener.current.focus();
     else document.querySelector<HTMLElement>("#preview-topbar")?.focus();

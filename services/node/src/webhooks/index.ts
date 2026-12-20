@@ -11,7 +11,11 @@ export {
   makeWebhookEngineStore,
   type WebhookEngineStore,
 } from "./database-operations.js";
-export { startWebhookEngine, type WebhookEngineInput } from "./engine/index.js";
+export {
+  prepareHooksForPrune,
+  startWebhookEngine,
+  type WebhookEngineInput,
+} from "./engine/index.js";
 export {
   buildHookBody,
   projectFleetHookEvent,

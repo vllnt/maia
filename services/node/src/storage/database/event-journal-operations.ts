@@ -10,8 +10,10 @@ import {
   type PruneBatch,
   type PruneInput,
   pruneOldest,
+  type PruneSteps,
   readEventRetention,
 } from "../../events/index.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { wrapStoreRead, wrapStoreWrite } from "../journal/index.js";
 
 /** The journal's retention state for `node status`. */
@@ -52,8 +54,9 @@ export const makeEventJournalStatus = (
 const prunedThenCheckpointed = (
   database: DatabaseSync,
   input: PruneInput,
+  steps?: PruneSteps,
 ): PruneBatch => {
-  const result = pruneOldest(database, input);
+  const result = pruneOldest(database, input, steps);
   try {
     checkpointPassive(database);
     return { ...result, checkpointFailed: false };
@@ -62,21 +65,34 @@ const prunedThenCheckpointed = (
   }
 };
 
+/** What the journal operations keep and run besides the connection. */
+export type EventJournalHooks = {
+  readonly status: EventJournalStatus;
+  /** The steps each batch runs in its transaction: the Node keeps what its readers need and readies its webhooks. A failure deletes nothing. */
+  readonly steps?: Effect.Effect<PruneSteps, NodeRuntimeError>;
+};
+
 /** Prune and checkpoint share the Node's single writer, so an append waits for at most one batch. */
 export const makeEventJournalDatabaseOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
-  status: EventJournalStatus,
-): EventPrunerStore => ({
-  checkpointEventJournal: () =>
+  { status, steps }: EventJournalHooks,
+): EventPrunerStore => {
+  const prune = (input: PruneInput, batchSteps?: PruneSteps) =>
     wrapStoreWrite(semaphore, Effect.void, () =>
-      checkpointTruncateWithoutWaiting(database),
-    ),
-  pruneEventJournalBatch: (input) =>
-    wrapStoreWrite(semaphore, Effect.void, () =>
-      prunedThenCheckpointed(database, input),
-    ),
-  readEventRetention: (nowMs) =>
-    wrapStoreRead(() => readEventRetention(database, nowMs)),
-  recordEventCheckpoint: (blocked) => Ref.set(status.checkpoint, { blocked }),
-});
+      prunedThenCheckpointed(database, input, batchSteps),
+    );
+  return {
+    checkpointEventJournal: () =>
+      wrapStoreWrite(semaphore, Effect.void, () =>
+        checkpointTruncateWithoutWaiting(database),
+      ),
+    pruneEventJournalBatch: (input) =>
+      steps === undefined
+        ? prune(input)
+        : Effect.flatMap(steps, (batchSteps) => prune(input, batchSteps)),
+    readEventRetention: (nowMs) =>
+      wrapStoreRead(() => readEventRetention(database, nowMs)),
+    recordEventCheckpoint: (blocked) => Ref.set(status.checkpoint, { blocked }),
+  };
+};

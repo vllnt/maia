@@ -45,6 +45,7 @@ export type DarwinVouchedAdapter =
   | "bubblewrap"
   | "codex"
   | "git"
+  | "pi-managed"
   | "pi-rpc"
   | "security"
   | "skills"
@@ -89,6 +90,8 @@ const authorizationOwnerKinds = (
       return ["pi-session"];
     case "codex":
       return ["codex-probe", "codex-session"];
+    case "pi-managed":
+      return ["pi-managed-session"];
     case "pi-rpc":
       return ["pi-rpc-probe", "pi-rpc-session"];
     case "skills":
@@ -106,6 +109,8 @@ export type DarwinVouchedTargetExpectation = {
   readonly adapter: DarwinVouchedAdapter;
   readonly adapterVersion: string;
   readonly conversationPolicyRevision?: string;
+  /** The one argument a managed Pi interpreter runs: its worker entry. */
+  readonly entryPath?: string;
   readonly executablePath: string;
   readonly ownerKinds: readonly ProcessOwnerKind[];
   readonly sandboxPolicyRevision: string;
@@ -157,6 +162,28 @@ export const skillsVouchTarget = (artifact: {
   sandboxPolicyRevision: SKILLS_POLICY_REVISION,
   sha256: artifact.interpreterSha256,
   vouchPolicyRevision: SKILLS_POLICY_REVISION,
+});
+
+const MANAGED_PI_POLICY_REVISION = "pi-managed-session-1";
+
+/**
+ * The vouch target of the one interpreter a managed Pi Session runs, bound to
+ * the worker entry, path and digest of the artifact its authorization names.
+ */
+export const managedPiVouchTarget = (artifact: {
+  readonly entryPath: string;
+  readonly interpreterPath: string;
+  readonly interpreterSha256: string;
+  readonly packageVersion: string;
+}): DarwinVouchedTargetExpectation => ({
+  adapter: "pi-managed",
+  adapterVersion: artifact.packageVersion,
+  entryPath: artifact.entryPath,
+  executablePath: artifact.interpreterPath,
+  ownerKinds: ["pi-managed-session"],
+  sandboxPolicyRevision: MANAGED_PI_POLICY_REVISION,
+  sha256: artifact.interpreterSha256,
+  vouchPolicyRevision: MANAGED_PI_POLICY_REVISION,
 });
 
 const vouchError = (): NodeRuntimeError =>
@@ -283,6 +310,7 @@ const ownerMatchesExpectation = (
     case EXECUTOR_IDS.maiaAgent:
     case EXECUTOR_IDS.pi:
     case "codex":
+    case "pi-managed":
     case "pi-rpc":
     case "skills":
       return authorizationOwnerKinds(expectation.adapter).includes(ownerKind);
@@ -312,6 +340,7 @@ const tierMatchesExpectation = (
     case "security":
       return request.selectedTier === "vouched_runtime";
     case "bubblewrap":
+    case "pi-managed":
     case "skills":
     case "systemd-creds":
       return request.selectedTier === "hard_containment";
@@ -329,6 +358,35 @@ const tierMatchesExpectation = (
   }
 };
 
+/** The fields one adapter adds: Pi RPC's conversation, managed Pi's entry. */
+const adapterFieldsValid = ({
+  adapter,
+  conversationPolicyRevision,
+  entryPath,
+}: DarwinVouchedTargetExpectation): boolean => {
+  if (adapter === "pi-rpc")
+    return (
+      conversationPolicyRevision !== undefined &&
+      conversationPolicyRevision.length > 0
+    );
+  if (adapter === "pi-managed")
+    return (
+      entryPath !== undefined &&
+      isAbsolute(entryPath) &&
+      resolve(entryPath) === entryPath
+    );
+  return true;
+};
+
+/** A managed Pi interpreter runs its worker entry and nothing else. */
+const argumentsMatchExpectation = (
+  expectation: DarwinVouchedTargetExpectation,
+  request: RegisteredProcessResourceLaunchRequest,
+): boolean =>
+  expectation.adapter !== "pi-managed" ||
+  (request.arguments_.length === 1 &&
+    request.arguments_[0] === expectation.entryPath);
+
 const expectationFor = (
   request: RegisteredProcessResourceLaunchRequest,
   expectations: readonly DarwinVouchedTargetExpectation[],
@@ -342,14 +400,13 @@ const expectationFor = (
     expectation === undefined ||
     !ownerMatchesExpectation(expectation, request.owner.kind) ||
     !tierMatchesExpectation(expectation, request) ||
+    !argumentsMatchExpectation(expectation, request) ||
     !isAbsolute(expectation.executablePath) ||
     resolve(expectation.executablePath) !== expectation.executablePath ||
     !SHA256_HEX_PATTERN.test(expectation.sha256) ||
     expectation.adapterVersion.length === 0 ||
     expectation.sandboxPolicyRevision.length === 0 ||
-    (expectation.adapter === "pi-rpc" &&
-      (expectation.conversationPolicyRevision === undefined ||
-        expectation.conversationPolicyRevision.length === 0)) ||
+    !adapterFieldsValid(expectation) ||
     expectation.vouchPolicyRevision.length === 0
   ) {
     throw vouchError();
@@ -768,9 +825,7 @@ const validAuthorizationExpectation = (
   SHA256_HEX_PATTERN.test(expectation.sha256) &&
   expectation.adapterVersion.length > 0 &&
   expectation.sandboxPolicyRevision.length > 0 &&
-  (expectation.adapter !== "pi-rpc" ||
-    (expectation.conversationPolicyRevision !== undefined &&
-      expectation.conversationPolicyRevision.length > 0)) &&
+  adapterFieldsValid(expectation) &&
   expectation.vouchPolicyRevision.length > 0;
 
 export const retainDarwinVouchedAuthorizationTarget = Effect.fnUntraced(

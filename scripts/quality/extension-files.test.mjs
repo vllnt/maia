@@ -13,87 +13,39 @@ import test from "node:test";
 import { repositoryRoot } from "../dev/environment.mjs";
 import { isLintedInCi, packageLintScripts } from "../hooks/lint-coverage.mjs";
 
-import { checkExtensionFiles, extensionFindings } from "./extension-files.mjs";
+import { checkExtensionFiles } from "./extension-files.mjs";
 
 const folder = "extensions/maia/board";
-const views = ["views/board.json"];
-const manifest = JSON.stringify({ id: "maia.board", views });
-const files = [
-  "extension.json",
-  "extension.test.ts",
-  "views/board.json",
-  "views/board.test.ts",
-];
-
-/** @param {Readonly<{ files?: ReadonlyArray<string>; manifest?: string }>} change */
-const findings = (change) =>
-  extensionFindings({ files, folder, manifest, ...change });
-
-void test("an extension that holds what it declares passes", () => {
-  assert.deepEqual(findings({}), []);
+const manifest = JSON.stringify({
+  id: "maia.board",
+  views: ["views/board.json"],
 });
 
-void test("an undeclared file fails and names the manifest to list it in", () => {
-  assert.deepEqual(findings({ files: [...files, "views/extra.ts"] }), [
-    `${folder}/views/extra.ts: is not declared; list it under "views" in ${folder}/extension.json, or remove it`,
-  ]);
-});
+/** An import, a re-export or a bare side-effect import, at a line's start. */
+const importLine = /^\s*(?:(?:import|export)\b[^;]*\bfrom\b|import\s*["'])/mu;
 
-void test("a view path without the .json extension fails and names the fix", () => {
-  assert.deepEqual(
-    findings({
-      files: ["extension.json", "extension.test.ts", "views/board"],
-      manifest: JSON.stringify({ id: "maia.board", views: ["views/board"] }),
-    }),
-    [
-      `${folder}/extension.json: declares the view "views/board"; name a .json file in the extension's folder other than extension.json`,
-    ],
-  );
-});
-
-void test("the manifest listed as its own view fails and names the fix", () => {
-  assert.deepEqual(
-    findings({
-      files: ["extension.json", "extension.test.ts"],
-      manifest: JSON.stringify({ id: "maia.board", views: ["extension.json"] }),
-    }),
-    [
-      `${folder}/extension.json: declares the view "extension.json"; name a .json file in the extension's folder other than extension.json`,
-    ],
-  );
-});
-
-void test("a missing test, view or manifest test fails and names the fix", () => {
-  assert.deepEqual(findings({ files: ["extension.json"] }), [
-    `${folder}/extension.test.ts: is missing; add the test of extension.json`,
-    `${folder}/views/board.json: is missing; add it, or remove it from "views" in extension.json`,
-    `${folder}/views/board.test.ts: is missing; add the test of views/board.json beside it`,
-  ]);
-});
-
-void test("a missing or malformed manifest fails before the files are compared", () => {
-  assert.deepEqual(findings({ files: files.slice(1) }), [
-    `${folder}/extension.json: is missing; add it with the extension's id and the views it declares`,
-  ]);
-  ["{", "[]", "null"].forEach((text) => {
-    assert.deepEqual(findings({ manifest: text }), [
-      `${folder}/extension.json: is not a JSON object; declare its id and views`,
-    ]);
+void test("the import check sees every form that loads a module", () => {
+  [
+    'import "./side.js";',
+    "import './side.js';",
+    'import type { Shape } from "./shape.js";',
+    'export * from "./more.js";',
+  ].forEach((line) => {
+    assert.match(line, importLine);
   });
-  assert.deepEqual(
-    findings({ manifest: JSON.stringify({ id: "board", views }) }),
-    [`${folder}/extension.json: names id "board"; name it "maia.board"`],
+  assert.doesNotMatch("const imports = 1;", importLine);
+});
+
+void test("the rule is protocol's source file, which imports nothing, so it runs before a build", () => {
+  const source = readFileSync(
+    join(repositoryRoot, "packages/protocol/src/extension/findings.ts"),
+    "utf8",
   );
-  [[], [1]].forEach((declared) => {
-    assert.deepEqual(
-      findings({
-        manifest: JSON.stringify({ id: "maia.board", views: declared }),
-      }),
-      [
-        `${folder}/extension.json: declares no views; list each view file under "views"`,
-      ],
-    );
-  });
+  assert.doesNotMatch(
+    source,
+    importLine,
+    "findings.ts imports or re-exports a module; keep it import-free so the lint policy reads it from source",
+  );
 });
 
 /** @param {Readonly<Record<string, string>>} tree @param {(root: string) => void} run */
@@ -123,6 +75,7 @@ void test("the check walks every extension and skips the package's own files and
       "extensions/maia/broken/extension.json": "{",
       "extensions/maia/empty/views/board.json": "{}",
       "extensions/maia/loose.ts": "",
+      "extensions/maia/nothing/extension.json": "null",
       "extensions/node_modules/dep/index.js": "",
       "extensions/package.json": "{}",
     },
@@ -132,9 +85,13 @@ void test("the check walks every extension and skips the package's own files and
         "extensions/maia/broken/extension.json: is not a JSON object; declare its id and views",
         "extensions/maia/empty/extension.json: is missing; add it with the extension's id and the views it declares",
         "extensions/maia/loose.ts: sits outside an extension; move it into extensions/maia/<name>/",
+        "extensions/maia/nothing/extension.json: is not a JSON object; declare its id and views",
       ]);
     },
   );
+});
+
+void test("the check finds nothing in a tree with no extensions", () => {
   withTree({}, (root) => {
     assert.deepEqual(checkExtensionFiles(root), []);
   });

@@ -1,11 +1,11 @@
 import { Clock, Duration, Effect, type Scope } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import { CurrentNodeSettings } from "../../settings/index.js";
 
 import {
   type EventRetention,
   isOverSize,
-  retentionEnabled,
   retentionMaxAgeMs,
   retentionMaxBytes,
 } from "./limits.js";
@@ -197,13 +197,16 @@ export const runEventPruner = (store: EventPrunerStore): Effect.Effect<never> =>
   loop(store, { age: true, blocked: false, delay: IDLE_DELAY, retried: false });
 
 /**
- * Starts the pruner in the Node's scope. Closing the scope interrupts it and
- * waits for the batch in progress before the database closes. The gate comes
- * first, so with the gate off nothing exists, schedules or runs.
+ * Starts the pruner in the Node's scope when the Node opted in with
+ * `node.event_retention = "prune"`. Closing the scope interrupts it and waits
+ * for the batch in progress before the database closes. The setting comes
+ * first, so under `keep` nothing exists, schedules or runs.
  */
 export const startEventPruner = (
   store: EventPrunerStore,
 ): Effect.Effect<void, never, Scope.Scope> =>
-  retentionEnabled
-    ? Effect.asVoid(Effect.forkScoped(runEventPruner(store)))
-    : Effect.void;
+  Effect.flatMap(CurrentNodeSettings, ({ eventRetention }) =>
+    eventRetention === "prune"
+      ? Effect.asVoid(Effect.forkScoped(runEventPruner(store)))
+      : Effect.void,
+  );

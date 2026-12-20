@@ -11,6 +11,7 @@ import {
   type TerminalEventsListResult,
   terminalEventsListResultSchema,
 } from "@maiaos/protocol";
+import { Schema } from "effect";
 
 import {
   listAggregateEventsPage,
@@ -21,6 +22,7 @@ import {
   NodeRuntimeError,
 } from "../../../runtime/errors/index.js";
 import { getAggregateRevision } from "../../../storage/journal/index.js";
+import { storedRowDecoder } from "../../../storage/row/index.js";
 
 import {
   readTerminal,
@@ -143,14 +145,25 @@ const enforceEventPageBytes = (result: TerminalEventsListResult): void => {
 };
 
 /** Output is never stored, so no durable event carries it (D-175). */
-type LiveEventRow = {
-  readonly cursor: string;
-  readonly eventType:
-    "cleanup" | "controller-revoked" | "exit" | "gap" | "lifecycle-transition";
-  readonly generation: number;
-  readonly metadataJson: string;
-  readonly recordedAt: string;
-};
+const liveEventRowSchema = Schema.Struct({
+  cursor: Schema.String,
+  eventType: Schema.Literals([
+    "cleanup",
+    "controller-revoked",
+    "exit",
+    "gap",
+    "lifecycle-transition",
+  ]),
+  generation: Schema.Number,
+  metadataJson: Schema.String,
+  recordedAt: Schema.String,
+});
+const decodeLiveEventRow = storedRowDecoder(liveEventRowSchema, {
+  key: "terminal_id, event_cursor",
+  table: "terminal_live_events",
+});
+
+type LiveEventRow = typeof liveEventRowSchema.Type;
 
 const readLiveEventRows = (
   database: DatabaseSync,
@@ -169,7 +182,8 @@ const readLiveEventRows = (
       parameters.terminalId,
       BigInt(parameters.afterTerminalCursor),
       parameters.limit + 1,
-    ) as unknown as readonly LiveEventRow[];
+    )
+    .map((row) => decodeLiveEventRow(row));
 
 const projectLiveEvent = (
   row: LiveEventRow,

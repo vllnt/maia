@@ -39,6 +39,11 @@
       "import": "./dist/agent/definition.js",
       "default": "./dist/agent/definition.js"
     },
+    "./extension": {
+      "types": "./dist/extension/index.d.ts",
+      "import": "./dist/extension/index.js",
+      "default": "./dist/extension/index.js"
+    },
     "./executor": {
       "types": "./dist/executor/index.d.ts",
       "import": "./dist/executor/index.js",

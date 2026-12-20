@@ -46,6 +46,7 @@ type NativeIdentity = NonNullable<
 
 /** A Maia turn of the Session and the executor's own key for it, when it kept one. */
 type TurnKey = {
+  readonly dispatching?: true;
   readonly handoffFrom?: string;
   readonly nativeTurnId?: string;
   readonly turnId: string;
@@ -54,15 +55,26 @@ type TurnKey = {
 /** The native key of the turn that may carry a handoff, and the source the Node recorded for it. */
 type Handoff = { readonly from: string; readonly key: string };
 
+/** The Session's turns as a read names them. */
+type Keyed = {
+  /** The turn a read may name before the Node saves its native key; see `dispatchingOf`. */
+  readonly dispatching?: Dispatching;
+  /** The Session's first message, which alone may carry a handoff; absent for any other Session. */
+  readonly handoff?: Handoff;
+  /** The Maia turn of each native key; empty for a native session Maia does not hold. */
+  readonly turns: ReadonlyMap<string, string>;
+};
+
 type Target = {
   /** The account folder the read opens, and no other. */
   readonly configRoot: ConfigRoot;
   readonly executor: NativeExecutor;
-  /** The Session's first message, which alone may carry a handoff; absent for any other Session. */
-  readonly handoff?: Handoff;
+  /**
+   * Reads the Session's turn keys. A Codex read runs it after it takes the
+   * items, so a turn whose items it holds is at least dispatching in the keys.
+   */
+  readonly keyed: Effect.Effect<Keyed, NodeRuntimeError>;
   readonly nativeId: string;
-  /** The Maia turn of each native key; empty for a native session Maia does not hold. */
-  readonly turns: ReadonlyMap<string, string>;
 };
 
 const unsupported = (message: string) =>
@@ -107,11 +119,41 @@ const turnsByKey = (keys: readonly TurnKey[]): ReadonlyMap<string, string> =>
     ),
   );
 
+/** A dispatched turn waiting on its native key, and the key the Node saved for the turn before it. */
+type Dispatching = { readonly afterKey: string; readonly turnId: string };
+
+/**
+ * The Session's dispatched turn waiting on its native key (the database holds
+ * at most one active turn per Session), when the turn before it has a saved
+ * key. A turn between them that ended without its key, such as one a person
+ * interrupted while it dispatched, may have left items under a key the Node
+ * never learned, so the read names none.
+ */
+const dispatchingOf = (keys: readonly TurnKey[]): Dispatching | undefined => {
+  const index = keys.findIndex(({ dispatching }) => dispatching === true);
+  if (index < 1) return undefined;
+  const afterKey = keys[index - 1]?.nativeTurnId;
+  const turnId = keys[index]?.turnId;
+  return afterKey === undefined || turnId === undefined
+    ? undefined
+    : { afterKey, turnId };
+};
+
 const handoffOf = (keys: readonly TurnKey[]): Handoff | undefined => {
   const first = keys.find(({ handoffFrom }) => handoffFrom !== undefined);
   return first?.handoffFrom === undefined || first.nativeTurnId === undefined
     ? undefined
     : { from: first.handoffFrom, key: first.nativeTurnId };
+};
+
+const keyedOf = (keys: readonly TurnKey[]): Keyed => {
+  const dispatching = dispatchingOf(keys);
+  const handoff = handoffOf(keys);
+  return {
+    ...(dispatching === undefined ? {} : { dispatching }),
+    ...(handoff === undefined ? {} : { handoff }),
+    turns: turnsByKey(keys),
+  };
 };
 
 const sessionTarget = Effect.fn("Discovery.sessionHistoryTarget")(function* (
@@ -129,14 +171,13 @@ const sessionTarget = Effect.fn("Discovery.sessionHistoryTarget")(function* (
     );
   const configRoot = yield* accountRoot(identity);
   const executor = yield* vendorExecutor(identity);
-  const keys = yield* services.database.readSessionTurnKeys(sessionId);
-  const handoff = handoffOf(keys);
   return {
     configRoot,
     executor,
-    ...(handoff === undefined ? {} : { handoff }),
+    keyed: services.database
+      .readSessionTurnKeys(sessionId)
+      .pipe(Effect.map(keyedOf)),
     nativeId: identity.nativeId,
-    turns: turnsByKey(keys),
   };
 });
 
@@ -148,8 +189,8 @@ const historyTarget = (
     ? Effect.succeed({
         configRoot: { kind: "system-default" },
         executor: target.executor,
+        keyed: Effect.succeed({ turns: new Map() }),
         nativeId: target.nativeId,
-        turns: new Map(),
       })
     : sessionTarget(services, target.sessionId);
 
@@ -200,7 +241,7 @@ const withinTurns = (
 
 const claudeMessages = (
   entries: ClaudeEntries,
-  target: Target,
+  keyed: Keyed,
   offset: number,
 ) => {
   const outcomes = claudeToolOutcomes(entries);
@@ -210,65 +251,116 @@ const claudeMessages = (
       map: (index, entry) =>
         claudeHistoryMessage(index, entry, {
           outcomes,
-          ...(entry.uuid === target.handoff?.key
-            ? { handoffFrom: target.handoff.from }
+          ...(entry.uuid === keyed.handoff?.key
+            ? { handoffFrom: keyed.handoff.from }
             : {}),
         }),
       offset,
-      turns: target.turns,
+      turns: keyed.turns,
     }),
   );
 };
 
 /** The SDK pages Claude transcripts itself. */
 const claudePage = (services: HistoryServices, target: Target, page: Page) =>
-  services.claude.messages(target.nativeId, page, target.configRoot).pipe(
-    Effect.map((entries) => ({
-      messages: claudeMessages(entries, target, page.offset),
-      more: entries.length === page.limit,
-    })),
+  target.keyed.pipe(
+    Effect.flatMap((keyed) =>
+      services.claude.messages(target.nativeId, page, target.configRoot).pipe(
+        Effect.map((entries) => ({
+          messages: claudeMessages(entries, keyed, page.offset),
+          more: entries.length === page.limit,
+        })),
+      ),
+    ),
   );
 
 /** Take one snapshot, so a search neither parses the whole file per page
  * nor mixes pages from different versions of a transcript. */
 const claudeHistory = (services: HistoryServices, target: Target) =>
-  services.claude.messages(target.nativeId, {}, target.configRoot).pipe(
-    Effect.map((entries) => ({ limit, offset }: Page) => ({
-      messages: claudeMessages(
-        entries.slice(offset, offset + limit),
-        target,
-        offset,
+  target.keyed.pipe(
+    Effect.flatMap((keyed) =>
+      services.claude.messages(target.nativeId, {}, target.configRoot).pipe(
+        Effect.map((entries) => ({ limit, offset }: Page) => ({
+          messages: claudeMessages(
+            entries.slice(offset, offset + limit),
+            keyed,
+            offset,
+          ),
+          more: offset + limit < entries.length,
+        })),
       ),
-      more: offset + limit < entries.length,
-    })),
+    ),
   );
 
-/** Codex returns the thread's items; Maia keeps the requested slice. */
-const codexHistory = (services: HistoryServices, target: Target) =>
-  services.codex.items(target.nativeId, target.configRoot).pipe(
-    Effect.map((items) => {
-      /** The first item of the handoff's turn: the message it started with. */
-      const { handoff, turns } = target;
-      const first =
-        handoff === undefined
-          ? -1
-          : items.findIndex(({ turnId }) => turnId === handoff.key);
-      return (page: Page) => ({
-        messages: mapped(items.slice(page.offset, page.offset + page.limit), {
-          key: ({ turnId }) => turnId,
-          map: (index, { item }) =>
-            codexHistoryMessage(
-              index,
-              item,
-              index === first ? handoff?.from : undefined,
-            ),
-          offset: page.offset,
-          turns,
-        }),
-        more: page.offset + page.limit < items.length,
-      });
-    }),
+type CodexItems = Effect.Success<ReturnType<HistoryServices["codex"]["items"]>>;
+
+/**
+ * The Maia turn of each native key, with the dispatched turn on the key Codex
+ * wrote before the Node saved it: Codex writes a turn's items before it
+ * answers the turn's start, and that answer alone gives the Node the key. The
+ * read names that turn when its items are the thread's last and carry one key
+ * the Node does not know, right after the items of the turn before it, and in
+ * no other case: any other unknown key, such as a native session's turns from
+ * before Maia, stays unnamed. Once the Node saves the key, the read names the
+ * same turn through it.
+ */
+const withDispatching = (
+  items: CodexItems,
+  { dispatching, turns }: Keyed,
+): ReadonlyMap<string, string> => {
+  if (dispatching === undefined) return turns;
+  const lastKnown = items.findLastIndex(
+    ({ turnId }) => turnId !== undefined && turns.has(turnId),
   );
+  // The last item with a known key belongs to the turn right before.
+  if (items[lastKnown]?.turnId !== dispatching.afterKey) return turns;
+  const unknown = new Set(
+    items.slice(lastKnown + 1).map(({ turnId }) => turnId),
+  );
+  const [key] = unknown;
+  return unknown.size === 1 && key !== undefined
+    ? new Map([...turns, [key, dispatching.turnId]])
+    : turns;
+};
+
+/** The pages of a Codex thread's items, each naming the Maia turns it can. */
+const codexPages = (items: CodexItems, keyed: Keyed) => {
+  /** The first item of the handoff's turn: the message it started with. */
+  const { handoff } = keyed;
+  const turns = withDispatching(items, keyed);
+  const first =
+    handoff === undefined
+      ? -1
+      : items.findIndex(({ turnId }) => turnId === handoff.key);
+  return (page: Page) => ({
+    messages: mapped(items.slice(page.offset, page.offset + page.limit), {
+      key: ({ turnId }) => turnId,
+      map: (index, { item }) =>
+        codexHistoryMessage(
+          index,
+          item,
+          index === first ? handoff?.from : undefined,
+        ),
+      offset: page.offset,
+      turns,
+    }),
+    more: page.offset + page.limit < items.length,
+  });
+};
+
+/**
+ * Codex returns the thread's items; Maia keeps the requested slice. The read
+ * takes the turn keys after the items: keys taken first could miss a turn the
+ * scheduler dispatched, and Codex wrote items for, while the read took them.
+ */
+const codexHistory = (services: HistoryServices, target: Target) =>
+  services.codex
+    .items(target.nativeId, target.configRoot)
+    .pipe(
+      Effect.flatMap((items) =>
+        target.keyed.pipe(Effect.map((keyed) => codexPages(items, keyed))),
+      ),
+    );
 
 /**
  * One bounded page of a native session's past messages, read through the

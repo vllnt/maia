@@ -19,12 +19,18 @@ export {
   readLatestAggregateEvent,
 } from "./list.js";
 export {
+  cursorPosition,
   type EventsPage,
   type EventsReadContext,
-  identitiesLatestIn,
+  foldRunningSessions,
+  issuedHead,
   journalHead,
+  type LatestKind,
+  latestKindsIn,
+  listRunningSessions,
   readEvents,
   readJournalNodeId,
+  runningSessionsMark,
   sequenceOfId,
 } from "./read.js";
 export { type JournalReader, makeJournalReader } from "./reader.js";
@@ -37,6 +43,7 @@ export {
   type PruneInput,
   pruneOldest,
   type PruneResult,
+  type PruneSteps,
   readEventRetention,
   retentionMaxBytes,
   rowOverheadBytes,

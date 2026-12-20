@@ -223,6 +223,8 @@ const maximumGraphBytes = 2_497_985 + 8 * 1024;
  * The tool rules scope (entry, contract and policy) adds three more to the
  * package entry, measured (292); its descriptor adds one more there and
  * four to the feature registry, measured (293 and 252).
+ * The extension export (entry, contract, findings and the two runtime
+ * schema facade files) is its own export, measured (5).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
@@ -233,6 +235,7 @@ export const maximumGraphFilesByExport =
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
+      ["./extension"]: 5,
       ["./feature-registry"]: 252,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
