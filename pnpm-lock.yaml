@@ -46,8 +46,8 @@ catalogs:
       specifier: 5.0.3
       version: 5.0.3
     '@vllnt/eslint-config':
-      specifier: 2.3.0
-      version: 2.3.0
+      specifier: 2.5.0
+      version: 2.5.0
     '@vllnt/typescript':
       specifier: 3.0.1
       version: 3.0.1
@@ -111,7 +111,7 @@ importers:
         version: typescript@7.0.2
       '@vllnt/eslint-config':
         specifier: 'catalog:'
-        version: 2.3.0(@typescript-eslint/parser@8.73.0(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.0.2))(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(prettier@3.9.6)(supports-color@8.1.1)(turbo@2.11.13)(typescript@7.0.2)
+        version: 2.5.0(@typescript-eslint/parser@8.73.0(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.0.2))(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(prettier@3.9.6)(supports-color@8.1.1)(turbo@2.11.13)(typescript@7.0.2)
       '@vllnt/typescript':
         specifier: 'catalog:'
         version: 3.0.1(@typescript/typescript6@6.0.2)
@@ -203,7 +203,7 @@ importers:
         version: typescript@7.0.2
       '@vllnt/eslint-config':
         specifier: 'catalog:'
-        version: 2.3.0(@typescript-eslint/parser@8.73.0(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.0.2))(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(prettier@3.9.6)(supports-color@8.1.1)(turbo@2.11.13)(typescript@7.0.2)
+        version: 2.5.0(@typescript-eslint/parser@8.73.0(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.0.2))(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(prettier@3.9.6)(supports-color@8.1.1)(turbo@2.11.13)(typescript@7.0.2)
       eslint:
         specifier: 'catalog:'
         version: 9.39.5(jiti@2.7.0)(supports-color@8.1.1)
@@ -276,7 +276,7 @@ importers:
         version: typescript@7.0.2
       '@vllnt/eslint-config':
         specifier: 'catalog:'
-        version: 2.3.0(@typescript-eslint/parser@8.73.0(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.0.2))(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(prettier@3.9.6)(supports-color@8.1.1)(turbo@2.11.13)(typescript@7.0.2)
+        version: 2.5.0(@typescript-eslint/parser@8.73.0(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.0.2))(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(prettier@3.9.6)(supports-color@8.1.1)(turbo@2.11.13)(typescript@7.0.2)
       '@vllnt/typescript':
         specifier: 'catalog:'
         version: 3.0.1(@typescript/typescript6@6.0.2)
@@ -370,7 +370,7 @@ importers:
         version: typescript@7.0.2
       '@vllnt/eslint-config':
         specifier: 'catalog:'
-        version: 2.3.0(@typescript-eslint/parser@8.73.0(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.0.2))(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(prettier@3.9.6)(supports-color@8.1.1)(turbo@2.11.13)(typescript@7.0.2)
+        version: 2.5.0(@typescript-eslint/parser@8.73.0(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.0.2))(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(prettier@3.9.6)(supports-color@8.1.1)(turbo@2.11.13)(typescript@7.0.2)
       '@vllnt/typescript':
         specifier: 'catalog:'
         version: 3.0.1(@typescript/typescript6@6.0.2)
@@ -585,7 +585,7 @@ importers:
         version: typescript@7.0.2
       '@vllnt/eslint-config':
         specifier: 'catalog:'
-        version: 2.3.0(@typescript-eslint/parser@8.73.0(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.0.2))(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(prettier@3.9.6)(supports-color@8.1.1)(turbo@2.11.13)(typescript@7.0.2)
+        version: 2.5.0(@typescript-eslint/parser@8.73.0(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.0.2))(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(prettier@3.9.6)(supports-color@8.1.1)(turbo@2.11.13)(typescript@7.0.2)
       '@vllnt/typescript':
         specifier: 'catalog:'
         version: 3.0.1(@typescript/typescript6@6.0.2)
@@ -2788,8 +2788,8 @@ packages:
   '@vitest/spy@5.0.3':
     resolution: {integrity: sha512-XhFysQTB8AZ+P4gMi+Lpo99vg2AZi0qKpaB9yXQl37+CaMEAPO3iH/wGVnSyL5MPERiLezpqTVtrR6UZH5GCXg==}
 
-  '@vllnt/eslint-config@2.3.0':
-    resolution: {integrity: sha512-lhd3YWic8RL+cVz18sXMz3yki+pEwLmzhFpBtAXB5wpfvjHuKrfoLtH5a0GlY+7GDANpaf/AzZOfWSNKT+3u+g==}
+  '@vllnt/eslint-config@2.5.0':
+    resolution: {integrity: sha512-hns/mGs3BIkmjr/YlHP+SRX7pTGY2qO9EXo0L5GaQtZ4zLnJwdJrp77jtoH9aepna3ndQKANQlRMQgRSknC9pg==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
     peerDependencies:
       eslint: '>=9.38.0'
@@ -8565,7 +8565,7 @@ snapshots:
 
   '@vitest/spy@5.0.3': {}
 
-  '@vllnt/eslint-config@2.3.0(@typescript-eslint/parser@8.73.0(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.0.2))(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(prettier@3.9.6)(supports-color@8.1.1)(turbo@2.11.13)(typescript@7.0.2)':
+  '@vllnt/eslint-config@2.5.0(@typescript-eslint/parser@8.73.0(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.0.2))(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(prettier@3.9.6)(supports-color@8.1.1)(turbo@2.11.13)(typescript@7.0.2)':
     dependencies:
       '@convex-dev/eslint-plugin': 5.0.1(@typescript/typescript6@6.0.2)(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)
       '@eslint/compat': 2.1.1(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))
