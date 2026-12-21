@@ -1,0 +1,293 @@
+name: Launcher hosted proof
+
+# One-off hosted proof of the Launcher candidate. Signed history on
+# proof/web-launcher, one fast-forward push: PREVIOUS_TIP -> CANDIDATE (the
+# exact candidate tree, without this workflow) -> this workflow alone. The
+# proof job checks out the candidate itself, runs the web lint and typecheck
+# on its clean source, then each browser case once on its own fresh stack,
+# with no retries, and stops at the first failure. Raw output stays in
+# runner files; the summary keeps fixed labels, counts and, on a failure,
+# the stage and the spec line. The control is reused: run 50874723826,
+# attempt 1, failed at about.spec.ts:117 without the fix. 5fa797d35b0ab6ed2e53b8c7352633e63f18f462 is
+# bound before review; an unbound value fails the chain job.
+on:
+  push:
+    branches:
+      - proof/web-launcher
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CANDIDATE_SHA: "5fa797d35b0ab6ed2e53b8c7352633e63f18f462"
+  CANDIDATE_TREE: "a3cfb8614b2ba26adbccc97678dca6e8e9a20110"
+  CI: true
+  CLOSE: a launcher closed before the shell answers stays closed once the page reaches its local Node and opens again empty
+  DO_NOT_TRACK: "1"
+  NEXT_TELEMETRY_DISABLED: "1"
+  NIGHTLY: About in a Nightly app names its channel, the app's version and build, and the Node's
+  NODES: switches the page to Node B, reads its Sessions through it and says it polls
+  PREVIOUS_TIP: "2b7daa2bcaaafe27f0de01da82f38f57b2c17ae8"
+  TURBO_TELEMETRY_DISABLED: "1"
+  WORKFLOW: .github/workflows/launcher-hosted-proof.yml
+
+jobs:
+  chain:
+    name: Check the push and the commit chain
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/proof/web-launcher' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the workflow commit and its two parents
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+          set-safe-directory: false
+      - name: Require one fast-forward push of the candidate and this workflow alone
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_FORCED: ${{ github.event.forced }}
+        run: |
+          for value in "$PREVIOUS_TIP" "$CANDIDATE_SHA" "$CANDIDATE_TREE"; do
+            [[ "$value" =~ ^[0-9a-f]{40}$ ]] || { echo "an unbound or malformed revision"; exit 1; }
+          done
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/proof/web-launcher
+          test "$PUSH_FORCED" = false
+          test "$PUSH_BEFORE" = "$PREVIOUS_TIP"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/$WORKFLOW@refs/heads/proof/web-launcher"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $CANDIDATE_SHA"
+          test "$(git rev-list --parents -n 1 "$CANDIDATE_SHA")" = "$CANDIDATE_SHA $PREVIOUS_TIP"
+          test "$(git rev-parse "$CANDIDATE_SHA^{tree}")" = "$CANDIDATE_TREE"
+          if git cat-file -e "$CANDIDATE_SHA:$WORKFLOW" 2>/dev/null; then
+            echo "the candidate carries a workflow"
+            exit 1
+          fi
+          test "$(git diff --no-renames --name-status "$CANDIDATE_SHA" HEAD)" = $'A\t'"$WORKFLOW"
+          # Signed: each commit carries a signature; GitHub and the pre-push hook verify it.
+          for commit in "$CANDIDATE_SHA" "$GITHUB_SHA"; do
+            header=$(git cat-file commit "$commit")
+            grep -q '^gpgsig ' <<< "${header%%$'\n\n'*}"
+          done
+          {
+            echo "Chain: $PREVIOUS_TIP -> candidate $CANDIDATE_SHA (tree $CANDIDATE_TREE) -> workflow $GITHUB_SHA"
+            echo "Push: one fast-forward from the previous tip; the workflow commit adds $WORKFLOW alone."
+            echo "Control reused: run 50874723826, attempt 1, failed at about.spec.ts:117 without the fix."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  proof:
+    name: Lint, typecheck and each browser case once on the candidate
+    needs: chain
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/proof/web-launcher' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Check out the candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: "5fa797d35b0ab6ed2e53b8c7352633e63f18f462"
+          set-safe-directory: false
+      - name: Confirm the candidate commit, tree and clean source
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo "Proof job tests $CANDIDATE_SHA (tree $CANDIDATE_TREE)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Install pnpm
+        uses: ./.github/actions/install-pnpm
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # Output stays in runner files: only fixed labels and counts reach a log.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts > "$RUNNER_TEMP/install.log" 2>&1
+      # The builds the web lint and typecheck read, from source: no cache read or write.
+      - name: Build the web app's dependencies
+        run: |
+          pnpm exec turbo run build --filter='@maiaos/web^...' --cache=local:,remote: \
+            > "$RUNNER_TEMP/dependencies.log" 2>&1
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - name: Lint the web app with no warnings allowed
+        run: |
+          code=0
+          pnpm --filter @maiaos/web run lint --format json \
+            --output-file "$RUNNER_TEMP/eslint.json" > "$RUNNER_TEMP/lint.log" 2>&1 || code=$?
+          CODE="$code" node --input-type=module <<'EOF' | tee -a "$GITHUB_STEP_SUMMARY"
+          import { readFileSync } from "node:fs";
+          let files;
+          try {
+            files = JSON.parse(readFileSync(`${process.env.RUNNER_TEMP}/eslint.json`, "utf8"));
+          } catch {
+            files = undefined;
+          }
+          const sum = (key) => (files ?? []).reduce((total, file) => total + (Number.isInteger(file[key]) ? file[key] : 1), 0);
+          const counts = { errors: sum("errorCount"), fatal: sum("fatalErrorCount"), warnings: sum("warningCount") };
+          const ok = process.env.CODE === "0" && Array.isArray(files) && files.length > 0 &&
+            counts.errors === 0 && counts.fatal === 0 && counts.warnings === 0;
+          console.log(`lint: ${ok ? "passed" : "NOT PASSED"}, ${Array.isArray(files) ? files.length : 0} file(s), ` +
+            `${counts.errors} error(s), ${counts.warnings} warning(s)`);
+          if (!ok) process.exit(/^[1-9]\d*$/u.test(process.env.CODE) ? Number(process.env.CODE) : 1);
+          EOF
+      - name: Typecheck the web app
+        run: |
+          code=0
+          pnpm --filter @maiaos/web run typecheck > "$RUNNER_TEMP/typecheck.log" 2>&1 || code=$?
+          test -z "$(git status --porcelain --untracked-files=all)" || { echo "typecheck: the source changed" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
+          echo "typecheck: $([ "$code" = 0 ] && echo passed || echo "NOT PASSED (exit $code)")" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - name: Build and install the browser
+        run: |
+          pnpm --filter @maiaos/web exec playwright install --with-deps chromium \
+            > "$RUNNER_TEMP/browser.log" 2>&1 &
+          BROWSERS=$!
+          pnpm exec turbo run build --cache=local:,remote: \
+            --filter=@maiaos/web --filter=@maiaos/node --filter=@maiaos/cli \
+            > "$RUNNER_TEMP/build.log" 2>&1
+          wait "$BROWSERS"
+          test -z "$(git status --porcelain --untracked-files=all)"
+      # Each case runs alone on its own seeded stack (global setup), once,
+      # with no retries; the report is checked before the next case starts.
+      # It passes only as the one planned case, passed at its first attempt,
+      # with nothing else run, skipped, flaky or interrupted and no run
+      # error. A failure prints its stage and spec line and keeps its exit.
+      - name: Write the report check
+        run: |
+          cat > "$RUNNER_TEMP/check-report.mjs" <<'EOF'
+          import { readFileSync } from "node:fs";
+          const { CODE, LABEL, PROJECT, REPORT, SPEC_FILE, TITLE } = process.env;
+          const code = /^\d+$/u.test(CODE ?? "") ? Number(CODE) : -1;
+          const fail = (detail) => {
+            console.log(`${LABEL}: NOT PASSED (exit ${code < 0 ? "unknown" : code}, ${detail})`);
+            process.exit(code > 0 ? code : 1);
+          };
+          let report;
+          try {
+            report = JSON.parse(readFileSync(REPORT, "utf8"));
+          } catch {
+            fail("report missing or unreadable");
+          }
+          const tests = [];
+          const walk = (suite) => {
+            for (const spec of suite?.specs ?? []) for (const test of spec.tests ?? []) tests.push({ spec, test });
+            for (const child of suite?.suites ?? []) walk(child);
+          };
+          (Array.isArray(report?.suites) ? report.suites : []).forEach(walk);
+          const [{ spec, test } = {}] = tests;
+          const results = Array.isArray(test?.results) ? test.results : [];
+          const [result] = results;
+          const stats = report?.stats ?? {};
+          const passed =
+            code === 0 && tests.length === 1 && Array.isArray(report.errors) && report.errors.length === 0 &&
+            spec.file === SPEC_FILE && spec.title === TITLE && spec.ok === true &&
+            test.projectName === PROJECT && test.expectedStatus === "passed" && test.status === "expected" &&
+            results.length === 1 && result.status === "passed" && result.retry === 0 &&
+            stats.expected === 1 && stats.unexpected === 0 && stats.flaky === 0 && stats.skipped === 0;
+          if (passed) {
+            console.log(`${LABEL}: passed, 1 of 1 case(s), first attempt`);
+            process.exit(0);
+          }
+          const at = result?.errorLocation;
+          const line =
+            Number.isInteger(at?.line) && typeof at?.file === "string" && at.file.endsWith(`/apps/web/e2e/${SPEC_FILE}`)
+              ? `${SPEC_FILE.split("/").pop()}:${at.line}`
+              : "no line in the selected spec";
+          const STATUSES = ["passed", "failed", "timedOut", "skipped", "interrupted"];
+          const status = STATUSES.includes(result?.status) ? result.status : "no result";
+          fail(`${tests.length} case(s), ${results.length} attempt(s), first ${status}, ${line}`);
+          EOF
+      - name: Run the About and Node switch cases once each
+        run: |
+          REPORT="$GITHUB_WORKSPACE/.artifacts/playwright/web-report.json"
+          run_case() {
+            local label=$1 project=$2 spec=$3 grep=$4 title=$5 ci=$6 code=0
+            rm -f "$REPORT"
+            (cd apps/web && CI="$ci" node_modules/.bin/playwright test --retries=0 --max-failures=1 \
+              --forbid-only "e2e/$spec" --project="$project" -g "$grep") > "$RUNNER_TEMP/$label.log" 2>&1 || code=$?
+            CODE="$code" LABEL="$label" PROJECT="$project" REPORT="$REPORT" SPEC_FILE="$spec" TITLE="$title" \
+              node "$RUNNER_TEMP/check-report.mjs" | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          run_case about-mobile mobile shell/about.spec.ts "About in a Nightly app" "$NIGHTLY" true || exit
+          run_case about-tablet tablet shell/about.spec.ts "About in a Nightly app" "$NIGHTLY" true || exit
+          run_case about-tablet-landscape tablet-landscape shell/about.spec.ts "About in a Nightly app" "$NIGHTLY" true || exit
+          # CI excludes the desktop Nightly case (seeded order); a local
+          # selection (CI=false) runs it alone, through the local binary.
+          run_case about-desktop desktop shell/about.spec.ts "About in a Nightly app" "$NIGHTLY" false || exit
+          run_case nodes-desktop desktop shell/nodes.spec.ts "switches the page to Node B" "$NODES" true || exit
+          run_case nodes-mobile mobile shell/nodes.spec.ts "switches the page to Node B" "$NODES" true || exit
+          test -z "$(git status --porcelain --untracked-files=all)"
+      # Runner-only, after the committed cases: About's own header, helpers
+      # and held bridge (every line of about.spec.ts before its first test),
+      # then one case. Committed files stay byte for byte as checked out.
+      - name: Run the close-before-release case once on the phone
+        run: |
+          SPEC=apps/web/e2e/shell/launcher-close-proof.spec.ts
+          test "$(grep -c '^test($' apps/web/e2e/shell/about.spec.ts)" = 2
+          awk '/^test\($/ { exit } { print }' apps/web/e2e/shell/about.spec.ts > "$SPEC"
+          test "$(wc -l < "$SPEC")" = 90
+          grep -q '^const holdCapabilities = ' "$SPEC"
+          grep -q '^const askedOf = ' "$SPEC"
+          cat >> "$SPEC" <<'EOF'
+          test(
+            "a launcher closed before the shell answers stays closed once the page reaches its local Node and opens again empty",
+            async ({ page }) => {
+              const errors = collectErrors(page);
+              await layNodeStatus(page, {
+                commit: NODE_COMMIT,
+                version: "0.1.0-canary.195",
+              });
+              const url = await urlOf();
+              await page.addInitScript(holdCapabilities, new URL(url).pathname);
+              await openAsShell(page, url, { app: NIGHTLY });
+              await expect.poll(() => askedOf(page)).toContain("shell_capabilities");
+              // The phone's top bar button is the opener the launcher returns focus to.
+              const opener = page.getByRole("button", { name: "Show the sidebar" });
+              await expect(opener).toBeVisible();
+              await opener.focus();
+              await expect(opener).toBeFocused();
+              const launcher = await typeAbout(page);
+              await expect(launcher.getByRole("combobox")).toHaveValue("About");
+              expect(await askedOf(page)).not.toContain("shell_ready");
+              await page.keyboard.press("Escape");
+              await expect(launcher).toBeHidden();
+              await expect(opener).toBeFocused();
+              expect(await askedOf(page)).not.toContain("shell_ready");
+              await page.evaluate(() => {
+                const release: unknown = Reflect.get(globalThis, "__shellRelease");
+                if (typeof release === "function") Reflect.apply(release, undefined, []);
+              });
+              await expect.poll(() => askedOf(page)).toContain("shell_ready");
+              await expect
+                .poll(() => sentOf(page).then((sent) => sent.map(({ target }) => target)))
+                .toContain("local");
+              await expect(launcher).toBeHidden();
+              await page.keyboard.press("Control+k");
+              const search = launcher.getByRole("combobox");
+              await expect(search).toBeFocused();
+              await expect(search).toHaveValue("");
+              expect(errors, "console errors").toEqual([]);
+            },
+          );
+          EOF
+          test -z "$(git status --porcelain --untracked-files=no)"
+          test "$(git status --porcelain --untracked-files=all)" = "?? $SPEC"
+          echo "close-mobile: runner-only spec, $(wc -l < "$SPEC") lines, sha256 $(sha256sum < "$SPEC" | cut -c1-64)" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          REPORT="$GITHUB_WORKSPACE/.artifacts/playwright/web-report.json"
+          rm -f "$REPORT"
+          code=0
+          (cd apps/web && node_modules/.bin/playwright test --retries=0 --max-failures=1 --forbid-only \
+            e2e/shell/launcher-close-proof.spec.ts --project=mobile -g "a launcher closed before the shell answers") \
+            > "$RUNNER_TEMP/close-mobile.log" 2>&1 || code=$?
+          CODE="$code" LABEL=close-mobile PROJECT=mobile REPORT="$REPORT" \
+            SPEC_FILE=shell/launcher-close-proof.spec.ts TITLE="$CLOSE" \
+            node "$RUNNER_TEMP/check-report.mjs" | tee -a "$GITHUB_STEP_SUMMARY"
