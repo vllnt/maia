@@ -2663,11 +2663,11 @@ void test("canary verification uses ci.yml's pinned actions", () => {
   });
 });
 
+const macosHost = workflowJob("native-host-macos");
 void test("checks both native process hosts on their own operating systems", () => {
   const linux = workflowJob("native-host-linux");
-  const macos = workflowJob("native-host-macos");
   assert.equal(linux["runs-on"], hosted);
-  assert.equal(macos["runs-on"], "macos-latest");
+  assert.equal(macosHost["runs-on"], "macos-latest");
   assert.match(
     /** @type {string} */ (
       workflowStep(
@@ -2677,25 +2677,25 @@ void test("checks both native process hosts on their own operating systems", () 
     ),
     /run-linux-host-checks\.sh/u,
   );
-  assert.match(
-    /** @type {string} */ (
-      workflowStep(
-        macos,
-        "Run process-resource, ACP Seatbelt and Keychain secret-store tests",
-      ).run
-    ),
-    /vitest run --maxWorkers=2 --testTimeout=30000 src\/runtime\/process\/resource src\/harness\/acp\/seatbelt\.integration\.test\.ts src\/secret-store$/u,
-  );
+  assert.deepEqual(workflowSteps(macosHost).slice(-2), [
+    {
+      name: "Run process-resource, ACP Seatbelt and Keychain secret-store tests",
+      run: "pnpm --filter @maiaos/node exec vitest run --maxWorkers=2 --testTimeout=30000 --exclude='**/native-manager.integration.*' src/runtime/process/resource src/harness/acp/seatbelt.integration.test.ts src/secret-store",
+    },
+    {
+      name: "Run the native manager tests alone",
+      run: "pnpm --filter @maiaos/node exec vitest run --maxWorkers=1 --testTimeout=30000 native-manager.integration",
+    },
+  ]);
 });
 
 void test("the macOS host installs exactly the cone it builds", () => {
-  const macos = workflowJob("native-host-macos");
   assert.equal(
-    workflowStep(macos, "Install dependencies").run,
+    workflowStep(macosHost, "Install dependencies").run,
     'pnpm install --frozen-lockfile --ignore-scripts --filter "@maiaos/node..."',
   );
   assert.equal(
-    workflowStep(macos, "Build the Node with its macOS process host").run,
+    workflowStep(macosHost, "Build the Node with its macOS process host").run,
     "pnpm exec turbo run build --filter=@maiaos/node...",
   );
 });

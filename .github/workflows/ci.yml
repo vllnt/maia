@@ -977,7 +977,6 @@ jobs:
 
   native-host-macos:
     name: macOS process host
-    # It runs when the Node or one of its dependencies changed.
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.node != 'false' && needs.scope.outputs.tested != 'true')) }}
     runs-on: macos-latest
@@ -1000,8 +999,6 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
-      # Only the Node and what it depends on: the build and the tests below
-      # use nothing else.
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts --filter "@maiaos/node..."
       - name: Build the Node with its macOS process host
@@ -1013,7 +1010,9 @@ jobs:
           cargo test --workspace --locked
           cargo build --release --locked -p maia-screen
       - name: Run process-resource, ACP Seatbelt and Keychain secret-store tests
-        run: pnpm --filter @maiaos/node exec vitest run --maxWorkers=2 --testTimeout=30000 src/runtime/process/resource src/harness/acp/seatbelt.integration.test.ts src/secret-store
+        run: pnpm --filter @maiaos/node exec vitest run --maxWorkers=2 --testTimeout=30000 --exclude='**/native-manager.integration.*' src/runtime/process/resource src/harness/acp/seatbelt.integration.test.ts src/secret-store
+      - name: Run the native manager tests alone
+        run: pnpm --filter @maiaos/node exec vitest run --maxWorkers=1 --testTimeout=30000 native-manager.integration
 
   # The Desktop crate's own tests, on macOS, where its build script also
   # compiles the Objective-C helpers Linux skips. The root Cargo workspace
