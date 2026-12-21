@@ -90,13 +90,13 @@ const shellPageOn = (current: NodeEntry): HostPage => {
 };
 
 describe("the tree PageHost keys by the Node", () => {
-  it("keeps the tree it showed before the page connected once the page reaches this machine's Node, and mounts it again on another Node", () => {
+  it("mounts the tree again as a shell's page first reaches a Node and on each other Node, and keeps a browser tab's", () => {
     const before = treeKeyOf();
-    expect(treeKeyOf(shellPageOn(LOCAL_SHELL_NODE))).toBe(before);
+    expect(treeKeyOf(shellPageOn(LOCAL_SHELL_NODE))).not.toBe(before);
     const fake = fakePage(refused);
     expect(treeKeyOf(connectPage(fake.page, fake.fetch))).toBe(before);
     const other = { ...LOCAL_SHELL_NODE, key: "node_other" };
-    expect(treeKeyOf(shellPageOn(other))).not.toBe(before);
     expect(treeKeyOf(shellPageOn(other))).toBe("node_other");
+    expect(treeKeyOf(shellPageOn(LOCAL_SHELL_NODE))).toBe(LOCAL_SHELL_NODE.key);
   });
 });

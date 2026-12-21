@@ -18,6 +18,7 @@ import {
 import { keyLabelOf } from "../frame";
 
 import { FILTER_HINTS } from "./filters";
+import { type LauncherMode, useLauncherHandoff } from "./handoff";
 import {
   messageGroupOf,
   nodeGroupOf,
@@ -31,8 +32,6 @@ import {
   rankLauncher,
 } from "./rank";
 import { type SessionSearch, useSessionSearch } from "./search";
-
-export type LauncherMode = "all" | "pick-project";
 
 export type LauncherProps = {
   readonly isMac: boolean;
@@ -242,7 +241,8 @@ const useSelection = ({
   LauncherProps,
   "items" | "mode" | "onBack" | "onPick" | "projectIds" | "recents"
 >) => {
-  const [query, setQuery] = useState("");
+  const handoff = useLauncherHandoff();
+  const [query, setQuery] = useState(handoff?.offer?.query ?? "");
   const [moved, setMoved] = useState<string>();
   const found = useSessionSearch(
     mode === "all" ? searchTextOf(query) : undefined,
@@ -280,6 +280,7 @@ const useSelection = ({
     handleQuery: (next: string) => {
       setQuery(next);
       setMoved(undefined);
+      handoff?.note({ mode, query: next });
     },
     query,
     rows,
@@ -349,7 +350,8 @@ const Body = ({ isMac, ...choice }: BodyProps) => {
  * grouped with headers, recent picks first, New Session selected when it
  * opens empty. New Session leads to the step "In which Project?" (No
  * Project first); Backspace on its empty query goes back. Arrow keys move,
- * Enter picks, Esc closes; the query starts empty each time it opens.
+ * Enter picks, Esc closes; the query starts empty each time it opens,
+ * except where the live shell's handoff offers the one left open.
  */
 export const Launcher = ({
   onCloseAutoFocus,

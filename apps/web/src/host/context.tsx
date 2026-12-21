@@ -13,12 +13,7 @@ import {
 
 import type { SignInState } from "@maiaos/sdk/browser/effect";
 
-import {
-  CONNECTED,
-  type ConnectionState,
-  connectPage,
-  LOCAL_SHELL_NODE,
-} from "../connection";
+import { CONNECTED, type ConnectionState, connectPage } from "../connection";
 
 import { hostKindOf } from "./boot";
 import { type HostPage, shellPageStore } from "./shell-page";
@@ -45,12 +40,10 @@ const followWindow = (listener: () => void) =>
 /**
  * The Node a page reaches. A host keys the tree below it by this, so a pick
  * of another Node mounts every read again against that Node and none keeps
- * the last Node's answers. A page not yet connected, and a browser tab, reach
- * this machine's Node: the tree a shell showed before its bridge connected
- * stays mounted once the page reaches that same Node.
+ * the last Node's answers.
  */
 const nodeKeyOf = (page: HostPage | undefined) =>
-  page?.nodes?.current.key ?? LOCAL_SHELL_NODE.key;
+  page?.nodes?.current.key ?? "page";
 
 /** Tells the shell, once, that the page mounted; nothing in a browser. */
 const useReportReady = (page: HostPage | undefined) => {
