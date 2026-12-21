@@ -1,7 +1,15 @@
+import { Effect } from "effect";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { connectPage } from "../../connection";
+import {
+  Connection,
+  connectPage,
+  LOCAL_SHELL_NODE,
+  type NodeEntry,
+} from "../../connection";
+import { type HostPage, PageHost } from "../../host";
 import { agentChange } from "../../preview-shell/agents";
 import {
   projectChange,
@@ -51,5 +59,44 @@ describe("the live changes beside HostProvider", () => {
         </ChangesOn>,
       ),
     ).toBe("<p>idle idle idle loading</p>");
+  });
+});
+
+/** The key PageHost gives the tree below it: React mounts that tree again, losing its state, when the key changes. */
+const treeKeyOf = (page?: HostPage) =>
+  (
+    PageHost({
+      children: null,
+      ...(page === undefined ? {} : { page }),
+    }) as ReactElement<{ readonly children: ReactElement }>
+  ).props.children.key;
+
+/** A shell page of `fake`'s Node showing `current`, as the shell's bridge gives it. */
+const shellPageOn = (current: NodeEntry): HostPage => {
+  const fake = fakePage(refused);
+  const page = connectPage(fake.page, fake.fetch);
+  return {
+    ...page,
+    nodes: {
+      current,
+      list: Effect.succeed([current]),
+      runOn: (_entry, program) =>
+        Effect.provideService(program, Connection, page.connection),
+      select: () => {
+        // The test picks no Node.
+      },
+    },
+  };
+};
+
+describe("the tree PageHost keys by the Node", () => {
+  it("keeps the tree it showed before the page connected once the page reaches this machine's Node, and mounts it again on another Node", () => {
+    const before = treeKeyOf();
+    expect(treeKeyOf(shellPageOn(LOCAL_SHELL_NODE))).toBe(before);
+    const fake = fakePage(refused);
+    expect(treeKeyOf(connectPage(fake.page, fake.fetch))).toBe(before);
+    const other = { ...LOCAL_SHELL_NODE, key: "node_other" };
+    expect(treeKeyOf(shellPageOn(other))).not.toBe(before);
+    expect(treeKeyOf(shellPageOn(other))).toBe("node_other");
   });
 });
