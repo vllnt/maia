@@ -148,13 +148,17 @@ const shoot = async (page: Page, name: string) => {
 };
 
 /**
- * The Session's row once its faked pull requests have arrived. They move the
- * row from Ready to Ready for review, and a row that changes group is a new
+ * The Session's row once it stops moving: the panel draws the Sessions alone
+ * until the Project's Home arrives, then again inside it, and the faked pull
+ * requests move the row from Ready to Ready for review. Each move makes a new
  * element: focus or a pointer on the old one goes with it.
  */
 const panelRowOf = async (page: Page, sessionId: string, theme: Theme) => {
   await openIn(page, await projectUrl("docs"), { theme });
   await showPanel(page);
+  await expect(
+    rightPanel(page).getByRole("heading", { exact: true, name: "Home" }),
+  ).toBeVisible();
   const row = rightPanel(page)
     .getByRole("region", { exact: true, name: "Ready for review" })
     .locator(`[data-session-id="${sessionId}"] [data-session-row]`);
