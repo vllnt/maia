@@ -1799,36 +1799,25 @@ leaves off. Three things follow:
 
 1. The ruleset on `main` requires `CI result` and the genericity check, and
    both workflows report on merge groups.
-2. The squash message comes from the pull request: the queue writes the title
-   and the description, not a message given at merge time. The
-   `Growth-Accepted`, `Instruction-Budget-Accepted` and `Metrics-Accepted`
-   trailers therefore sit in the last paragraph of the pull request
-   description. The `growth` job runs
-   `scripts/quality/description-trailers.mjs` on each pull request and fails it
-   when a commit carries one of these trailers that the last paragraph of the
-   description lacks (the key ignores case, and the value is compared after
-   collapsing whitespace). The job names each missing line; add it to the
-   description and rerun the job. Before that,
+2. The queue uses the pull request title and description for the squash
+   message. Repeat each acceptance trailer from the commits in the last
+   paragraph of the description. The command
    `node scripts/quality/description-trailers.mjs --print --base origin/main`
-   prints the whole paragraph the check expects through the same parser:
-   every `Growth-Accepted` line first, then every
-   `Instruction-Budget-Accepted` line, then every `Metrics-Accepted` line,
-   each value once and in commit order, and nothing for a change without
-   one; the pre-push hook prints it as a note when the branch carries such a
-   trailer, and never fails on it. It reads the description from the GitHub API,
-   so a rerun after an edit sees the new text, and it fails when it cannot read
-   the description. The same last paragraph accepts on its own: the
-   `growth` and `metrics` jobs of a pull request read it with
-   `descriptionTrailerValues` (`scripts/lib/commit-message.mjs`), the
-   parser this check uses, and a merge group and a push read the squash
-   message the queue writes from it. Those two jobs read the description
-   on every pull request run; this check makes no API call when the commits
-   carry neither trailer. The queue wraps each line of the description at
-   72 characters with plain line breaks, so a long trailer reaches `main` in
-   several lines. The
-   checks read it as one: in a paragraph that starts with a `Key: value` line,
-   a line that starts no trailer continues the one above it. Write a trailer
-   on one line and leave the wrapping to the queue.
+   prints `Growth-Accepted` first, then `Instruction-Budget-Accepted`,
+   `Metrics-Accepted` and `Size-Accepted`. For each key it prints each
+   distinct value once, in commit order. The pre-push hook shows the
+   same paragraph as a note.
+   When the commits carry no acceptance trailers, the command prints
+   nothing and the trailer check skips the GitHub API call. Otherwise the
+   `growth` job checks the current description on each run and fails if it
+   cannot read it or a trailer is missing. It ignores case in keys and
+   collapses whitespace in values. Add any missing lines and rerun the job.
+   On pull requests, the growth, metrics and [size](#size-gate) checks
+   also accept trailers supplied only in that paragraph. They use the same
+   `descriptionTrailerValues` parser (`scripts/lib/commit-message.mjs`).
+   Merge groups and pushes read the resulting squash message. Write each
+   trailer on one line. The queue wraps it at 72 characters, and the parser
+   joins continuation lines to the preceding trailer.
 3. A push to `main` does not test again the commits that the merge groups' runs
    passed, so the queue adds no third full run for each change: the scope job
    vouches for each commit since the green base by its merge group run or its
