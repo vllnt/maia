@@ -1,0 +1,168 @@
+name: PR 754 hosted proof
+
+# One-off proof of the web E2E flake fixes on one exact commit: each selected
+# case runs three times, each time on a fresh seeded stack, with no retries.
+# It runs on a push to proof/web-754 alone and touches no other workflow. The
+# raw reports and traces stay on the runner; the summary keeps the commit IDs
+# and the passes by case.
+on:
+  push:
+    branches:
+      - proof/web-754
+
+permissions:
+  contents: read
+
+env:
+  CI: true
+  DO_NOT_TRACK: "1"
+  NEXT_TELEMETRY_DISABLED: "1"
+  TESTED_SHA: b55d7886f8704ea23a9c87b2e823d8d93b79be19
+  TESTED_TREE: 95591d47e66008748a77ead4406c9d736c4dbbe2
+  TURBO_TELEMETRY_DISABLED: "1"
+
+jobs:
+  proof:
+    name: Repeat the stabilized browser cases
+    if: ${{ github.ref == 'refs/heads/proof/web-754' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the tested commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: b55d7886f8704ea23a9c87b2e823d8d93b79be19
+          set-safe-directory: false
+      - name: Confirm the tested commit
+        run: |
+          test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TESTED_TREE"
+          {
+            echo "Tested commit: $TESTED_SHA (tree $TESTED_TREE)"
+            echo "Workflow commit: $GITHUB_SHA, workflow file at $GITHUB_WORKFLOW_SHA"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Install pnpm
+        uses: ./.github/actions/install-pnpm
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - id: build
+        name: Build and install the browser
+        run: |
+          pnpm --filter @maiaos/web exec playwright install --with-deps chromium &
+          BROWSERS=$!
+          pnpm exec turbo run build --cache=local:r,remote:r \
+            --filter=@maiaos/web --filter=@maiaos/node --filter=@maiaos/cli
+          wait "$BROWSERS"
+      # Each invocation starts its own seeded stack; the config's JSON report
+      # is copied per run, on the runner only. CI=true keeps the CI exclusions, as in ci.yml.
+      - name: Run the cases three times
+        run: |
+          mkdir -p .artifacts/proof
+          failed=0
+          run() {
+            rm -f .artifacts/playwright/web-report.json
+            pnpm --filter @maiaos/web exec playwright test --retries=0 "$@" || failed=1
+            cp .artifacts/playwright/web-report.json ".artifacts/proof/$name-$i.json" || failed=1
+          }
+          for i in 1 2 3; do
+            name=card-desktop run e2e/shell/session-card.spec.ts \
+              --project=desktop -g "hovering a row|keyboard focus on a row"
+            name=card-tablet run e2e/shell/session-card.spec.ts \
+              --project=tablet -g "long press"
+            name=project run e2e/shell/project.spec.ts \
+              --project=mobile --project=tablet \
+              -g "Routines address opens|the Automation tab lists"
+            name=notify run e2e/shell/attention-notify.spec.ts \
+              --project=desktop --project=mobile \
+              -g "a background Session's question notifies once"
+          done
+          exit "$failed"
+      # The phone reload is CI-excluded (seeded order); a local selection
+      # (CI=false) runs it alone. The binary runs directly: pnpm's dependency
+      # check aborts without CI=true.
+      - name: Run the phone reload three times without the CI exclusions
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          CI: "false"
+        working-directory: apps/web
+        run: |
+          failed=0
+          for i in 1 2 3; do
+            rm -f ../../.artifacts/playwright/web-report.json
+            node_modules/.bin/playwright test --retries=0 \
+              e2e/shell/project.spec.ts --project=mobile \
+              -g "the Automation tab lists" || failed=1
+            cp ../../.artifacts/playwright/web-report.json \
+              "../../.artifacts/proof/reload-mobile-$i.json" || failed=1
+          done
+          exit "$failed"
+      # Each report must hold exactly its planned cases, each passed on the
+      # first try, so a missing result and a duplicate cannot balance out.
+      - name: Count the passes by case and width
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          node --input-type=module <<'EOF' | tee -a "$GITHUB_STEP_SUMMARY"
+          import { existsSync, readdirSync, readFileSync } from "node:fs";
+          const card = "hovering a row shows the card and leaving hides it, in the";
+          const routines = "a Project's Routines address opens its Automation tab, and a Routine under the wrong Project moves to its own";
+          const reload = "the Automation tab lists the Project's seeded Agents and Routines, and Home no longer does";
+          const notify = "a background Session's question notifies once, the title counts it and the click opens it";
+          const plan = {
+            "card-desktop": [`desktop|${card} light theme`, `desktop|${card} dark theme`, "desktop|keyboard focus on a row shows the card"],
+            "card-tablet": ["tablet|a long press on a touch screen shows the card, not the row menu"],
+            project: [`mobile|${routines}`, `tablet|${routines}`, `tablet|${reload}`],
+            notify: [`desktop|${notify}`, `mobile|${notify}`],
+            "reload-mobile": [`mobile|${reload}`],
+          };
+          const dir = ".artifacts/proof";
+          const reports = Object.keys(plan).flatMap((name) => [1, 2, 3].map((i) => `${name}-${i}.json`));
+          const present = existsSync(dir) ? readdirSync(dir) : [];
+          const bad = present.filter((file) => !reports.includes(file)).map((file) => `${file}: not planned`);
+          const passed = {};
+          for (const file of reports) {
+            if (!present.includes(file)) {
+              bad.push(`${file}: missing`);
+              continue;
+            }
+            let report;
+            try {
+              report = JSON.parse(readFileSync(`${dir}/${file}`, "utf8"));
+            } catch {
+              bad.push(`${file}: unreadable`);
+              continue;
+            }
+            const seen = [];
+            const walk = (suite) => {
+              for (const spec of suite.specs ?? []) {
+                for (const t of spec.tests) {
+                  const key = `${t.projectName}|${spec.title}`;
+                  seen.push(key);
+                  const ok = t.status === "expected" && t.results.length === 1 && t.results[0].status === "passed";
+                  if (ok) passed[key] = (passed[key] ?? 0) + 1;
+                  else bad.push(`${file}: ${key}: ${t.status} ${t.results.map((r) => r.status).join(",")}`);
+                }
+              }
+              for (const child of suite.suites ?? []) walk(child);
+            };
+            (report.suites ?? []).forEach(walk);
+            if (report.errors?.length) bad.push(`${file}: ${report.errors.length} run error(s)`);
+            const want = plan[file.replace(/-\d\.json$/u, "")];
+            if ([...seen].sort().join("\n") !== [...want].sort().join("\n")) {
+              bad.push(`${file}: ran ${seen.length} case(s), planned ${want.length}`);
+            }
+          }
+          const cases = Object.values(plan).flat();
+          const total = cases.reduce((sum, key) => sum + (passed[key] ?? 0), 0);
+          console.log(`Reports: ${reports.filter((file) => present.includes(file)).length} of ${reports.length}`);
+          console.log(`First-try passes: ${total} of ${cases.length * 3}\n`);
+          for (const key of cases) console.log(`- ${key.replace("|", ": ")}: ${passed[key] ?? 0} of 3`);
+          for (const line of bad) console.log(`- NOT PASSED ${line.replace("|", ": ")}`);
+          if (bad.length > 0 || total !== cases.length * 3) process.exit(1);
+          EOF
