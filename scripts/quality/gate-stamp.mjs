@@ -139,9 +139,9 @@ const hashedNames = (text) => {
 const pnpmShim = ({ npm_execpath: executable = "" }) => {
   try {
     const real = realpathSync(executable);
-    return /^pnpm\.[cm]js$/u.test(basename(real)) &&
-      basename(dirname(real)) === "bin"
-      ? resolve(real, "../../dist/node-gyp-bin")
+    const bin = dirname(real);
+    return /^pnpm\.[cm]js$/u.test(basename(real)) && basename(bin) === "bin"
+      ? resolve(dirname(bin), "dist", "node-gyp-bin")
       : undefined;
   } catch {
     return;

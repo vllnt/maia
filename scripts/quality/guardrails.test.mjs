@@ -9,6 +9,7 @@ import { parse } from "yaml";
 
 import { planGate } from "./check-changed.mjs";
 import { toolsPath } from "./native-gate.mjs";
+import { relatedTests } from "./related-tests.mjs";
 
 /**
  * The guardrail map (docs/contributing/development.mdx#guardrail-map): CI is
@@ -114,6 +115,19 @@ const steps = (quick) =>
     root,
     scope: { kind: "all", reason: "turbo.json" },
   });
+
+void test("the quick checks can run the size guardrail from source", () => {
+  const [guardrail] = relatedTests({
+    changedPaths: ["scripts/quality/guardrails.test.mjs"],
+    read,
+    trackedPaths: [
+      "scripts/quality/check-changed.mjs",
+      "scripts/quality/gate-stamp.mjs",
+      "scripts/quality/related-tests.mjs",
+    ],
+  });
+  assert.equal(guardrail?.builtCode, false);
+});
 
 void test("CI runs every check the pre-push hook runs", () => {
   const quick = steps(true);

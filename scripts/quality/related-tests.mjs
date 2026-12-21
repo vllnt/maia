@@ -25,11 +25,10 @@ import {
  * first. The tooling suites (`node --test`) and the Vitest packages run
  * from source in a clean environment, and nothing builds here: a Vitest
  * package whose workspace dependencies' `dist` is older than their source
- * runs none of its tests and names the build, and a test that runs built
- * code (an integration test, a test that imports a module naming
- * `../dist/`) runs in CI. Each
- * runner takes at most its cap of the nearest files and
- * prints the command that runs the rest. The packages that compile their
+ * runs none of its tests and names the build. Integration tests and tests
+ * that reference built output directly or through imports run in CI.
+ * Each runner takes at most its cap of the nearest files and prints the
+ * command that runs the rest. The packages that compile their
  * tests first (agent, client-core, sdk, cli) run in CI; the CLI's script
  * tests (the command tree's `--check`) run here. A failure that
  * known-test-failures.json lists for this host prints and does not block.
@@ -62,8 +61,8 @@ const literalPattern =
 const globCharacter = /[*{]/u;
 
 /**
- * `builtCode`: the test, or a module it imports, runs built output (an
- * integration test, a `../dist/` path), which the quick checks do not build.
+ * `builtCode`: an integration test or a test that references an ancestor
+ * directory's `dist` output directly or through an imported module.
  * @typedef {Readonly<{ builtCode: boolean; distance: number; path: string }>} RelatedTest
  */
 /** @typedef {Readonly<{ directory: string; roots: ReadonlyArray<string> }>} VitestPackage */
