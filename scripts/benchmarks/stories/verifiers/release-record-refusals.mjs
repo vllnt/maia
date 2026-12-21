@@ -37,7 +37,7 @@ const SAFELY =
 const POINT = "The restore point .restore-point";
 /** How the Node names an update record (update-record.ts, `recordText`). */
 const RECORD = "An update record";
-/** The exit code of a release command whose failure no retry fixes (node-cli.ts, `EXIT_SOFTWARE`). */
+/** The exit code of a release command whose failure no retry fixes (command-line/output/output.ts, `EXIT_SOFTWARE`). */
 const EXIT_SOFTWARE = 70;
 /** The second name the runner gives the restore point, beside it in the home. */
 const POINT_ASIDE = ".restore-point.story";
