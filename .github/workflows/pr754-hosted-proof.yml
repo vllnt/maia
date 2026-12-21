@@ -4,7 +4,8 @@ name: PR 754 hosted proof
 # case runs three times, each time on a fresh seeded stack, with no retries.
 # It runs on a push to proof/web-754 alone and touches no other workflow. The
 # raw reports and traces stay on the runner; the summary keeps the commit IDs
-# and the passes by case.
+# and the passes by case. e4274e30633b6e053606a522b977571baca11aab and 147d0df4788643fc750f54e270734f0342fdd6e2 are bound before
+# review; an unbound one fails the run.
 on:
   push:
     branches:
@@ -17,8 +18,8 @@ env:
   CI: true
   DO_NOT_TRACK: "1"
   NEXT_TELEMETRY_DISABLED: "1"
-  TESTED_SHA: b55d7886f8704ea23a9c87b2e823d8d93b79be19
-  TESTED_TREE: 95591d47e66008748a77ead4406c9d736c4dbbe2
+  TESTED_SHA: "e4274e30633b6e053606a522b977571baca11aab"
+  TESTED_TREE: "147d0df4788643fc750f54e270734f0342fdd6e2"
   TURBO_TELEMETRY_DISABLED: "1"
 
 jobs:
@@ -32,10 +33,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: b55d7886f8704ea23a9c87b2e823d8d93b79be19
+          ref: ${{ env.TESTED_SHA }}
           set-safe-directory: false
       - name: Confirm the tested commit
         run: |
+          [[ "$TESTED_SHA $TESTED_TREE" =~ ^[0-9a-f]{40}\ [0-9a-f]{40}$ ]]
           test "$(git rev-parse HEAD)" = "$TESTED_SHA"
           test "$(git rev-parse 'HEAD^{tree}')" = "$TESTED_TREE"
           {
@@ -102,6 +104,40 @@ jobs:
               "../../.artifacts/proof/reload-mobile-$i.json" || failed=1
           done
           exit "$failed"
+      # New Project on the phone: two runs as configured, one under a
+      # runner-only config that adds reduced motion to the real one. A
+      # runner-only check beside it reads the motion the browser applies.
+      - name: Run New Project on the phone, twice as configured and once with reduced motion
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: apps/web
+        run: |
+          cat > playwright.reduced.config.ts <<'EOF'
+          import config from "./playwright.config.ts";
+
+          export default { ...config, use: { ...config.use, reducedMotion: "reduce" } };
+          EOF
+          cat > e2e/shell/zz-motion-proof.spec.ts <<'EOF'
+          import { expect, test } from "@playwright/test";
+
+          test("the runner's motion setting", async ({ page }) => {
+            expect(process.env.PROOF_MOTION).toMatch(/^(?:reduce|no-preference)$/u);
+            await page.setContent("<p>motion</p>");
+            const media = (query: string) => page.evaluate((q) => matchMedia(q).matches, query);
+            expect(await media("(pointer: coarse)")).toBe(true);
+            expect(await media("(prefers-reduced-motion: reduce)")).toBe(process.env.PROOF_MOTION === "reduce");
+          });
+          EOF
+          failed=0
+          proof() {
+            rm -f ../../.artifacts/playwright/web-report.json
+            PROOF_MOTION="$motion" pnpm exec playwright test --retries=0 "$@" --project=mobile \
+              e2e/shell/new-project.spec.ts e2e/shell/zz-motion-proof.spec.ts \
+              -g "adds a Git repository by its path|the runner's motion setting" || failed=1
+            cp ../../.artifacts/playwright/web-report.json "../../.artifacts/proof/$name-$i.json" || failed=1
+          }
+          for i in 1 2; do motion=no-preference name=new-project proof; done
+          i=3 motion=reduce name=new-project-reduced proof -c playwright.reduced.config.ts
+          exit "$failed"
       # Each report must hold exactly its planned cases, each passed on the
       # first try, so a missing result and a duplicate cannot balance out.
       - name: Count the passes by case and width
@@ -114,15 +150,22 @@ jobs:
           const routines = "a Project's Routines address opens its Automation tab, and a Routine under the wrong Project moves to its own";
           const reload = "the Automation tab lists the Project's seeded Agents and Routines, and Home no longer does";
           const notify = "a background Session's question notifies once, the title counts it and the click opens it";
+          const added = "mobile|adds a Git repository by its path and shows it in the sidebar at once";
+          const motion = "mobile|the runner's motion setting";
           const plan = {
             "card-desktop": [`desktop|${card} light theme`, `desktop|${card} dark theme`, "desktop|keyboard focus on a row shows the card"],
             "card-tablet": ["tablet|a long press on a touch screen shows the card, not the row menu"],
             project: [`mobile|${routines}`, `tablet|${routines}`, `tablet|${reload}`],
             notify: [`desktop|${notify}`, `mobile|${notify}`],
             "reload-mobile": [`mobile|${reload}`],
+            "new-project": [added, motion],
+            "new-project-reduced": [added, motion],
           };
+          const rounds = { "new-project": [1, 2], "new-project-reduced": [3] };
           const dir = ".artifacts/proof";
-          const reports = Object.keys(plan).flatMap((name) => [1, 2, 3].map((i) => `${name}-${i}.json`));
+          const reports = Object.keys(plan).flatMap((name) => (rounds[name] ?? [1, 2, 3]).map((i) => `${name}-${i}.json`));
+          const want = {};
+          for (const [name, keys] of Object.entries(plan)) for (const key of keys) want[key] = (want[key] ?? 0) + (rounds[name] ?? [1, 2, 3]).length;
           const present = existsSync(dir) ? readdirSync(dir) : [];
           const bad = present.filter((file) => !reports.includes(file)).map((file) => `${file}: not planned`);
           const passed = {};
@@ -153,16 +196,19 @@ jobs:
             };
             (report.suites ?? []).forEach(walk);
             if (report.errors?.length) bad.push(`${file}: ${report.errors.length} run error(s)`);
-            const want = plan[file.replace(/-\d\.json$/u, "")];
-            if ([...seen].sort().join("\n") !== [...want].sort().join("\n")) {
-              bad.push(`${file}: ran ${seen.length} case(s), planned ${want.length}`);
+            const planned = plan[file.replace(/-\d\.json$/u, "")];
+            if ([...seen].sort().join("\n") !== [...planned].sort().join("\n")) {
+              bad.push(`${file}: ran ${seen.length} case(s), planned ${planned.length}`);
             }
           }
-          const cases = Object.values(plan).flat();
-          const total = cases.reduce((sum, key) => sum + (passed[key] ?? 0), 0);
+          const sum = (keys, counts) => keys.reduce((n, key) => n + (counts[key] ?? 0), 0);
+          const product = Object.keys(want).filter((key) => key !== motion);
           console.log(`Reports: ${reports.filter((file) => present.includes(file)).length} of ${reports.length}`);
-          console.log(`First-try passes: ${total} of ${cases.length * 3}\n`);
-          for (const key of cases) console.log(`- ${key.replace("|", ": ")}: ${passed[key] ?? 0} of 3`);
+          console.log(`Product passes, first try: ${sum(product, passed)} of ${sum(product, want)}`);
+          for (const key of product) console.log(`- ${key.replace("|", ": ")}: ${passed[key] ?? 0} of ${want[key]}`);
+          console.log(`\nRunner-only media probes (coarse pointer; reduced motion only in the reduced run): ${passed[motion] ?? 0} of ${want[motion]}`);
+          console.log("New Project ran twice as configured and once with reduced motion, each beside its probe.");
           for (const line of bad) console.log(`- NOT PASSED ${line.replace("|", ": ")}`);
-          if (bad.length > 0 || total !== cases.length * 3) process.exit(1);
+          const short = Object.entries(want).some(([key, n]) => passed[key] !== n);
+          if (bad.length > 0 || short || sum(product, want) !== 33 || want[motion] !== 3) process.exit(1);
           EOF
