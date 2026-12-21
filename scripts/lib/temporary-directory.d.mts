@@ -1,4 +1,9 @@
-/** A temporary directory removed on exit, SIGINT and SIGTERM. */
+import type { ChildProcess } from "node:child_process";
+
+/**
+ * A temporary directory removed on exit, SIGINT and SIGTERM, after the
+ * processes it owns (`ownProcess`) stop.
+ */
 export type TemporaryDirectory = {
   readonly path: string;
   /** Removes the directory now; safe to call twice. */
@@ -28,3 +33,13 @@ export declare const nodeRootFolder: (
   environment?: NodeJS.ProcessEnv,
   platform?: NodeJS.Platform,
 ) => string;
+
+/**
+ * Stops `child` before the directories go: on SIGINT or SIGTERM it gets
+ * SIGTERM and the removal waits for its exit (SIGKILL after 10 s); on the
+ * process exit it gets SIGTERM. A process that exits on its own drops out.
+ * @param child The process, such as a test Node started to run in a directory.
+ */
+export declare const ownProcess: (
+  child: Pick<ChildProcess, "exitCode" | "kill" | "once" | "signalCode">,
+) => void;

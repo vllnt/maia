@@ -1,12 +1,6 @@
 export type { CliVersionResult } from "./commands.js";
 export { currentOptionSpellings } from "./deprecated.js";
 export {
-  exampleFor,
-  parseUsage,
-  type TreeArgument,
-  type TreeForm,
-} from "./grammar.js";
-export {
   CLI_CONTRACT,
   type CliHelpNode,
   type CliHelpNodeResult,
@@ -19,15 +13,9 @@ export {
   leafExample,
   usageHint,
 } from "./help.js";
-export {
-  REFERENCE_PLACEHOLDER,
-  REFERENCE_USAGE,
-  ROUTE_ARGUMENT,
-} from "./placeholder.js";
 export type {
   GroupRow,
   LeafGate,
-  LeafRoute,
   LeafRow,
   LeafRunner,
   RunnerReference,
@@ -50,3 +38,13 @@ export {
   treeUsages,
   usagePath,
 } from "./tree.js";
+export {
+  exampleFor,
+  type LeafRoute,
+  parseUsage,
+  REFERENCE_PLACEHOLDER,
+  REFERENCE_USAGE,
+  ROUTE_ARGUMENT,
+  type TreeArgument,
+  type TreeForm,
+} from "./usage/index.js";

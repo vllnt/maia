@@ -80,6 +80,18 @@ const maximumDeclarationBytes = 256 * 1024;
  */
 const maximumGraphBytes = 2_497_985 + 8 * 1024;
 /**
+ * Exports with their own byte ceiling; every other export keeps the shared
+ * limit above. The terminal scope's split by responsibility (child-scope
+ * entries for the live terminal and the wait pattern, and the model files
+ * its public types name) adds their import headers to the package entry,
+ * measured 2,517,918 B (2,504,400 B before the split). The controller fence
+ * stays private, so three parameter schemas spell out its shape as before.
+ */
+export const maximumGraphBytesByExport =
+  /** @type {Readonly<Record<string, number>>} */ (
+    Object.freeze({ ["."]: 2_517_918 })
+  );
+/**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
  * entries (D-062). The package entry was 73 files before; its scope indexes
@@ -225,18 +237,21 @@ const maximumGraphBytes = 2_497_985 + 8 * 1024;
  * four to the feature registry, measured (293 and 252).
  * The extension export (entry, contract, findings and the two runtime
  * schema facade files) is its own export, measured (5).
+ * The terminal scope's split by responsibility (child-scope entries for the
+ * live terminal and the wait pattern, and the model files its public types
+ * name) adds seventeen more to both, measured (310 and 269).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 293,
+      ["."]: 310,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
       ["./extension"]: 5,
-      ["./feature-registry"]: 252,
+      ["./feature-registry"]: 269,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,
@@ -339,6 +354,7 @@ const readDeclaration = (root, current) => {
 
 /**
  * @typedef {Readonly<{
+ *   maximumBytes: number;
  *   maximumFiles: number;
  *   pending: ReadonlyArray<string>;
  *   root: string;
@@ -352,7 +368,8 @@ const readDeclaration = (root, current) => {
  * @returns {ReadonlyArray<string>}
  */
 const inspectPendingDeclarations = (state) => {
-  const { maximumFiles, pending, root, totalBytes, visited } = state;
+  const { maximumBytes, maximumFiles, pending, root, totalBytes, visited } =
+    state;
   const [current, ...remaining] = pending;
   if (current === undefined) return [];
   if (visited.has(current))
@@ -362,10 +379,10 @@ const inspectPendingDeclarations = (state) => {
     return [`public declaration graph exceeds ${String(maximumFiles)} files`];
   const result = readDeclaration(root, current);
   const nextTotalBytes = totalBytes + result.bytes;
-  if (nextTotalBytes > maximumGraphBytes)
+  if (nextTotalBytes > maximumBytes)
     return [
       ...result.findings,
-      `public declaration graph exceeds ${String(maximumGraphBytes)} bytes`,
+      `public declaration graph exceeds ${String(maximumBytes)} bytes`,
     ];
   return [
     ...result.findings,
@@ -387,21 +404,24 @@ const inspectPendingDeclarations = (state) => {
  *
  * @param {string} entryPath
  * @param {string} [declarationRoot]
- * @param {number} [maximumFiles]
+ * @param {Readonly<{ bytes?: number; files?: number }>} [limits]
  * @returns {ReadonlyArray<string>}
  */
 export const inspectProtocolPublicDeclarations = (
   entryPath,
   declarationRoot = dirname(resolve(entryPath)),
-  maximumFiles = Number.POSITIVE_INFINITY,
+  limits = {},
 ) => {
+  const { bytes = maximumGraphBytes, files = Number.POSITIVE_INFINITY } =
+    limits;
   const absoluteEntry = resolve(entryPath);
   const absoluteRoot = resolve(declarationRoot);
   const entryRelative = relative(absoluteRoot, absoluteEntry);
   if (entryRelative.startsWith("..") || isAbsolute(entryRelative))
     return [`${entryPath}: declaration entry is outside its package root`];
   return inspectPendingDeclarations({
-    maximumFiles,
+    maximumBytes: bytes,
+    maximumFiles: files,
     pending: [absoluteEntry],
     root: absoluteRoot,
     totalBytes: 0,
@@ -462,16 +482,39 @@ const leakingScopeEntries = (distribution) => [
 ];
 
 /**
+ * Checks one package export against its file ceiling and its byte ceiling,
+ * the shared one unless the export has its own.
+ * @param {string} packageDirectory
+ * @param {Readonly<Record<string, number>>} ceilings
+ * @param {Readonly<Record<string, number>>} byteCeilings
+ * @returns {(entry: [string, { types: string }]) => ReadonlyArray<string>}
+ */
+const inspectPackageExport =
+  (packageDirectory, ceilings, byteCeilings) =>
+  ([key, target]) => {
+    const files = ceilings[key];
+    if (files === undefined)
+      return [`${key}: export has no declaration graph ceiling`];
+    return inspectProtocolPublicDeclarations(
+      join(packageDirectory, target.types),
+      join(packageDirectory, "dist"),
+      { bytes: byteCeilings[key] ?? maximumGraphBytes, files },
+    ).map((finding) => `${key}: ${finding}`);
+  };
+
+/**
  * Verify every export of a built package against its ceiling, and every scope
  * entry for Effect or Zod declarations: an index.ts never re-exports them, so
  * a public entry can import any scope's index (D-062).
  * @param {string} packageDirectory
  * @param {Readonly<Record<string, number>>} [ceilings]
+ * @param {Readonly<Record<string, number>>} [byteCeilings]
  * @returns {ReadonlyArray<string>}
  */
 export const inspectProtocolPackage = (
   packageDirectory,
   ceilings = maximumGraphFilesByExport,
+  byteCeilings = maximumGraphBytesByExport,
 ) => {
   const manifest =
     /** @type {{ exports: Record<string, { types: string }> }} */ (
@@ -479,16 +522,7 @@ export const inspectProtocolPackage = (
     );
   const distribution = join(packageDirectory, "dist");
   const exportFindings = Object.entries(manifest.exports).flatMap(
-    ([key, target]) => {
-      const maximumFiles = ceilings[key];
-      if (maximumFiles === undefined)
-        return [`${key}: export has no declaration graph ceiling`];
-      return inspectProtocolPublicDeclarations(
-        join(packageDirectory, target.types),
-        distribution,
-        maximumFiles,
-      ).map((finding) => `${key}: ${finding}`);
-    },
+    inspectPackageExport(packageDirectory, ceilings, byteCeilings),
   );
   const staleFindings = Object.keys(ceilings)
     .filter((key) => !(key in manifest.exports))

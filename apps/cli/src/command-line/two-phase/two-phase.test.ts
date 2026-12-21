@@ -247,7 +247,7 @@ const INPUT_ONLY: Readonly<Record<string, readonly string[]>> = {
 const NOT_A_RAW_PREVIEW = new Set([
   "command-line/two-phase/two-phase.ts schema",
   "command-line/two-phase/two-phase.ts spec.confirmSchema",
-  "connection/access/commands.ts spec.confirmSchema",
+  "connection/access/set.ts spec.confirmSchema",
   "remote-node/commands.ts remoteNodeInstallConfirmParametersSchema",
   "remote-node/commands.ts remoteNodeRegisterConfirmParametersSchema",
   "remote-node/commands.ts remoteNodeRemoveConfirmParametersSchema",

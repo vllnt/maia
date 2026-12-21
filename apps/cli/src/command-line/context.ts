@@ -1,8 +1,14 @@
 import type {
+  MaiaAgentProvider,
+  MaiaLoginInteraction,
+  MaiaProviderAuthType,
+} from "@maiaos/agent";
+import type {
   AgentPermissionConfirmParameters,
   AgentPermissionConfirmResult,
   AgentPermissionPreviewParameters,
   AgentPermissionPreviewResult,
+  Connection,
   ExecutionCatalogGetResult,
   ExecutionCommandRunResult,
   ExecutionFileReadResult,
@@ -95,10 +101,7 @@ import type * as Effect from "effect/Effect";
 
 import type { AgentsCliDependencies } from "../agents/index.js";
 import type { BoardCliDependencies } from "../board/index.js";
-import type {
-  ConnectionCliDependencies,
-  VendorLogin,
-} from "../connection/index.js";
+import type { ConnectionCliDependencies } from "../connection/client/index.js";
 import type { ContainerCliDependencies } from "../container/index.js";
 import type {
   ApplyExecutionRelocationInput,
@@ -113,7 +116,6 @@ import type { InboxCliDependencies } from "../inbox/index.js";
 import type { IntegrationCliDependencies } from "../integration/index.js";
 import type { CliNodeCall, CliNodeEffect } from "../local-node/index.js";
 import type { StartLocalNode } from "../local-node/launch/index.js";
-import type { AgentProviderAccess } from "../login/index.js";
 import type { McpCliDependencies } from "../mcp/index.js";
 import type { McpServersCliDependencies } from "../mcp-servers/index.js";
 import type { NodeSnapshotCliDependencies } from "../node-snapshot/index.js";
@@ -192,6 +194,27 @@ import type { WebhooksCliDependencies } from "../webhooks/index.js";
 
 import type { CliIo, CliResolution } from "./emit/index.js";
 import type { CliArgumentError } from "./input/index.js";
+
+/**
+ * The Maia agent's model providers: Pi's catalog and Pi's own sign-in. Maia
+ * stores one credential per provider, so a second sign-in replaces the first.
+ */
+export type AgentProviderAccess = {
+  readonly list: () => Effect.Effect<readonly MaiaAgentProvider[], unknown>;
+  readonly login: (input: {
+    readonly authType: MaiaProviderAuthType;
+    readonly interaction: MaiaLoginInteraction;
+    readonly providerId: string;
+  }) => Effect.Effect<void, unknown>;
+};
+
+export type VendorLoginOptions = { readonly deviceCode: boolean };
+
+/** Runs a vendor CLI's own sign-in for one account; resolves to its exit status. */
+export type VendorLogin = (
+  connection: Connection,
+  options: VendorLoginOptions,
+) => Effect.Effect<number, unknown>;
 
 type OrchestrationClient = ReturnType<typeof makeOrchestrationClient>;
 type SessionClient = ReturnType<typeof makeSessionClient>;

@@ -1,5 +1,4 @@
-export { applyFleetUpdate, EMPTY_FLEET } from "./fleet";
-export { LiveFleetHealth } from "./fleet-live";
+export { applyFleetUpdate, EMPTY_FLEET, LiveFleetHealth } from "./fleet";
 export {
   LiveSessionCardNode,
   MachineLive,
@@ -8,9 +7,11 @@ export {
   useThisMachineLoad,
 } from "./live";
 export {
+  HOST_EVERY,
   hostSource,
   PLACED_EXECUTORS,
   type Placement,
+  readHostStatus,
   readPlacement,
 } from "./reads";
-export { pickerLoadOf } from "./view";
+export { healthOf, pickerLoadOf } from "./view";

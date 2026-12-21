@@ -6,6 +6,8 @@ import type * as Effect from "effect/Effect";
 
 import type { CommandContext, CommandEffect } from "../command-line/index.js";
 
+import type { LeafRoute } from "./usage/index.js";
+
 /** A Node request method or stream operation a leaf calls. */
 export type TreeOperation =
   | ReturnType<typeof localNodeRequestPayloadSchema.parse>["method"]
@@ -25,9 +27,6 @@ export type TreeLeafKind =
   | "operation"
   | "shortcut"
   | "two-phase";
-
-/** A route argument, or alternatives such as `--project` and `--workspace`, of which a command gives one. */
-export type LeafRoute = readonly [string, string] | string;
 
 /** Runs one leaf with the tokens after its path. */
 export type LeafRunner = (

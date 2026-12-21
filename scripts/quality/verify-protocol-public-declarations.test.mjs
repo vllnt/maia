@@ -15,6 +15,7 @@ import { repositoryRoot } from "../dev/environment.mjs";
 import {
   inspectProtocolPackage,
   inspectProtocolPublicDeclarations,
+  maximumGraphBytesByExport,
   maximumGraphFilesByExport,
   measureProtocolDeclarationGraph,
 } from "./verify-protocol-public-declarations.mjs";
@@ -154,13 +155,13 @@ void test("accepts a graph at its file ceiling and rejects one more file", () =>
     });
     writeFileSync(entry, imports.slice(0, 2).join(""));
     assert.deepEqual(
-      inspectProtocolPublicDeclarations(entry, distribution, 3),
+      inspectProtocolPublicDeclarations(entry, distribution, { files: 3 }),
       [],
     );
 
     writeFileSync(entry, imports.join(""));
     assert.deepEqual(
-      inspectProtocolPublicDeclarations(entry, distribution, 3),
+      inspectProtocolPublicDeclarations(entry, distribution, { files: 3 }),
       ["public declaration graph exceeds 3 files"],
     );
   });
@@ -216,6 +217,44 @@ const writePackage = (root, exports) => {
     }),
   );
 };
+
+void test("accepts a graph at its byte ceiling and rejects one byte less", () => {
+  withDeclarationGraph((root) => {
+    const distribution = join(root, "dist");
+    const entry = join(distribution, "index.d.ts");
+    const content = "export {};\n";
+    writeFileSync(entry, content);
+    assert.deepEqual(
+      inspectProtocolPublicDeclarations(entry, distribution, {
+        bytes: content.length,
+      }),
+      [],
+    );
+    assert.deepEqual(
+      inspectProtocolPublicDeclarations(entry, distribution, {
+        bytes: content.length - 1,
+      }),
+      [`public declaration graph exceeds ${String(content.length - 1)} bytes`],
+    );
+  });
+});
+
+void test("gives an export its own byte ceiling and keeps the shared one for the rest", () => {
+  withDeclarationGraph((root) => {
+    const distribution = join(root, "dist");
+    writeFileSync(join(distribution, "index.d.ts"), "export {};\n");
+    writeFileSync(join(distribution, "relay.d.ts"), "export {};\n");
+    writePackage(root, {
+      ["."]: "./dist/index.d.ts",
+      ["./relay"]: "./dist/relay.d.ts",
+    });
+
+    assert.deepEqual(
+      inspectProtocolPackage(root, { ["."]: 1, ["./relay"]: 1 }, { ["."]: 1 }),
+      [".: public declaration graph exceeds 1 bytes"],
+    );
+  });
+});
 
 void test("checks every package export against its own ceiling", () => {
   withDeclarationGraph((root) => {
@@ -281,4 +320,8 @@ void test("sets a declaration ceiling for exactly the protocol package exports",
     Object.keys(maximumGraphFilesByExport).toSorted(),
     Object.keys(manifest.exports).toSorted(),
   );
+});
+
+void test("only the package entry has its own byte ceiling", () => {
+  assert.deepEqual(Object.keys(maximumGraphBytesByExport), ["."]);
 });
