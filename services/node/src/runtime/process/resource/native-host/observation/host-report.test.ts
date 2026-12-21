@@ -36,9 +36,9 @@ describe("native process-host report", () => {
   });
 
   it("reports a signalled exit by its signal name", () => {
-    expect(managedExit({ code: 143, signal: "SIGTERM" })).toEqual({
+    expect(managedExit({ code: 143, signal: "sigterm" })).toEqual({
       code: 143,
-      signal: "SIGTERM",
+      signal: "sigterm",
       state: "exited",
     });
   });
