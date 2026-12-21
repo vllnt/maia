@@ -3,8 +3,8 @@ import { createHash } from "node:crypto";
 import { MAX_HISTORY_MESSAGE_IMAGES } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
-import { attachmentText } from "../../attachment-text/index.js";
-import { forkHandoff } from "../../session/handoff/index.js";
+import { attachmentText } from "../../../attachment-text/index.js";
+import { forkHandoff } from "../../../session/handoff/index.js";
 
 import { claudeHistoryMessage, codexHistoryMessage } from "./history.js";
 
@@ -357,6 +357,13 @@ describe("native history mapping", () => {
     const quoted =
       "Why does <command-name>/compact</command-name> show up here?";
     expect(user(quoted)).toMatchObject({ role: "user", text: quoted });
+  });
+
+  it("adds the slash a command record's bare name leaves out", () => {
+    expect(user("<command-name>compact</command-name>")).toMatchObject({
+      role: "user",
+      text: "/compact",
+    });
   });
 
   it.each([

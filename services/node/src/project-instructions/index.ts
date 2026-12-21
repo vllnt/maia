@@ -15,4 +15,4 @@ export {
   projectInstructionsDeliveryFor,
   type ProjectInstructionsLaunch,
   projectInstructionsLaunchFor,
-} from "./delivery.js";
+} from "./delivery/index.js";

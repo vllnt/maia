@@ -1,7 +1,8 @@
 import type { Session } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../../../runtime/errors/index.js";
+import type { StoredSession } from "../../projection/index.js";
 
 /** The public worktree of a coding Session, as the Session row projects it. */
 export type SessionWorktreeProjection = NonNullable<Session["worktree"]>;
@@ -40,4 +41,11 @@ export const worktreeFromJson = (
   } catch {
     throw corrupt();
   }
+};
+
+export const worktreeProjection = (
+  value: null | string,
+): Pick<StoredSession, "worktree"> => {
+  const worktree = worktreeFromJson(value);
+  return worktree === undefined ? {} : { worktree };
 };
