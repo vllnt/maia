@@ -68,19 +68,17 @@ export const measureTree = (root, revision) => {
       .split("\0")
       .filter((path) => folderRoot.test(path)),
   );
+  // NUL-delimited names match the rename scan even when Git quotes paths.
+  const counts = gitOutput(
+    root,
+    ["grep", "-z", "-c", "-F", "-e", "", revision, "--", ...codeGlobs],
+    [0, 1],
+  );
   const lines = new Map(
-    gitOutput(
-      root,
-      ["grep", "-c", "-F", "-e", "", revision, "--", ...codeGlobs],
-      [0, 1],
-    )
-      .split("\n")
-      .filter((record) => record.startsWith(prefix))
-      .map((record) => {
-        const entry = record.slice(prefix.length);
-        const separator = entry.lastIndexOf(":");
-        return [entry.slice(0, separator), Number(entry.slice(separator + 1))];
-      }),
+    [...counts.matchAll(/([^\0]+)\0(\d+)\n/gu)].map(([, path = "", count]) => [
+      path.slice(prefix.length),
+      Number(count),
+    ]),
   );
   return { folders, lines };
 };
@@ -114,15 +112,13 @@ export const parseRenames = (output) => {
 };
 
 /**
- * A folder's count before the change: its own, or, for a moved folder, the
- * count of the one folder that most of its files moved from and that no
- * longer exists. A new folder split out of a folder that stays starts at 0.
+ * Match a new folder to a vanished source when that source supplied
+ * most of its files and all renames into the folder came from there.
  * @param {Readonly<{ base: TreeSizes; head: TreeSizes }>} sizes
  * @param {ReadonlyMap<string, string>} renames @param {string} folder
  */
-const folderBefore = ({ base, head }, renames, folder) => {
-  const own = base.folders.get(folder);
-  if (own !== undefined) return own;
+const folderSource = ({ base, head }, renames, folder) => {
+  if (base.folders.has(folder)) return folder;
   const moved = [...renames]
     .filter(([path]) => posix.dirname(path) === folder)
     .map(([, old]) => posix.dirname(old));
@@ -132,8 +128,11 @@ const folderBefore = ({ base, head }, renames, folder) => {
     moved.every((old) => old === source) &&
     moved.length * 2 > (head.folders.get(folder) ?? 0) &&
     !head.folders.has(source);
-  return isMove ? (base.folders.get(source) ?? 0) : 0;
+  return isMove ? source : folder;
 };
+
+const displayPath = (/** @type {string} */ path) =>
+  /\p{Cc}/u.test(path) ? JSON.stringify(path) : path;
 
 /**
  * The violation of `path` at `count`, given its size `before` the change:
@@ -144,10 +143,10 @@ const folderBefore = ({ base, head }, renames, folder) => {
  */
 const judge = (path, { before, count }, { limit, unit }) => {
   if (before <= limit) {
-    const text = `${path} has ${String(count)} ${unit}, over the limit of ${String(limit)}.`;
+    const text = `${displayPath(path)} has ${String(count)} ${unit}, over the limit of ${String(limit)}.`;
     return [{ grows: false, path, text }];
   }
-  const text = `${path} grows from ${String(before)} to ${String(count)} ${unit} while over the limit of ${String(limit)}.`;
+  const text = `${displayPath(path)} grows from ${String(before)} to ${String(count)} ${unit} while over the limit of ${String(limit)}.`;
   return count > before ? [{ grows: true, path, text }] : [];
 };
 
@@ -159,14 +158,19 @@ const judge = (path, { before, count }, { limit, unit }) => {
  */
 export const regressions = (base, head, renames) => {
   const { files, folders } = violations(head);
+  // The largest eligible destination of a split inherits the old count.
+  const unmatched = new Map(base.folders);
   return [
-    ...folders.flatMap(([folder, count]) =>
-      judge(
+    ...folders.flatMap(([folder, count]) => {
+      const source = folderSource({ base, head }, renames, folder);
+      const before = unmatched.get(source) ?? 0;
+      unmatched.delete(source);
+      return judge(
         folder,
-        { before: folderBefore({ base, head }, renames, folder), count },
+        { before, count },
         { limit: folderLimit, unit: "files" },
-      ),
-    ),
+      );
+    }),
     ...files.flatMap(([path, count]) =>
       judge(
         path,
@@ -329,9 +333,12 @@ export const checkStrict = (root, revision) => {
     text: [
       `Size gate (strict) at ${revision}: ${String(folders.length)} folders over ${String(folderLimit)} files, ${String(files.length)} files over ${String(lineLimit)} lines.`,
       ...folders.map(
-        ([folder, count]) => `folder ${folder}: ${String(count)} files`,
+        ([folder, count]) =>
+          `folder ${displayPath(folder)}: ${String(count)} files`,
       ),
-      ...files.map(([path, count]) => `file ${path}: ${String(count)} lines`),
+      ...files.map(
+        ([path, count]) => `file ${displayPath(path)}: ${String(count)} lines`,
+      ),
     ].join("\n"),
   };
 };

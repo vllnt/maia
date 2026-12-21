@@ -26,16 +26,8 @@ import {
   violations,
 } from "./size-gate.mjs";
 
-/** @param {string} root @param {string} path @param {number} lines */
-const writeLines = (root, path, lines) => {
-  mkdirSync(dirname(join(root, path)), { recursive: true });
-  writeFileSync(
-    join(root, path),
-    Array.from({ length: lines }, (_, index) => `line ${String(index)}\n`).join(
-      "",
-    ),
-  );
-};
+const fileNames = (/** @type {number} */ count) =>
+  Array.from({ length: count }, (_, index) => `file-${String(index)}.ts`);
 
 /** A fixture repository removed after the test. @param {import("node:test").TestContext} context */
 const fixtureRepository = (context) => {
@@ -46,14 +38,16 @@ const fixtureRepository = (context) => {
   initializeFixtureRepository(root);
   const git = (/** @type {ReadonlyArray<string>} */ arguments_) =>
     runIsolatedGit({ arguments: arguments_, cwd: root }).trim();
-  /** @param {string} path @param {number} lines */
-  const write = (path, lines) => {
-    writeLines(root, path, lines);
+  /** @param {string} path @param {number} length */
+  const write = (path, length) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    const text = Array.from({ length }, (_, line) => `line ${String(line)}\n`);
+    writeFileSync(join(root, path), text.join(""));
   };
   /** @param {string} folder @param {number} count */
   const fill = (folder, count) => {
-    Array.from({ length: count }, (_, index) => index).forEach((index) => {
-      write(`${folder}/file-${String(index)}.ts`, 1);
+    fileNames(count).forEach((name) => {
+      write(`${folder}/${name}`, 1);
     });
   };
   /** git mv into a folder that may not exist yet. @param {string} from @param {string} to */
@@ -101,11 +95,12 @@ void test("counts direct tracked files under the code roots, and code lines repo
  * A base with one folder at the limit, one over it, one file at the limit
  * and one over it; each case branches from it.
  * @param {import("node:test").TestContext} context
+ * @param {number} [bigFolderSize]
  */
-const baseRepository = (context) => {
+const baseRepository = (context, bigFolderSize = 12) => {
   const repository = fixtureRepository(context);
   repository.fill("services/small", 10);
-  repository.fill("services/big", 12);
+  repository.fill("services/big", bigFolderSize);
   repository.write("packages/p/src/edge.ts", 400);
   repository.write("packages/p/src/big.ts", 450);
   const base = repository.commit("base");
@@ -117,12 +112,9 @@ const baseRepository = (context) => {
   const caseOf = (name, change, options = {}) => {
     repository.git(["checkout", "--quiet", "-B", name, base]);
     change();
-    repository.commit(options.message ?? name);
-    return checkChange(repository.root, {
-      base,
-      description: options.description ?? "",
-      head: "HEAD",
-    });
+    const { description = "", message = name } = options;
+    const head = repository.commit(message);
+    return checkChange(repository.root, { base, description, head });
   };
   return { ...repository, base, caseOf };
 };
@@ -183,23 +175,23 @@ void test("passes a pure split and judges a moved file or folder against its old
     write("packages/p/src/big/second.ts", 225);
   });
   assert.equal(split.fails, false, split.text);
-  const movedFile = caseOf("moved-file", () => {
-    move("packages/p/src/big.ts", "packages/q/big.ts");
+  git(["config", "core.quotePath", "true"]);
+  ["big.ts", "café.ts"].forEach((name) => {
+    const moved = caseOf("moved-file", () => {
+      move("packages/p/src/big.ts", `packages/q/${name}`);
+    });
+    assert.equal(moved.fails, false, moved.text);
   });
-  assert.equal(movedFile.fails, false, movedFile.text);
   const movedFolder = caseOf("moved-folder", () => {
     move("services/big", "services/moved");
   });
   assert.equal(movedFolder.fails, false, movedFolder.text);
-  const grownAfterMove = caseOf("grown-after-move", () => {
+  const growth = caseOf("grown-after-move", () => {
     move("services/big", "services/moved");
     write("services/moved/file-12.ts", 1);
   });
-  assert.equal(grownAfterMove.fails, true);
-  assert.match(
-    grownAfterMove.text,
-    /services\/moved grows from 12 to 13 files/u,
-  );
+  assert.equal(growth.fails, true);
+  assert.match(growth.text, /services\/moved grows from 12 to 13 files/u);
 });
 
 void test("judges a new folder split out of a folder that stays on its own count", (context) => {
@@ -213,6 +205,18 @@ void test("judges a new folder split out of a folder that stays on its own count
     result.text,
     /services\/new has 11 files, over the limit of 10/u,
   );
+});
+
+void test("a split cannot duplicate an oversized folder by renaming it", (context) => {
+  const { caseOf, move } = baseRepository(context, 23);
+  const split = caseOf("split-and-move", () => {
+    move("services/big", "services/moved");
+    fileNames(11).forEach((name) => {
+      move(`services/moved/${name}`, `services/new/${name}`);
+    });
+  });
+  assert.equal(split.fails, true, split.text);
+  assert.match(split.text, /services\/new has 11 files/u);
 });
 
 void test("reads each rename record as its new and old path", () => {
