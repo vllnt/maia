@@ -3,6 +3,9 @@ import test from "node:test";
 
 import { relatedTests } from "./graph.mjs";
 
+/** Built output, spelled without a quoted path so this file names none itself. */
+const builtOutput = ["..", "..", "dist"].join("/");
+
 /**
  * The related tests of a change to `changed` in a repository of `files`.
  * @param {Readonly<Record<string, string>>} files @param {ReadonlyArray<string>} changed
@@ -94,8 +97,7 @@ void test("a test that runs built code, itself or through a module it imports, i
     "services/node/src/a.integration.test.ts": 'import "./x.js";',
     "services/node/src/b.test.ts": 'import "./testing/built.js";',
     "services/node/src/c.test.ts": 'import "./x.js";',
-    "services/node/src/testing/built.ts":
-      'const bin = new URL("../../dist/bin/", import.meta.url); import "../x.js";',
+    "services/node/src/testing/built.ts": `const bin = new URL("${builtOutput}/bin/", import.meta.url); import "../x.js";`,
     "services/node/src/x.ts": "",
   };
   assert.deepEqual(
@@ -168,7 +170,7 @@ const indexedSelectionFixture = {
   "scripts/gone.test.mjs": 'read("scripts/gone.json");',
   "services/node/src/a.integration.test.ts": 'import "./m-0.js";',
   "services/node/src/built.test.ts": 'import "./built.js";',
-  "services/node/src/built.ts": 'const d = "../../dist/x"; import "./m-1.js";',
+  "services/node/src/built.ts": `const d = "${builtOutput}/x"; import "./m-1.js";`,
   "services/node/src/direct.test.ts": "",
   "services/node/src/unit.test.ts": 'import "./m-114.js";',
 };
