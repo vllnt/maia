@@ -1,11 +1,10 @@
 name: Launcher hosted proof
 
-# One-off proof that the Launcher keeps its state through a shell's first local
-# connection. Signed history on main: BASE -> CONTROL (the tests alone) ->
-# FIXED (the fix alone) -> this workflow alone. The control job must see the
-# intended failure before the fixed job runs; each job builds on a fresh runner.
-# Raw reports stay on the runner; the summary keeps commit IDs and counts.
-# Every @NAME@ placeholder is bound before review; an unbound one fails the run.
+# One-off readiness observation of the fixed Launcher commit: Nightly About
+# runs once on the phone, with no retries, on one fresh stack. Calls added on
+# the runner alone record four booleans in the document the test releases; the
+# step summary shows those four and nothing else. No test output reaches a
+# log, and nothing is uploaded or cached.
 on:
   push:
     branches:
@@ -19,166 +18,53 @@ defaults:
     shell: bash
 
 env:
-  BASE_SHA: "2691dff0d2a803f24c65383f4e8e76d6a8734d2a"
+  BASE_SHA: "7dc09111d4c56fd9e36af28943f7d5c1662f12bf"
   CI: true
-  CONTROL_LINE: "117"
-  CONTROL_SHA: "0d6f4979e71d881a83dfe1f0b64e058119de9934"
-  CONTROL_TREE: "d817b480285230979d9fd1802cdea5396ebfdccb"
   DO_NOT_TRACK: "1"
   FIXED_SHA: "bd154926fc8647a3c9beef1984615b072ad78abe"
   FIXED_TREE: "dd7c03d4b57d4649ef8ea0d71b6fba7e61c32994"
   NEXT_TELEMETRY_DISABLED: "1"
   NIGHTLY: About in a Nightly app names its channel, the app's version and build, and the Node's
-  NODES: switches the page to Node B, reads its Sessions through it and says it polls
+  SPEC: apps/web/e2e/shell/about.spec.ts
   TURBO_TELEMETRY_DISABLED: "1"
-  UNIT_CASES: "29"
   WORKFLOW: .github/workflows/launcher-hosted-proof.yml
 
 jobs:
-  chain:
-    name: Check the commit chain
+  guard:
+    name: Check the workflow commit
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/proof/web-launcher' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Check out the workflow commit and its three parents
+      - name: Check out the workflow commit and its parent
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 4
+          fetch-depth: 2
           persist-credentials: false
           set-safe-directory: false
-      - name: Check the bound revisions, the chain and each step's paths
+      - name: Require the bound parent alone and a change to this workflow alone
         run: |
-          for value in "$BASE_SHA" "$CONTROL_SHA" "$CONTROL_TREE" "$FIXED_SHA" "$FIXED_TREE"; do
-            [[ "$value" =~ ^[0-9a-f]{40}$ ]] || { echo "an unbound or malformed revision"; exit 1; }
-          done
-          [[ "$UNIT_CASES" =~ ^[1-9][0-9]*$ ]] || { echo "an unbound unit case count"; exit 1; }
-          only() { test "$(git rev-list --parents -n 1 "$2" | wc -w)" = 2 && test "$(git rev-parse "$2^")" = "$1" && test "$(git diff --name-only "$1" "$2")" = "$3"; }
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          only "$BASE_SHA" "$CONTROL_SHA" $'apps/web/e2e/shell/about.spec.ts\napps/web/src/shell-data/changes/provider.test.tsx'
-          only "$CONTROL_SHA" "$FIXED_SHA" apps/web/src/host/context.tsx
-          only "$FIXED_SHA" "$GITHUB_SHA" "$WORKFLOW"
-          test "$(git rev-parse "$CONTROL_SHA^{tree}")" = "$CONTROL_TREE"
-          test "$(git rev-parse "$FIXED_SHA^{tree}")" = "$FIXED_TREE"
-          {
-            echo "Workflow commit $GITHUB_SHA, workflow file at $GITHUB_WORKFLOW_SHA"
-            echo "Base $BASE_SHA; control $CONTROL_SHA (tree $CONTROL_TREE); fixed $FIXED_SHA (tree $FIXED_TREE)"
-            echo "Control changes the two tests alone; fixed changes context.tsx alone, so both run the same tests."
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $BASE_SHA"
+          test "$(git diff --no-renames --name-only "$BASE_SHA" HEAD)" = "$WORKFLOW"
 
-  control:
-    name: The tests fail without the fix, at the Launcher's typed state
-    needs: chain
+  observe:
+    name: Observe Nightly About's readiness on the phone
+    needs: guard
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    steps:
-      - name: Check out the control commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ env.CONTROL_SHA }}
-          set-safe-directory: false
-      - name: Confirm the tested commit
-        run: |
-          test "$(git rev-parse HEAD)" = "$CONTROL_SHA"
-          test "$(git rev-parse 'HEAD^{tree}')" = "$CONTROL_TREE"
-          echo "Control job tested $CONTROL_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Install pnpm
-        uses: ./.github/actions/install-pnpm
-      - name: Install Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Build and install the browser
-        run: |
-          pnpm --filter @maiaos/web exec playwright install --with-deps chromium &
-          BROWSERS=$!
-          pnpm exec turbo run build --cache=local:r,remote:r \
-            --filter=@maiaos/web --filter=@maiaos/node --filter=@maiaos/cli
-          wait "$BROWSERS"
-      - name: Run Nightly About once on the phone and the tablet
-        run: |
-          mkdir -p .artifacts/proof
-          rm -f .artifacts/playwright/web-report.json
-          code=0
-          pnpm --filter @maiaos/web exec playwright test --retries=0 \
-            e2e/shell/about.spec.ts --project=mobile --project=tablet \
-            -g "About in a Nightly app" || code=$?
-          echo "$code" > .artifacts/proof/control-exit
-          cp .artifacts/playwright/web-report.json .artifacts/proof/control.json || true
-      - name: Require the intended failure
-        if: ${{ !cancelled() }}
-        run: |
-          node --input-type=module <<'EOF' | tee -a "$GITHUB_STEP_SUMMARY"
-          import { existsSync, readFileSync } from "node:fs";
-          import { stripVTControlCharacters } from "node:util";
-          const read = (file) => (existsSync(file) ? readFileSync(file, "utf8") : undefined);
-          const exit = read(".artifacts/proof/control-exit")?.trim();
-          const text = read(".artifacts/proof/control.json");
-          const bad = [];
-          if (exit !== "1") bad.push(`Playwright exit ${exit ?? "missing"}, wanted 1`);
-          let report;
-          try {
-            report = JSON.parse(text);
-          } catch {
-            bad.push("report missing or unreadable");
-          }
-          // The formatted report includes the source line even for unrelated errors.
-          // Require the raw matcher to time out waiting for the missing Launcher input.
-          const lostLauncher = (error) => {
-            const lines = stripVTControlCharacters(error?.message ?? "").split("\n");
-            return lines[0] === "Error: expect(locator).toHaveValue(expected) failed" &&
-              lines.some((line) => line.startsWith("Locator:") && line.includes("Launcher") && line.includes("combobox")) &&
-              lines.includes('Expected: "About"') && lines.some((line) => /^Timeout: +[1-9]\d*ms$/u.test(line)) &&
-              lines.includes("Error: element(s) not found");
-          };
-          const seen = [];
-          const walk = (suite) => {
-            for (const spec of suite.specs ?? []) {
-              for (const t of spec.tests) {
-                const key = `${t.projectName}: ${spec.title}`;
-                seen.push(key);
-                const [only] = t.results;
-                const at = only?.errorLocation;
-                const ok =
-                  t.status === "unexpected" && t.results.length === 1 && only.status === "failed" &&
-                  only.errors.length === 1 && lostLauncher(only.error) &&
-                  at?.file.endsWith("/apps/web/e2e/shell/about.spec.ts") && String(at.line) === process.env.CONTROL_LINE;
-                console.log(`- ${key}: ${ok ? `failed at about.spec.ts:${at.line} (toHaveValue)` : "NOT the intended failure"}`);
-                if (!ok) bad.push(`${key}: not the intended failure`);
-              }
-            }
-            for (const child of suite.suites ?? []) walk(child);
-          };
-          (report?.suites ?? []).forEach(walk);
-          if (report?.errors?.length) bad.push(`${report.errors.length} run error(s)`);
-          const want = ["mobile", "tablet"].map((name) => `${name}: ${process.env.NIGHTLY}`);
-          if ([...seen].sort().join("\n") !== want.join("\n")) bad.push(`ran ${seen.length} case(s), planned 2`);
-          for (const line of bad) console.log(`- NOT ACCEPTED: ${line}`);
-          console.log(bad.length === 0 ? "Control: the intended failure, on both widths." : "Control: rejected.");
-          if (bad.length > 0) process.exit(1);
-          EOF
-
-  fixed:
-    name: The fix passes three fresh times, and the Node switch still holds
-    needs: control
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
     steps:
       - name: Check out the fixed commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ env.FIXED_SHA }}
+          ref: bd154926fc8647a3c9beef1984615b072ad78abe
           set-safe-directory: false
-      - name: Confirm the tested commit
+      - name: Confirm the fixed commit and tree
         run: |
           test "$(git rev-parse HEAD)" = "$FIXED_SHA"
           test "$(git rev-parse 'HEAD^{tree}')" = "$FIXED_TREE"
-          echo "Fixed job tested $FIXED_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
@@ -186,122 +72,166 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      # Output stays in runner files: only the four booleans reach a log.
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
-      - id: build
-        name: Build and install the browser
+        run: pnpm install --frozen-lockfile --ignore-scripts > "$RUNNER_TEMP/install.log" 2>&1
+      - name: Build and install the browser
         run: |
-          pnpm --filter @maiaos/web exec playwright install --with-deps chromium &
+          pnpm --filter @maiaos/web exec playwright install --with-deps chromium \
+            > "$RUNNER_TEMP/browser.log" 2>&1 &
           BROWSERS=$!
           pnpm exec turbo run build --cache=local:r,remote:r \
-            --filter=@maiaos/web --filter=@maiaos/node --filter=@maiaos/cli
+            --filter=@maiaos/web --filter=@maiaos/node --filter=@maiaos/cli \
+            > "$RUNNER_TEMP/build.log" 2>&1
           wait "$BROWSERS"
-      # Each invocation starts its own seeded stack; CI=true keeps the CI
-      # exclusions, as in ci.yml.
-      - name: Run the cases three times
+      # Added on the runner alone, after the build, at checked anchors: every
+      # committed line, assertion and timeout stays, in order. One call just
+      # before the test's release records whether this document holds it and
+      # where the errors `collectErrors` gathers (:95) stand; one after the
+      # typed-state assertion (:117) reads the same document, before About
+      # and the move to Settings. After a failure or a timeout in between, the
+      # after-test hook reads it instead. Only errors from the release on
+      # count. Each value is a boolean; a missing read writes no file, which
+      # the last step reads as inconclusive.
+      - name: Add the runner-only observation to the checked-out spec
         run: |
-          mkdir -p .artifacts/proof
-          failed=0
-          run() {
-            rm -f .artifacts/playwright/web-report.json
-            pnpm --filter @maiaos/web exec playwright test --retries=0 "$@" || failed=1
-            cp .artifacts/playwright/web-report.json ".artifacts/proof/$name-$i.json" || failed=1
-          }
-          for i in 1 2 3; do
-            name=nightly run e2e/shell/about.spec.ts -g "About in a Nightly app" \
-              --project=mobile --project=tablet --project=tablet-landscape
-            name=nodes run e2e/shell/nodes.spec.ts -g "switches the page to Node B" \
-              --project=desktop --project=mobile
-          done
-          exit "$failed"
-      # CI excludes the desktop Nightly case (seeded order); a local selection
-      # (CI=false) runs it alone. pnpm's dependency check aborts without CI=true.
-      - name: Run the desktop Nightly case three times without the CI exclusions
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        env:
-          CI: "false"
-        working-directory: apps/web
+          block="$RUNNER_TEMP/observation.ts"
+          cat > "$block" <<'EOF'
+
+          // Runner-only readiness observation, added by the hosted proof.
+          const HOOK_ORDER =
+            /Minified React error #310\b|Rendered more hooks than during the previous render/u;
+          const FRAME_HEADER = "header:not(section header):not(main header)";
+          const observing: {
+            errors?: readonly string[];
+            from?: number;
+            released?: boolean;
+            taken?: boolean;
+          } = {};
+
+          /** Just before the test's release: whether this document holds it, and where its errors stand. */
+          const observeRelease = async (page: Page, errors: readonly string[]) => {
+            observing.released = await page
+              .evaluate(() => typeof Reflect.get(globalThis, "__shellRelease") === "function")
+              .catch(() => false);
+            observing.errors = errors;
+            observing.from = errors.length;
+          };
+
+          /** Once, in the released document: the four booleans from the release on, and their validity. */
+          const observeReadiness = async (page: Page) => {
+            if (observing.taken === true) return;
+            observing.taken = true;
+            try {
+              const read = await page
+                .evaluate(
+                  (selector) => ({
+                    asked: Reflect.get(globalThis, "__shellAsked") as unknown,
+                    header: document.querySelector(selector) !== null,
+                    sent: Reflect.get(globalThis, "__shellSent") as unknown,
+                  }),
+                  FRAME_HEADER,
+                )
+                .catch(() => undefined);
+              const asked = Array.isArray(read?.asked) ? read.asked : undefined;
+              const sent = Array.isArray(read?.sent) ? read.sent : undefined;
+              const { errors, from } = observing;
+              const since =
+                errors !== undefined && from !== undefined ? errors.slice(from) : undefined;
+              const local = (entry: unknown) =>
+                typeof entry === "object" &&
+                entry !== null &&
+                Reflect.get(entry, "target") === "local";
+              const { writeFileSync } = await import("node:fs");
+              writeFileSync(
+                process.env.OBSERVATION ?? "",
+                JSON.stringify({
+                  headerPresent: read?.header === true,
+                  hookOrderError: since?.some((error) => HOOK_ORDER.test(error)) === true,
+                  listening: since !== undefined,
+                  localNodeRequest: sent?.some(local) === true,
+                  readable:
+                    asked !== undefined &&
+                    sent !== undefined &&
+                    typeof read?.header === "boolean",
+                  released: observing.released === true,
+                  shellReadyCalled: asked?.includes("shell_ready") === true,
+                }),
+              );
+            } catch {
+              // No file: the check reads the run as inconclusive.
+            }
+          };
+
+          test.afterEach(async ({ page }) => {
+            await observeReadiness(page);
+          });
+          EOF
+          test "$(sed -n 95p "$SPEC")" = '    const errors = collectErrors(page);'
+          test "$(sed -n 109p "$SPEC")" = '    await page.evaluate(() => {'
+          test "$(sed -n 110p "$SPEC")" = '      const release: unknown = Reflect.get(globalThis, "__shellRelease");'
+          test "$(sed -n 117p "$SPEC")" = '    await expect(launcher.getByRole("combobox")).toHaveValue("About");'
+          {
+            sed -n 1,108p "$SPEC"
+            echo '    await observeRelease(page, errors);'
+            sed -n 109,117p "$SPEC"
+            echo '    await observeReadiness(page);'
+            sed -n '118,$p' "$SPEC"
+            cat "$block"
+          } > "$RUNNER_TEMP/about.spec.ts"
+          cp "$RUNNER_TEMP/about.spec.ts" "$SPEC"
+          test "$(git diff --numstat -- apps/web/e2e)" = "$(printf '%s\t0\t%s' "$(($(wc -l < "$block") + 2))" "$SPEC")"
+      # One run on one fresh stack; its exit code, a timeout's included, is
+      # the step's.
+      - name: Run Nightly About once on the phone
         run: |
-          failed=0
-          for i in 1 2 3; do
-            rm -f ../../.artifacts/playwright/web-report.json
-            node_modules/.bin/playwright test --retries=0 e2e/shell/about.spec.ts \
-              --project=desktop -g "About in a Nightly app" || failed=1
-            cp ../../.artifacts/playwright/web-report.json \
-              "../../.artifacts/proof/nightly-desktop-$i.json" || failed=1
-          done
-          exit "$failed"
-      - name: Run the unit suites around the page's key
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          pnpm --filter @maiaos/web exec vitest run --maxWorkers=1 \
-            --reporter=json --outputFile="$GITHUB_WORKSPACE/.artifacts/unit.json" \
-            src/shell-data/changes src/shell-data/gateway-add \
-            src/host/shell-page.test.ts src/connection/nodes
-      - name: Count the passes by case and width
+          export OBSERVATION="$RUNNER_TEMP/observation.json"
+          rm -f .artifacts/playwright/web-report.json "$OBSERVATION" "$RUNNER_TEMP/exit"
+          code=0
+          pnpm --filter @maiaos/web exec playwright test --retries=0 \
+            e2e/shell/about.spec.ts --project=mobile -g "About in a Nightly app" \
+            > "$RUNNER_TEMP/playwright.log" 2>&1 || code=$?
+          echo "$code" > "$RUNNER_TEMP/exit"
+          exit "$code"
+      # The four booleans only when the report holds this one case, run once,
+      # with an outcome that matches the exit code, and the observation is
+      # complete: listeners attached, the page read and the capabilities
+      # released. Otherwise it prints nothing and fails as inconclusive.
+      - name: Show the four observations, or fail as inconclusive
         if: ${{ !cancelled() }}
         run: |
-          node --input-type=module <<'EOF' | tee -a "$GITHUB_STEP_SUMMARY"
-          import { existsSync, readdirSync, readFileSync } from "node:fs";
-          const { NIGHTLY, NODES, UNIT_CASES } = process.env;
-          const plan = {
-            nightly: [`mobile|${NIGHTLY}`, `tablet|${NIGHTLY}`, `tablet-landscape|${NIGHTLY}`],
-            "nightly-desktop": [`desktop|${NIGHTLY}`],
-            nodes: [`desktop|${NODES}`, `mobile|${NODES}`],
+          node --input-type=module 2>/dev/null <<'EOF' | tee -a "$GITHUB_STEP_SUMMARY"
+          import { readFileSync } from "node:fs";
+          const json = (file) => JSON.parse(readFileSync(file, "utf8"));
+          const exit = readFileSync(`${process.env.RUNNER_TEMP}/exit`, "utf8");
+          const report = json(".artifacts/playwright/web-report.json");
+          const seen = json(`${process.env.RUNNER_TEMP}/observation.json`);
+          const tests = [];
+          const walk = (suite) => {
+            for (const spec of suite.specs ?? []) for (const test of spec.tests) tests.push({ spec, test });
+            for (const child of suite.suites ?? []) walk(child);
           };
-          const json = (file) => {
-            try {
-              return JSON.parse(readFileSync(file, "utf8"));
-            } catch {
-              return undefined;
-            }
-          };
-          const dir = ".artifacts/proof";
-          const reports = Object.keys(plan).flatMap((name) => [1, 2, 3].map((i) => `${name}-${i}.json`));
-          const present = existsSync(dir) ? readdirSync(dir) : [];
-          const bad = present.filter((file) => !reports.includes(file)).map((file) => `${file}: not planned`);
-          const passed = {};
-          for (const file of reports) {
-            const report = present.includes(file) ? json(`${dir}/${file}`) : undefined;
-            if (report === undefined) {
-              bad.push(`${file}: missing or unreadable`);
-              continue;
-            }
-            const seen = [];
-            const walk = (suite) => {
-              for (const spec of suite.specs ?? []) {
-                for (const t of spec.tests) {
-                  const key = `${t.projectName}|${spec.title}`;
-                  seen.push(key);
-                  const ok = t.status === "expected" && t.results.length === 1 && t.results[0].status === "passed";
-                  if (ok) passed[key] = (passed[key] ?? 0) + 1;
-                  else bad.push(`${file}: ${key}: ${t.status} ${t.results.map((r) => r.status).join(",")}`);
-                }
-              }
-              for (const child of suite.suites ?? []) walk(child);
-            };
-            (report.suites ?? []).forEach(walk);
-            if (report.errors?.length) bad.push(`${file}: ${report.errors.length} run error(s)`);
-            const want = plan[file.replace(/-\d\.json$/u, "")];
-            if ([...seen].sort().join("\n") !== [...want].sort().join("\n")) {
-              bad.push(`${file}: ran ${seen.length} case(s), planned ${want.length}`);
-            }
-          }
-          const cases = Object.values(plan).flat();
-          const total = cases.reduce((sum, key) => sum + (passed[key] ?? 0), 0);
-          console.log(`Reports: ${reports.filter((file) => present.includes(file)).length} of ${reports.length}`);
-          console.log(`First-try passes: ${total} of ${cases.length * 3}\n`);
-          for (const key of cases) console.log(`- ${key.replace("|", ": ")}: ${passed[key] ?? 0} of 3`);
-          const unit = json(".artifacts/unit.json");
-          const key = "keeps the tree it showed before the page connected once the page reaches this machine's Node, and mounts it again on another Node";
-          const keyPassed = (unit?.testResults ?? []).some((file) =>
-            (file.assertionResults ?? []).some((test) => test.title === key && test.status === "passed"));
-          const unitOk =
-            unit !== undefined && unit.numTotalTests === Number(UNIT_CASES) && unit.numPassedTests === Number(UNIT_CASES) &&
-            unit.numFailedTests === 0 && unit.numPendingTests === 0 && unit.numTodoTests === 0 && keyPassed;
-          console.log(`- unit suites: ${unit?.numPassedTests ?? 0} of ${UNIT_CASES} passed, key test passed: ${keyPassed}`);
-          if (!unitOk) bad.push("unit suites: not every planned case passed");
-          console.log("\nThe Node switch is the browser fixture's stand-in Node B on one runner, not a two-machine qualification.");
-          for (const line of bad) console.log(`- NOT PASSED ${line.replace("|", ": ")}`);
-          if (bad.length > 0 || total !== cases.length * 3) process.exit(1);
+          report.suites.forEach(walk);
+          const [{ spec, test } = {}] = tests;
+          const [result] = test?.results ?? [];
+          const passed = result?.status === "passed";
+          const selected =
+            report.errors.length === 0 && tests.length === 1 &&
+            spec.file === "shell/about.spec.ts" && spec.title === process.env.NIGHTLY &&
+            test.projectName === "mobile" && test.results.length === 1 &&
+            ["passed", "failed", "timedOut"].includes(result.status) &&
+            test.status === (passed ? "expected" : "unexpected") && exit === (passed ? "0\n" : "1\n");
+          const KEYS = "headerPresent hookOrderError listening localNodeRequest readable released shellReadyCalled";
+          const complete =
+            typeof seen === "object" && seen !== null && !Array.isArray(seen) &&
+            Object.keys(seen).sort().join(" ") === KEYS &&
+            Object.values(seen).every((value) => typeof value === "boolean") &&
+            seen.listening && seen.readable && seen.released;
+          if (!selected || !complete) process.exit(1);
+          process.stdout.write(
+            `hook-order error observed: ${seen.hookOrderError}\n` +
+              `header present: ${seen.headerPresent}\n` +
+              `shell_ready called: ${seen.shellReadyCalled}\n` +
+              `local Node request observed: ${seen.localNodeRequest}\n`,
+          );
           EOF
