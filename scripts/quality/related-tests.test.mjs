@@ -51,14 +51,18 @@ const withRepository = (files, /** @type {(root: string) => void} */ body) => {
   }
 };
 
+const commitBase = (/** @type {string} */ root) => {
+  initializeFixtureRepository(root);
+  runIsolatedGit({ arguments: ["branch", "-M", "main"], cwd: root });
+  runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
+  runIsolatedGit({ arguments: ["commit", "-qm", "base"], cwd: root });
+};
+
 void test("a package whose test script is vitest run lists its test roots", () => {
   const files = {
-    "apps/cli/package.json": JSON.stringify({
-      scripts: { test: "tsc && node --test" },
-    }),
-    "services/node/package.json": JSON.stringify({
-      scripts: { test: "vitest run --maxWorkers=2 src scripts" },
-    }),
+    "apps/cli/package.json": '{"scripts":{"test":"tsc && node --test"}}',
+    "services/node/package.json":
+      '{"scripts":{"test":"vitest run --maxWorkers=2 src scripts"}}',
   };
   withRepository(files, (root) => {
     assert.deepEqual(vitestPackages(root, Object.keys(files)), [
@@ -276,10 +280,7 @@ const exitStatusFixture = () => ({
 
 void test("runRelatedTests preserves exit statuses across empty, missing-base, edit, deletion, glob, directory and fixture diffs", () => {
   withRepository(exitStatusFixture(), (root) => {
-    initializeFixtureRepository(root);
-    runIsolatedGit({ arguments: ["branch", "-M", "main"], cwd: root });
-    runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
-    runIsolatedGit({ arguments: ["commit", "-qm", "base"], cwd: root });
+    commitBase(root);
     assert.equal(runRelatedTests({ base: "main", root }), 0);
     assert.equal(runRelatedTests({ base: "missing", root }), 0);
     writeFileSync(join(root, ".github/workflows/ci.yml"), "name: CI\n# edit\n");
@@ -308,10 +309,7 @@ const remoteHostFixture = {
 void test("a change to a remote host script prints the built command that runs its integration tests, and builds nothing", (t) => {
   const printed = t.mock.method(console, "info", t.mock.fn());
   withRepository(remoteHostFixture, (root) => {
-    initializeFixtureRepository(root);
-    runIsolatedGit({ arguments: ["branch", "-M", "main"], cwd: root });
-    runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
-    runIsolatedGit({ arguments: ["commit", "-qm", "base"], cwd: root });
+    commitBase(root);
     writeFileSync(
       join(root, "services/node/src/remote/host/script.ts"),
       "export const a = 2;\n",
@@ -339,10 +337,7 @@ void test("a change to a file the CLI's generator names runs the CLI script test
       "apps/cli/src/tree.ts": "fresh\n",
     },
     (root) => {
-      initializeFixtureRepository(root);
-      runIsolatedGit({ arguments: ["branch", "-M", "main"], cwd: root });
-      runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
-      runIsolatedGit({ arguments: ["commit", "-qm", "base"], cwd: root });
+      commitBase(root);
       writeFileSync(join(root, "apps/cli/src/tree.ts"), "stale\n");
       assert.deepEqual(plannedRelatedTestFiles({ base: "main", root }), [
         "apps/cli/scripts/tree.test.mjs",
@@ -373,10 +368,7 @@ const deletedTestsFixture = {
 
 void test("deleted tests take no Vitest slot, and the live tests that name them still run", () => {
   withRepository(deletedTestsFixture, (root) => {
-    initializeFixtureRepository(root);
-    runIsolatedGit({ arguments: ["branch", "-M", "main"], cwd: root });
-    runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
-    runIsolatedGit({ arguments: ["commit", "-qm", "base"], cwd: root });
+    commitBase(root);
     // Two staged deletions and two unstaged; 28 staged additions, one untracked.
     runIsolatedGit({
       arguments: ["rm", "-q", ...deleted.slice(0, 2)],
@@ -398,9 +390,7 @@ void test("deleted tests take no Vitest slot, and the live tests that name them 
 
 void test("the extensions package is a Vitest package too", () => {
   const files = {
-    "extensions/package.json": JSON.stringify({
-      scripts: { test: "vitest run maia" },
-    }),
+    "extensions/package.json": '{"scripts":{"test":"vitest run maia"}}',
   };
   withRepository(files, (root) => {
     assert.deepEqual(vitestPackages(root, Object.keys(files)), [
