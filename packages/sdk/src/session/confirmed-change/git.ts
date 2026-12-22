@@ -7,7 +7,7 @@ import type {
   SessionGitStatusResult,
 } from "@maiaos/protocol";
 
-import type { LocalNodeRequestOptions } from "../request/index.js";
+import type { LocalNodeRequestOptions } from "../../request/index.js";
 
 /**
  * A coding Session's worktree in Git: its status, and shipping it to the

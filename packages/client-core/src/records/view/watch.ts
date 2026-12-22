@@ -1,7 +1,10 @@
 import type { NodeChange } from "@maiaos/sdk";
 import { Duration, Effect, Option, Schedule, Stream } from "effect";
 
-import { NodeChanges, type PresentationError } from "../presentation/index.js";
+import {
+  NodeChanges,
+  type PresentationError,
+} from "../../presentation/index.js";
 
 import { holdsRevision, type ReloadReason, type Snapshot } from "./held.js";
 

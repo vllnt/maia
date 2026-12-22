@@ -50,6 +50,7 @@ const inputsOf = (over: Partial<PartsInputs>): PartsInputs => ({
     historyFind: undefined,
     nodeKey: "node_local",
     refresh: nothing,
+    refreshSnapshot: nothing,
     transcripts: [],
     unreachable: false,
   },

@@ -10,7 +10,7 @@ export {
   resolveMaiaHome,
   resolveProfileConfigPath,
 } from "./maia-home.js";
-export { normalizePanelOrigin } from "./panel-origin.js";
+export { normalizePanelOrigin } from "./node-settings/index.js";
 export {
   type MaiaConfig,
   maiaConfigJsonSchema,

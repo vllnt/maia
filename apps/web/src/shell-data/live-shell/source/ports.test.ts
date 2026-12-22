@@ -117,10 +117,31 @@ describe("attachmentPortOf", () => {
 });
 
 describe("sessionEditsOf", () => {
+  it("reads only the snapshot again once a Session is marked read, never its transcript", async () => {
+    const page = runningCommand();
+    const snapshotReads: string[] = [];
+    const edits = sessionEditsOf(
+      page,
+      {
+        fork: page.fork,
+        refreshSnapshot: () => snapshotReads.push("snapshot"),
+      },
+      runTelling(page),
+    );
+    edits.read("session_one");
+    await page.settled();
+    expect(snapshotReads).toEqual(["snapshot"]);
+    expect(page.refreshes()).toBe(0);
+  });
+
   it("tells a refused edit's caller the Node's words, and reads the Node again after a settings change either way", async () => {
     const page = runningCommand();
     const told: string[] = [];
-    const edits = sessionEditsOf(page, page.fork, runTelling(page));
+    const edits = sessionEditsOf(
+      page,
+      { fork: page.fork, refreshSnapshot: page.refresh },
+      runTelling(page),
+    );
     edits.pin("session_one", true, (text) => told.push(`pin ${text}`));
     edits.settings(
       "session_one",

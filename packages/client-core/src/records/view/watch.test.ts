@@ -4,8 +4,7 @@ import test from "node:test";
 import type { NodeChange } from "@maiaos/sdk";
 import { Effect, Fiber, Layer, Queue, Stream } from "effect";
 
-import { NodeChanges, PresentationError } from "../presentation/index.js";
-
+import { NodeChanges, PresentationError } from "../../presentation/index.js";
 import {
   advance,
   agentId,
@@ -17,7 +16,7 @@ import {
   type RecordsNode,
   run,
   seedAgents,
-} from "./testing/records-node.js";
+} from "../testing/records-node.js";
 
 const changed = (id: string, revision: string, type = "agent"): NodeChange => ({
   aggregateTypes: [type],
