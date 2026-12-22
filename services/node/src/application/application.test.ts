@@ -30,7 +30,7 @@ import { makeWebhooksDatabaseOperations } from "../webhooks/index.js";
 import {
   executeSessionPrincipalRequest,
   type SessionPrincipalServices,
-} from "./session-request.js";
+} from "./session-request/index.js";
 import {
   driver,
   launched,

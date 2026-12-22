@@ -175,12 +175,12 @@ import type {
   LocalControlCommandContext,
   LocalControlRequest,
 } from "./control-services.js";
-import { executeNodeUpdateRequest } from "./node-update-request.js";
+import { executeNodeUpdateRequest } from "./node-update-request/index.js";
 import { sendResume, type SessionWake } from "./send-resume/index.js";
 import {
   sessionToolReads,
   showSessionToolsAsOperator,
-} from "./session-request.js";
+} from "./session-request/index.js";
 import { executeSessionTools } from "./session-tools/index.js";
 
 /** The requests one registered handler serves, as the registry names them. */

@@ -34,7 +34,7 @@ import {
 import {
   executeSessionPrincipalRequest,
   type SessionPrincipalServices,
-} from "../session-request.js";
+} from "../session-request/index.js";
 
 import { freePorts, inspector } from "./session-principal-fakes.js";
 

@@ -7,9 +7,8 @@ import { Deferred, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { insertSessionLineage } from "../session-guard/index.js";
-import { grantConnectionToProject } from "../testing/connection-access.js";
-
+import { insertSessionLineage } from "../../session-guard/index.js";
+import { grantConnectionToProject } from "../../testing/connection-access.js";
 import {
   CODING_WORKTREE,
   count,
@@ -23,11 +22,11 @@ import {
   setGuards,
   startedChild,
   stoppedChild,
-} from "./testing/orchestrator.js";
+} from "../testing/orchestrator.js";
 import {
   registerOtherWorkspace,
   sessionPrincipalFixture,
-} from "./testing/session-principal.js";
+} from "../testing/session-principal.js";
 
 /** The Session of each hit of a search answer, in order. */
 const hitSessionIds = (answer: unknown): readonly string[] =>

@@ -90,7 +90,7 @@ import {
   executeSessionPrincipalRequest,
   type SessionPrincipalServices,
   sessionToolReads,
-} from "./session-request.js";
+} from "./session-request/index.js";
 
 export type NodeApiResources = {
   readonly availability: UpdateAvailability;
