@@ -37,7 +37,7 @@ export {
   runSessionStop,
   runSessionWait,
 } from "./commands.js";
-export { runSessionGitStatus } from "./git-status.js";
+export { runSessionGitStatus } from "./git-status/index.js";
 export {
   runSessionPin,
   runSessionRead,
@@ -48,4 +48,4 @@ export {
   runSessionUnsnooze,
   runSessionUsageLimit,
 } from "./marks/index.js";
-export { runSessionToolsSet, runSessionToolsShow } from "./tool-set.js";
+export { runSessionToolsSet, runSessionToolsShow } from "./tool-set/index.js";

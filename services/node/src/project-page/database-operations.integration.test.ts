@@ -16,7 +16,7 @@ import {
 } from "../testing/database.js";
 
 import { makeProjectPageDatabaseOperations } from "./database-operations.js";
-import { insertHomePage } from "./home.js";
+import { insertHomePage } from "./home/index.js";
 import type { ProjectPageRequest, ProjectPageResult } from "./stored/index.js";
 import {
   createdPageId,

@@ -1,20 +1,20 @@
 export type { Answer } from "./answer";
+export type { ApprovalCardProps } from "./answer";
+export type { AskedQuestion } from "./answer";
+export type {
+  ApprovalRequestKind,
+  PendingRequest,
+  RequestReply,
+} from "./answer";
 export { answerOf, orderedOptions, rowOfKey } from "./answer";
-export type { ApprovalCardProps } from "./approval-card";
 export {
   ApprovalCard,
   approvalChoicesOf,
   askedLineOf,
   riskNoteOf,
-} from "./approval-card";
+} from "./answer";
+export { askOf } from "./answer";
+export { settledLineOf, settledTimeOf } from "./answer";
 export type { AnswerCardProps } from "./card";
 export { AnswerCard } from "./card";
-export type { AskedQuestion } from "./questions";
-export type {
-  ApprovalRequestKind,
-  PendingRequest,
-  RequestReply,
-} from "./request";
-export { askOf } from "./request";
-export { RequestCard } from "./request-card";
-export { settledLineOf, settledTimeOf } from "./settled";
+export { RequestCard } from "./card";

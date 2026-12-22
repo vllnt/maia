@@ -68,7 +68,7 @@ import {
   hasPlacement,
   requireBranchUnused,
   requireUnreferencedWorkspace,
-} from "./instance-storage.js";
+} from "./placement-database-operations/index.js";
 import type { ImportedWorktreeIdentity } from "./worktree-observation-storage.js";
 
 const ACTOR_ID = "actor_local_user";

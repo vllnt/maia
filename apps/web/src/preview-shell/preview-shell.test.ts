@@ -269,7 +269,7 @@ describe("success the Node did not return", () => {
           " * no protocol operation yet: the preview fakes it.",
         ],
         [
-          "src/preview-shell/conversation/connect.tsx",
+          "src/preview-shell/conversation/view/connect.tsx",
           '  { kind: "assistant", text: previewReplyOf(name, arguments_) },',
         ],
         [

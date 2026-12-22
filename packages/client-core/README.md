@@ -43,7 +43,7 @@ pnpm add --config.minimum-release-age-exclude='@maiaos/*' @maiaos/client-core@ca
 ## Usage
 
 The CLI's dashboard keeps one live cockpit per Node this way
-([`apps/cli/src/dashboard/cockpits.ts`](https://github.com/vllnt/maia/blob/main/apps/cli/src/dashboard/cockpits.ts)).
+([`apps/cli/src/dashboard/cockpits/cockpits.ts`](https://github.com/vllnt/maia/blob/main/apps/cli/src/dashboard/cockpits/cockpits.ts)).
 The client supplies its own transport, a `CockpitClient` over an SDK
 connection, and the Node's process instance from `node.status`:
 

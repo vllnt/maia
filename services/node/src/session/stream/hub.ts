@@ -36,7 +36,7 @@ import {
   type SessionItemSink,
   type SessionStreamPosition,
   SessionStreamState,
-} from "./state.js";
+} from "./state/index.js";
 
 /** One active Session's writer: the scheduler reports turns, the adapter items. */
 export type SessionStreamIngest = {

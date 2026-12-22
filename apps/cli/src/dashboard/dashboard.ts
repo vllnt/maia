@@ -14,13 +14,13 @@ import {
 } from "../command-line/index.js";
 
 import { frameLines, plainLines } from "./frame.js";
-import { loadPiTui } from "./pi-tui.js";
+import { loadPiTui } from "./terminal/index.js";
 import {
   DashboardTerminal,
   type Screen,
   type TerminalFailure,
   terminalLayer,
-} from "./terminal.js";
+} from "./terminal/index.js";
 
 const DEFAULT_PROFILE = "default";
 

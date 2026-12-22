@@ -28,18 +28,18 @@ import {
 } from "../message";
 import type { MentionSource } from "../multiplayer";
 
-import { keepScrollTabStop } from "./browser";
-import { ChildRow, type ChildRowProps } from "./child-row";
-import { type FlowItem, flowOf, type Gap, isAway } from "./flow";
+import { ChildRow, type ChildRowProps } from "./child-menu";
+import { type FlowItem, flowOf, type Gap, isAway } from "./child-menu";
+import { SettledStep, type StepFind, StepGroup, StepRow } from "./child-menu";
+import { ThreadCard } from "./child-menu";
+import { keepScrollTabStop } from "./step";
 import {
   AssistantMessage,
   PersonMessage,
   ReceiptLine,
   speakerOf,
-} from "./messages";
-import { TurnNotice } from "./notice";
-import { SettledStep, type StepFind, StepGroup, StepRow } from "./step-row";
-import { ThreadCard } from "./thread-card";
+} from "./step";
+import { TurnNotice } from "./step";
 
 export type TranscriptProps = Pick<
   ChildRowProps,

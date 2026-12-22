@@ -29,7 +29,7 @@ import {
 
 import { makeSkillsSync, type SkillsSyncService } from "./application.js";
 import { makeSkillsSyncDatabaseOperations } from "./database-operations.js";
-import { readLocalSkills } from "./files.js";
+import { readLocalSkills } from "./session-skills/index.js";
 
 // X1: two Nodes, each with its own journal, skills folder and proof key, take
 // the same set from the same commit. The SDK's fan-out is the client: it

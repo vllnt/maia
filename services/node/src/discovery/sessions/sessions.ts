@@ -24,7 +24,7 @@ import {
   codexCandidate,
 } from "./candidates.js";
 import type { DiscoveryServices } from "./native-session.js";
-import type { Observation } from "./observed.js";
+import type { Observation } from "./observed/index.js";
 import {
   assembleScan,
   cursorPosition,

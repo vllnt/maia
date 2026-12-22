@@ -9,9 +9,9 @@ import { describe, expect, it } from "vitest";
 
 import { writeNodeApiObservationText } from "../observation/index.js";
 
-import { makeNodeApiHeaderDeadline } from "./header-deadline.js";
+import { makeNodeApiHeaderDeadline } from "./admission/index.js";
+import { writeNodeApiHttpBody } from "./admission/index.js";
 import { rejectNodeApiUpgrade } from "./upgrade-rejection.js";
-import { writeNodeApiHttpBody } from "./write.js";
 
 // Decorate wall readings; the official TestClock still owns sleeps and monotonic time.
 const shiftedWallClock = Effect.gen(function* () {

@@ -33,10 +33,11 @@ const SEAM = ["src/connection/", "src/host/"];
 
 /** Files that may ask which host runs the page, today for keyboard labels. The list may shrink, never grow. */
 const HOST_IDENTITY_ALLOWED = new Set([
-  "src/preview-shell/frame-host/use-frame.ts",
-  "src/preview-shell/frame/browser.ts",
+  "src/preview-shell/frame-host/use-frame/use-frame.ts",
+  "src/preview-shell/frame/browser/browser.ts",
+  "src/preview-shell/frame/browser/index.ts",
   "src/preview-shell/frame/index.ts",
-  "src/preview-shell/settings/sections/shortcuts-list.tsx",
+  "src/preview-shell/settings/sections/providers/shortcuts-list.tsx",
 ]);
 
 /** Folders of apps/client that hold no source of the shell: installs and generated native projects. */
@@ -117,11 +118,11 @@ describe("one UI for every client", () => {
     // The inset is 0 in a desktop window and a browser tab, so nothing moves there.
     const [root = ""] =
       /className="flex h-dvh flex-col[^"]*"/u.exec(
-        read("src/preview-shell/frame-host/preview-frame.tsx"),
+        read("src/preview-shell/frame-host/regions/preview-frame.tsx"),
       ) ?? [];
     expect(root).toContain("pt-[env(safe-area-inset-top)]");
     // A drawer portals out of the frame root, so it pads itself.
-    expect(read("src/preview-shell/frame/drawer.tsx")).toContain(
+    expect(read("src/preview-shell/frame/routes/drawer.tsx")).toContain(
       "pt-[env(safe-area-inset-top)]",
     );
   });

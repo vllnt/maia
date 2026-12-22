@@ -4,7 +4,10 @@ import type { NodeRuntimeError } from "../runtime/errors/index.js";
 
 import type { AgentsRequest, AgentsResult } from "./contract.js";
 import type { AgentsDatabaseOperations } from "./database-operations.js";
-import { type AgentsDetectServices, executeAgentsDetect } from "./detect.js";
+import {
+  type AgentsDetectServices,
+  executeAgentsDetect,
+} from "./detection/index.js";
 
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
 

@@ -8,8 +8,8 @@ import {
   scriptedDependencies,
 } from "../../testing/scripted-node.js";
 import { showScreen } from "../dashboard.js";
-import { loadPiTui } from "../pi-tui.js";
-import { terminalLayer } from "../terminal.js";
+import { loadPiTui } from "../terminal/index.js";
+import { terminalLayer } from "../terminal/index.js";
 
 const NO_PROFILE: string | undefined = undefined;
 

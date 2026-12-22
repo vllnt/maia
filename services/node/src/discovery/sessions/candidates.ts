@@ -18,7 +18,7 @@ import {
   type Observed,
   observedClaude,
   observedCodex,
-} from "./observed.js";
+} from "./observed/index.js";
 
 type Source = DiscoverySessionsListParameters["sources"][number];
 type Liveness = Pick<DiscoveredSession, "liveness" | "livenessEvidence">;

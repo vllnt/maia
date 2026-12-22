@@ -15,12 +15,12 @@ import {
   seedSessionTestProject,
   sessionTestRecordedAt,
 } from "../../testing/database.js";
-import { sessionPageCaller } from "../caller.js";
 import {
   makeProjectPageDatabaseOperations,
   type ProjectPageSessionPrincipal,
 } from "../database-operations.js";
-import { homePageId, insertHomePage } from "../home.js";
+import { sessionPageCaller } from "../home/index.js";
+import { homePageId, insertHomePage } from "../home/index.js";
 import type {
   ProjectPageCaller,
   ProjectPageRequest,

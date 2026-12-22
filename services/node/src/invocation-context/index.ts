@@ -6,6 +6,6 @@ export {
   showAuthenticatedClientContext,
   showPairedPersonContext,
 } from "./application.js";
-export { revokeActiveInvocationSessionAttachments } from "./attachment-storage.js";
+export { revokeActiveInvocationSessionAttachments } from "./attachment-storage/index.js";
+export { resolvePairedPersonContext } from "./attachment-storage/index.js";
 export { makeInvocationAttachmentStore } from "./attachment-store.js";
-export { resolvePairedPersonContext } from "./resolver.js";

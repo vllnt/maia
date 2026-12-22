@@ -44,17 +44,23 @@ import {
   pairingRoleOpensStream,
 } from "../request/index.js";
 
-import { serveSessionAttach, type SessionAttachInput } from "./attach.js";
-import { serveEventsWatch } from "./events-watch.js";
-import { serveNodeApiObservationPongs } from "./pong.js";
+import {
+  serveSessionAttach,
+  type SessionAttachInput,
+} from "./events-watch/index.js";
+import { serveEventsWatch } from "./events-watch/index.js";
 import {
   closeSocket,
   heartbeatDeadline,
   heartbeatGuard,
   monotonicMillis,
   websocketClosed,
-} from "./socket.js";
-import { PairingRevocation, writeNodeApiObservationText } from "./write.js";
+} from "./events-watch/index.js";
+import {
+  PairingRevocation,
+  writeNodeApiObservationText,
+} from "./events-watch/index.js";
+import { serveNodeApiObservationPongs } from "./pong.js";
 
 /** The operator's bearer, the principal an observation opens as unless its transport names another. */
 const OPERATOR_PRINCIPAL_ID = "principal_local";

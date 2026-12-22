@@ -11,21 +11,21 @@ export {
 export {
   type CodexConfigRoot,
   type CodexDiscoveryDependencies,
-  type CodexThread,
-  type CodexThreadItem,
-  type CodexThreadListing,
   type CodexThreadStore,
   makeCodexThreadStore,
 } from "./codex.js";
+export {
+  type CodexThread,
+  type CodexThreadItem,
+  type CodexThreadListing,
+  comparePositions,
+  follows,
+  type ListingWindow,
+  type Position,
+} from "./listing/index.js";
 export { type AgentProcesses, readAgentProcesses } from "./processes.js";
 export {
   locateSession,
   makeSessionLocator,
   type SessionLocation,
 } from "./repository.js";
-export {
-  comparePositions,
-  follows,
-  type ListingWindow,
-  type Position,
-} from "./window.js";
