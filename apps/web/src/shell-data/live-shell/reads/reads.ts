@@ -8,6 +8,7 @@ import {
   followChanges,
   followSession,
   LOCAL_SHELL_NODE,
+  retriedFault,
 } from "../../../connection";
 import {
   type Followed,
@@ -52,9 +53,12 @@ const POLLED_SNAPSHOT_WAKE = Stream.merge(
 /** How long the shell waits before it reads the open conversation's transcript again, while its stream is down. */
 const TRANSCRIPT_EVERY = "3 seconds";
 
-/** A transcript the Node held back (busy, or failed): the read goes again every 3 seconds until it gives one. */
+/** A transcript the Node held back for a fault `retriedFault` asks again for (busy, failed or offline): the read goes again every 3 seconds until it gives one; a denied, full or unavailable one waits for a change (D-398). */
 export const heldBack = (shown: Option.Option<{ readonly fault?: Fault }>) =>
-  Option.exists(shown, ({ fault }) => fault !== undefined);
+  Option.exists(
+    shown,
+    ({ fault }) => fault !== undefined && retriedFault(fault),
+  );
 
 /** The open transcript reads again at each new item of its Session; none reads with no Session. */
 export const transcriptPaceOf = (sessionId?: string) =>
@@ -202,6 +206,7 @@ export const useLiveReads = (signIn: SignIn, route: Route | undefined) => {
     live,
     nodeKey,
     refresh,
+    refreshSnapshot: snapshot.refresh,
     status: statusOf(signIn, live !== undefined, failure !== undefined),
     transcripts,
     unreachable: unreachableOf(snapshot.state),

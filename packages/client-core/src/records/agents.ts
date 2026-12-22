@@ -1,9 +1,12 @@
 import { AGENT_AGGREGATE_TYPE, type AgentRecord } from "@maiaos/sdk";
 import { Effect, Option } from "effect";
 
-import { pageOf, type RecordsKind } from "./kind.js";
-import { makeRecordsView } from "./records.js";
-import type { RecordsState } from "./state.js";
+import {
+  makeRecordsView,
+  pageOf,
+  type RecordsKind,
+  type RecordsState,
+} from "./view/index.js";
 
 /** The Project whose Agents a view holds. */
 export type AgentsScope = { readonly projectId: string };

@@ -6,7 +6,6 @@ import { Effect, type Scope } from "effect";
 import { makeAgentsView } from "./agents.js";
 import { makeInteractionsView } from "./interactions.js";
 import { makeRoutinesView } from "./routines.js";
-import type { RecordsApi } from "./service.js";
 import { type RecordsSurface, runtimeRequest } from "./surface.js";
 import {
   agentId,
@@ -18,6 +17,7 @@ import {
   run,
   SESSION,
 } from "./testing/records-node.js";
+import type { RecordsApi } from "./view/index.js";
 
 void test("names the operations a surface needs, with the references the caller passes", () => {
   assert.deepEqual(runtimeRequest("agents"), {

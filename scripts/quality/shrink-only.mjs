@@ -15,7 +15,9 @@ import { comparisonBase } from "./known-test-failures.mjs";
  * cannot add a violation and raise the baseline to match. Every entry
  * counts: a count, a list item, an object's key. An entry the base lacks,
  * or a count above the base's, fails. A file the base lacks is new and
- * passes. The known test failures and the instruction budgets have their
+ * passes. An entry on a file git sees as renamed since the base counts at
+ * the file's new path, so a move carries its entries and adds none. The
+ * known test failures and the instruction budgets have their
  * own base checks and are not listed here.
  */
 
@@ -108,14 +110,45 @@ export const entriesOf = (document) =>
   );
 
 /**
- * Pure: every way a baseline grew since the base, as a message that
- * names the file, the entry and the fix.
- * @param {Baseline} baseline @param {unknown} before the base's document
- * @param {unknown} after the working tree's document
- * @returns {ReadonlyArray<string>}
+ * An entry with each renamed file's old path in it replaced by the new
+ * one. A path counts as a whole word of a part: `a.ts`, `static a.ts` or
+ * `a.ts: a message`, never a longer path that starts with it.
+ * @param {string} entry @param {ReadonlyMap<string, string>} renames
  */
-export const growthOf = (baseline, before, after) => {
-  const old = entriesOf(before);
+const moved = (entry, renames) =>
+  entry
+    .split(" › ")
+    .map((part) =>
+      part
+        .split(" ")
+        .map((word) => {
+          const path = word.endsWith(":") ? word.slice(0, -1) : word;
+          const to = renames.get(path);
+          return to === undefined ? word : word.replace(path, () => to);
+        })
+        .join(" "),
+    )
+    .join(" › ");
+
+/**
+ * Each entry of the base with a renamed file's entries at its new path.
+ * @param {ReadonlyMap<string, number>} entries
+ * @param {ReadonlyMap<string, string>} renames
+ * @returns {ReadonlyMap<string, number>}
+ */
+const movedEntries = (entries, renames) =>
+  [...entries].reduce((moves, [key, count]) => {
+    const at = moved(key, renames);
+    return moves.set(at, (moves.get(at) ?? 0) + count);
+  }, /** @type {Map<string, number>} */ (new Map()));
+
+/**
+ * Every way the working tree's document grew past the base's entries, as a
+ * message that names the file, the entry and the fix.
+ * @param {Baseline} baseline @param {ReadonlyMap<string, number>} old
+ * @param {unknown} after @returns {ReadonlyArray<string>}
+ */
+const growthPast = (baseline, old, after) => {
   const fix =
     "fix the code instead; a baseline never grows (docs/contributing/development.mdx#baselines-never-grow)";
   return [...entriesOf(after)].flatMap(([entry, count]) => {
@@ -128,6 +161,16 @@ export const growthOf = (baseline, before, after) => {
     ];
   });
 };
+
+/**
+ * Pure: every way a baseline grew since the base, as a message that
+ * names the file, the entry and the fix.
+ * @param {Baseline} baseline @param {unknown} before the base's document
+ * @param {unknown} after the working tree's document
+ * @returns {ReadonlyArray<string>}
+ */
+export const growthOf = (baseline, before, after) =>
+  growthPast(baseline, entriesOf(before), after);
 
 /**
  * A development dependency's version in a package manifest's text.
@@ -209,7 +252,7 @@ export const withoutNewRules = (before, after, { definedAtBase, sections }) => {
  * One baseline's growth between its two versions; a file missing from
  * either side gives none.
  * @param {Baseline} baseline
- * @param {Readonly<{ defines: (sources: string, rule: string) => boolean; read: (path: string) => string | undefined }>} base
+ * @param {Readonly<{ defines: (sources: string, rule: string) => boolean; read: (path: string) => string | undefined; renames: ReadonlyMap<string, string> }>} base
  * @param {(path: string) => string | undefined} inTree
  * @returns {ReadonlyArray<string>}
  */
@@ -223,9 +266,10 @@ const findingsOf = (baseline, base, inTree) => {
     reseed !== undefined && upgradedSince(reseed, atBase, inTree);
   const skipped = upgraded ? reseed.sections : [];
   const old = /** @type {unknown} */ (JSON.parse(before));
-  return growthOf(
+  // A renamed file's entries count at its new path, and no longer at the old.
+  return growthPast(
     baseline,
-    without(old, skipped),
+    movedEntries(entriesOf(without(old, skipped)), base.renames),
     without(
       rules === undefined
         ? JSON.parse(after)
@@ -235,6 +279,33 @@ const findingsOf = (baseline, base, inTree) => {
           }),
       skipped,
     ),
+  );
+};
+
+/**
+ * The files git sees as renamed between the commit `since` and the
+ * working tree, each old path to its new one. A failed diff finds none,
+ * so a moved file's entries count as new and the check fails closed.
+ * @param {string} root @param {string} since
+ * @returns {ReadonlyMap<string, string>}
+ */
+const renamesSince = (root, since) => {
+  const diff = runGit(root, [
+    "diff",
+    "--find-renames",
+    "--diff-filter=R",
+    "--name-status",
+    "-z",
+    since,
+  ]);
+  if (diff.signal !== null || diff.status !== 0) return new Map();
+  // Each rename is three fields: its status, the old path and the new one.
+  const fields = diff.stdout.split("\0");
+  return new Map(
+    Array.from({ length: Math.floor(fields.length / 3) }, (_, index) => [
+      fields[index * 3 + 1] ?? "",
+      fields[index * 3 + 2] ?? "",
+    ]),
   );
 };
 
@@ -282,8 +353,9 @@ export const checkShrinkOnly = (root, base) => {
       ? readFileSync(join(root, path), "utf8")
       : undefined;
   const defines = definesAt(root, since);
+  const renames = renamesSince(root, since);
   return baselines.flatMap((baseline) =>
-    findingsOf(baseline, { defines, read: atBase }, inTree),
+    findingsOf(baseline, { defines, read: atBase, renames }, inTree),
   );
 };
 

@@ -8,7 +8,7 @@ import {
   maiaConfigSchema,
   STRICT_DECODING,
 } from "./schema.js";
-import { type LineProblem, readToml, type TomlDocument } from "./toml.js";
+import { type LineProblem, readToml, type TomlDocument } from "./toml/index.js";
 
 /**
  * A `config.toml` the schema refuses. Each problem names the key as
