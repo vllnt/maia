@@ -44,13 +44,13 @@ import {
   prepareExecutionFileRead,
   reconcileRunningExecutionFileReads,
   settleExecutionFileRead,
-} from "./file-operation-storage.js";
+} from "./placement-database-operations/index.js";
 import {
   type ExecutionInstanceLaunchIdentity,
   readExecutionInstanceLaunchIdentity,
   readWorkspaceFolderBindIdentity,
   type WorkspaceFolderBindIdentity,
-} from "./instance-storage.js";
+} from "./placement-database-operations/index.js";
 import {
   claimPreparedExecutionCommand,
   type ExecutionCommandClaim,
@@ -58,7 +58,7 @@ import {
   prepareExecutionCommand,
   reconcileRunningExecutionCommands,
   settleExecutionCommand,
-} from "./operation-storage.js";
+} from "./placement-database-operations/index.js";
 import {
   configureWorkspaceExecution,
   readExecutionCatalog,

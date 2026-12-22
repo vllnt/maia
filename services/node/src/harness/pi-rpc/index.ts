@@ -6,12 +6,12 @@ export {
   type ResolvedPiRpcArtifact,
   resolvePiRpcArtifact,
 } from "./contract/index.js";
-export { StrictLfJsonlDecoder } from "./jsonl.js";
-export { probeAuthorizedPiRpcNoModel } from "./probe.js";
+export { StrictLfJsonlDecoder } from "./runtime-probe/index.js";
+export { probeAuthorizedPiRpcNoModel } from "./runtime-probe/index.js";
 export {
   makePiRpcRuntimeProbeService,
   type PiRpcRuntimeProbeService,
-} from "./runtime-probe.js";
+} from "./runtime-probe/index.js";
 export {
   makeAuthorizedPiRpcSessionOpener,
   resolveBundledPiRpcArtifact,

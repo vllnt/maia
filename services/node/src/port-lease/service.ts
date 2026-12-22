@@ -18,14 +18,14 @@ import type {
   PortLeaseActor,
   PortLeaseRequest,
   PortLeaseResult,
-} from "./contract.js";
+} from "./store/index.js";
+import type { PortLeaseStore } from "./store/index.js";
 import {
   BROWSER_BLOCKED_PORTS,
   parsePortLeaseRange,
   portLeasePolicy,
   type PortLeaseRange,
-} from "./policy.js";
-import type { PortLeaseStore } from "./store.js";
+} from "./store/index.js";
 
 type AcquireRequest = Extract<
   PortLeaseRequest,

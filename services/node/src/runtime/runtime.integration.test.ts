@@ -327,7 +327,7 @@ const holdOrdinaryRequests = (fixture: Fixture) =>
 
 /**
  * The limit refuses a long poll at once. Every other operation past the limit
- * waits for its turn first (`request/executor.test.ts` covers that).
+ * waits for its turn first (`request/answer-status/executor.test.ts` covers that).
  */
 const expectRefusedAtOnce = (fixture: Fixture, messageId: string) =>
   Effect.gen(function* () {

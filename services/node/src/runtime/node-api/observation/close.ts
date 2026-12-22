@@ -6,7 +6,7 @@ import type { NodeRuntimeError } from "../../errors/index.js";
 import {
   MAX_NODE_API_CONTROL_PAYLOAD_BYTES,
   nodeApiObservationByteAdmissionError,
-} from "./write.js";
+} from "./events-watch/index.js";
 
 const CLOSE_OUTCOMES = [
   "admitted",

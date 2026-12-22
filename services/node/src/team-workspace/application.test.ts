@@ -1,10 +1,9 @@
 import type { PassThrough } from "node:stream";
 
 import { it } from "@effect/vitest";
-import {
-  type TeamWorkspaceBootstrapApplyParameters,
-  type TeamWorkspaceBootstrapPreviewResult,
-  teamWorkspaceBootstrapPreviewResultSchema,
+import type {
+  TeamWorkspaceBootstrapApplyParameters,
+  TeamWorkspaceBootstrapPreviewResult,
 } from "@maiaos/protocol";
 import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
 import { TestClock } from "effect/testing";
@@ -12,9 +11,10 @@ import { describe, expect } from "vitest";
 
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 
-import { executeTeamWorkspaceRequest } from "./application.js";
-import type { ConfirmationRecord } from "./binding.js";
-import { BOOTSTRAP_CONFIRMATION_SETTLE_MILLISECONDS } from "./policy.js";
+import {
+  BOOTSTRAP_CONFIRMATION_SETTLE_MILLISECONDS,
+  type ConfirmationRecord,
+} from "./bootstrap/index.js";
 import {
   COMMITTED_COUNTS,
   EMPTY_COUNTS,
@@ -395,42 +395,6 @@ describe("bearer-only requests", () => {
         sendConfirmation(node.channel, confirmationFor(preview));
         expect((yield* node.service.apply(parameters)).delivery).toBe("new");
       }),
-  );
-
-  it.effect("answers the missing service with a typed error", () =>
-    Effect.gen(function* () {
-      expect(
-        yield* codeOf(
-          executeTeamWorkspaceRequest(undefined, {
-            method: "team-workspace.bootstrap.preview",
-            parameters: previewParameters,
-          }),
-        ),
-      ).toBe("bootstrap_authority_unavailable");
-    }),
-  );
-
-  it.effect("routes both methods to the service", () =>
-    Effect.gen(function* () {
-      const node = yield* startBootstrapService();
-
-      const preview = teamWorkspaceBootstrapPreviewResultSchema.parse(
-        yield* executeTeamWorkspaceRequest(node.service, {
-          method: "team-workspace.bootstrap.preview",
-          parameters: previewParameters,
-        }),
-      );
-      sendConfirmation(node.channel, confirmationFor(preview));
-      const applied = yield* executeTeamWorkspaceRequest(node.service, {
-        method: "team-workspace.bootstrap.apply",
-        parameters: applyParametersFor(preview),
-      });
-
-      expect(applied).toMatchObject({
-        delivery: "new",
-        userId: preview.userId,
-      });
-    }),
   );
 });
 

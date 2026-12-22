@@ -23,7 +23,7 @@ import {
   follows,
   type ListingWindow,
   type Position,
-} from "./window.js";
+} from "./listing/index.js";
 
 /**
  * Claude Code sessions through the Agent SDK, which reads the config root

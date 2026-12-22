@@ -12,7 +12,7 @@ import {
 } from "../testing/port-lease-database.js";
 
 import { systemPortProbe } from "./bind-probe.js";
-import type { PortLeaseResult } from "./contract.js";
+import type { PortLeaseResult } from "./store/index.js";
 
 const CYCLES = 1000;
 const P95_BUDGET_MILLISECONDS = 10;

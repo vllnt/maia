@@ -1,6 +1,8 @@
 import { mkdir, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import type { ListingWindow, Position } from "../sources/listing/index.js";
+
 /**
  * A process the fixture host runs: `<root>/<pid>/cmdline` holds its
  * NUL-separated arguments.
@@ -210,4 +212,77 @@ export const codexThread = (input: {
     ? {}
     : { threadSource: input.threadSource }),
   updatedAt: input.updatedAt,
+});
+
+/** `count` user threads in `/work/app`, one second apart down from `now`. */
+export const codexRecentThreads = (now: number, count: number) =>
+  Array.from({ length: count }, (_, index) =>
+    codexThread({
+      cwd: "/work/app",
+      id: `recent_${String(index)}`,
+      updatedAt: now - index,
+    }),
+  );
+
+/** Recent Codex threads in `/work/app` and their ages in seconds. */
+const codexListingRecent: readonly (Omit<
+  Parameters<typeof codexThread>[0],
+  "cwd" | "updatedAt"
+> & { readonly age: number })[] = [
+  { age: 0, id: "thread_user" },
+  { age: 5, historyMode: "paginated", id: "thread_paged" },
+  { age: 10, id: "thread_voice", threadSource: "voice_chat" },
+  { age: 20, id: "thread_child", parentThreadId: "thread_user" },
+  { age: 30, id: "thread_review", threadSource: "guardian_review" },
+  { age: 40, id: "thread_maia", originator: "maia_node" },
+];
+
+/** The default Codex items: two messages and a three-page history. */
+const codexListingItems = () =>
+  Object.fromEntries([
+    [
+      "thread_user",
+      [
+        {
+          content: [{ text: "Fix it", type: "text" }],
+          id: "i1",
+          type: "userMessage",
+        },
+        { id: "i2", text: "Done.", type: "agentMessage" },
+      ],
+    ],
+    [
+      "thread_paged",
+      ["p1", "p2", "p3"].map((id) => ({ id, text: id, type: "agentMessage" })),
+    ],
+  ]);
+
+/** The default Codex threads and items, each thread updated relative to `now`. */
+export const codexListing = (now: number) => ({
+  items: codexListingItems(),
+  threads: [
+    ...codexListingRecent.map(({ age, ...thread }) =>
+      codexThread({ ...thread, cwd: "/work/app", updatedAt: now - age }),
+    ),
+    ...Array.from({ length: 60 }, (_, index) =>
+      codexThread({
+        cwd: "/work/old",
+        id: `thread_old_${String(index)}`,
+        updatedAt: now - 100_000 - index,
+      }),
+    ),
+  ],
+});
+
+/** A listing window over Codex keys, from `since`, resuming after `after`. */
+export const windowOf = (since: number, after?: Position): ListingWindow => ({
+  ...(after === undefined ? {} : { after }),
+  keyOf: (nativeId) => `codex-cli\u0000${nativeId}`,
+  since,
+});
+
+/** The cursor of the Codex thread `id` updated at `updatedAt` seconds. */
+export const positionOf = (updatedAt: number, id: string): Position => ({
+  key: `codex-cli\u0000${id}`,
+  time: updatedAt * 1000,
 });
