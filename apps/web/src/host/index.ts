@@ -1,6 +1,5 @@
-export type { PageBuild } from "./channel";
-export { channelOf, useChannel } from "./channel";
 export type { SessionActions } from "./context";
+export type { HostPage, NodeChoice } from "./context";
 export {
   HostProvider,
   PageHost,
@@ -12,29 +11,30 @@ export {
   useSignInState,
   useUnconfirmedSignOut,
 } from "./context";
-export type { LiveSource } from "./live-source";
-export { countedOf, useLiveSource, useWatched } from "./live-source";
+export type { PageBuild } from "./resource";
 export type { Loaded, Put, Resource } from "./resource";
+export type { Followed } from "./resource";
+export { channelOf, useChannel } from "./resource";
 export { LOADING, makeResource, readsOf, stepOf, store } from "./resource";
-export type { HostPage, NodeChoice } from "./shell-page";
+export { useFollowed, useResource } from "./resource";
+export {
+  shownAgain,
+  visibilityChanges,
+  whenShown,
+  windowFocus,
+} from "./resource";
 export type { UpdateCard } from "./update";
-export type { BootScreen, SessionGate } from "./use-boot";
-export { useBootScreen, useSessionGate } from "./use-boot";
+export type { LiveSource } from "./use-command";
+export type { BootScreen, SessionGate } from "./use-command";
 export type { Command, CommandState } from "./use-command";
+export type { ConfirmLatch, FlowControls, FlowState } from "./use-command";
+export { countedOf, useLiveSource, useWatched } from "./use-command";
+export { useBootScreen, useSessionGate } from "./use-command";
 export { useCommand } from "./use-command";
-export type { ConfirmLatch, FlowControls, FlowState } from "./use-flow";
 export {
   flowControls,
   flowStep,
   hasExpired,
   makeConfirmLatch,
   useFlow,
-} from "./use-flow";
-export type { Followed } from "./use-resource";
-export { useFollowed, useResource } from "./use-resource";
-export {
-  shownAgain,
-  visibilityChanges,
-  whenShown,
-  windowFocus,
-} from "./visible";
+} from "./use-command";

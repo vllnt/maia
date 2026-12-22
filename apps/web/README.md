@@ -266,15 +266,15 @@ A shell (the desktop app now, the mobile app later) hosts the same UI as local
 content: a static export of this app (D-378, D-381). The contract the shells
 build against:
 
-| What        | Contract                                                                                                                                                                                                                                                                                                                                       |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Command     | `pnpm turbo run build:export --filter=@maiaos/web`, which builds the packages it imports first. It sets `MAIA_WEB_OUTPUT=export`; `build` stays the standalone server, unchanged                                                                                                                                                               |
-| Output      | `apps/web/out/`. No base path; assets are absolute under `/_next/static/`. No trailing slash: a page is `<path>.html`                                                                                                                                                                                                                          |
-| Shell entry | `out/index.html` and `out/preview.html`, the same client route tree. `/` opens `/preview` on the client                                                                                                                                                                                                                                        |
-| Other pages | `out/preview/sign-in.html`, `out/sessions.html`, `out/updates.html` and the later pages, each `<path>.html`                                                                                                                                                                                                                                    |
-| Host rule   | A path that names a file serves it; then `<path>.html`; then `<path>/index.html`; then `out/index.html`                                                                                                                                                                                                                                        |
-| Node        | The page reaches the Node only through the host seam (`src/host`): over HTTP to the page's origin in a browser, through the shell's bridge in a shell                                                                                                                                                                                          |
-| Headers     | The export sends none. A shell owns its policy; a browser host sends the ones [Content policy](#content-policy) lists, and `FRAME_HEADERS` (`src/html-preview/policy.ts`) on `/html-preview/frame.html`. A host that sends only the app-wide rule gives that file `frame-ancestors 'none'`, so the preview shows as unavailable: it fails safe |
+| What        | Contract                                                                                                                                                                                                                                                                                                                                                |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Command     | `pnpm turbo run build:export --filter=@maiaos/web`, which builds the packages it imports first. It sets `MAIA_WEB_OUTPUT=export`; `build` stays the standalone server, unchanged                                                                                                                                                                        |
+| Output      | `apps/web/out/`. No base path; assets are absolute under `/_next/static/`. No trailing slash: a page is `<path>.html`                                                                                                                                                                                                                                   |
+| Shell entry | `out/index.html` and `out/preview.html`, the same client route tree. `/` opens `/preview` on the client                                                                                                                                                                                                                                                 |
+| Other pages | `out/preview/sign-in.html`, `out/sessions.html`, `out/updates.html` and the later pages, each `<path>.html`                                                                                                                                                                                                                                             |
+| Host rule   | A path that names a file serves it; then `<path>.html`; then `<path>/index.html`; then `out/index.html`                                                                                                                                                                                                                                                 |
+| Node        | The page reaches the Node only through the host seam (`src/host`): over HTTP to the page's origin in a browser, through the shell's bridge in a shell                                                                                                                                                                                                   |
+| Headers     | The export sends none. A shell owns its policy; a browser host sends the ones [Content policy](#content-policy) lists, and `FRAME_HEADERS` (`src/html-preview/protocol/policy.ts`) on `/html-preview/frame.html`. A host that sends only the app-wide rule gives that file `frame-ancestors 'none'`, so the preview shows as unavailable: it fails safe |
 
 **One client route tree.** Every `/preview` screen renders from one page:
 `app/preview/[[...path]]/page.tsx` renders the frame and `src/screens`, which
@@ -324,7 +324,7 @@ connection layer (`src/connection/nodes`):
   (`node.remote.list` on its own Node). A later slice adds an HTTPS origin
   with its own pairing as a second kind.
 - **The seam** is the host's `open(entry)` and its Node list. In a shell,
-  `src/host/shell-page.ts` lists `local` plus every registered remote Node
+  `src/host/context/shell-page.ts` lists `local` plus every registered remote Node
   but a removed one (`shellNodesOf`), and opens each with
   `makeShellConnection(bridge, target)` in its own runtime; it reads the
   route, and nothing else does. `NodeSwitch` makes a Node's page once and
@@ -557,7 +557,7 @@ The page runs in one place, a frame the app controls:
   `script-src 'self'` they would not run at all. The document is a file,
   `public/html-preview/frame.html`, so the standalone server and the static
   export serve it alike (an export holds no route handler). It is written
-  from `FRAME_DOCUMENT` (`src/html-preview/document.ts`), and
+  from `FRAME_DOCUMENT` (`src/html-preview/protocol/document.ts`), and
   `document.test.ts` fails when the two differ; `pnpm test -u` rewrites it.
 - **Its own policy.** `next.config.ts` sends that one path
   `default-src 'none'`, `connect-src 'none'`, inline scripts and styles only,

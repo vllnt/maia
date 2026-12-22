@@ -1,4 +1,4 @@
-export { HtmlPreview } from "./preview";
-export { SandboxedFrame } from "./sandbox";
-export { previewsAsHtml } from "./views";
-export { HtmlPreviewWindow } from "./window";
+export { HtmlPreview } from "./programs";
+export { SandboxedFrame } from "./programs";
+export { previewsAsHtml } from "./programs";
+export { HtmlPreviewWindow } from "./programs";
