@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ConversationMessage } from "../..";
 
-import { overflows } from "./browser";
+import { overflows } from "./step";
 import { Transcript } from "./transcript";
 
 describe("Transcript", () => {
