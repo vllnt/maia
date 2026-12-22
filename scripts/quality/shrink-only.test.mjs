@@ -1569,3 +1569,123 @@ void test("only a CI push to main counts as landed", () => {
     assert.equal(landedRun(environment), false, JSON.stringify(environment));
   });
 });
+
+void test("a split carries nothing when git cannot list renames", () => {
+  // Without the rename list, a clean file renamed in looks new.
+  const clean = "services/node/src/other/clean.ts";
+  const moved = "services/node/src/old/clean.ts";
+  afterSplit(
+    (root) => {
+      smaller(root);
+      runIsolatedGit({ arguments: ["mv", clean, moved], cwd: root });
+    },
+    (root, write) => {
+      writeSplit(write, [
+        [original, 2],
+        [moved, 1],
+      ]);
+      ["exit 128", "kill -TERM $$"].forEach((statement) => {
+        assert.deepEqual(
+          withFailingGit(root, { command: "diff", statement }, () =>
+            checkShrinkOnly(root, "base", during),
+          ),
+          newAt(moved),
+          statement,
+        );
+      });
+    },
+    { files: { [clean]: "export const clean = 1;\n", [original]: source } },
+  );
+});
+
+void test("a renamed original must shrink at its new path", () => {
+  // Whole, beside its old path: a rename and a new file, no split.
+  const renamed = "services/node/src/old/renamed.ts";
+  afterSplit(
+    (root) => {
+      rmSync(join(root, original));
+      put(root, renamed, source);
+      put(root, beside, "export const added = 1;\n");
+    },
+    (root, write) => {
+      assert.match(
+        gitRenames(root),
+        new RegExp(`^R\\d+\\t${original}\\t${renamed}$`, "mu"),
+      );
+      writeSplit(write, [
+        [renamed, 2],
+        [beside, 1],
+      ]);
+      assert.deepEqual(checkShrinkOnly(root, "base", during), newAt(beside));
+    },
+  );
+});
+
+void test("a renamed original outside its folders carries nothing, even with two parts", () => {
+  const away = "services/node/src/other/moved.ts";
+  afterSplit(
+    (root) => {
+      rmSync(join(root, original));
+      put(root, away, text(lines.slice(0, 12)));
+      put(root, inStem, text(lines.slice(12, 16)));
+      put(root, beside, text(lines.slice(16)));
+    },
+    (root, write) => {
+      assert.match(
+        gitRenames(root),
+        new RegExp(`^R\\d+\\t${original}\\t${away}$`, "mu"),
+      );
+      writeSplit(write, [
+        [away, 1],
+        [inStem, 1],
+        [beside, 1],
+      ]);
+      // The rename carries the entries to `away`; the parts stay new.
+      assert.deepEqual(
+        checkShrinkOnly(root, "base", during),
+        newAt(inStem, beside),
+      );
+    },
+  );
+});
+
+void test("a deleted original needs two parts: one unrelated new file is no split", () => {
+  afterSplit(
+    (root) => {
+      rmSync(join(root, original));
+      put(root, beside, "export const unrelated = 1;\n");
+    },
+    (root, write) => {
+      writeSplit(write, [[beside, 1]]);
+      assert.deepEqual(checkShrinkOnly(root, "base", during), newAt(beside));
+    },
+  );
+});
+
+void test("a lone rename that shrinks is no split: its growth counts at the new path", () => {
+  const renamed = "services/node/src/old/split/renamed.ts";
+  afterSplit(
+    (root) => {
+      rmSync(join(root, original));
+      put(root, renamed, text(lines.slice(0, 15)));
+    },
+    (root, write) => {
+      assert.match(
+        gitRenames(root),
+        new RegExp(`^R\\d+\\t${original}\\t${renamed}$`, "mu"),
+      );
+      writeSplit(write, [[renamed, 4]]);
+      const grew = [
+        `${lintPolicy.path}: "effectBoundaries › maia-effect/kept › ${renamed}" grew from 3 to 4; ${fix}`,
+        `${escapes.path}: "files › ${renamed} › as unknown as" grew from 3 to 4; ${fix}`,
+      ];
+      [during, expired].forEach((when) => {
+        assert.deepEqual(
+          checkShrinkOnly(root, "base", { ...when, landed: true }),
+          grew,
+          JSON.stringify(when),
+        );
+      });
+    },
+  );
+});

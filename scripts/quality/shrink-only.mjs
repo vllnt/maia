@@ -228,17 +228,21 @@ const placesPart = (original, part) => {
 /**
  * Pure: each split part the tree's entries name, to its original. The
  * originals are the paths the base's entries name, before any rename,
- * whose entries shrank or vanished and whose file `shrank` (deleted or
- * smaller). A part is a new file (`isNew`: absent at the base) that the
- * base's entries never name, that `placesPart` places for one original and no other,
- * and that git renamed from nothing or from that original: git sees the
- * larger half of a split as a rename. A rename alone is no split, so an
- * original needs one part git did not rename from it.
+ * whose entries shrank or vanished and whose file `shrank` (deleted, or
+ * smaller at its new path). A part is a new file (`isNew`: absent at the
+ * base) that the base's entries never name, that `placesPart` places for
+ * one original and no other, and that git renamed from nothing or from
+ * that original: git sees the larger half of a split as a rename. A
+ * deleted original needs two parts and one still `kept` needs one, so a
+ * rename alone is no split.
  * @param {Readonly<{ now: ReadonlyMap<string, number>; old: ReadonlyMap<string, number> }>} entries
- * @param {Readonly<{ isNew: (path: string) => boolean; renamedFrom: (path: string) => string | undefined; shrank: (path: string) => boolean }>} files
+ * @param {Readonly<{ isNew: (path: string) => boolean; kept: (path: string) => boolean; renamedFrom: (path: string) => string | undefined; shrank: (path: string) => boolean }>} files
  * @returns {ReadonlyMap<string, string>}
  */
-export const splitsOf = ({ now, old }, { isNew, renamedFrom, shrank }) => {
+export const splitsOf = (
+  { now, old },
+  { isNew, kept, renamedFrom, shrank },
+) => {
   const named = new Set([...old.keys()].flatMap(pathsIn));
   const originals = [...named].filter(
     (path) => countOn(now, path) < countOn(old, path) && shrank(path),
@@ -254,12 +258,13 @@ export const splitsOf = ({ now, old }, { isNew, renamedFrom, shrank }) => {
         : [];
     },
   );
-  const split = new Set(
-    claimed
-      .filter(([part, path]) => renamedFrom(part) !== path)
-      .map(([, path]) => path),
+  // A deleted original needs two parts and a kept one one, so a rename
+  // alone, or one new file beside a deleted original, is no split.
+  /** @param {string} path */
+  const partsOf = (path) => claimed.filter(([, of]) => of === path).length;
+  return new Map(
+    claimed.filter(([, path]) => partsOf(path) >= (kept(path) ? 1 : 2)),
   );
-  return new Map(claimed.filter(([, path]) => split.has(path)));
 };
 
 /**
@@ -491,8 +496,26 @@ const treeSide = ({ rules }, { base, now, old }) =>
       });
 
 /**
- * @typedef {Readonly<{ defines: (sources: string, rule: string) => boolean; isNew: (path: string) => boolean; landed: boolean; names: (text: string) => boolean; read: (path: string) => string | undefined; renames: ReadonlyMap<string, string>; today: string }>} Base
+ * @typedef {Readonly<{ defines: (sources: string, rule: string) => boolean; isNew: (path: string) => boolean; landed: boolean; names: (text: string) => boolean; read: (path: string) => string | undefined; renames: ReadonlyMap<string, string> | undefined; today: string }>} Base
  */
+
+/**
+ * Whether an original's file shrank: deleted, or smaller in the tree. An
+ * original git sees as renamed shrinks at its new path, which must sit
+ * where `placesPart` puts a part.
+ * @param {(path: string) => string | undefined} atBase
+ * @param {(path: string) => string | undefined} inTree
+ * @param {ReadonlyMap<string, string>} renames
+ * @returns {(path: string) => boolean}
+ */
+const shrankAt = (atBase, inTree, renames) => (path) => {
+  const before = atBase(path);
+  const to = renames.get(path);
+  if (before === undefined || (to !== undefined && !placesPart(path, to)))
+    return false;
+  const after = inTree(to ?? path);
+  return after === undefined || after.length < before.length;
+};
 
 /**
  * The split parts the base document lets carry entries, and a warning for
@@ -508,22 +531,19 @@ const treeSide = ({ rules }, { base, now, old }) =>
 const carriesOf = (baseline, old, { base, inTree, now, was }) => {
   const until = isRecord(old) ? old[splitDate] : undefined;
   if (!isCalendarDate(until)) return { splits: new Map(), warnings: [] };
-  const open = isCalendarDate(base.today) && base.today <= until;
-  if (!open && !base.landed) return { splits: new Map(), warnings: [] };
-  const sources = new Map([...base.renames].map(([from, to]) => [to, from]));
+  const { isNew, landed, read, renames, today } = base;
+  const open = isCalendarDate(today) && today <= until;
+  // Without git's renames, a file renamed in would look like a part.
+  if ((!open && !landed) || renames === undefined)
+    return { splits: new Map(), warnings: [] };
+  const sources = new Map([...renames].map(([from, to]) => [to, from]));
   const splits = splitsOf(
     { now, old: was },
     {
-      isNew: base.isNew,
+      isNew,
+      kept: (path) => inTree(path) !== undefined,
       renamedFrom: (path) => sources.get(path),
-      shrank: (path) => {
-        const before = base.read(path);
-        const after = inTree(path);
-        return (
-          before !== undefined &&
-          (after === undefined || after.length < before.length)
-        );
-      },
+      shrank: shrankAt(read, inTree, renames),
     },
   );
   if (open || splits.size === 0) return { splits, warnings: [] };
@@ -598,7 +618,7 @@ const findingsOf = (baseline, base, inTree) => {
   // old, unless the rename is the larger half of a split.
   const originals = new Set(carries.splits.values());
   const renames = new Map(
-    [...base.renames].filter(([from]) => !originals.has(from)),
+    [...(base.renames ?? [])].filter(([from]) => !originals.has(from)),
   );
   return [
     ...datesMoved(baseline, base, { after: now, before: old }),
@@ -613,10 +633,11 @@ const findingsOf = (baseline, base, inTree) => {
 
 /**
  * The files git sees as renamed between the commit `since` and the
- * working tree, each old path to its new one. A failed diff finds none,
- * so a moved file's entries count as new and the check fails closed.
+ * working tree, each old path to its new one, or undefined when the diff
+ * fails: then a moved file's entries count as new and no split carries,
+ * so the check fails closed.
  * @param {string} root @param {string} since
- * @returns {ReadonlyMap<string, string>}
+ * @returns {ReadonlyMap<string, string> | undefined}
  */
 const renamesSince = (root, since) => {
   const diff = runGit(root, [
@@ -627,7 +648,7 @@ const renamesSince = (root, since) => {
     "-z",
     since,
   ]);
-  if (diff.signal !== null || diff.status !== 0) return new Map();
+  if (diff.signal !== null || diff.status !== 0) return;
   // Each rename is three fields: its status, the old path and the new one.
   const fields = diff.stdout.split("\0");
   return new Map(

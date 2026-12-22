@@ -210,23 +210,26 @@ never name is a part of an original file when:
 - it sits under the original's stem folder (`a/b.ts` gives `a/b/`, the name
   up to its first dot) or beside the original in the same folder;
 - the original's file is deleted or smaller, and its entries shrank or
-  vanished, in the same change;
+  vanished, in the same change; an original git sees as renamed is smaller
+  at its new path, which sits in its stem folder or its own folder;
 - no other original at the merge base, before renames, could claim it, or
   it carries nothing.
 
-A rename alone is no split: an original needs at least one part git did not
-rename from it. Each part's entries count as the original's, so per rule
-and per original file the original and its parts together stay within the
-original's count for that rule. A part above that count, a rule the
-original lacked, or a part outside those folders fails. A missing or
-malformed date (one that does not read back the same through `Date.UTC`)
-carries nothing, on any run. After the date a new carry fails in its pull
-request; a GitHub Actions push to `main` still carries it and prints a
-`::warning::` with the count of parts, so `main` never fails on a date.
-Parts already in the base's baseline are ordinary entries and keep
-passing. The date may stay, move earlier or go, never move later; once
-the base's copy of this check (`shrink-only.mjs`) names the field, a base
-without it refuses it, and a failed search counts as naming it.
+A deleted original needs at least two parts and one it keeps at least one,
+so a rename alone, or one new file beside a deleted original, is no split.
+When git cannot list the renames, no split carries. Each part's entries
+count as the original's, so per rule and per original file the original and
+its parts together stay within the original's count for that rule. A part
+above that count, a rule the original lacked, or a part outside those
+folders fails. A missing or malformed date (one that does not read back the
+same through `Date.UTC`) carries nothing, on any run. After the date a new
+carry fails in its pull request; a GitHub Actions push to `main` still
+carries it and prints a `::warning::` with the count of parts, so `main`
+never fails on a date. Parts already in the base's baseline are ordinary
+entries and keep passing. The date may stay, move earlier or go, never move
+later; once the base's copy of this check (`shrink-only.mjs`) names the
+field, a base without it refuses it, and a failed search counts as naming
+it.
 
 When the scriptc version
 in `scripts/quality/native/package.json` changed since the merge base, the native
