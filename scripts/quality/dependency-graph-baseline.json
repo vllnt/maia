@@ -1,7 +1,18 @@
 {
   "schemaVersion": 2,
   "pureSplitsJoinCyclesUntil": "2027-01-31",
-  "splitParts": {},
+  "splitParts": {
+    "services/node/src/session/storage/activation-record/index.ts": "services/node/src/session/storage/activation-record.ts",
+    "services/node/src/session/storage/activation-record/mapping.ts": "services/node/src/session/storage/activation-record.ts",
+    "services/node/src/session/storage/activation-record/schema.ts": "services/node/src/session/storage/activation-record.ts",
+    "services/node/src/session/storage/executor/selection/index.ts": "services/node/src/session/storage/executor/selection.ts",
+    "services/node/src/session/storage/executor/selection/outcomes.ts": "services/node/src/session/storage/executor/selection.ts",
+    "services/node/src/voice/orchestrator/calls.ts": "services/node/src/voice/orchestrator.ts",
+    "services/node/src/voice/orchestrator/context.ts": "services/node/src/voice/orchestrator.ts",
+    "services/node/src/voice/orchestrator/index.ts": "services/node/src/voice/orchestrator.ts",
+    "services/node/src/voice/orchestrator/managed.ts": "services/node/src/voice/orchestrator.ts",
+    "services/node/src/voice/orchestrator/state.ts": "services/node/src/voice/orchestrator.ts"
+  },
   "cycles": {
     "static": [],
     "withLazy": [

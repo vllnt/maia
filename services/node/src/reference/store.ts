@@ -1,82 +1,30 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 
-import {
-  MAX_REFERENCE_CANDIDATES,
-  MIN_REFERENCE_PREFIX_LENGTH,
-  type ReferenceKind,
-  type ReferenceResolveResult,
-  referenceResolveResultSchema,
-} from "@maiaos/protocol";
-import { type Effect, Schema } from "effect";
+import type { ReferenceKind, ReferenceResolveResult } from "@maiaos/protocol";
 
-import { repositoryPathKey } from "../project-workspace/repository/index.js";
-import {
-  makeNodeRuntimeError,
-  type NodeRuntimeError,
-} from "../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { wrapStoreRead } from "../storage/journal/index.js";
 
-/** Where each kind lives: its table, ID and label columns and its Project. */
-const KINDS: Readonly<
-  Record<
-    ReferenceKind,
-    {
-      readonly id: string;
-      readonly label: string;
-      readonly noun: string;
-      readonly project?: string;
-      readonly table: string;
-    }
-  >
-> = {
-  connection: {
-    id: "connection_id",
-    label: "name",
-    noun: "Connection",
-    table: "connections",
-  },
-  container: {
-    id: "container_id",
-    label: "name",
-    noun: "Container",
-    table: "containers",
-  },
-  project: {
-    id: "project_id",
-    label: "name",
-    noun: "Project",
-    table: "projects",
-  },
-  session: {
-    id: "session_id",
-    label: "title",
-    noun: "Session",
-    project:
-      "(SELECT project_id FROM workspaces WHERE workspaces.workspace_id = sessions.workspace_id)",
-    table: "sessions",
-  },
-  workspace: {
-    id: "workspace_id",
-    label: "name",
-    noun: "Workspace",
-    project: "workspaces.project_id",
-    table: "workspaces",
-  },
-};
+import {
+  ambiguousFrom,
+  ancestorKeys,
+  decodePathRow,
+  decodeRows,
+  distinct,
+  idPrefix,
+  KINDS,
+  noDefault,
+  notFound,
+  type Query,
+  type Reference,
+  type ReferenceStore,
+  resolvedFrom,
+  type Row,
+  ROW_LIMIT,
+  settle,
+} from "./store/index.js";
+export { type ReferenceQuery, type ReferenceStore } from "./store/index.js";
 
-const rowSchema = Schema.Struct({
-  id: Schema.String,
-  label: Schema.NullOr(Schema.String),
-  projectId: Schema.NullOr(Schema.String),
-});
-type Row = typeof rowSchema.Type;
-const decodeRows = Schema.decodeUnknownSync(Schema.Array(rowSchema));
-
-/** Enough rows to tell one match from more than the candidates shown. */
-const ROW_LIMIT = MAX_REFERENCE_CANDIDATES + 1;
-const HEX = /^[0-9a-f]+$/u;
-
-type Query = { readonly kind: ReferenceKind; readonly projectId?: string };
 type Filter = {
   readonly values: readonly SQLInputValue[];
   readonly where: string;
@@ -103,82 +51,6 @@ const selectRows = (
       .all(...values, ...scope.values),
   );
 };
-
-/** `3fa9…` or `session_3fa9…` names the IDs that start with it. */
-const idPrefix = (
-  kind: ReferenceKind,
-  reference: string,
-): string | undefined => {
-  const tag = `${kind}_`;
-  const digits = reference.startsWith(tag)
-    ? reference.slice(tag.length)
-    : reference;
-  return digits.length >= MIN_REFERENCE_PREFIX_LENGTH && HEX.test(digits)
-    ? `${tag}${digits}`
-    : undefined;
-};
-
-const distinct = (rows: readonly Row[]): readonly Row[] =>
-  rows.filter(
-    (row, index) => rows.findIndex((other) => other.id === row.id) === index,
-  );
-
-/** A matched resource; a database column may hold no label or Project. */
-type Found = {
-  readonly id: string;
-  readonly label?: null | string;
-  readonly projectId?: null | string;
-};
-
-const resolvedFrom = (
-  kind: ReferenceKind,
-  row: Found,
-  match: "id" | "name" | "path" | "prefix" | "selection",
-): ReferenceResolveResult =>
-  referenceResolveResultSchema.parse({
-    id: row.id,
-    kind,
-    ...(typeof row.label === "string" ? { label: row.label } : {}),
-    match,
-    method: "reference.resolve",
-    outcome: "resolved",
-    ...(typeof row.projectId === "string" ? { projectId: row.projectId } : {}),
-  });
-
-const ambiguousFrom = (
-  kind: ReferenceKind,
-  rows: readonly Row[],
-): ReferenceResolveResult =>
-  referenceResolveResultSchema.parse({
-    candidates: rows.slice(0, MAX_REFERENCE_CANDIDATES).map((row) => ({
-      id: row.id,
-      ...(row.label === null ? {} : { label: row.label }),
-    })),
-    kind,
-    method: "reference.resolve",
-    outcome: "ambiguous",
-  });
-
-const notFound = (kind: ReferenceKind, reference: string): NodeRuntimeError =>
-  makeNodeRuntimeError(
-    "resource_not_found",
-    `No ${KINDS[kind].noun} matches '${reference}'.`,
-  );
-
-/** One answer for the rows a step matched, or none to try the next step. */
-const settle = (
-  kind: ReferenceKind,
-  rows: readonly Row[],
-  match: "name" | "prefix",
-): ReferenceResolveResult | undefined => {
-  const [first] = rows;
-  if (first === undefined) return undefined;
-  return rows.length === 1
-    ? resolvedFrom(kind, first, match)
-    : ambiguousFrom(kind, rows);
-};
-
-type Reference = Query & { readonly reference: string };
 
 const prefixRowsOf = (
   database: DatabaseSync,
@@ -240,27 +112,6 @@ const resolveReference = (
   return answer;
 };
 
-/** Every ancestor of a resolved absolute path, longest first. */
-const ancestorKeys = (path: string): readonly string[] => {
-  const parts = path.split("/").filter((part) => part !== "");
-  return [
-    ...parts.map(
-      (_, index) => `/${parts.slice(0, parts.length - index).join("/")}`,
-    ),
-    "/",
-  ].map(repositoryPathKey);
-};
-
-const pathRowSchema = Schema.Struct({
-  checkout: Schema.Number,
-  depth: Schema.Number,
-  name: Schema.String,
-  projectId: Schema.String,
-  projectName: Schema.String,
-  workspaceId: Schema.NullOr(Schema.String),
-});
-const decodePathRow = Schema.decodeUnknownSync(pathRowSchema);
-
 /**
  * The deepest registered folder containing the path: a ready Workspace
  * checkout, or a Project's repository root. A checkout wins over its
@@ -308,12 +159,6 @@ const selectedWorkspace = (database: DatabaseSync): Row | undefined => {
   );
   return row;
 };
-
-const noDefault = (kind: ReferenceKind): NodeRuntimeError =>
-  makeNodeRuntimeError(
-    "resource_not_found",
-    `No registered ${KINDS[kind].noun} contains this folder and no Workspace is selected.`,
-  );
 
 /** The Workspace of a Project found by its repository root: the one it has, else the selected one, else the choice. */
 const workspaceOfProject = (
@@ -400,18 +245,6 @@ const resolveDefault = (
   return folder === undefined
     ? fromSelection(database, kind)
     : fromFolder(database, kind, folder);
-};
-
-export type ReferenceQuery = Query & {
-  /** The caller's folder, already resolved through symbolic links. */
-  readonly path?: string;
-  readonly reference?: string;
-};
-
-export type ReferenceStore = {
-  readonly resolve: (
-    query: ReferenceQuery,
-  ) => Effect.Effect<ReferenceResolveResult, NodeRuntimeError>;
 };
 
 /** Reads that turn what a person typed, or their folder, into exact IDs. */
