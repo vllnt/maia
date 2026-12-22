@@ -5,8 +5,6 @@ import {
   getAggregateRevision,
 } from "../storage/journal/index.js";
 
-import type { MemoryChange } from "./request/index.js";
-
 const NODE = { aggregateId: "node", aggregateType: "node" } as const;
 
 /** Records whether the current run is open, in the caller's transaction. */
@@ -76,6 +74,14 @@ export const appendUpdateDone = (
     recordedAt: input.recordedAt,
   });
   return true;
+};
+
+/** A change of host memory level; the registry's payload schema checks the values. */
+export type MemoryChange = {
+  readonly availablePercent: number;
+  readonly level: string;
+  readonly previousLevel: string;
+  readonly thresholdPercent: number;
 };
 
 /**

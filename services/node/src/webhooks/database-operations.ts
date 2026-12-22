@@ -8,6 +8,7 @@ import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import { wrapStoreWriteAtLock } from "../storage/journal/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
 
+import type { WebhooksRequest, WebhooksResult } from "./contract.js";
 import { fenceOf, type IngestStore, isHookActive } from "./engine/index.js";
 import {
   appendAdmissionRefused,
@@ -15,8 +16,8 @@ import {
   appendNodeStarted,
   appendNodeStopping,
   appendUpdateDone,
+  type MemoryChange,
 } from "./lifecycle.js";
-import type { WebhooksDatabaseOperations } from "./request/index.js";
 import { executeWebhooksStoreRequest } from "./store.js";
 
 /** One refusal per scope and minute reaches the journal, so a refused flood adds one row. */
@@ -30,6 +31,33 @@ type LifecycleOperations = Pick<
   | "recordNodeStopping"
   | "recordUpdateDone"
 >;
+
+export type WebhooksDatabaseOperations = {
+  readonly executeWebhooksRequest: (
+    actorId: string,
+    request: WebhooksRequest,
+  ) => Effect.Effect<WebhooksResult, NodeRuntimeError>;
+  /** Journals `admission.refused` in its own transaction, after the refused command rolled back. */
+  readonly recordAdmissionRefused: (input: {
+    readonly reasonClass: string;
+    readonly scope: string;
+    readonly sessionId?: string;
+  }) => Effect.Effect<void, NodeRuntimeError>;
+  /** Journals `node.memory.changed`; the caller reports each level change once. */
+  readonly recordMemoryChanged: (
+    input: MemoryChange,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+  /** Journals `node.started` with how the previous run ended. */
+  readonly recordNodeStarted: Effect.Effect<void, NodeRuntimeError>;
+  readonly recordNodeStopping: (
+    reason: "stop",
+  ) => Effect.Effect<void, NodeRuntimeError>;
+  /** Journals `update.done` once for the update; false when the journal already holds it. */
+  readonly recordUpdateDone: (input: {
+    readonly to: string;
+    readonly updateId: string;
+  }) => Effect.Effect<boolean, NodeRuntimeError>;
+};
 
 /**
  * Passes one refusal per scope and window. A refusal inside the window is

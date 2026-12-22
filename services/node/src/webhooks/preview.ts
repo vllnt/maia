@@ -17,13 +17,13 @@ import {
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
 
+import { parseWebhooksResult, type WebhooksRequest } from "./contract.js";
 import {
   countActiveWebhooks,
   countDeliveries,
   readDelivery,
   readWebhook,
 } from "./record.js";
-import { parseWebhooksResult, type WebhooksRequest } from "./request/index.js";
 
 /**
  * `randomBytes` mints webhook IDs, so a test can make them predictable.

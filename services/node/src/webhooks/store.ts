@@ -12,6 +12,12 @@ import {
 
 import { commitChange, confirmIdentity } from "./confirm.js";
 import {
+  parseWebhooksRequest,
+  parseWebhooksResult,
+  type WebhooksRequest,
+  type WebhooksResult,
+} from "./contract.js";
+import {
   type ChangeConfirmRequest,
   previewChange,
   webhooksConflict,
@@ -25,12 +31,6 @@ import {
   webhookFromRow,
   webhookSequence,
 } from "./record.js";
-import {
-  parseWebhooksRequest,
-  parseWebhooksResult,
-  type WebhooksRequest,
-  type WebhooksResult,
-} from "./request/index.js";
 
 const resultFromCommand = (
   commandId: string,
