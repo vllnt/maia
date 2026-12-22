@@ -7,7 +7,7 @@ import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../errors/index.js";
+} from "../../../errors/index.js";
 
 const REQUEST_DEADLINE = "5 seconds";
 

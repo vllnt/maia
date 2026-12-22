@@ -26,8 +26,8 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessHandle } from "effect/process/ChildProcessSpawner";
 import { expect, vi } from "vitest";
 
-import { builtNodeHomeEnvironment } from "../../../testing/built-node-environment.js";
-import { NODE_API_MAX_CONNECTIONS } from "../index.js";
+import { builtNodeHomeEnvironment } from "../../../../testing/built-node-environment.js";
+import { NODE_API_MAX_CONNECTIONS } from "../../index.js";
 
 const BUILT_NODE = fileURLToPath(
   new URL("../../../../dist/bin/maia-node.mjs", import.meta.url),

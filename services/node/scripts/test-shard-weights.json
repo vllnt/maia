@@ -139,7 +139,7 @@
   "src/run-ledger/run-ledger.integration.test.ts": 9.8,
   "src/run-ledger/run-ledger.test.ts": 15.2,
   "src/runtime/connection-descriptor.integration.test.ts": 8.7,
-  "src/runtime/node-api/http/write.integration.test.ts": 5.9,
+  "src/runtime/node-api/http/admission/write.integration.test.ts": 5.9,
   "src/runtime/node-api/index.integration.test.ts": 6.4,
   "src/runtime/node-api/mcp/bot-mcp.integration.test.ts": 2.3,
   "src/runtime/node-api/node-api.integration.test.ts": 38.2,

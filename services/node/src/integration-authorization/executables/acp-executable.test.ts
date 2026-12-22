@@ -14,7 +14,7 @@ import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import { ANTIGRAVITY_ACP_ENTRY } from "../executors/antigravity/index.js";
+import { ANTIGRAVITY_ACP_ENTRY } from "../../executors/antigravity/index.js";
 
 import {
   acpVouchPolicyRevision,

@@ -1,11 +1,11 @@
 import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import { resolveHarnessExecutable } from "../harness/installed/index.js";
+import { resolveHarnessExecutable } from "../../harness/installed/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
 
 /** The command each Pi RPC integration plans against (D-447); pi's command is its id. */
 export const PI_RPC_COMMANDS = {
