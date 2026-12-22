@@ -1,4 +1,3 @@
-export { BrowserPane } from "./browser";
 export {
   ChangesPane,
   type ChangesReveal,
@@ -7,10 +6,6 @@ export {
   numberedLinesOf,
   type SendComments,
 } from "./changes";
-export { ChecksPane } from "./checks";
-export { FilesPane } from "./files";
-export { LiveTerminalPane } from "./live-terminal";
-export { LogsPane } from "./logs";
 export {
   MERGE,
   OpenOnGithubLink,
@@ -22,7 +17,16 @@ export {
   PullRequestPane,
   STATE,
 } from "./pull-request";
+export { BrowserPane } from "./status";
+export { ChecksPane } from "./status";
 export { StatusGlyph } from "./status";
+export {
+  checkLineOf,
+  checkSummaryOf,
+  mergeBlockerOf,
+  overallOf,
+  webLinkOf,
+} from "./status";
 export {
   CAPS,
   DIVIDER,
@@ -35,14 +39,10 @@ export {
   ROW_TEXT,
   SELECTED,
 } from "./styles";
-export {
-  checkLineOf,
-  checkSummaryOf,
-  mergeBlockerOf,
-  overallOf,
-  webLinkOf,
-} from "./summary";
-export { TERMINAL_ID, TerminalPane } from "./terminal";
+export { FilesPane } from "./terminal-slot";
+export { LiveTerminalPane } from "./terminal-slot";
+export { LogsPane } from "./terminal-slot";
+export { TERMINAL_ID, TerminalPane } from "./terminal-slot";
 export {
   type TerminalRead,
   TerminalReaderProvider,

@@ -4,11 +4,11 @@ import { cn } from "@vllnt/ui";
 import { Settings } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { RailItem, type RailNav } from "./item";
-import { OrgNav, type OrgSection } from "./org-nav";
-import { ProjectList } from "./projects";
-import { RailSearch } from "./search";
-import { ICON, ICON_SLOT, LABEL, ROW_TALL, TEXT_RAIL } from "./styles";
+import { OrgNav, type OrgSection } from "./agent-row";
+import { ProjectList } from "./agent-row";
+import { RailSearch } from "./agent-row";
+import { RailItem, type RailNav } from "./state";
+import { ICON, ICON_SLOT, LABEL, ROW_TALL, TEXT_RAIL } from "./state";
 
 import type { AgentRow, PreviewData, Project, RoutineRow } from "..";
 

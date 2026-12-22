@@ -1,9 +1,9 @@
 export { RunningJobsReaderProvider } from "./running-jobs";
-export { dotOf, questionOf } from "./session-row";
-export { ErrorPill, StatusDot } from "./session-row-marks";
+export { dotOf, questionOf } from "./running-jobs";
+export { ErrorPill, StatusDot } from "./running-jobs";
 export type { SessionsGroupsProps } from "./sessions-groups";
+export type { SessionsPanelProps } from "./sessions-groups";
+export type { PanelExecutor, SessionHrefOf } from "./sessions-groups";
 export { SessionsGroups } from "./sessions-groups";
-export type { SessionsPanelProps } from "./sessions-panel";
-export { SessionsPanel } from "./sessions-panel";
-export type { PanelExecutor, SessionHrefOf } from "./view";
-export { needsYouCountOf } from "./view";
+export { SessionsPanel } from "./sessions-groups";
+export { needsYouCountOf } from "./sessions-groups";
