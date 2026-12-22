@@ -4,19 +4,15 @@ import { Effect, FileSystem, Option } from "effect";
 
 import {
   makeNodeRuntimeError,
-  NodeRuntimeError,
+  type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import {
   readSessionSkillFiles,
   type SessionSkill,
-  type SessionSkillFile,
   type SessionSkills,
-  skillDescriptionOf,
-  type SkippedSessionSkill,
 } from "../../skills-sync/index.js";
 import {
   MAIA_WORKER_SKILL,
-  WORKER_SKILL_EXCLUDE_PATTERN,
   WORKER_SKILL_WORKTREE_PATH,
 } from "../../worker-skill/index.js";
 import type { InjectedSkill, SessionWorktreeRecord } from "../storage/index.js";
@@ -26,86 +22,27 @@ import {
   requireLiveWorktree,
   type SessionWorktreeServiceInput,
 } from "./context.js";
+import {
+  COPIED_FILE_MODE,
+  described,
+  ensureExcluded,
+  invalidCopy,
+  isDelivered,
+  isMaiaFolder,
+  isSkipped,
+  makeRealFolders,
+  notWritten,
+  requireRealFolders,
+  sameBytes,
+  SKILL_FILE_MODE,
+  skipped,
+  SYNCED_SKILLS_FOLDER,
+  syncedIgnore,
+  writeSkill,
+} from "./copies/index.js";
 import { pathKind, readRegularFile, writeNewFile } from "./files/index.js";
 import { isIgnoredPath, type SessionGit } from "./git.js";
 import { sessionWorktreePolicy } from "./policy.js";
-
-const COPIED_FILE_MODE = 0o600;
-
-const invalidCopy = (path: string, reason: string): NodeRuntimeError =>
-  makeNodeRuntimeError(
-    "configuration_invalid",
-    `The Project cannot copy ${path} into the worktree: ${reason}`,
-  );
-
-/** The folders on the way to a file, outermost first, as absolute paths. */
-const parentFolders = (root: string, path: string): readonly string[] => {
-  const segments = path.split("/").slice(0, -1);
-  return segments.map((_, index) =>
-    join(root, ...segments.slice(0, index + 1)),
-  );
-};
-
-/** Every folder on the way is a real folder, never a symlink. */
-const requireRealFolders = (
-  root: string,
-  path: string,
-): Effect.Effect<void, NodeRuntimeError> =>
-  Effect.forEach(
-    parentFolders(root, path),
-    (folder) =>
-      pathKind(folder).pipe(
-        Effect.filterOrFail(
-          (kind) => kind === "directory",
-          () => invalidCopy(path, "a folder on its path is missing or a link."),
-        ),
-      ),
-    { discard: true },
-  );
-
-const makeRealFolder = (
-  fileSystem: FileSystem.FileSystem,
-  path: string,
-  folder: string,
-): Effect.Effect<void, NodeRuntimeError> =>
-  pathKind(folder).pipe(
-    Effect.flatMap((kind) => {
-      if (kind === "directory") return Effect.void;
-      return kind === "missing"
-        ? fileSystem
-            .makeDirectory(folder, { mode: 0o755 })
-            .pipe(
-              Effect.mapError(() =>
-                invalidCopy(path, "a folder cannot be created."),
-              ),
-            )
-        : Effect.fail(
-            invalidCopy(
-              path,
-              "a folder on its worktree path is a link or file.",
-            ),
-          );
-    }),
-  );
-
-/** Creates the missing folders inside the worktree; an existing link fails. */
-const makeRealFolders = (
-  root: string,
-  path: string,
-): Effect.Effect<void, NodeRuntimeError, FileSystem.FileSystem> =>
-  FileSystem.FileSystem.pipe(
-    Effect.flatMap((fileSystem) =>
-      Effect.forEach(
-        parentFolders(root, path),
-        (folder) => makeRealFolder(fileSystem, path, folder),
-        { discard: true },
-      ),
-    ),
-  );
-
-const sameBytes = (left: Uint8Array, right: Uint8Array): boolean =>
-  left.byteLength === right.byteLength &&
-  left.every((byte, index) => byte === right[index]);
 
 /** The source bytes of one listed file, checked against the policy. */
 const readSource = Effect.fn("SessionWorktree.readCopySource")(function* (
@@ -189,60 +126,6 @@ export const writeCopies = (
     discard: true,
   });
 
-const SKILL_FILE_MODE = 0o644;
-const skillBytes = new TextEncoder().encode(MAIA_WORKER_SKILL.markdown);
-
-const notWritten = (reason: string): NodeRuntimeError =>
-  makeNodeRuntimeError(
-    "path_invalid",
-    `The maia-worker Skill was not injected: ${reason}`,
-  );
-
-/**
- * Adds the Skill folder to the repository's `info/exclude`, which Git reads
- * for every worktree of the repository, once. It changes a regular file,
- * never a link, keeps every line it found, and replaces the file whole
- * through a file named after the Session, so a concurrent Git command never
- * sees it half written.
- */
-const appendExclude = Effect.fn("SessionWorktree.excludeWorkerSkill")(
-  function* (
-    fileSystem: FileSystem.FileSystem,
-    gitCommonDirectory: string,
-    sessionId: string,
-  ) {
-    const directory = join(gitCommonDirectory, "info");
-    const path = join(directory, "exclude");
-    const kind = yield* pathKind(path);
-    if (kind !== "file" && kind !== "missing")
-      return yield* Effect.fail(notWritten("info/exclude is not a file."));
-    const current =
-      kind === "missing" ? "" : yield* fileSystem.readFileString(path);
-    if (current.split(/\r?\n/u).includes(WORKER_SKILL_EXCLUDE_PATTERN)) return;
-    const separator = current === "" || current.endsWith("\n") ? "" : "\n";
-    const staged = `${path}.maia-${sessionId}`;
-    yield* fileSystem.makeDirectory(directory, { recursive: true });
-    yield* fileSystem.writeFileString(
-      staged,
-      `${current}${separator}# Maia: the worker Skill of coding Sessions\n${WORKER_SKILL_EXCLUDE_PATTERN}\n`,
-    );
-    yield* fileSystem.rename(staged, path);
-  },
-);
-
-const ensureExcluded = (
-  fileSystem: FileSystem.FileSystem,
-  gitCommonDirectory: string,
-  sessionId: string,
-): Effect.Effect<void, NodeRuntimeError> =>
-  appendExclude(fileSystem, gitCommonDirectory, sessionId).pipe(
-    Effect.mapError((error) =>
-      error instanceof NodeRuntimeError
-        ? error
-        : notWritten("the repository's info/exclude cannot be updated."),
-    ),
-  );
-
 /**
  * What Git must never commit or diff in a coding Session's worktree: the
  * Project's copied files, and the Skill Maia injected when a worker or person
@@ -266,33 +149,6 @@ export const excludedFromGit = Effect.fn("SessionWorktree.excludedFromGit")(
     return [...record.copiedPaths, WORKER_SKILL_WORKTREE_PATH];
   },
 );
-
-/**
- * Writes the Skill at its worktree path without following a link: the same
- * bytes stay, and a fresh copy replaces anything else a worker left there.
- */
-const writeSkill = Effect.fn("SessionWorktree.writeWorkerSkill")(function* (
-  fileSystem: FileSystem.FileSystem,
-  worktreeRoot: string,
-) {
-  yield* makeRealFolders(worktreeRoot, WORKER_SKILL_WORKTREE_PATH).pipe(
-    Effect.provideService(FileSystem.FileSystem, fileSystem),
-  );
-  const target = join(worktreeRoot, WORKER_SKILL_WORKTREE_PATH);
-  const kind = yield* pathKind(target);
-  if (kind === "file") {
-    const existing = yield* readRegularFile(target, 64 * 1024);
-    if (Option.isSome(existing) && sameBytes(existing.value, skillBytes))
-      return;
-  }
-  if (kind === "file" || kind === "symlink")
-    yield* fileSystem
-      .remove(target)
-      .pipe(Effect.mapError(() => notWritten("an old copy stays.")));
-  else if (kind !== "missing")
-    return yield* Effect.fail(notWritten("its path is not a file."));
-  yield* writeNewFile(target, skillBytes, SKILL_FILE_MODE);
-});
 
 const inject = Effect.fn("SessionWorktree.injectWorkerSkill")(function* (
   input: SessionWorktreeServiceInput,
@@ -340,42 +196,11 @@ export const injectWorkerSkills = (
         ),
       );
 
-/** Where Codex reads a project's Skills, relative to the worktree root. */
-const SYNCED_SKILLS_FOLDER = ".agents/skills";
-
-/**
- * The `.gitignore` in each synced Skill's worktree folder: Git ignores the
- * folder in this worktree alone, so neither the repository's shared
- * `info/exclude` nor the person's own checkout changes. Its exact text also
- * marks the folder as Maia's, to replace or remove on a later launch.
- */
-const syncedIgnore = new TextEncoder().encode(
-  "# Maia: a synced Skill of this Session, kept out of Git\n*\n",
-);
-
 type SyncedSkillTarget = {
   readonly git: SessionGit;
   readonly input: SessionWorktreeServiceInput;
   readonly root: string;
 };
-
-const skipped = (
-  skill: SessionSkill,
-  reason: SkippedSessionSkill["reason"],
-  why: string,
-) =>
-  Effect.logWarning(
-    `Synced Skill ${skill.name} of set ${skill.key} stays out of the worktree: ${why}`,
-  ).pipe(Effect.as({ key: skill.key, name: skill.name, reason }));
-
-/** True when the folder holds Maia's marker: a folder Maia wrote. */
-const isMaiaFolder = (root: string, folder: string) =>
-  readRegularFile(join(root, folder, ".gitignore"), 1024).pipe(
-    Effect.map(
-      (bytes) => Option.isSome(bytes) && sameBytes(bytes.value, syncedIgnore),
-    ),
-    Effect.catch(() => Effect.succeed(false)),
-  );
 
 const removeFolder = (target: SyncedSkillTarget, folder: string) =>
   target.input.fileSystem
@@ -405,17 +230,6 @@ const writeSyncedFolder = Effect.fn("SessionWorktree.writeSyncedSkill")(
     return files;
   },
 );
-
-/** The Skill with the description its SKILL.md gives, when it gives one. */
-const described = (
-  skill: SessionSkill,
-  files: readonly SessionSkillFile[],
-): SessionSkill => {
-  const manifest = files.find((file) => file.path === "SKILL.md");
-  const description =
-    manifest === undefined ? undefined : skillDescriptionOf(manifest.bytes);
-  return description === undefined ? skill : { ...skill, description };
-};
 
 /**
  * One synced Skill into the worktree. A folder of that name Maia did not
@@ -449,14 +263,6 @@ const deliverSyncedSkill = Effect.fn("SessionWorktree.deliverSyncedSkill")(
     );
   },
 );
-
-const isDelivered = (
-  outcome: SessionSkill | SkippedSessionSkill,
-): outcome is SessionSkill => !("reason" in outcome);
-
-const isSkipped = (
-  outcome: SessionSkill | SkippedSessionSkill,
-): outcome is SkippedSessionSkill => "reason" in outcome;
 
 /** Removes the folders Maia wrote for Skills this launch no longer gives. */
 const removeStaleSyncedSkills = Effect.fn("SessionWorktree.removeStaleSkills")(
