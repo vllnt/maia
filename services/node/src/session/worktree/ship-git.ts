@@ -16,7 +16,7 @@ import {
   requireRevision,
   runGit,
   type SessionGit,
-} from "./git.js";
+} from "./git/index.js";
 
 /** The largest pull request template the Node reads, in bytes. */
 const MAX_TEMPLATE_BYTES = 32 * 1024;
