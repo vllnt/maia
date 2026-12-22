@@ -80,7 +80,7 @@ describe("model proxy imports", () => {
           fileSystem.readFileString(`${directory}${name}`),
         );
         const service = yield* fileSystem.readFileString(
-          `${directory}../secret-store/service.ts`,
+          `${directory}../secret-store/credentials/service.ts`,
         );
         const proxy = loadsOf(sources[files.indexOf("proxy.ts")] ?? "");
         const typeLoads = proxy.filter(({ runtime }) => !runtime);

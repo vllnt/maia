@@ -27,7 +27,7 @@ import { systemdCredsStoreFor } from "./creds-runner.js";
 
 const TOOL = "/usr/bin/systemd-creds";
 const BUILD_SCRIPT = fileURLToPath(
-  new URL("../../scripts/build-linux-process-host.mjs", import.meta.url),
+  new URL("../../../scripts/build-linux-process-host.mjs", import.meta.url),
 );
 const HELPER = "maia-process-host-linux-x64";
 const STORE = "store_integration_0123";

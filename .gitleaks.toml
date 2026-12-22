@@ -41,6 +41,9 @@ paths = [
   '''^services/node/src/secret-store/keychain\.integration\.test\.ts$''',
   '''^services/node/src/secret-store/keychain\.test\.ts$''',
   '''^services/node/src/secret-store/systemd-creds\.integration\.test\.ts$''',
+  '''^services/node/src/secret-store/keychain/keychain\.integration\.test\.ts$''',
+  '''^services/node/src/secret-store/keychain/keychain\.test\.ts$''',
+  '''^services/node/src/secret-store/systemd/creds\.integration\.test\.ts$''',
   '''^services/node/src/session/worktree/diff\.integration\.test\.ts$''',
 ]
 
