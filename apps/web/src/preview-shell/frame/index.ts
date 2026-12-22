@@ -1,3 +1,5 @@
+export type { FrameMode, PaneId, Sheet, SheetsOpen } from "./browser";
+export type { PaneGroup } from "./browser";
 export {
   activeLayer,
   isDesktopApp,
@@ -12,25 +14,7 @@ export {
   viewportWidth,
   writeStored,
 } from "./browser";
-export { useCompact } from "./compact";
-export { FrameDrawer, ToastSlotProvider, useToastSlot } from "./drawer";
-export type {
-  CommandKeys,
-  KeyBindings,
-  KeyPress,
-  KeyState,
-  ShortcutAction,
-} from "./keyboard-map";
-export {
-  FIELD_CHORDS,
-  isShortcutAction,
-  keyBindingsOf,
-  keyLabelOf,
-  PICKER_SHORTCUTS,
-  resolveKey,
-} from "./keyboard-map";
-export { crumbLabelsOf } from "./labels";
-export type { FrameMode, PaneId, Sheet, SheetsOpen } from "./layout";
+export { crumbLabelsOf } from "./browser";
 export {
   COLUMN_PANES,
   frameModeOf,
@@ -38,21 +22,37 @@ export {
   layoutKeyOf,
   RAIL_WIDTH_KEY,
   rowPanesOf,
-} from "./layout";
-export type { PaneGroup } from "./resize";
+} from "./browser";
 export {
   Pane,
   PaneGroupView,
   PaneHandle,
   useDockSync,
   usePaneGroup,
-} from "./resize";
+} from "./browser";
+export type {
+  CommandKeys,
+  KeyBindings,
+  KeyPress,
+  KeyState,
+  ShortcutAction,
+} from "./routes";
 export type {
   CentreChat,
   ConversationRef,
   PanelView,
   ProjectView,
   Route,
+} from "./routes";
+export { useCompact } from "./routes";
+export { FrameDrawer, ToastSlotProvider, useToastSlot } from "./routes";
+export {
+  FIELD_CHORDS,
+  isShortcutAction,
+  keyBindingsOf,
+  keyLabelOf,
+  PICKER_SHORTCUTS,
+  resolveKey,
 } from "./routes";
 export {
   agentsOf,
@@ -74,14 +74,7 @@ export {
   sessionRouteOf,
   shownSessionIdOf,
 } from "./routes";
-export type { SidebarContext } from "./sidebar";
-export {
-  appPathOf,
-  backToAppHrefOf,
-  isAppPath,
-  LAST_APP_PATH_KEY,
-  sidebarContextOf,
-} from "./sidebar";
+export type { SidebarContext } from "./source";
 export type {
   AttachedFile,
   AttachmentPolicy,
@@ -128,6 +121,15 @@ export type {
   HistoryMatch,
   HistoryMatchPage,
 } from "./source";
+export type { Draft, SendResult } from "./source";
+export type { DraftStore, PreviewStore } from "./source";
+export {
+  appPathOf,
+  backToAppHrefOf,
+  isAppPath,
+  LAST_APP_PATH_KEY,
+  sidebarContextOf,
+} from "./source";
 export {
   CommandNotice,
   ShellSourceProvider,
@@ -143,16 +145,14 @@ export {
   useShellStatus,
   useShellUnconfirmedSignOut,
 } from "./source";
-export type { Draft, SendResult } from "./state";
 export {
   sendMessage,
   withSessionMachine,
   withWorkspaceSuggestions,
-} from "./state";
-export type { DraftStore, PreviewStore } from "./store";
+} from "./source";
 export {
   PreviewStoreProvider,
   useFrameData,
   useFrameReload,
   usePreviewStore,
-} from "./store";
+} from "./source";

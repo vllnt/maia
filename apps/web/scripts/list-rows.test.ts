@@ -53,9 +53,9 @@ const PENDING = [
   "src/preview-shell/rail/agent-row.tsx",
   "src/preview-shell/rail/projects.tsx",
   "src/preview-shell/routines/list.tsx",
-  "src/preview-shell/settings/machines/list.tsx",
+  "src/preview-shell/settings/machines/fleet-health/list.tsx",
   "src/preview-shell/topbar/bell.tsx",
-  "src/preview-shell/workspace-home/row.tsx",
+  "src/preview-shell/workspace-home/list/row.tsx",
   "src/sidebar/projects-section.tsx",
   "src/threads/list.tsx",
 ];

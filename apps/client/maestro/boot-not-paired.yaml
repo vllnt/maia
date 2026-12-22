@@ -13,10 +13,10 @@ tags:
 - extendedWaitUntil:
     visible: "Pair this device with your Maia Node: type its address and a one-time pairing code."
     timeout: 30000
-# apps/web/src/preview-shell/frame-pages/boot.tsx
+# apps/web/src/preview-shell/frame-pages/placeholders/boot.tsx
 - assertVisible: "Node address"
-# apps/web/src/preview-shell/frame-pages/boot.tsx
+# apps/web/src/preview-shell/frame-pages/placeholders/boot.tsx
 - assertVisible: "Pairing code"
-# apps/web/src/preview-shell/frame-pages/boot.tsx
+# apps/web/src/preview-shell/frame-pages/placeholders/boot.tsx
 - assertVisible: "Pair"
 - takeScreenshot: boot-not-paired
