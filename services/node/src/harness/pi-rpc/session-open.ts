@@ -28,8 +28,8 @@ import {
 import {
   acquirePiRpcConversation,
   type PiRpcConversation,
-} from "./conversation.js";
-import { acquireAuthorizedPiRpcProcess } from "./managed-process.js";
+} from "./runtime-probe/index.js";
+import { acquireAuthorizedPiRpcProcess } from "./runtime-probe/index.js";
 import {
   hydratePiRpcProviderAuth,
   releasePiRpcProviderLease,

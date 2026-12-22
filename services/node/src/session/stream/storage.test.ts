@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { CHECK_LOG_OMITTED, SessionStreamState } from "./state/index.js";
 import {
   appendSessionStreamRecords,
   listSessionStreamRecords,
@@ -16,6 +17,8 @@ import {
   seedStreamSession,
   streamRecord,
 } from "./testing/fixture.js";
+
+const recordedAt = "2026-10-02T10:00:00.000Z";
 
 const message = { kind: "message", role: "assistant", text: "Hi" } as const;
 
@@ -229,5 +232,58 @@ describe("Session stream storage", () => {
       code: "storage_conflict",
       retryable: false,
     });
+  });
+});
+
+describe("Session stream state", () => {
+  it("keeps no check log text in the stored, replayed or live records, whatever the harness names the tool", () => {
+    const marker = "harmless-log-marker-7f3a";
+    const state = new SessionStreamState({
+      epoch: "instance_test",
+      lastSequence: 0,
+      now: () => recordedAt,
+      sessionId: "session_stream",
+    });
+    state.turnStarted("turn_01");
+    const names = ["maia.pr_checks_log_read", "mcp__maia__pr_checks_log_read"];
+    names.forEach((name) => {
+      state.itemStarted({ item: { kind: "tool_call", name }, key: name });
+      state.itemDelta({ key: name, text: `error: ${marker}\n` });
+    });
+    const live = state.drain();
+    names.forEach((name) => {
+      state.itemCompleted({
+        item: { kind: "tool_call", name, output: `error: ${marker}\n` },
+        key: name,
+        status: "completed",
+      });
+    });
+    state.itemStarted({
+      item: { kind: "tool_call", name: "maia.pr_status" },
+      key: "status",
+    });
+    state.itemCompleted({
+      item: { kind: "tool_call", name: "maia.pr_status", output: "open" },
+      key: "status",
+      status: "completed",
+    });
+    state.turnCompleted("completed");
+    const { database } = makeStreamTestStore(["session_stream"]);
+    appendSessionStreamRecords(database, state.durable);
+    const replayed = listSessionStreamRecords(database, {
+      afterSequence: 0,
+      limit: 100,
+      sessionId: "session_stream",
+      throughSequence: 100,
+    });
+    [live, state.drain(), state.durable, replayed].forEach((records) => {
+      expect(JSON.stringify(records)).not.toContain(marker);
+    });
+    const outputs = replayed.flatMap((record) =>
+      record.type === "item.completed" && record.item.kind === "tool_call"
+        ? [record.item.output]
+        : [],
+    );
+    expect(outputs).toEqual([CHECK_LOG_OMITTED, CHECK_LOG_OMITTED, "open"]);
   });
 });

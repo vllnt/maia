@@ -31,7 +31,6 @@ import {
 import { unavailableProcessResourceManagerHealth } from "../runtime/process/resource/index.js";
 import { nodeDatabaseInternals } from "../storage/database/index.js";
 
-import { acpVouchPolicyRevision } from "./acp-executable.js";
 import {
   acpIntegrationApplication,
   applyVendorIntegration,
@@ -42,6 +41,7 @@ import {
   removeVendorIntegration,
   showVendorIntegration,
 } from "./application.js";
+import { acpVouchPolicyRevision } from "./executables/index.js";
 import { executeIntegrationAuthorizationRequest } from "./requests.js";
 
 const claudeBytes = Buffer.concat([

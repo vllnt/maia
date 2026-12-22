@@ -1,14 +1,3 @@
-export type {
-  WorkerApprovalAsk,
-  WorkerApprovalOutcome,
-  WorkerApprovals,
-} from "./approvals.js";
-export {
-  declineFeedbackMessage,
-  firstQuestionFields,
-  questionHeaderOf,
-  questionOptionsOf,
-} from "./approvals.js";
 export {
   type BackgroundJob,
   type BackgroundJobEnd,
@@ -27,13 +16,30 @@ export {
   type ExecutorSelection,
   type ExecutorSessionActivationInput,
 } from "./executor.js";
+export type {
+  WorkerApprovalAsk,
+  WorkerApprovalOutcome,
+  WorkerApprovals,
+} from "./observation/index.js";
+export {
+  declineFeedbackMessage,
+  firstQuestionFields,
+  questionHeaderOf,
+  questionOptionsOf,
+} from "./observation/index.js";
 export {
   type ConversationActivity,
   ConversationActivityTracker,
   conversationProcessUsage,
   type RuntimeSessionObservation,
   type RuntimeTurnObservation,
-} from "./observation.js";
+} from "./observation/index.js";
+export {
+  makeTurnSignalSink,
+  type TurnCompaction,
+  type TurnSignalReport,
+  type TurnSignalSink,
+} from "./observation/index.js";
 export {
   type ActivationPreparation,
   type ConversationActivation,
@@ -46,12 +52,6 @@ export {
   makeConversationRuntimeService,
   type SessionConversation,
 } from "./scheduler.js";
-export {
-  makeTurnSignalSink,
-  type TurnCompaction,
-  type TurnSignalReport,
-  type TurnSignalSink,
-} from "./signal.js";
 export {
   type ConversationWake,
   type ConversationWakeSink,

@@ -13,23 +13,30 @@ import {
 } from "../runtime/errors/index.js";
 import type { PersistedCommandResult } from "../storage/journal/index.js";
 
-import { claimedBy, claimOf, decodeClaimed, underClaim } from "./claim.js";
 import {
-  type CodeHostPull,
-  mergePull,
-  readPull,
-  readRepository,
-} from "./code-host.js";
+  type Branches,
+  branchesJson,
+  claimedMerge,
+  claimOf,
+  CONFIRM_METHOD,
+  retargeted,
+  underClaim,
+} from "./claim.js";
 import {
   PR_MERGE_AGGREGATE,
   type ShipInput,
   type ShipResult,
   type ShipServices,
 } from "./contract.js";
-import { requireSealed, sealPreview } from "./seal.js";
+import {
+  type CodeHostPull,
+  mergePull,
+  readPull,
+  readRepository,
+  requireSealed,
+  sealPreview,
+} from "./publication/index.js";
 import type { ShipClaim, ShipIdentity } from "./storage/index.js";
-
-const CONFIRM_METHOD = "pr.merge.confirm";
 
 type Preview = ShipInput<"pr.merge.preview">;
 type Confirm = ShipInput<"pr.merge.confirm">;
@@ -55,35 +62,11 @@ const methodRefused = (method: string, allowed: readonly string[]) =>
     `The repository does not allow a ${method} merge; it allows ${allowed.join(", ")}.`,
   );
 
-const otherMerge = () =>
-  makeNodeRuntimeError(
-    "storage_conflict",
-    "The command identifier holds another merge: its pull request or method differ.",
-  );
-
-const claimedHeadMoved = () =>
-  makeNodeRuntimeError(
-    "storage_conflict",
-    "The pull request's head moved since this command claimed its merge; merge it under a new command.",
-  );
-
 const noMatch = () =>
   makeNodeRuntimeError(
     "storage_conflict",
     "The merge confirmation no longer matches its preview or has expired.",
   );
-
-const retargeted = () =>
-  makeNodeRuntimeError(
-    "storage_conflict",
-    "The pull request's base or head branch changed since it was proposed; propose the merge again.",
-  );
-
-/** The branches a merge binds: the base it lands in and the head it takes. */
-type Branches = Pick<CodeHostPull, "base" | "head">;
-
-const branchesJson = ({ base, head }: Branches): string =>
-  canonicalJson({ base, head });
 
 /** What a preview seals and its confirmation repeats, with the branches the Node read. */
 const mergeDigest = (
@@ -104,48 +87,6 @@ const mergeDigest = (
       repository: input.repository,
     }),
   );
-
-/** A merge command as its claim holds it: the confirmation without the preview's seal. */
-const claimedSchema = Schema.fromJsonString(
-  Schema.Struct({
-    headRevision: Schema.String,
-    mergeMethod: Schema.Literals(PR_MERGE_METHODS),
-    number: Schema.Int,
-    repository: Schema.String,
-  }),
-);
-
-/**
- * The merge a claim holds for this pull request, by the method asked for,
- * at the head and on the branches the code host reads now; none without a
- * claim. Another pull request or method is other input; moved branches
- * fail as retargeted and a moved head as a claim that can no longer merge.
- */
-const claimedMerge = Effect.fn("Merge.claimed")(function* (
-  services: ShipServices,
-  actorId: string,
-  read: { readonly input: Preview; readonly pull: CodeHostPull },
-) {
-  const { input, pull } = read;
-  const claim = yield* claimedBy(services, {
-    actorId,
-    commandId: input.commandId,
-    method: CONFIRM_METHOD,
-  });
-  if (claim === undefined) return;
-  const claimed = yield* decodeClaimed(claimedSchema, claim.inputJson);
-  if (
-    claimed.repository !== input.repository ||
-    claimed.number !== input.number ||
-    (input.mergeMethod ?? claimed.mergeMethod) !== claimed.mergeMethod
-  )
-    return yield* Effect.fail(otherMerge());
-  if (claim.targetJson !== branchesJson(pull))
-    return yield* Effect.fail(retargeted());
-  if (claimed.headRevision !== pull.headRevision)
-    return yield* Effect.fail(claimedHeadMoved());
-  return claimed;
-});
 
 /**
  * The open pull request at the head and on the branches a Session's

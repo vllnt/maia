@@ -74,7 +74,7 @@ void test("a secure filesystem adapter may import the primitives, not plain oper
   assert.deepEqual(
     reportsOf(
       restrictedImports,
-      "services/node/src/runtime/instance-lock.ts",
+      "services/node/src/runtime/instance-lock/instance-lock.ts",
       'import { lstat, open, writeFile } from "node:fs/promises";\n',
     ),
     ["fileSystem@1"],

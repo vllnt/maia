@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import { Effect, Option, Semaphore } from "effect";
@@ -132,3 +133,53 @@ export const writeInstructions = (
   run(previewChange(input)).pipe(
     Effect.flatMap((previewed) => run(confirmChange(previewed))),
   );
+
+export const START = Date.parse("2026-11-23T10:00:00.000Z");
+export const FIRST = "Run the tests before you finish.";
+export const SECOND = "Run the tests and the linter before you finish.";
+
+export const digestOf = (text: string): string =>
+  `sha256:${createHash("sha256").update(text, "utf8").digest("hex")}`;
+
+export const count = (database: DatabaseSync, table: string): number =>
+  Number(database.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n);
+
+export const rows = (database: DatabaseSync) =>
+  database
+    .prepare(
+      `SELECT project_id AS projectId, revision, text, digest,
+         updated_at AS updatedAt, command_id AS commandId
+       FROM project_instructions`,
+    )
+    .all();
+
+export const events = (database: DatabaseSync) =>
+  database
+    .prepare(
+      `SELECT aggregate_type AS aggregateType, aggregate_id AS aggregateId,
+         aggregate_sequence AS sequence, command_id AS commandId,
+         source, payload_json AS payload
+       FROM domain_events WHERE event_type = 'project.instructions.changed'
+       ORDER BY event_id`,
+    )
+    .all()
+    .map((row) => ({
+      aggregateId: row.aggregateId,
+      aggregateType: row.aggregateType,
+      commandId: row.commandId,
+      payload: JSON.parse(String(row.payload)) as unknown,
+      sequence: row.sequence,
+      source: row.source,
+    }));
+
+/** What a refused change must leave alone: the document, every receipt and every event. */
+export const stateOf = (database: DatabaseSync): string =>
+  [
+    "project_instructions",
+    "command_receipts",
+    "domain_events",
+    "aggregate_revisions",
+  ]
+    .flatMap((table) => database.prepare(`SELECT * FROM ${table}`).all())
+    .map((row) => JSON.stringify(row))
+    .join("\n");

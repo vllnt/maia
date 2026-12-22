@@ -16,7 +16,7 @@ import {
   type PiRpcProcess,
   type PiRpcProcessExit,
 } from "./contract/index.js";
-import { acquirePiRpcConversation } from "./conversation.js";
+import { acquirePiRpcConversation } from "./runtime-probe/index.js";
 import { resolveBundledPiRpcArtifact } from "./session-open.js";
 import { writePiRpcSettingsFile } from "./settings-file.js";
 
