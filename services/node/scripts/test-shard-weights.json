@@ -218,7 +218,7 @@
   "src/storage/journal/observation-commits.integration.test.ts": 4.2,
   "src/storage/journal/observation-commits.test.ts": 18.8,
   "src/storage/journal/sqlite-integer.test.ts": 5.8,
-  "src/storage/migrations/v040-v049/v046.test.ts": 3.4,
+  "src/storage/migrations/v040-v049/v044-v046/v046.test.ts": 3.4,
   "src/storage/migrations/v060-v069/v069.test.ts": 2.6,
   "src/storage/migrations/v070-v079/v074.test.ts": 9.7,
   "src/storage/migrations/v070-v079/v077.test.ts": 4.5,
