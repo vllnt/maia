@@ -2,12 +2,12 @@
 # from `maia node pair --role operator`, then pairs.
 appId: dev.maia.mobile
 ---
-# apps/web/src/preview-shell/frame-pages/boot.tsx: the label focuses its field.
+# apps/web/src/preview-shell/frame-pages/placeholders/boot.tsx: the label focuses its field.
 - tapOn: "Node address"
 - waitForAnimationToEnd:
     timeout: 2000
 - inputText: "${MAIA_NODE_URL}"
-# apps/web/src/preview-shell/frame-pages/boot.tsx
+# apps/web/src/preview-shell/frame-pages/placeholders/boot.tsx
 - tapOn: "Pairing code"
 - waitForAnimationToEnd:
     timeout: 2000
@@ -17,7 +17,7 @@ appId: dev.maia.mobile
       notVisible: "Pair"
     commands:
       - hideKeyboard
-# apps/web/src/preview-shell/frame-pages/boot.tsx
+# apps/web/src/preview-shell/frame-pages/placeholders/boot.tsx
 - waitForAnimationToEnd:
     timeout: 2000
 - tapOn: "Pair"

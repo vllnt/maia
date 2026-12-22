@@ -1,1 +1,1 @@
-export { PreviewFrame } from "./preview-frame";
+export { PreviewFrame } from "./regions";

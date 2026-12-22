@@ -7,9 +7,9 @@ tags:
   - node
 ---
 - runFlow: subflows/home.yaml
-# apps/web/src/preview-shell/workspace-home/group-list.tsx
+# apps/web/src/preview-shell/workspace-home/list/group-list.tsx
 - assertVisible: "Sessions"
-# The pairing form is gone (apps/web/src/preview-shell/frame-pages/boot.tsx).
+# The pairing form is gone (apps/web/src/preview-shell/frame-pages/placeholders/boot.tsx).
 - assertNotVisible: "Pairing code"
 # The page opened on the paired Node, which may pair another
 # (apps/web/src/preview-shell/node-switch/node-switch.tsx).
