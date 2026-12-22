@@ -1,5 +1,7 @@
 {
   "schemaVersion": 2,
+  "pureSplitsJoinCyclesUntil": "2027-01-31",
+  "splitParts": {},
   "cycles": {
     "static": [],
     "withLazy": [

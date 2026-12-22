@@ -191,7 +191,11 @@ never the baseline. A new baseline file passes. A file that git sees as
 renamed since the merge base keeps its entries at its new path, so a move
 adds none; a file deleted and added again without rename detection, or a
 copy, starts with none, and a failed rename lookup counts every moved entry
-as new.
+as new. The dependency graph's `splitParts` may grow while the merge
+base's `pureSplitsJoinCyclesUntil` date holds
+([pure splits](./source-organization.mdx#dependency-graph-baseline)), and
+each of its entries names the part and its original; that date may stay,
+move earlier or go, never move later or come back.
 
 Until 31 January 2027 a pure split carries its entries too. It is temporary:
 `lint-policy-baseline.json` and `type-escapes-baseline.json` hold
@@ -221,8 +225,8 @@ request; a GitHub Actions push to `main` still carries it and prints a
 `::warning::` with the count of parts, so `main` never fails on a date.
 Parts already in the base's baseline are ordinary entries and keep
 passing. The date may stay, move earlier or go, never move later; once
-the base's tooling names the field, a base without it refuses it, and a
-failed search of that tooling counts as naming it.
+the base's copy of this check (`shrink-only.mjs`) names the field, a base
+without it refuses it, and a failed search counts as naming it.
 
 When the scriptc version
 in `scripts/quality/native/package.json` changed since the merge base, the native
@@ -3062,9 +3066,13 @@ the first attempt fails, so one dropped connection does not fail the job. The
 web E2E job (`web-e2e`) runs in thirteen parts: twelve Playwright shards of
 every browser flow in the web config at the desktop and phone widths, split
 by test count, and the agent collaboration primitives,
-which need neither the browser nor the web build. Each browser shard installs
-the browser while the web app, the Node and the CLI build; the install ends
-first, so caching it would not shorten the job. The tooling and package tests
+which need neither the browser nor the web build. Each browser shard restores
+the browser and the system packages Playwright names for it (fonts and Pango)
+from a cache the quality job saves on main, keyed by the Playwright version
+the lockfile installs, so apt downloads nothing on a hit. The install
+(`.github/actions/install-web-browser`) gives each attempt 3 minutes, retries
+once and stops at 7, so a slow apt mirror, which once held a shard's install
+for 17 of its 20 minutes, fails the shard early. The tooling and package tests
 stay within their 15 minutes, and the
 Node tests (`test-node`) run in nine shards with two Vitest workers each, split
 by measured file time ([test shards](./testing.mdx#test-shards)). The
