@@ -1,13 +1,17 @@
-export { type SessionStart, startsOf } from "./fan-out";
-export { fieldStepOf, type PickerColumn, pickerColumnOf } from "./field-keys";
-export { isComposingKey } from "./keys";
-export { SessionPicker, type SessionPickerProps, StartProblem } from "./picker";
+export { isComposingKey } from "./columns";
+export {
+  SessionPicker,
+  type SessionPickerProps,
+  StartProblem,
+} from "./columns";
+export { type SessionStart, startsOf } from "./rules";
+export { fieldStepOf, type PickerColumn, pickerColumnOf } from "./rules";
 export {
   decodeChoice,
   encodeChoice,
   rememberChoice,
   rememberKey,
-} from "./remember";
+} from "./rules";
 export {
   type Changeable,
   choiceOf,

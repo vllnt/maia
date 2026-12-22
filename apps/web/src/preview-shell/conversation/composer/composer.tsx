@@ -16,8 +16,6 @@ import {
 import { DraftChips, type MentionSource } from "../multiplayer";
 import { type QueueActions, QueuedList, type QueuedRow } from "../queue";
 
-import { ComposerField } from "./field";
-import { FileBox } from "./files";
 import {
   ActionButton,
   type ComposerRefusal,
@@ -25,6 +23,10 @@ import {
   ModeSwitch,
   RefusalLine,
 } from "./parts";
+import { pressOf } from "./parts";
+import { useMenus } from "./parts";
+import { ComposerField } from "./send-intent";
+import { FileBox } from "./send-intent";
 import {
   actionOf,
   type ComposerAction,
@@ -37,8 +39,6 @@ import {
   stopsTurn,
   textToSend,
 } from "./send-intent";
-import { pressOf } from "./use-menu";
-import { useMenus } from "./use-menus";
 
 export type ComposerProps = {
   /** The files the next message carries and the "+" that adds them; absent leaves the "+" off. */

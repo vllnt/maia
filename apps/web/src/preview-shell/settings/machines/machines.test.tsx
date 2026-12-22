@@ -3,12 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import { SETTINGS_MACHINES as MACHINES } from "../../testing/settings-machines";
 
-import { MachineDetail } from "./detail";
+import type { FlowControls, FlowState } from "./fleet-health";
+import { MachineDetail } from "./fleet-health";
 import { HostIdentity, ResourceMeters } from "./fleet-health";
-import type { FlowControls, FlowState } from "./flow";
-import { MachinesSection } from "./list";
-import { MeterBar } from "./meter";
-import { MachinesWidget } from "./widget";
+import { MachinesSection } from "./fleet-health";
+import { MachinesWidget } from "./fleet-health";
+import { MeterBar } from "./model";
 
 const NOW = Date.parse("2026-11-25T22:00:00Z");
 
