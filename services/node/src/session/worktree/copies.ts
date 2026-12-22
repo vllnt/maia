@@ -27,7 +27,7 @@ import {
   type SessionWorktreeServiceInput,
 } from "./context.js";
 import { pathKind, readRegularFile, writeNewFile } from "./files/index.js";
-import { isIgnoredPath, type SessionGit } from "./git.js";
+import { isIgnoredPath, type SessionGit } from "./git/index.js";
 import { sessionWorktreePolicy } from "./policy.js";
 
 const COPIED_FILE_MODE = 0o600;

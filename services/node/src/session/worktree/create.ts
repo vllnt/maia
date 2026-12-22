@@ -27,7 +27,7 @@ import {
   existsAtRevision,
   resolveBaseRevision,
   type SessionGit,
-} from "./git.js";
+} from "./git/index.js";
 
 export type CodingSessionParameters = SessionCreateParameters & {
   readonly worktree: { readonly baseRef: string; readonly branch?: string };
