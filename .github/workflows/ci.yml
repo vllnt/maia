@@ -315,6 +315,12 @@ jobs:
         with:
           key: chromium-headless-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/.pnpm/playwright-core@*/node_modules/playwright-core/browsers.json') }}
           path: ~/.cache/ms-playwright
+      - name: Save the web browser
+        if: ${{ github.event_name == 'push' }}
+        timeout-minutes: 7
+        uses: ./.github/actions/install-web-browser
+        with:
+          save: true
       - name: Typecheck and build
         env:
           MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}
@@ -797,11 +803,12 @@ jobs:
           node-version-file: .node-version
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
-      # The browser installs while the web app, the Node and the CLI build.
-      # It ends first (51 s of an 81 s build on 8 December 2026), so a
-      # cached browser would not shorten the step.
+      - name: Install the web browser
+        if: ${{ matrix.part != 'primitives' }}
+        timeout-minutes: 7
+        uses: ./.github/actions/install-web-browser
       - id: build
-        name: Build and install the browser
+        name: Build the packages under test
         env:
           PART: ${{ matrix.part }}
         run: |
@@ -809,10 +816,7 @@ jobs:
             pnpm exec turbo run build --filter=@maiaos/node --filter=@maiaos/cli
             exit 0
           fi
-          pnpm --filter @maiaos/web exec playwright install --with-deps chromium &
-          BROWSERS=$!
           pnpm exec turbo run build --filter=@maiaos/web --filter=@maiaos/node --filter=@maiaos/cli
-          wait "$BROWSERS"
       # Every spec of the web config at the desktop and phone widths; the
       # list reporter logs each test's result.
       - name: Run the browser flows

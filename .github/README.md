@@ -1,9 +1,10 @@
 # GitHub Automation
 
 `.github/` owns repository-hosted GitHub configuration. Its executable surface
-is `workflows/*.yml` and one local action, `actions/install-pnpm`: it installs
+is `workflows/*.yml` and its local actions. `actions/install-pnpm` installs
 the pinned pnpm for every CI job and tries once more when the first attempt
-fails. A local action lives in a focused child with an `action.yml` and must
+fails; `actions/install-web-browser` installs the web E2E browser and its
+system packages from a restored cache, with a bounded retry. A local action lives in a focused child with an `action.yml` and must
 not hide product policy or credentials.
 
 Workflows orchestrate repository commands instead of reimplementing their
