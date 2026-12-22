@@ -2,7 +2,7 @@ import process from "node:process";
 
 import { runCommand } from "../../lib/process.mjs";
 
-import { forkJobs } from "./workflow-forks.mjs";
+import { forkJobs } from "./workflow/index.mjs";
 
 /**
  * The hosted settings a public repository needs, read through
