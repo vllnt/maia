@@ -180,7 +180,7 @@ import { sendResume, type SessionWake } from "./send-resume/index.js";
 import {
   sessionToolReads,
   showSessionToolsAsOperator,
-} from "./session-request.js";
+} from "./session-request/index.js";
 import { executeSessionTools } from "./session-tools/index.js";
 
 /** The requests one registered handler serves, as the registry names them. */
