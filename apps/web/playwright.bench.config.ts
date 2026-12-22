@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-import { webPorts } from "./scripts/ports.ts";
+import { webPorts } from "./scripts/front/ports.ts";
 
 const { next } = webPorts().e2e;
 

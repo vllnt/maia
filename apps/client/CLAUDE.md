@@ -11,7 +11,7 @@ changing its scope.
 - No screen, component, route or style lives here. The JavaScript is
   `index.ts`, which mounts the one native view, and `app.config.ts`; there
   is no `src/` tree and no `.tsx` or `.jsx` file. `apps/web`'s
-  `scripts/one-ui.test.ts` fails a change that adds one.
+  `scripts/front/one-ui.test.ts` fails a change that adds one.
 - A state only the shell has (not paired, a refused permission) is drawn by
   apps/web when the shell reports it through the boot lifecycle, never here.
 - Generated native projects (`ios/`, `android/`) stay out of git; the Swift

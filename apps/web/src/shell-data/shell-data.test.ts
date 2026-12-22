@@ -10,8 +10,8 @@ import {
   Connection,
   type ConnectionService,
   makeConnection,
+  makeReadGate,
 } from "../connection";
-import { makeReadGate } from "../connection";
 import { readsOf, stepOf } from "../host";
 import {
   failedWith,
@@ -24,16 +24,20 @@ import {
 } from "../testing/fake-page";
 import { connectionRecord, gatewayRecord } from "../testing/usage-fixtures";
 
+import {
+  makeReadCache,
+  readSettings,
+  readSnapshot,
+  readTranscript,
+} from "./assemble";
 import { readChangedFiles } from "./chat";
 import { makePickerSource } from "./picker";
-import { makeReadCache, readSnapshot, readTranscript } from "./read";
 import { readRequests } from "./requests";
 import {
   makeReadingSessions,
   readRowPullRequests,
   readSessionReview,
 } from "./review";
-import { readSettings } from "./settings";
 
 /**
  * TEST HARNESS. Counts the requests a signed-in page sends the Node in one
