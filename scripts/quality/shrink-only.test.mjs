@@ -590,3 +590,160 @@ void test("a base without rule sources defines every rule, so nothing seeds", ()
     rmSync(root, { force: true, recursive: true });
   }
 });
+
+const from = "services/node/src/old/moved.ts";
+const to = "services/node/src/new/moved.ts";
+const peer = "services/node/src/peer.ts";
+const source = Array.from(
+  { length: 20 },
+  (_, line) => `export const line${String(line)} = ${String(line)};`,
+).join("\n");
+
+/**
+ * Every covered baseline with entries on `path`: a finding, a rule
+ * ledger's count, a cycle, an unreachable file and type escapes.
+ * @param {string} path
+ * @param {Readonly<{ escapes?: number; extra?: string; ruleCount?: number }>} [change]
+ * @returns {Readonly<Record<string, unknown>>}
+ */
+const entriesOn = (
+  path,
+  { escapes: casts = 2, extra, ruleCount = 1 } = {},
+) => ({
+  [escapes.path]: { files: { [path]: { "as unknown as": casts } } },
+  [graph.path]: {
+    cycles: {
+      withTypes: [{ [path]: [`static ${peer}`], [peer]: [`static ${path}`] }],
+    },
+  },
+  [lintPolicy.path]: {
+    effectBoundaries: { "maia-effect/kept": { [path]: ruleCount } },
+    findings: [`${path}: inline ESLint configuration comments are forbidden`],
+    schemaVersion: 1,
+  },
+  [reachable.path]: {
+    unreachable: Object.fromEntries(
+      [path, extra]
+        .filter((item) => item !== undefined)
+        .map((item) => [item, "kept"]),
+    ),
+  },
+});
+
+/**
+ * Runs `check` in a repository whose base holds `from` and the entries on
+ * it; the tree has `from` moved to `to` by `move` and committed.
+ * @param {(root: string) => void} move
+ * @param {(root: string, write: (path: string, document: unknown) => void) => void} check
+ */
+const afterMove = (move, check) => {
+  inRepository({ ...entriesOn(from), [from]: source }, (root, write) => {
+    move(root);
+    runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
+    runIsolatedGit({
+      arguments: ["commit", "--quiet", "-m", "move"],
+      cwd: root,
+    });
+    check(root, write);
+  });
+};
+
+/** @param {string} root */
+const renamed = (root) => {
+  mkdirSync(dirname(join(root, to)), { recursive: true });
+  runIsolatedGit({ arguments: ["mv", from, to], cwd: root });
+};
+
+/** @param {(path: string, document: unknown) => void} write @param {Readonly<Record<string, unknown>>} documents */
+const writeAll = (write, documents) => {
+  Object.entries(documents).forEach(([path, document]) => {
+    write(path, document);
+  });
+};
+
+void test("a renamed file carries its entries to its new path", () => {
+  afterMove(renamed, (root, write) => {
+    writeAll(write, entriesOn(to));
+    assert.deepEqual(checkShrinkOnly(root, "base"), []);
+  });
+});
+
+void test("a rename carries only its own entries: a new one beside it still fails", () => {
+  afterMove(renamed, (root, write) => {
+    const added = "services/node/src/new/added.ts";
+    writeAll(write, entriesOn(to, { extra: added }));
+    assert.deepEqual(checkShrinkOnly(root, "base"), [
+      `${reachable.path}: "unreachable › ${added}" is new since the base; ${fix}`,
+    ]);
+  });
+});
+
+void test("a rename keeps no entry at its old path", () => {
+  afterMove(renamed, (root, write) => {
+    writeAll(write, entriesOn(to, { extra: from }));
+    assert.deepEqual(checkShrinkOnly(root, "base"), [
+      `${reachable.path}: "unreachable › ${from}" is new since the base; ${fix}`,
+    ]);
+  });
+});
+
+void test("a count that grows across a rename fails, per file and per rule", () => {
+  afterMove(renamed, (root, write) => {
+    writeAll(write, entriesOn(to, { escapes: 3, ruleCount: 2 }));
+    assert.deepEqual(checkShrinkOnly(root, "base"), [
+      `${lintPolicy.path}: "effectBoundaries › maia-effect/kept › ${to}" grew from 1 to 2; ${fix}`,
+      `${escapes.path}: "files › ${to} › as unknown as" grew from 2 to 3; ${fix}`,
+    ]);
+  });
+});
+
+const addedAtTo = [
+  `${lintPolicy.path}: "effectBoundaries › maia-effect/kept › ${to}" is new since the base; ${fix}`,
+  `${lintPolicy.path}: "findings › ${to}: inline ESLint configuration comments are forbidden" is new since the base; ${fix}`,
+  `${graph.path}: "cycles › withTypes › ${to} › static ${peer}" is new since the base; ${fix}`,
+  `${graph.path}: "cycles › withTypes › ${peer} › static ${to}" is new since the base; ${fix}`,
+  `${reachable.path}: "unreachable › ${to}" is new since the base; ${fix}`,
+  `${escapes.path}: "files › ${to} › as unknown as" is new since the base; ${fix}`,
+];
+
+void test("a copy carries no entries: the old file keeps them", () => {
+  afterMove(
+    (root) => {
+      mkdirSync(dirname(join(root, to)), { recursive: true });
+      writeFileSync(join(root, to), source);
+    },
+    (root, write) => {
+      writeAll(write, entriesOn(to));
+      assert.deepEqual(checkShrinkOnly(root, "base"), addedAtTo);
+    },
+  );
+});
+
+void test("a file deleted and added again unlike the old carries no entries", () => {
+  afterMove(
+    (root) => {
+      rmSync(join(root, from));
+      mkdirSync(dirname(join(root, to)), { recursive: true });
+      writeFileSync(join(root, to), "export const other = true;\n");
+    },
+    (root, write) => {
+      writeAll(write, entriesOn(to));
+      assert.deepEqual(checkShrinkOnly(root, "base"), addedAtTo);
+    },
+  );
+});
+
+void test("a rename fails closed when git cannot list it", () => {
+  afterMove(renamed, (root, write) => {
+    writeAll(write, entriesOn(to));
+    ["exit 128", "kill -TERM $$"].forEach((statement) => {
+      assert.equal(
+        withFailingGit(root, { command: "diff", statement }, () =>
+          checkShrinkOnly(root, "base"),
+        ).length,
+        6,
+        statement,
+      );
+    });
+  });
+});

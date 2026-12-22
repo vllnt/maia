@@ -1,9 +1,12 @@
 import type { Routine, RoutineFire } from "@maiaos/sdk";
 import { Effect, Option } from "effect";
 
-import { pageOf, type RecordsKind } from "./kind.js";
-import { makeRecordsView } from "./records.js";
-import type { RecordsState } from "./state.js";
+import {
+  makeRecordsView,
+  pageOf,
+  type RecordsKind,
+  type RecordsState,
+} from "./view/index.js";
 
 const ROUTINE_AGGREGATE_TYPE = "routine";
 
