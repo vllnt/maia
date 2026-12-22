@@ -1,4 +1,4 @@
-import { applicationJavascript } from "./page-script.js";
+import { applicationJavascript } from "./assets/index.js";
 
 const indexHtml = `<!doctype html>
 <html lang="en">
