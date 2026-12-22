@@ -12,9 +12,9 @@ export type {
   ProjectRequest,
   ProjectSetup,
 } from "./model";
-export { changeLinesOf, instructionsErrorOf } from "./rules";
-export type { ProjectSettingsProps } from "./settings";
-export { ProjectSettings } from "./settings";
+export { changeLinesOf, instructionsErrorOf } from "./model";
+export type { ProjectSettingsProps } from "./slot";
+export { ProjectSettings } from "./slot";
 export {
   LinksReaderProvider,
   projectChange,
