@@ -8,11 +8,11 @@ import { Effect, Exit, FileSystem, Layer, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, vi } from "vitest";
 
-import { listAggregateEvents } from "../events/index.js";
+import { listAggregateEvents } from "../../events/index.js";
 import {
   NodeDatabase,
   type PersistedCommand,
-} from "../storage/database/index.js";
+} from "../../storage/database/index.js";
 
 import { InstanceLock } from "./instance-lock.js";
 import { LocalCredential } from "./local-credential.js";

@@ -12,7 +12,8 @@ import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "./errors/index.js";
+} from "../errors/index.js";
+
 import type { ResolvedProfilePaths } from "./profile-paths.js";
 
 export type LocalCredentialResource = {

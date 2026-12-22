@@ -12,7 +12,7 @@ import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "./errors/index.js";
+} from "../errors/index.js";
 
 const PRIVATE_MODE_MASK = 0o077;
 const TEMPORARY_SUFFIX = ".tmp";

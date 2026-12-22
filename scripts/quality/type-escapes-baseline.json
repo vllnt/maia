@@ -79,7 +79,7 @@
     "services/node/src/routine/runner/scheduler.test.ts": {
       "as unknown as": 1
     },
-    "services/node/src/runtime/connection-descriptor.test.ts": {
+    "services/node/src/runtime/instance-lock/connection-descriptor.test.ts": {
       "as unknown as": 1
     },
     "services/node/src/runtime/node-api/node-api.test.ts": {

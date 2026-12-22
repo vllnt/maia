@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import { Effect } from "effect";
 
-import { makeNodeRuntimeError } from "./errors/index.js";
+import { makeNodeRuntimeError } from "../errors/index.js";
 
 // Node issues the opaque proof; clients can return it but cannot declare a
 // confirmation verified. Storage binds its digest to actor, intent and expiry.

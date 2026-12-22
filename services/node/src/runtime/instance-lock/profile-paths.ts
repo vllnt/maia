@@ -14,7 +14,7 @@ import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "./errors/index.js";
+} from "../errors/index.js";
 
 export type ProfilePathsInput = {
   readonly profile: string;
