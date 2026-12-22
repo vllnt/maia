@@ -147,12 +147,23 @@ const shoot = async (page: Page, name: string) => {
   await test.info().attach(name, { contentType: "image/png", path });
 };
 
+/**
+ * The Session's row once it stops moving: the panel draws the Sessions alone
+ * until the Project's Home arrives, then again inside it, and the faked pull
+ * requests move the row from Ready to Ready for review. Each move makes a new
+ * element: focus or a pointer on the old one goes with it.
+ */
 const panelRowOf = async (page: Page, sessionId: string, theme: Theme) => {
   await openIn(page, await projectUrl("docs"), { theme });
   await showPanel(page);
-  return rightPanel(page).locator(
-    `[data-session-id="${sessionId}"] [data-session-row]`,
-  );
+  await expect(
+    rightPanel(page).getByRole("heading", { exact: true, name: "Home" }),
+  ).toBeVisible();
+  const row = rightPanel(page)
+    .getByRole("region", { exact: true, name: "Ready for review" })
+    .locator(`[data-session-id="${sessionId}"] [data-session-row]`);
+  await expect(row).toBeVisible();
+  return row;
 };
 
 test.afterEach(async ({ page }) => {
