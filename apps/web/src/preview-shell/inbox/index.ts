@@ -1,4 +1,3 @@
-export { InboxDetail } from "./detail";
 export type {
   InboxFilter,
   InboxItem,
@@ -7,7 +6,6 @@ export type {
   InboxPlace,
   InboxState,
 } from "./model";
-export { inboxItemsOf, inboxPath, nodeActorOf, nodeAskOf } from "./queue";
 export {
   clampActive,
   INBOX_FILTERS,
@@ -18,7 +16,9 @@ export {
   inboxViewOf,
   snoozeUntilOf,
   triageItem,
-} from "./triage";
-export { InboxView } from "./view";
-export type { Crumb } from "./where";
-export { crumbsOf, targetOf } from "./where";
+} from "./model";
+export type { Crumb } from "./queue";
+export { InboxDetail } from "./queue";
+export { inboxItemsOf, inboxPath, nodeActorOf, nodeAskOf } from "./queue";
+export { InboxView } from "./queue";
+export { crumbsOf, targetOf } from "./queue";

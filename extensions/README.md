@@ -64,7 +64,7 @@ extensions statically; nothing loads at runtime.
    - `apps/web/src/extensions/active.test.tsx`, "shows an extension the
      registry keeps active, with no provider": expect its fallback,
      `<i>gone</i>`, rather than `<b>board</b>`.
-   - `apps/web/src/preview-shell/rail/org-nav.test.tsx`, "shows while
+   - `apps/web/src/preview-shell/rail/agent-row/org-nav.test.tsx`, "shows while
      the Board extension is active": expect no `>Tasks</span>`.
 3. Run the focused checks. With the Board off, the Tasks page and each
    task's address show "Nothing here", and the rail drops its Tasks row.

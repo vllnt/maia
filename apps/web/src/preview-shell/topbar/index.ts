@@ -1,4 +1,14 @@
-export type { CommandId, PanesShown } from "./menus";
+export type { CommandId, PanesShown } from "./model";
+export type {
+  AboutLine,
+  NodeConnection,
+  NodeState,
+  NotificationItem,
+  NotificationKind,
+  TopBarData,
+  TopBarUser,
+} from "./model";
+export type { NotificationContext } from "./model";
 export {
   commandOf,
   COMMANDS,
@@ -11,26 +21,16 @@ export {
   type Tool,
   TOOL_IDS,
   TOOL_PANES,
-} from "./menus";
-export type {
-  AboutLine,
-  NodeConnection,
-  NodeState,
-  NotificationItem,
-  NotificationKind,
-  TopBarData,
-  TopBarUser,
 } from "./model";
 export { aboutLines, NOT_REPORTED } from "./model";
-export type { NotificationContext } from "./notifications";
-export { notificationsOf, unreadCountOf } from "./notifications";
+export { notificationsOf, unreadCountOf } from "./model";
+export type { ShortcutArea, ShortcutRow } from "./route";
+export type { WorkspaceSwitcherProps } from "./route";
 export { ROUTE_BASE, settingsHref } from "./route";
-export type { ShortcutArea, ShortcutRow } from "./shortcut-areas";
 export {
   newSessionKeysOf,
   shortcutGroupsOf,
   unplacedCommandsOf,
-} from "./shortcut-areas";
+} from "./route";
 export type { TopBarProps } from "./topbar";
 export { AboutDialog, TopBar } from "./topbar";
-export type { WorkspaceSwitcherProps } from "./workspaces";

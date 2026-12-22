@@ -1,12 +1,12 @@
-export { agentChange, type AgentRequest } from "./actions";
-export { agentExecutorsOf } from "./executors";
-export { NewAgentSheet } from "./form";
 export type {
   AgentDetail,
   AgentDraft,
   AgentEntry,
   AgentScopeFilter,
 } from "./model";
+export { agentChange, type AgentRequest } from "./model";
+export { agentExecutorsOf } from "./model";
+export { NewAgentSheet } from "./model";
 export {
   agentChatHrefOf,
   agentSettingsHrefOf,
@@ -14,14 +14,14 @@ export {
   filterAgents,
   withAgentList,
   worksIn,
-} from "./rules";
-export type { ProjectAgentsSectionProps } from "./section";
-export { ProjectAgentsSection } from "./section";
-export type { AgentSettingsProps } from "./settings";
-export { AgentSettings } from "./settings";
-export { AgentSettingsSidebar } from "./settings-nav";
-export { AgentListProvider, type ConfirmedAgent, useAgentList } from "./store";
-export type { WorkspaceAgentsProps } from "./table";
-export { WorkspaceAgents } from "./table";
+} from "./model";
+export { AgentListProvider, type ConfirmedAgent, useAgentList } from "./model";
+export type { ProjectAgentsSectionProps } from "./tabs";
+export type { AgentSettingsProps } from "./tabs";
+export type { WorkspaceAgentsProps } from "./tabs";
 export type { AgentSettingsTab } from "./tabs";
+export { ProjectAgentsSection } from "./tabs";
+export { AgentSettings } from "./tabs";
+export { AgentSettingsSidebar } from "./tabs";
+export { WorkspaceAgents } from "./tabs";
 export { AGENT_TAB_PARAMETER, agentTabOf } from "./tabs";
