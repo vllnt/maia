@@ -2,7 +2,7 @@
 
 Before writing Next.js code, read the installed version's guide in
 `node_modules/next/dist/docs/`; it differs from older releases. `next dev`
-writes nothing here (`next.config.ts`, `scripts/next-config.test.ts`).
+writes nothing here (`next.config.ts`, `scripts/front/next-config.test.ts`).
 
 ## One UI for every client
 
@@ -26,7 +26,7 @@ notifications, safe areas); pages, layout and interaction models do not.
   `apps/client` is the iOS shell and holds no UI file (3 Dec).
 - Routes stay exportable (`build:export`), so every host can load the same
   bundle.
-- `scripts/one-ui.test.ts` enforces this: host-named screen folders, host
+- `scripts/front/one-ui.test.ts` enforces this: host-named screen folders, host
   checks outside the allow-list, and any UI file in `apps/client` fail it.
 - A pull request that adds a user-facing operation to the registry either
   places it in a screen or registers it in `src/surface/baseline.ts` as a

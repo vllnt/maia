@@ -3,7 +3,7 @@
  * the seeded Node, chosen by `?mock=<name>` on the page's address: the
  * page's own requests stay untouched, and the front answers some
  * operations in the Node's own error envelope instead of forwarding them.
- * `scripts/front.ts` alone imports this, and applies it when its caller
+ * `scripts/front/front.ts` alone imports this, and applies it when its caller
  * turns fixtures on; the production server and the static export never do,
  * so a selector in their address changes nothing. A fixture refuses or
  * drops: it never answers a write as done.

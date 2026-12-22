@@ -1,7 +1,7 @@
 import { createServer, request, type Server } from "node:http";
 import { type AddressInfo, connect } from "node:net";
 
-import { stopServer, trackConnections } from "../serve/forward.ts";
+import { stopServer, trackConnections } from "../serve/forward/index.ts";
 
 /** A loopback server that answers its own name and records each `Host` it got. */
 export type Upstream = {
