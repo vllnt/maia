@@ -187,6 +187,45 @@ void test("split parts may grow only while the base's allowance date holds", () 
   );
 });
 
+void test("the allowance date may stay, move earlier or go, never move later or come back", () => {
+  const base = { pureSplitsJoinCyclesUntil: "2027-01-31", splitParts: {} };
+  /** @param {unknown} after */
+  const growth = (after) => growthOf(graph, base, after);
+  assert.deepEqual(growth(base), []);
+  assert.deepEqual(
+    growth({ ...base, pureSplitsJoinCyclesUntil: "2027-01-15" }),
+    [],
+  );
+  assert.deepEqual(growth({ splitParts: {} }), []);
+  assert.deepEqual(
+    growth({ ...base, pureSplitsJoinCyclesUntil: "2099-12-31" }),
+    [
+      `${graph.path}: "pureSplitsJoinCyclesUntil" moved from 2027-01-31 to 2099-12-31; ${fix}`,
+    ],
+  );
+  assert.deepEqual(growthOf(graph, { splitParts: {} }, base), [
+    `${graph.path}: "pureSplitsJoinCyclesUntil" is new since the base; ${fix}`,
+  ]);
+  assert.deepEqual(growthOf(graph, {}, base), []);
+  assert.deepEqual(
+    growth({ ...base, pureSplitsJoinCyclesUntil: "2027-02-30" }),
+    [
+      `${graph.path}: "pureSplitsJoinCyclesUntil" moved from 2027-01-31 to 2027-02-30; ${fix}`,
+    ],
+  );
+});
+
+void test("an impossible base date opens nothing", () => {
+  assert.deepEqual(
+    openSections(
+      graph,
+      { pureSplitsJoinCyclesUntil: "2027-02-30", splitParts: {} },
+      "2027-01-01",
+    ),
+    [],
+  );
+});
+
 void test("a duplicate entry counts twice, so a second copy is growth", () => {
   assert.deepEqual(
     growthOf(lintPolicy, { findings: ["a"] }, { findings: ["a", "a"] }),

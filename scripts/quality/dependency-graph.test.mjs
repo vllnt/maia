@@ -7,6 +7,7 @@ import test from "node:test";
 import { repositoryRoot } from "../dev/environment.mjs";
 
 import {
+  allowsSplits,
   buildGraph,
   checkDependencyGraph,
   compareGraphs,
@@ -566,6 +567,206 @@ void test("a prune after a pure split records its parts and only the original me
   assert.deepEqual(
     prunedGraph(graphOf(cycle), allowing(cycle, splitRecorded), after),
     allowing(cycle),
+  );
+});
+
+const rp = "packages/r/src";
+const ra = `${rp}/a.ts`;
+const rb = `${rp}/b.ts`;
+const rc = `${rp}/c.ts`;
+const raTsx = `${rp}/a.tsx`;
+const raPart = `${rp}/a/part.ts`;
+const rbPart = `${rp}/b/part.ts`;
+const raX = `${rp}/a/x.ts`;
+const raY = `${rp}/a/y.ts`;
+/** @param {ReadonlyArray<string>} targets */
+const statics = (...targets) => targets.map((target) => `static ${target}`);
+/**
+ * A graph whose every level holds the same components.
+ * @param {ReadonlyArray<Readonly<Record<string, ReadonlyArray<string>>>>} components
+ * @param {Readonly<Record<string, string>>} [splitParts] dated when given
+ */
+const levelsOf = (components, splitParts) => ({
+  cycles: {
+    static: components,
+    withLazy: components,
+    withTypes: components,
+  },
+  ...(splitParts === undefined
+    ? {}
+    : { pureSplitsJoinCyclesUntil: until, splitParts }),
+});
+const twoCycle = { [ra]: statics(rb), [rb]: statics(ra) };
+
+void test("a part that folds into a lone member with no edge is no recorded cycle", () => {
+  const current = levelsOf([{ [ra]: statics(raPart), [raPart]: statics(ra) }]);
+  const findings = compareGraphs(current, levelsOf([twoCycle], {}), today);
+  assert.match(findings.join("\n"), /New static import cycle/u);
+  assert.throws(() => {
+    assert.deepEqual(
+      prunedGraph(current, levelsOf([twoCycle], {}), today).cycles.static,
+      [{ [ra]: [] }],
+    );
+  });
+});
+
+void test("a part is reached only through its own original's subfolder", () => {
+  const current = levelsOf([
+    {
+      [ra]: statics(rbPart),
+      [raPart]: statics(rb),
+      [rb]: statics(ra, rbPart),
+      [rbPart]: statics(raPart),
+    },
+  ]);
+  assert.match(
+    compareGraphs(current, levelsOf([twoCycle], {}), today).join("\n"),
+    /New static import cycle/u,
+  );
+});
+
+void test("an edge into another original's part stays an edge to that part", () => {
+  const partToPart = levelsOf([
+    {
+      [ra]: statics(raPart),
+      [raPart]: statics(rbPart),
+      [rb]: statics(rbPart),
+      [rbPart]: statics(ra),
+    },
+  ]);
+  const originalToPart = levelsOf([
+    {
+      [ra]: statics(rbPart),
+      [rb]: statics(ra, rbPart),
+      [rbPart]: statics(rb),
+    },
+  ]);
+  [partToPart, originalToPart].forEach((current) => {
+    assert.match(
+      compareGraphs(current, levelsOf([twoCycle], {}), today).join("\n"),
+      /New static import cycle/u,
+    );
+  });
+});
+
+void test("two recorded cycles that merge still fail, and a prune keeps neither hidden", () => {
+  const merged = levelsOf([
+    {
+      [ra]: statics(raX),
+      [raX]: statics(raY),
+      [raY]: statics(raX, rb),
+      [rb]: statics(ra),
+    },
+  ]);
+  const both = levelsOf(
+    [twoCycle, { [raX]: statics(raY), [raY]: statics(raX) }],
+    {},
+  );
+  assert.match(
+    compareGraphs(merged, both, today).join("\n"),
+    /New static import cycle/u,
+  );
+});
+
+void test("a part two originals claim joins neither", () => {
+  const recorded = levelsOf(
+    [{ [ra]: statics(raTsx), [raTsx]: statics(ra) }],
+    {},
+  );
+  const current = levelsOf([
+    { [ra]: statics(raX), [raTsx]: statics(raX), [raX]: statics(ra, raTsx) },
+  ]);
+  assert.match(
+    compareGraphs(current, recorded, today).join("\n"),
+    /New static import cycle/u,
+  );
+});
+
+void test("a part whose original left the cycle, or that no original reaches, still fails", () => {
+  const orphan = levelsOf([{ [raPart]: statics(rb), [rb]: statics(raPart) }]);
+  assert.match(
+    compareGraphs(orphan, levelsOf([twoCycle], {}), today).join("\n"),
+    /New static import cycle/u,
+  );
+  const unreached = levelsOf([
+    twoCycle,
+    { [raX]: statics(raY), [raY]: statics(raX) },
+  ]);
+  assert.match(
+    compareGraphs(unreached, levelsOf([twoCycle], {}), today).join("\n"),
+    /New static import cycle/u,
+  );
+});
+
+void test("a prune after a split and a shrink records the parts and the smaller cycle", () => {
+  const before = levelsOf(
+    [{ [ra]: statics(rb), [rb]: statics(ra, rc), [rc]: statics(rb) }],
+    {},
+  );
+  const current = levelsOf([
+    { [ra]: statics(raPart), [raPart]: statics(rb), [rb]: statics(ra) },
+  ]);
+  assert.doesNotMatch(
+    compareGraphs(current, before, today).join("\n"),
+    /^New /mu,
+  );
+  assert.deepEqual(
+    prunedGraph(current, before, today),
+    levelsOf([twoCycle], { [raPart]: ra }),
+  );
+});
+
+void test("a prune keeps the recorded kind of an edge a part takes over", () => {
+  const recordedTypes = {
+    cycles: { static: [], withLazy: [], withTypes: [twoCycle] },
+    pureSplitsJoinCyclesUntil: until,
+    splitParts: {},
+  };
+  const current = {
+    cycles: {
+      static: [],
+      withLazy: [],
+      withTypes: [
+        {
+          [ra]: statics(raPart, rb),
+          [raPart]: [`type ${rb}`],
+          [rb]: statics(ra),
+        },
+      ],
+    },
+  };
+  assert.deepEqual(prunedGraph(current, recordedTypes, today), {
+    ...recordedTypes,
+    splitParts: { [raPart]: ra },
+  });
+});
+
+void test("an impossible or malformed date allows no split", () => {
+  ["2027-02-30", "2027-13-01", "2027-00-00", "2027-1-31", "soon"].forEach(
+    (date) => {
+      assert.equal(
+        allowsSplits(
+          { cycles: levelsOf([]).cycles, pureSplitsJoinCyclesUntil: date },
+          "2026-12-22",
+        ),
+        false,
+        date,
+      );
+    },
+  );
+  assert.equal(
+    allowsSplits(
+      { cycles: levelsOf([]).cycles, pureSplitsJoinCyclesUntil: "2028-02-29" },
+      "2026-12-22",
+    ),
+    true,
+  );
+  assert.equal(
+    allowsSplits(
+      { cycles: levelsOf([]).cycles, pureSplitsJoinCyclesUntil: until },
+      "2026-02-30",
+    ),
+    false,
   );
 });
 

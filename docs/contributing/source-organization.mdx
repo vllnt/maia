@@ -311,24 +311,33 @@ takes about 2.5 s.
 
 **Pure splits (temporary).** Until the baseline's `pureSplitsJoinCyclesUntil`
 date (UTC, inclusive; now `2027-01-31`, the end of the size sprint), a file
-split out of a recorded member may join that member's cycle. A new member is
-a part of recorded member `<folder>/<stem>.ts` when it sits under
-`<folder>/<stem>/` and the original, still in the cycle, imports it directly
-or through other parts. The check and `--prune` fold each part into its
-original, so the cycle may gain no member or edge beyond the parts: an edge
-from a part to a member the original never imported, a new edge between
-members, a new member anywhere else and a new cycle all still fail. Run
-`--prune` after a split: it records each part in the baseline's `splitParts`,
-and the check fails while a part that joined is not recorded. A part in the
-original's own folder is not recognized, because an existing sibling cannot
-be told from a new one.
+split out of a recorded member may join that member's cycle. A file is a part
+of recorded member `<folder>/<stem>.ts` when it sits under `<folder>/<stem>/`,
+belongs to no recorded cycle at any level, and the original, still in the
+cycle, imports it directly or through other files of that subfolder. A file
+that two originals reach is a part of neither. The check and `--prune` fold
+each part's outgoing edges into its original and drop the edges between an
+original and its own parts; the result must still be a cycle the baseline
+covers. So these still fail: an edge from a part to a member the original
+never imported, a new edge between members, an edge from another member
+into a part, a member from elsewhere, two recorded cycles that merge and a
+new cycle. Run `--prune` after a split: it records each part in the
+baseline's `splitParts`, and the check fails while a part that joined is not
+recorded or a recorded part no longer joins.
+
+Limits: the check sees paths, not history. A file already under
+`<folder>/<stem>/` before the split is indistinguishable from a new part
+(today no recorded member has such a folder), and a part in the original's
+own folder is not recognized, because an existing sibling cannot be told
+from a new one.
 
 After the date, `main` keeps passing: the recorded parts still fold, and the
 check prints a CI warning that counts them, so each such cycle gets its own
 fix. A new split fails: its part is not recorded, so it counts as a new
 member, and the [shrink-only check](./development.mdx#baselines-never-grow)
-lets `splitParts` grow only while the date at the merge base holds. A
-missing or malformed date opens nothing.
+lets `splitParts` grow only while the date at the merge base holds. The date
+may stay, move earlier or go, never move later or come back once
+`splitParts` exists. A missing, malformed or impossible date opens nothing.
 
 ### Package ownership
 

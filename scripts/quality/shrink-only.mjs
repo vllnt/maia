@@ -6,6 +6,7 @@ import process from "node:process";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 import { runGit } from "./change-scope.mjs";
+import { isCalendarDate } from "./dependency-graph.mjs";
 import { comparisonBase } from "./known-test-failures.mjs";
 
 /**
@@ -158,16 +159,18 @@ const movedEntries = (entries, renames) =>
     return moves.set(at, (moves.get(at) ?? 0) + count);
   }, /** @type {Map<string, number>} */ (new Map()));
 
+/** The fix every growth message names. */
+const fix =
+  "fix the code instead; a baseline never grows (docs/contributing/development.mdx#baselines-never-grow)";
+
 /**
  * Every way the working tree's document grew past the base's entries, as a
  * message that names the file, the entry and the fix.
  * @param {Baseline} baseline @param {ReadonlyMap<string, number>} old
  * @param {unknown} after @returns {ReadonlyArray<string>}
  */
-const growthPast = (baseline, old, after) => {
-  const fix =
-    "fix the code instead; a baseline never grows (docs/contributing/development.mdx#baselines-never-grow)";
-  return [...entriesOf(after)].flatMap(([entry, count]) => {
+const growthPast = (baseline, old, after) =>
+  [...entriesOf(after)].flatMap(([entry, count]) => {
     const allowed = old.get(entry) ?? 0;
     if (count <= allowed) return [];
     return [
@@ -176,6 +179,31 @@ const growthPast = (baseline, old, after) => {
         : `${baseline.path}: "${entry}" grew from ${String(allowed)} to ${String(count)}; ${fix}`,
     ];
   });
+
+/**
+ * How the tree's `opens` date moved past the base's: it may stay, move
+ * earlier or go, never move later. A base without the date and without the
+ * opened section is the first introduction, so the date may appear; a base
+ * that has the section but not the date refuses it.
+ * @param {Baseline} baseline @param {unknown} before @param {unknown} after
+ * @returns {ReadonlyArray<string>}
+ */
+const dateMoves = ({ opens, path }, before, after) => {
+  if (opens === undefined || !isRecord(after)) return [];
+  const later = after[opens.until];
+  if (later === undefined) return [];
+  const base = isRecord(before) ? before : {};
+  const earlier = base[opens.until];
+  if (earlier === undefined)
+    return Object.hasOwn(base, opens.section)
+      ? [`${path}: "${opens.until}" is new since the base; ${fix}`]
+      : [];
+  return later === earlier ||
+    (isCalendarDate(later) && isCalendarDate(earlier) && later < earlier)
+    ? []
+    : [
+        `${path}: "${opens.until}" moved from ${String(earlier)} to ${String(later)}; ${fix}`,
+      ];
 };
 
 /**
@@ -185,8 +213,10 @@ const growthPast = (baseline, old, after) => {
  * @param {unknown} after the working tree's document
  * @returns {ReadonlyArray<string>}
  */
-export const growthOf = (baseline, before, after) =>
-  growthPast(baseline, entriesOf(before), after);
+export const growthOf = (baseline, before, after) => [
+  ...dateMoves(baseline, before, after),
+  ...growthPast(baseline, entriesOf(before), after),
+];
 
 /**
  * A development dependency's version in a package manifest's text.
@@ -217,8 +247,6 @@ const upgradedSince = (reseed, atBase, inTree) => {
   return before !== undefined && after !== undefined && before !== after;
 };
 
-const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
-
 /**
  * The sections a baseline lets grow on `today` (`YYYY-MM-DD`, UTC): its
  * `opens` section while the base document's date holds.
@@ -228,10 +256,7 @@ const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
 export const openSections = ({ opens }, before, today) => {
   if (opens === undefined || !isRecord(before)) return [];
   const until = before[opens.until];
-  return typeof until === "string" &&
-    datePattern.test(until) &&
-    datePattern.test(today) &&
-    today <= until
+  return isCalendarDate(until) && isCalendarDate(today) && today <= until
     ? [opens.section]
     : [];
 };
@@ -284,6 +309,23 @@ export const withoutNewRules = (before, after, { definedAtBase, sections }) => {
 };
 
 /**
+ * The top-level sections a comparison skips: those an upgrade re-seeded,
+ * and the section the base's date still opens.
+ * @param {Baseline} baseline
+ * @param {Readonly<{ base: Readonly<{ read: (path: string) => string | undefined; today: string }>; inTree: (path: string) => string | undefined; old: unknown }>} sides
+ * @returns {ReadonlyArray<string>}
+ */
+const skippedSections = (baseline, { base, inTree, old }) => {
+  const { reseed } = baseline;
+  const upgraded =
+    reseed !== undefined && upgradedSince(reseed, base.read, inTree);
+  return [
+    ...(upgraded ? reseed.sections : []),
+    ...openSections(baseline, old, base.today),
+  ];
+};
+
+/**
  * One baseline's growth between its two versions; a file missing from
  * either side gives none.
  * @param {Baseline} baseline
@@ -292,32 +334,30 @@ export const withoutNewRules = (before, after, { definedAtBase, sections }) => {
  * @returns {ReadonlyArray<string>}
  */
 const findingsOf = (baseline, base, inTree) => {
-  const { path, reseed, rules } = baseline;
-  const atBase = base.read;
-  const before = atBase(path);
+  const { path, rules } = baseline;
+  const before = base.read(path);
   const after = inTree(path);
   if (before === undefined || after === undefined) return [];
-  const upgraded =
-    reseed !== undefined && upgradedSince(reseed, atBase, inTree);
   const old = /** @type {unknown} */ (JSON.parse(before));
-  const skipped = [
-    ...(upgraded ? reseed.sections : []),
-    ...openSections(baseline, old, base.today),
-  ];
+  const skipped = skippedSections(baseline, { base, inTree, old });
+  const now = /** @type {unknown} */ (JSON.parse(after));
   // A renamed file's entries count at its new path, and no longer at the old.
-  return growthPast(
-    baseline,
-    movedEntries(entriesOf(without(old, skipped)), base.renames),
-    without(
-      rules === undefined
-        ? JSON.parse(after)
-        : withoutNewRules(old, JSON.parse(after), {
-            definedAtBase: (rule) => base.defines(rules.sources, rule),
-            sections: rules.sections,
-          }),
-      skipped,
+  return [
+    ...dateMoves(baseline, old, now),
+    ...growthPast(
+      baseline,
+      movedEntries(entriesOf(without(old, skipped)), base.renames),
+      without(
+        rules === undefined
+          ? now
+          : withoutNewRules(old, now, {
+              definedAtBase: (rule) => base.defines(rules.sources, rule),
+              sections: rules.sections,
+            }),
+        skipped,
+      ),
     ),
-  );
+  ];
 };
 
 /**
