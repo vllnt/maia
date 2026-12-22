@@ -45,6 +45,7 @@
     "services/node/tsconfig.json: turns off exactOptionalPropertyTypes, which the shared TypeScript preset turns on"
   ],
   "schemaVersion": 2,
+  "splitsCarryBaselineUntil": "2027-01-31",
   "sourceOrganization": {},
   "effectBoundaries": {
     "maia-effect/ambient-reads": {

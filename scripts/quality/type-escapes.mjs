@@ -16,7 +16,7 @@ import { runChecked } from "../lib/process.mjs";
  * does a baseline entry dropped while its escape stays.
  * @typedef {"@ts-expect-error" | "@ts-ignore" | "@ts-nocheck" | "as any" | "as unknown as" | "explicit any"} Kind
  * @typedef {Readonly<Partial<Record<Kind, number>>>} Counts
- * @typedef {Readonly<{ files: Readonly<Record<string, Counts>>; schemaVersion: 1 }>} Baseline
+ * @typedef {Readonly<{ files: Readonly<Record<string, Counts>>; schemaVersion: 1; splitsCarryBaselineUntil?: string }>} Baseline
  */
 
 export const baselinePath = "scripts/quality/type-escapes-baseline.json";
@@ -247,6 +247,10 @@ export const prunedBaseline = (baseline, counts) => {
       ),
     ),
     schemaVersion: baseline.schemaVersion,
+    // The pure-split date of the baseline check stays until a change drops it.
+    ...(baseline.splitsCarryBaselineUntil === undefined
+      ? {}
+      : { splitsCarryBaselineUntil: baseline.splitsCarryBaselineUntil }),
   };
 };
 

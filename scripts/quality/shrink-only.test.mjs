@@ -12,7 +12,12 @@ import {
   runIsolatedGit,
 } from "../lib/process.mjs";
 
-import { baselines, checkShrinkOnly, growthOf } from "./shrink-only.mjs";
+import {
+  baselines,
+  checkShrinkOnly,
+  exitCodeOf,
+  growthOf,
+} from "./shrink-only.mjs";
 
 const fix =
   "fix the code instead; a baseline never grows (docs/contributing/development.mdx#baselines-never-grow)";
@@ -746,4 +751,346 @@ void test("a rename fails closed when git cannot list it", () => {
       );
     });
   });
+});
+
+// A pure split: a legacy file's code moves into parts under its stem folder
+// or beside it, and its entries follow while the base's date holds.
+const original = "services/node/src/old/split.ts";
+const inStem = "services/node/src/old/split/first.ts";
+const beside = "services/node/src/old/second.ts";
+const outside = "services/node/src/other/third.ts";
+const until = "2027-01-31";
+const during = { today: "2027-01-15" };
+const after = { today: "2027-02-01" };
+const field = "splitsCarryBaselineUntil";
+const dated = { [field]: until };
+
+/**
+ * The lint and type-escape documents giving each path its count, under one
+ * rule and one escape, with the split date unless `top` replaces it.
+ * @param {ReadonlyArray<readonly [string, number]>} counts
+ * @param {Readonly<Record<string, unknown>>} [top]
+ */
+const splitDocuments = (counts, top = dated) => ({
+  [escapes.path]: {
+    files: Object.fromEntries(
+      counts.map(([path, count]) => [path, { "as unknown as": count }]),
+    ),
+    schemaVersion: 1,
+    ...top,
+  },
+  [lintPolicy.path]: {
+    effectBoundaries: { "maia-effect/kept": Object.fromEntries(counts) },
+    schemaVersion: 1,
+    ...top,
+  },
+});
+
+/**
+ * Runs `check` in a repository whose base holds `original` with three
+ * entries, after `split` changed the tree and git committed the change.
+ * @param {(root: string) => void} split
+ * @param {(root: string, write: (path: string, document: unknown) => void) => void} check
+ * @param {Readonly<{ base?: Readonly<Record<string, unknown>>; counts?: ReadonlyArray<readonly [string, number]> }>} [options]
+ */
+const afterSplit = (split, check, { base, counts = [[original, 3]] } = {}) => {
+  inRepository(
+    {
+      ...splitDocuments(counts, base),
+      ...Object.fromEntries(counts.map(([path]) => [path, source])),
+    },
+    (root, write) => {
+      split(root);
+      runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
+      runIsolatedGit({
+        arguments: ["commit", "--quiet", "-m", "split"],
+        cwd: root,
+      });
+      check(root, write);
+    },
+  );
+};
+
+/** @param {string} root @param {string} path @param {string} text */
+const put = (root, path, text) => {
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), text);
+};
+
+/** Deletes the original and writes its code into `parts`. @param {ReadonlyArray<string>} parts */
+const splitInto = (parts) => (/** @type {string} */ root) => {
+  rmSync(join(root, original));
+  parts.forEach((part) => {
+    put(root, part, source);
+  });
+};
+
+/**
+ * @param {(path: string, document: unknown) => void} write
+ * @param {ReadonlyArray<readonly [string, number]>} counts
+ * @param {Readonly<Record<string, unknown>>} [top]
+ */
+const writeSplit = (write, counts, top) => {
+  writeAll(write, splitDocuments(counts, top));
+};
+
+/** The findings entries on `paths` give: new since the base. @param {ReadonlyArray<string>} paths */
+const newAt = (...paths) => [
+  ...paths.map(
+    (path) =>
+      `${lintPolicy.path}: "effectBoundaries › maia-effect/kept › ${path}" is new since the base; ${fix}`,
+  ),
+  ...paths.map(
+    (path) =>
+      `${escapes.path}: "files › ${path} › as unknown as" is new since the base; ${fix}`,
+  ),
+];
+
+void test("a pure split carries the original's counts to its parts", () => {
+  afterSplit(splitInto([inStem, beside]), (root, write) => {
+    writeSplit(write, [
+      [inStem, 2],
+      [beside, 1],
+    ]);
+    assert.deepEqual(checkShrinkOnly(root, "base", during), []);
+    // The last day is inclusive.
+    assert.deepEqual(checkShrinkOnly(root, "base", { today: until }), []);
+  });
+  // An original that keeps some of its code and its entries shrinks.
+  afterSplit(
+    (root) => {
+      put(root, original, "export const kept = 1;\n");
+      put(root, inStem, source);
+    },
+    (root, write) => {
+      writeSplit(write, [
+        [original, 1],
+        [inStem, 2],
+      ]);
+      assert.deepEqual(checkShrinkOnly(root, "base", during), []);
+    },
+  );
+});
+
+void test("a split part above the original's count fails, naming the parts", () => {
+  afterSplit(splitInto([inStem, beside]), (root, write) => {
+    writeSplit(write, [
+      [inStem, 2],
+      [beside, 2],
+    ]);
+    assert.deepEqual(checkShrinkOnly(root, "base", during), [
+      `${lintPolicy.path}: "effectBoundaries › maia-effect/kept › ${original}" grew from 3 to 4 with its split parts ${inStem}, ${beside}; ${fix}`,
+      `${escapes.path}: "files › ${original} › as unknown as" grew from 3 to 4 with its split parts ${inStem}, ${beside}; ${fix}`,
+    ]);
+  });
+});
+
+void test("a part outside the stem folder and the original's folder carries nothing", () => {
+  afterSplit(splitInto([inStem, outside]), (root, write) => {
+    writeSplit(write, [
+      [inStem, 2],
+      [outside, 1],
+    ]);
+    assert.deepEqual(checkShrinkOnly(root, "base", during), newAt(outside));
+  });
+});
+
+void test("a rule the original did not have fails in a part", () => {
+  afterSplit(splitInto([inStem, beside]), (root, write) => {
+    write(escapes.path, {
+      ...dated,
+      files: {
+        [beside]: { "as unknown as": 1 },
+        [inStem]: { "as any": 1, "as unknown as": 2 },
+      },
+    });
+    write(lintPolicy.path, {
+      ...dated,
+      effectBoundaries: {
+        "maia-effect/kept": { [beside]: 1, [inStem]: 2 },
+        "maia-effect/other": { [inStem]: 1 },
+      },
+    });
+    assert.deepEqual(checkShrinkOnly(root, "base", during), [
+      `${lintPolicy.path}: "effectBoundaries › maia-effect/other › ${original}" is new since the base with its split parts ${inStem}; ${fix}`,
+      `${escapes.path}: "files › ${original} › as any" is new since the base with its split parts ${inStem}; ${fix}`,
+    ]);
+  });
+});
+
+void test("a part that two originals could claim carries nothing", () => {
+  const sibling = "services/node/src/old/sibling.ts";
+  afterSplit(
+    (root) => {
+      rmSync(join(root, original));
+      rmSync(join(root, sibling));
+      put(root, inStem, source);
+      put(root, beside, source);
+    },
+    (root, write) => {
+      // `beside` sits beside both originals, `inStem` under one stem.
+      writeSplit(write, [
+        [inStem, 2],
+        [beside, 1],
+      ]);
+      assert.deepEqual(checkShrinkOnly(root, "base", during), newAt(beside));
+    },
+    {
+      counts: [
+        [original, 3],
+        [sibling, 2],
+      ],
+    },
+  );
+});
+
+void test("an original that did not shrink carries nothing", () => {
+  // Its file shrank but its entries stay: a new file beside it holds new
+  // code, not a part.
+  afterSplit(
+    (root) => {
+      put(root, original, "export const kept = 1;\n");
+      put(root, beside, source);
+    },
+    (root, write) => {
+      writeSplit(write, [
+        [original, 3],
+        [beside, 1],
+      ]);
+      assert.deepEqual(checkShrinkOnly(root, "base", during), newAt(beside));
+    },
+  );
+  // Its entries shrank but its file did not: a fix elsewhere, not a split.
+  afterSplit(
+    (root) => {
+      put(root, beside, source);
+    },
+    (root, write) => {
+      writeSplit(write, [
+        [original, 1],
+        [beside, 2],
+      ]);
+      assert.deepEqual(checkShrinkOnly(root, "base", during), newAt(beside));
+    },
+  );
+});
+
+void test("a missing or malformed date at the base carries nothing", () => {
+  [
+    {},
+    { [field]: "2027-02-30" },
+    { [field]: "2027-1-31" },
+    { [field]: "" },
+    { [field]: 20_270_131 },
+  ].forEach((base) => {
+    afterSplit(
+      splitInto([inStem, beside]),
+      (root, write) => {
+        writeSplit(
+          write,
+          [
+            [inStem, 2],
+            [beside, 1],
+          ],
+          base,
+        );
+        assert.deepEqual(
+          checkShrinkOnly(root, "base", during),
+          newAt(inStem, beside),
+          JSON.stringify(base),
+        );
+      },
+      { base },
+    );
+  });
+});
+
+void test("after the date a new carry fails, and a landed one only warns", () => {
+  afterSplit(splitInto([inStem, beside]), (root, write) => {
+    writeSplit(write, [
+      [inStem, 2],
+      [beside, 1],
+    ]);
+    const failing = checkShrinkOnly(root, "base", after);
+    assert.deepEqual(failing, newAt(inStem, beside));
+    assert.equal(exitCodeOf(failing), 1);
+    const landed = checkShrinkOnly(root, "base", { ...after, landed: true });
+    assert.deepEqual(landed, [
+      `::warning::Shrink-only baselines: 2 split part(s) carry entries in ${lintPolicy.path} after ${field} (${until}); fix their code (docs/contributing/development.mdx#baselines-never-grow)`,
+      `::warning::Shrink-only baselines: 2 split part(s) carry entries in ${escapes.path} after ${field} (${until}); fix their code (docs/contributing/development.mdx#baselines-never-grow)`,
+    ]);
+    assert.equal(exitCodeOf(landed), 0);
+    // A landed carry still conserves the count.
+    writeSplit(write, [
+      [inStem, 2],
+      [beside, 2],
+    ]);
+    assert.equal(
+      exitCodeOf(checkShrinkOnly(root, "base", { ...after, landed: true })),
+      1,
+    );
+  });
+});
+
+/** Each tree date beside the base's, and what the check says. */
+/** @type {ReadonlyArray<readonly [Readonly<Record<string, unknown>>, ReadonlyArray<string>]>} */
+const moves = [
+  [{ [field]: until }, []],
+  [{ [field]: "2027-01-01" }, []],
+  [{}, []],
+  [
+    { [field]: "2027-02-28" },
+    [lintPolicy.path, escapes.path].map(
+      (path) => `${path}: "${field}" moved from ${until} to 2027-02-28; ${fix}`,
+    ),
+  ],
+  [
+    { [field]: "2027-01-32" },
+    [lintPolicy.path, escapes.path].map(
+      (path) => `${path}: "${field}" moved from ${until} to 2027-01-32; ${fix}`,
+    ),
+  ],
+];
+
+void test("the date may stay, move earlier or go, never move later", () => {
+  inRepository(splitDocuments([[original, 3]]), (root, write) => {
+    moves.forEach(([top, expected]) => {
+      writeSplit(write, [[original, 3]], top);
+      assert.deepEqual(
+        checkShrinkOnly(root, "base", during),
+        expected,
+        JSON.stringify(top),
+      );
+    });
+  });
+});
+
+void test("a base without the date refuses it once its tooling knows the field", () => {
+  inRepository(
+    {
+      ...splitDocuments([[original, 3]], {}),
+      // The base's tooling names the field.
+      "scripts/quality/tooling.json": { [field]: "known" },
+    },
+    (root, write) => {
+      writeSplit(write, [[original, 3]]);
+      assert.deepEqual(
+        checkShrinkOnly(root, "base", during),
+        [lintPolicy.path, escapes.path].map(
+          (path) => `${path}: "${field}" is new since the base; ${fix}`,
+        ),
+      );
+    },
+  );
+  // Its first introduction: the base's tooling does not know the field yet.
+  inRepository(
+    {
+      ...splitDocuments([[original, 3]], {}),
+      "scripts/quality/tooling.json": { baselines: [] },
+    },
+    (root, write) => {
+      writeSplit(write, [[original, 3]]);
+      assert.deepEqual(checkShrinkOnly(root, "base", during), []);
+    },
+  );
 });

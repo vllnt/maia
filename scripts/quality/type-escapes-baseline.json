@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
+  "splitsCarryBaselineUntil": "2027-01-31",
   "files": {
     "apps/web/e2e/shell/attention-notify.spec.ts": {
       "as unknown as": 2

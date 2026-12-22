@@ -184,6 +184,17 @@ void test("a baseline above the code asks for a prune, and the prune lowers it",
   assert.deepEqual(escapeFindings(pruned, counts), []);
 });
 
+void test("a prune keeps the date a pure split may carry entries until", () => {
+  const dated = {
+    ...baseline({ "a.ts": { "as any": 2 } }),
+    splitsCarryBaselineUntil: "2027-01-31",
+  };
+  assert.deepEqual(prunedBaseline(dated, { "a.ts": { "as any": 1 } }), {
+    ...baseline({ "a.ts": { "as any": 1 } }),
+    splitsCarryBaselineUntil: "2027-01-31",
+  });
+});
+
 void test("a prune refuses while a file holds a new escape", () => {
   assert.throws(
     () => prunedBaseline(baseline({}), { "a.ts": { "as any": 1 } }),
