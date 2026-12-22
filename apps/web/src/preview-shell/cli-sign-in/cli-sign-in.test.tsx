@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { DetectedCli } from "../settings";
 import { SectionView } from "../settings/sections";
-import { SETTINGS_DATA } from "../testing/settings";
+import { SETTINGS_DATA } from "../testing/settings-access";
 
 import { type CliSignIn, CliSignInContext, type CliSignInState } from ".";
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { PERSONAL_DATA, PREVIEW_DATA } from "./workspace";
+import type { PreviewData } from "../..";
 
-import type { PreviewData } from "..";
+import { PERSONAL_DATA, PREVIEW_DATA } from "./workspace";
 
 /** Every Session row a sample Workspace holds: Project, loose and Agent Sessions. */
 const sessionsOf = (data: PreviewData) => [

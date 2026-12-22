@@ -1,4 +1,4 @@
-import { type Machine, THIS_MACHINE_ID } from "../settings/machines";
+import { type Machine, THIS_MACHINE_ID } from "../../settings/machines";
 
 /**
  * Test machines on a fixed clock (22:00 UTC on 25 Nov 2026), with reserved

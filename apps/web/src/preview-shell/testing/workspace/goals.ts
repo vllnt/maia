@@ -9,7 +9,7 @@ import {
   type GoalActivity,
   type GoalBoardState,
   goalSessionsOf,
-} from "../goals";
+} from "../../goals";
 
 import { SAMPLE_VIEWER_ID } from "./roster";
 import { PREVIEW_DATA } from "./workspace";
