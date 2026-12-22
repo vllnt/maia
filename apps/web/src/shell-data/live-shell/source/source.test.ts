@@ -27,6 +27,9 @@ const partsOf = (started: StartedState) => {
     host: {},
     live,
     nodeKey: "node_local",
+    refreshSnapshot: () => {
+      // No case here marks a Session read; ports.test.ts covers that read.
+    },
     replace: stay,
     started,
     transcripts: [],

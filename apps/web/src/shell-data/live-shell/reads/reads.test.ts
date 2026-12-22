@@ -82,6 +82,20 @@ describe("transcriptPaceOf and heldBack", () => {
     expect(heldBack(Option.some({}))).toBe(false);
     expect(heldBack(Option.none())).toBe(false);
   });
+
+  it.each(["busy", "failed", "offline"] as const)(
+    "reads again for a %s transcript (D-398)",
+    (fault) => {
+      expect(heldBack(Option.some({ fault }))).toBe(true);
+    },
+  );
+
+  it.each(["denied", "full", "unavailable"] as const)(
+    "holds a %s transcript until a change (D-398)",
+    (fault) => {
+      expect(heldBack(Option.some({ fault }))).toBe(false);
+    },
+  );
 });
 
 describe("transcribedOf", () => {
