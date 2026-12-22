@@ -15,7 +15,7 @@ export {
   fileDigestOf,
   setDigestOf,
   skillDigestOf,
-} from "./manifest.js";
+} from "./session-skills/index.js";
 export {
   NO_SESSION_SKILLS,
   readSessionSkillFiles,
@@ -28,4 +28,4 @@ export {
   skillDescriptionOf,
   type SkippedSessionSkill,
   withheldSessionSkills,
-} from "./session-skills.js";
+} from "./session-skills/index.js";

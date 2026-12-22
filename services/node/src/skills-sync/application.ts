@@ -14,16 +14,16 @@ import {
 
 import type { SkillsSyncDatabaseOperations } from "./database-operations.js";
 import {
-  applySet,
-  readBlobs,
-  readLocalSkills,
-  type SkillsFolders,
-} from "./files.js";
-import {
   type MaiaSkillFolders,
   type MaiaSkillReads,
   readMaiaSkills,
 } from "./maia-skills.js";
+import {
+  applySet,
+  readBlobs,
+  readLocalSkills,
+  type SkillsFolders,
+} from "./session-skills/index.js";
 import {
   type ApplySet,
   digestsOf,
@@ -33,8 +33,8 @@ import {
   showSkills,
   type VerifiedSet,
   verifySet,
-} from "./manifest.js";
-import { readSessionSkills } from "./session-skills.js";
+} from "./session-skills/index.js";
+import { readSessionSkills } from "./session-skills/index.js";
 import type {
   SkillsSyncConfirmation,
   SkillsSyncState,

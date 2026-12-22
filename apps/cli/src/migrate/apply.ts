@@ -29,8 +29,8 @@ import * as Effect from "effect/Effect";
 import { LOCAL_NODE } from "../command-line/input/index.js";
 import type { CliNodeEffect } from "../local-node/index.js";
 
-import { inputOf } from "./classes.js";
-import type { MigrationFile } from "./format.js";
+import type { MigrationFile } from "./format/index.js";
+import { inputOf } from "./plan/index.js";
 import {
   ask,
   type Clamp,
@@ -39,8 +39,8 @@ import {
   type PlanContext,
   type PlanItem,
   type Read,
-} from "./item.js";
-import { type MigrationPlan, PLAN_CLASSES } from "./plan.js";
+} from "./plan/index.js";
+import { type MigrationPlan, PLAN_CLASSES } from "./plan/index.js";
 
 type Operation<TInput, TResult> = (input: TInput) => CliNodeEffect<TResult>;
 

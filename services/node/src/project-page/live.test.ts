@@ -10,7 +10,7 @@ import { describe, expect } from "vitest";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
-import { DEFAULT_HOME } from "./home.js";
+import { DEFAULT_HOME } from "./home/index.js";
 import {
   type BoundReadRequest,
   boundRequestOf,

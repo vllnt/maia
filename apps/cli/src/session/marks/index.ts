@@ -1,13 +1,16 @@
-export { makeSessionMarksClient, type SessionMarks } from "./client.js";
-export { runSessionPin } from "./pin.js";
-export { runSessionRename } from "./rename.js";
+export {
+  makeSessionMarksClient,
+  runSessionPin,
+  runSessionRename,
+  runSessionUnarchive,
+  type SessionMarks,
+} from "./record/index.js";
 export { readEffort, runSessionSettings } from "./settings.js";
 export {
   runSessionRead,
   runSessionSnooze,
   runSessionUnsnooze,
 } from "./triage.js";
-export { runSessionUnarchive } from "./unarchive.js";
 export {
   runSessionUsageLimit,
   type SetSessionUsageLimitInput,

@@ -243,7 +243,7 @@ const prepareDirectory = (dependencies: CodexDiscoveryDependencies) =>
  * never answers a method would otherwise hold its request slot until the Node
  * stops. A client gives these operations 15 s (`HASHING_DEADLINE_MS` in
  * `packages/sdk/src/node/deadlines.ts`), and a request may first wait 3 s for
- * a slot (`ORDINARY_TURNS` in `runtime/node-api/request/executor.ts`): 10 s
+ * a slot (`ORDINARY_TURNS` in `runtime/node-api/request/answer-status/executor.ts`): 10 s
  * leaves 2 s for the rest of the handler, so the Node answers before the
  * client gives up. The Node cannot import the SDK's constant: keep this
  * below it.

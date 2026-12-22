@@ -5,12 +5,12 @@ export {
   type BlockerCode,
   currentManifest,
   unreadableManifest,
-} from "./assessment.js";
+} from "./assessment/index.js";
 export {
   type ExecutableOverrides,
   type ExecutorName,
   type PinnedExecutor,
-} from "./executors.js";
+} from "./assessment/index.js";
 export {
   type HostFacts,
   MANAGED_HEADER,
@@ -19,8 +19,22 @@ export {
   type ProbeParseResult,
   renderProbeScript,
   type RootSpec,
-} from "./facts.js";
-export { type InstallManifest, readInstallManifest } from "./manifest.js";
+} from "./assessment/index.js";
+export {
+  type InstallManifest,
+  readInstallManifest,
+} from "./assessment/index.js";
+export {
+  bootstrapArguments,
+  encodedScriptBytes,
+  hasControlCharacter,
+  jsonLine,
+  PROFILE_PATTERN,
+  remoteCommandWords,
+  SSH_HOST_PATTERN,
+  unitNameFor,
+  withoutTerminalControls,
+} from "./assessment/index.js";
 export {
   activeService,
   AGENT_DIRECTORY,
@@ -54,17 +68,6 @@ export {
   type ServiceLocation,
   serviceLocation,
 } from "./plan.js";
-export {
-  bootstrapArguments,
-  encodedScriptBytes,
-  hasControlCharacter,
-  jsonLine,
-  PROFILE_PATTERN,
-  remoteCommandWords,
-  SSH_HOST_PATTERN,
-  unitNameFor,
-  withoutTerminalControls,
-} from "./quote.js";
 export {
   type BusyBound,
   DEFAULT_BUSY_BOUND,

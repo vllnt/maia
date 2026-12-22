@@ -29,7 +29,7 @@ import {
   readExecutionInstanceRevision,
   releaseExecutionOperationLease,
   transitionExecutionOperation,
-} from "./operation-storage.js";
+} from "./placement-database-operations/index.js";
 
 const ACTOR_ID = "actor_local_user";
 const INSTANCE_AGGREGATE = "execution_instance";

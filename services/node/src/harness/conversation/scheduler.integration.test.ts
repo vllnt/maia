@@ -28,12 +28,12 @@ import { makeSessionTestDatabase } from "../../testing/database.js";
 import type { TurnContextSource } from "../turn-context/index.js";
 
 import type { ExecutorSessionActivationInput } from "./executor.js";
+import type { TurnSignalSink } from "./observation/index.js";
 import {
   type ConversationPromptRun,
   makeConversationRuntimeService,
   type SessionConversation,
 } from "./scheduler.js";
-import type { TurnSignalSink } from "./signal.js";
 import {
   activation,
   conversation,

@@ -86,7 +86,7 @@ import {
   withStreamAdmission,
   writeNodeApiHttpBody,
 } from "./http/index.js";
-import type { LoopbackPortStore } from "./loopback-port.js";
+import type { LoopbackPortStore } from "./loopback-port/index.js";
 import { type BotMcpEndpoint, executeBotMcp } from "./mcp/index.js";
 import {
   makeNodeApiObservationWebSocket,

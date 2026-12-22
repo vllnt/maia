@@ -1,5 +1,5 @@
-import { GONE_REASON, type PlanItem } from "./item.js";
-import { type MigrationPlan, PLAN_CLASSES } from "./plan.js";
+import { GONE_REASON, type PlanItem } from "./plan/index.js";
+import { type MigrationPlan, PLAN_CLASSES } from "./plan/index.js";
 
 type ClassName = (typeof PLAN_CLASSES)[number];
 

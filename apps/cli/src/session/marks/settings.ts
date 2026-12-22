@@ -20,7 +20,7 @@ import {
 } from "../../command-line/input/index.js";
 import { commandIdentifier } from "../../local-node/index.js";
 
-import type { SessionMarks } from "./client.js";
+import type { SessionMarks } from "./record/index.js";
 
 /** The wire value that restores the model default. */
 const defaultEffort = Option.getOrNull(Option.none());
