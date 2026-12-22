@@ -33,9 +33,18 @@ const PROTOCOL_POLICY = join(
 const SDK_SHELL = join(CLIENT, "..", "..", "packages", "sdk", "src", "shell");
 const SWIFT = join(CLIENT, "modules", "maia-shell", "ios");
 
-const sdkSources = readdirSync(SDK_SHELL)
-  .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
-  .map((name) => readFileSync(join(SDK_SHELL, name), "utf8"));
+const sdkSources = readdirSync(SDK_SHELL, {
+  recursive: true,
+  withFileTypes: true,
+})
+  .filter(
+    (entry) =>
+      entry.isFile() &&
+      entry.name.endsWith(".ts") &&
+      !entry.name.endsWith(".test.ts") &&
+      !/[\\/]testing(?:[\\/]|$)/u.test(entry.parentPath),
+  )
+  .map((entry) => readFileSync(join(entry.parentPath, entry.name), "utf8"));
 
 /** Every shell command the SDK names: command unions and the ready command. */
 const sdkCommands = [
@@ -422,7 +431,10 @@ void test("stage_artifacts fails closed on MAIA_PAIR_CODE without printing match
 });
 
 void test("shell_badge_set clamps to the SDK's badge bound, propagates OS failures, and app.config.ts declares camera guard and scheme", () => {
-  const badgeSource = readFileSync(join(SDK_SHELL, "badge.ts"), "utf8");
+  const badgeSource = readFileSync(
+    join(SDK_SHELL, "badge", "badge.ts"),
+    "utf8",
+  );
   const [, maxBadge] = /MAX_SHELL_BADGE_COUNT = (\d+)/u.exec(badgeSource) ?? [];
   assert.ok(maxBadge);
   assert.ok(bridge.includes(`maximumBadgeCount = ${maxBadge}`));
