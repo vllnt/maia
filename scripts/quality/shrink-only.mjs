@@ -41,15 +41,9 @@ import { comparisonBase } from "./known-test-failures.mjs";
  * is not new, so its first entry still fails.
  * @typedef {Readonly<{ sections: ReadonlyArray<string>; sources: string }>} RuleLedger
  *
- * `opens` names a top-level section that may grow while the base
- * document's `until` field is a `YYYY-MM-DD` date on or after today (UTC).
- * The check reads the date at the base, so a change that moves it opens
- * nothing until it lands.
- * The section's string values are data, not reasons: each entry is
- * `<section> › <key> › <value>`, so a value that changes is a new entry.
- * The date may come back while the base's own copy of this check does not
- * name it, and never after, so deleting it from the baseline never reopens
- * it.
+ * `opens` names a top-level section that grows while the base document's
+ * `until` date is today or later (UTC); its entries are
+ * `<section> › <key> › <value>`, so a changed value is a new entry.
  * @typedef {Readonly<{ section: string; until: string }>} Opening
  * @typedef {Readonly<{ opens?: Opening; path: string; reseed?: Reseed; rules?: RuleLedger }>} Baseline
  */
@@ -434,40 +428,14 @@ const renamesSince = (root, since) => {
 };
 
 /**
- * Whether the commit `since` names a rule (`maia-effect/x` as "x") in its
- * rule sources. A search that ran cleanly over sources the commit holds,
- * and found nothing, says no; a missing folder, a git failure or a signal
- * counts as yes, so a seed fails closed.
+ * Whether the commit `since` holds `text` under `path`. A clean search that
+ * found nothing says no; a missing path, a git failure or a signal counts as
+ * yes, so a seed or a returning date fails closed.
  * @param {string} root @param {string} since
- * @returns {(sources: string, rule: string) => boolean}
+ * @returns {(path: string, text: string) => boolean}
  */
-const definesAt = (root, since) => (sources, rule) => {
-  const held = runGit(root, ["cat-file", "-e", `${since}:${sources}`]);
-  if (held.signal !== null || held.status !== 0) return true;
-  const searched = runGit(root, [
-    "grep",
-    "--quiet",
-    "--fixed-strings",
-    `"${rule.split("/").at(-1) ?? rule}"`,
-    since,
-    "--",
-    sources,
-  ]);
-  return searched.signal !== null || searched.status !== 1;
-};
-
-/** This check's own path, where the check reads the base's copy. */
-const selfPath = "scripts/quality/shrink-only.mjs";
-
-/**
- * Whether the commit `since`'s copy of this check holds `text`. A missing
- * file, a git failure or a signal counts as yes, so a date that may not
- * come back fails closed.
- * @param {string} root @param {string} since
- * @returns {(text: string) => boolean}
- */
-const namesAt = (root, since) => (text) => {
-  const held = runGit(root, ["cat-file", "-e", `${since}:${selfPath}`]);
+const holdsAt = (root, since) => (path, text) => {
+  const held = runGit(root, ["cat-file", "-e", `${since}:${path}`]);
   if (held.signal !== null || held.status !== 0) return true;
   const searched = runGit(root, [
     "grep",
@@ -476,7 +444,7 @@ const namesAt = (root, since) => (text) => {
     text,
     since,
     "--",
-    selfPath,
+    path,
   ]);
   return searched.signal !== null || searched.status !== 1;
 };
@@ -505,9 +473,14 @@ export const checkShrinkOnly = (
     existsSync(join(root, path))
       ? readFileSync(join(root, path), "utf8")
       : undefined;
+  const holds = holdsAt(root, since);
   const context = {
-    defines: definesAt(root, since),
-    names: namesAt(root, since),
+    // Rule sources name a rule `maia-effect/x` as "x".
+    defines: (/** @type {string} */ sources, /** @type {string} */ rule) =>
+      holds(sources, `"${rule.split("/").at(-1) ?? rule}"`),
+    // The base's copy of this check names the dates it already opened.
+    names: (/** @type {string} */ text) =>
+      holds("scripts/quality/shrink-only.mjs", text),
     read: atBase,
     renames: renamesSince(root, since),
     today,

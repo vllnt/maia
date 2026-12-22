@@ -537,15 +537,11 @@ const targetOf = (edge) => edge.slice(edge.indexOf(" ") + 1);
 /** `<folder>/<stem>/`, the subfolder a member's split parts live in. @param {string} path */
 const partsFolder = (path) => `${path.replace(/\.[^./]+$/u, "")}/`;
 
-/**
- * Whether a split part may fold into `original`.
- * @typedef {(part: string, original: string) => boolean} Accepts
- * @typedef {Readonly<{ accepts: Accepts; recorded: ReadonlySet<string> }>} SplitRules `recorded` holds every member of every recorded cycle, at any level: none of them is ever a part.
- */
+/** @typedef {Readonly<{ accepts: (part: string, original: string) => boolean; recorded: ReadonlySet<string> }>} SplitRules `recorded`: every member of a recorded cycle, never a part. */
 
 /**
- * The members of `now` an original reaches inside its own `partsFolder`,
- * through no recorded member: the candidates for its parts.
+ * The candidate parts: what an original reaches in its `partsFolder` through
+ * no recorded member.
  * @param {Component} now @param {ReadonlySet<string>} recorded
  * @param {string} original @returns {Set<string>}
  */
@@ -586,23 +582,18 @@ const splitOrigins = (now, was, { accepts, recorded }) => {
 };
 
 /**
- * The `<kind> <target>` edges of one folded member. A member that absorbed
- * parts keeps, for each target, the kinds `was` records for it when any of
- * them remain, so a part's weaker import adds no entry.
- * @param {ReadonlyArray<string>} edges @param {ReadonlyArray<string>} known `was`'s edges of the member
- * @returns {Array<string>}
+ * A folded original's edges: per target, the kinds `known` records when any
+ * remain, so a part's weaker import adds no entry.
+ * @param {ReadonlyArray<string>} edges @param {ReadonlyArray<string>} known
  */
-const keptKinds = (edges, known) => {
-  const kept = edges.filter(
+const keptKinds = (edges, known) =>
+  edges.filter(
     (edge) =>
       known.includes(edge) ||
-      !known.some((recorded) => targetOf(recorded) === targetOf(edge)) ||
       !edges.some(
         (other) => targetOf(other) === targetOf(edge) && known.includes(other),
       ),
   );
-  return [...new Set(kept)].sort(compare);
-};
 
 /**
  * `now` with each split part folded into its original: the part's edges
@@ -631,26 +622,23 @@ const foldSplits = (now, origins, was) => {
       .sort(([left], [right]) => compare(left, right))
       .map(([member, edges]) => [
         member,
-        absorbing.has(member)
-          ? keptKinds(edges, was[member] ?? [])
-          : [...new Set(edges)].sort(compare),
+        [
+          ...new Set(
+            absorbing.has(member) ? keptKinds(edges, was[member] ?? []) : edges,
+          ),
+        ].sort(compare),
       ]),
   );
 };
 
-/** Whether a component is still a cycle: two members, or one that imports itself. @param {Component} component */
-const isCycle = (component) => {
-  const members = Object.entries(component);
-  return (
-    members.length > 1 ||
-    members.some(([member, out]) => out.map(targetOf).includes(member))
+/** Whether a component is a cycle: two members, or a self import. @param {Component} component */
+const isCycle = (component) =>
+  Object.entries(component).some(
+    ([member, out], _, all) =>
+      all.length > 1 || out.map(targetOf).includes(member),
   );
-};
 
-/**
- * Whether a text is a real calendar date written `YYYY-MM-DD`.
- * @param {unknown} text @returns {text is string}
- */
+/** Whether a text is a real `YYYY-MM-DD` date. @param {unknown} text @returns {text is string} */
 export const isCalendarDate = (text) => {
   if (typeof text !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(text))
     return false;
@@ -660,18 +648,13 @@ export const isCalendarDate = (text) => {
   );
 };
 
-/**
- * Whether the baseline lets new split parts join their cycle on `today`
- * (`YYYY-MM-DD`): its `pureSplitsJoinCyclesUntil` is a date on or after it.
- * @param {Graph} baseline @param {string} today
- */
+/** Whether new split parts may join on `today`. @param {Graph} baseline @param {string} today */
 export const allowsSplits = ({ pureSplitsJoinCyclesUntil: until }, today) =>
   isCalendarDate(until) && isCalendarDate(today) && today <= until;
 
 /**
- * The rules for split parts on `today`: any part may fold while the
- * allowance holds, else the parts `splitParts` records with the same
- * original; no member of a recorded cycle is ever a part.
+ * Any part may fold while the allowance holds, else the parts `splitParts`
+ * records with the same original.
  * @param {Graph} baseline @param {string} today @returns {SplitRules}
  */
 const splitRules = (baseline, today) => {
@@ -690,11 +673,9 @@ const splitRules = (baseline, today) => {
 };
 
 /**
- * The recorded cycle that covers `now` once its parts fold, with the folded
- * view and the parts that folded; undefined when none covers it. A fold
- * that leaves no cycle is never covered.
- * @param {Component} now @param {ReadonlyArray<Component>} recorded
- * @param {SplitRules} rules
+ * The recorded cycle that covers `now` once its parts fold, if any, with the
+ * folded view and its parts; a fold that is no cycle is never covered.
+ * @param {Component} now @param {ReadonlyArray<Component>} recorded @param {SplitRules} rules
  */
 const judge = (now, recorded, rules) =>
   recorded
@@ -733,12 +714,7 @@ const compareLevel = (level, { baseline, current, rules }) => [
     ),
 ];
 
-/**
- * Every split part that folded into a recorded cycle, at any level, mapped
- * to its original, in path order.
- * @param {Graph} current @param {Graph} baseline @param {SplitRules} rules
- * @returns {ReadonlyMap<string, string>}
- */
+/** Every part that folded, at any level, to its original. @param {Graph} current @param {Graph} baseline @param {SplitRules} rules @returns {ReadonlyMap<string, string>} */
 const joinedParts = (current, baseline, rules) =>
   new Map(
     levels
@@ -750,11 +726,7 @@ const joinedParts = (current, baseline, rules) =>
       .sort(([left], [right]) => compare(left, right)),
   );
 
-/**
- * Findings for `splitParts`: a part that joined but is not recorded, and a
- * recorded part that no longer joins.
- * @param {ReadonlyMap<string, string>} joined @param {Graph} baseline
- */
+/** A joined part `splitParts` lacks, and a recorded one that left. @param {ReadonlyMap<string, string>} joined @param {Graph} baseline */
 const recordFindings = (joined, { splitParts: recorded = {} }) => [
   ...[...joined]
     .filter(([part, original]) => recorded[part] !== original)
@@ -787,11 +759,9 @@ export const compareGraphs = (current, baseline, today = "") => {
 };
 
 /**
- * The baseline `--prune` writes: each current cycle folds the parts that may
- * join into the recorded cycle that covers it, so a split adds no member
- * entry, and `splitParts` records those parts; the date stays.
- * @param {Graph} current @param {Graph} baseline @param {string} today
- * @returns {Graph}
+ * The baseline `--prune` writes: cycles with their parts folded, those parts
+ * in `splitParts`, and the date.
+ * @param {Graph} current @param {Graph} baseline @param {string} today @returns {Graph}
  */
 export const prunedGraph = (current, baseline, today) => {
   const rules = splitRules(baseline, today);
