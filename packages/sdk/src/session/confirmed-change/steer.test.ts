@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
 
-import { createLocalNodeClient, MaiaClientError } from "../index.js";
+import { createLocalNodeClient, MaiaClientError } from "../../index.js";
 
 const at = "2026-10-03T12:00:00.000Z";
 const options = { messageId: "request_01" };

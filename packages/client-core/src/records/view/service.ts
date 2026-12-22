@@ -13,8 +13,8 @@ import {
 } from "@maiaos/sdk";
 import { Context, Effect, Layer, Option } from "effect";
 
-import { nextCompactId } from "../id-generator/index.js";
-import { PresentationError } from "../presentation/index.js";
+import { nextCompactId } from "../../id-generator/index.js";
+import { PresentationError } from "../../presentation/index.js";
 
 /** The bounded reads of agents, routines and interactions, and the Node instance. */
 export type RecordsService = {
