@@ -12,7 +12,7 @@ import {
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { configureHooks } from "../dev/setup.mjs";
+import { configureHooks } from "../dev/worktree/setup.mjs";
 import { gitFixtureLocalEnvironmentVariables } from "../lib/git-fixture-environment.mjs";
 import { runCommand, runRepositoryGit } from "../lib/process.mjs";
 

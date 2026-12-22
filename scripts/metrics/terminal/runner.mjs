@@ -26,30 +26,30 @@ import { parseArgs } from "node:util";
 
 import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
 
-import { startClient } from "./client.mjs";
-import { footprintLines } from "./footprint.mjs";
 import {
   conditions,
   drawnAfter,
   measureWindow,
   planFor,
   scenarios,
-} from "./scenarios.mjs";
-import { builtInTools, inOrder, loadTool } from "./tools.mjs";
-import { markedProcesses, markerVariable, readUsage } from "./usage.mjs";
-import { markerOf, workloadLine } from "./workload.mjs";
+} from "./scenarios/scenarios.mjs";
+import { markerOf, workloadLine } from "./scenarios/workload.mjs";
+import { startClient } from "./tools/client.mjs";
+import { footprintLines } from "./tools/footprint.mjs";
+import { builtInTools, inOrder, loadTool } from "./tools/tools.mjs";
+import { markedProcesses, markerVariable, readUsage } from "./tools/usage.mjs";
 
 /**
  * Runs every scenario on each tool and prints one JSON sample per line; an
  * external tool's samples go to a file outside the repository instead.
  */
 
-/** @typedef {import("./scenarios.mjs").Bench} Bench */
-/** @typedef {import("./scenarios.mjs").Plan} Plan */
-/** @typedef {import("./scenarios.mjs").Scenario} Scenario */
-/** @typedef {import("./tools.mjs").Tool} Tool */
-/** @typedef {import("./tools.mjs").ToolSession} ToolSession */
-/** @typedef {import("../collect/runtime.mjs").Sample} Sample */
+/** @typedef {import("./scenarios/scenarios.mjs").Bench} Bench */
+/** @typedef {import("./scenarios/scenarios.mjs").Plan} Plan */
+/** @typedef {import("./scenarios/scenarios.mjs").Scenario} Scenario */
+/** @typedef {import("./tools/tools.mjs").Tool} Tool */
+/** @typedef {import("./tools/tools.mjs").ToolSession} ToolSession */
+/** @typedef {import("../collect/suites/runtime.mjs").Sample} Sample */
 
 /** The variables a person may set; each one is optional. */
 const variables = Object.freeze({

@@ -373,7 +373,7 @@ unpack it with the first path segment stripped
 `maia-web.release.digest.json` names the archive's size and SHA-256, and the
 same file sits in the Node package at `dist/bin/`, which npm signs. To make the
 same archive from a local build, run
-`node scripts/release/web-release.mjs pack --standalone apps/web/.next/standalone --version <version> --directory <out>`.
+`node scripts/release/publish/web-release.mjs pack --standalone apps/web/.next/standalone --version <version> --directory <out>`.
 
 **The state folder** is `~/.maia/web-state` (`MAIA_WEB_STATE` moves it for the
 programs; a unit cannot read that variable, so a moved folder needs a drop-in

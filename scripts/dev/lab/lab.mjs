@@ -23,9 +23,9 @@ import {
   buildNode,
   developmentNodeArguments,
   requireIsolation,
-} from "../node.mjs";
-import { writeNodePortRange } from "../node-config.mjs";
-import { portBlock } from "../ports.mjs";
+} from "../run/node.mjs";
+import { writeNodePortRange } from "../run/node-config.mjs";
+import { portBlock } from "../worktree/ports.mjs";
 
 import {
   bindCli,
@@ -33,13 +33,13 @@ import {
   ensureCli,
   labCliCommand,
   writeLabMaia,
-} from "./cli.mjs";
+} from "./nodes/cli.mjs";
 import {
   connectNode,
   gatewayName,
   readLabConfiguration,
   scrubLabEnvironment,
-} from "./connect.mjs";
+} from "./nodes/connect.mjs";
 import {
   assertNodeDirectories,
   assertNoSymlinks,
@@ -63,10 +63,7 @@ import {
   readLab,
   until,
   writeLab,
-} from "./record.mjs";
-import { runSmoke } from "./smoke.mjs";
-import { describeSoak, runSoak } from "./soak.mjs";
-import { parseSoakOptions } from "./soak-rules.mjs";
+} from "./nodes/record.mjs";
 import {
   assertPlainPath,
   greetBridge,
@@ -75,8 +72,7 @@ import {
   prepareSsh,
   sshPortOffset,
   writeSshWrapper,
-} from "./ssh.mjs";
-import { describeStress, parseStressOptions, runStress } from "./stress.mjs";
+} from "./nodes/ssh.mjs";
 import {
   delegatesCgroups,
   labSshdUnit,
@@ -89,7 +85,15 @@ import {
   unitEnded,
   unitState,
   userManagerAnswers,
-} from "./unit.mjs";
+} from "./nodes/unit.mjs";
+import { runSmoke } from "./scenarios/smoke.mjs";
+import { describeSoak, runSoak } from "./scenarios/soak.mjs";
+import { parseSoakOptions } from "./scenarios/soak-rules.mjs";
+import {
+  describeStress,
+  parseStressOptions,
+  runStress,
+} from "./scenarios/stress.mjs";
 
 /**
  * `pnpm dev:lab` runs up to four Maia Nodes side by side from this dev
@@ -97,9 +101,9 @@ import {
  * an allow-listed environment, so none touches your real home (D-133).
  */
 
-/** @typedef {import("./record.mjs").Lab} Lab */
-/** @typedef {import("./record.mjs").LabNode} LabNode */
-/** @typedef {Readonly<{ command: "up"; nodes?: number; ssh: boolean } | { command: "ssh check" } | { arguments_: ReadonlyArray<string>; command: "maia"; node: string } | { command: "status" } | { apply: boolean; command: "connect" } | { command: "scenario" } | { command: "stress"; options: import("./stress.mjs").StressOptions } | { command: "soak"; options: import("./soak-rules.mjs").SoakOptions } | { command: "down"; purge: boolean }>} LabCommand */
+/** @typedef {import("./nodes/record.mjs").Lab} Lab */
+/** @typedef {import("./nodes/record.mjs").LabNode} LabNode */
+/** @typedef {Readonly<{ command: "up"; nodes?: number; ssh: boolean } | { command: "ssh check" } | { arguments_: ReadonlyArray<string>; command: "maia"; node: string } | { command: "status" } | { apply: boolean; command: "connect" } | { command: "scenario" } | { command: "stress"; options: import("./scenarios/stress.mjs").StressOptions } | { command: "soak"; options: import("./scenarios/soak-rules.mjs").SoakOptions } | { command: "down"; purge: boolean }>} LabCommand */
 /** @typedef {Readonly<{ lab: Lab; node: LabNode; root: string }>} NodeTarget */
 
 const usage = `Usage:
@@ -715,7 +719,7 @@ const previewConnect = (lab) => {
   );
 };
 
-/** @param {string} name @param {PromiseSettledResult<import("./connect.mjs").ConnectResult>} outcome */
+/** @param {string} name @param {PromiseSettledResult<import("./nodes/connect.mjs").ConnectResult>} outcome */
 const reportConnect = (name, outcome) => {
   if (outcome.status === "rejected") {
     process.exitCode = 1;
@@ -792,7 +796,7 @@ export const underRun = async (root, work) => {
   }
 };
 
-/** The stress run holds the lab lock, so no up or down changes the Nodes under it and no second run takes the gateway port. @param {string} root @param {import("./stress.mjs").StressOptions} options */
+/** The stress run holds the lab lock, so no up or down changes the Nodes under it and no second run takes the gateway port. @param {string} root @param {import("./scenarios/stress.mjs").StressOptions} options */
 const runStressScenario = async (root, options) => {
   const { portSlot } = requireIsolation(root);
   const lab = requireRunningLab(root);
@@ -827,7 +831,7 @@ const soakHost = ({ lab, portSlot, root }) => {
   };
 };
 
-/** The soak holds the lab lock for its whole run, as stress does; its faults restart Nodes through the lab's own start, never through up or down, which take that lock. @param {string} root @param {import("./soak-rules.mjs").SoakOptions} options */
+/** The soak holds the lab lock for its whole run, as stress does; its faults restart Nodes through the lab's own start, never through up or down, which take that lock. @param {string} root @param {import("./scenarios/soak-rules.mjs").SoakOptions} options */
 const runSoakScenario = async (root, options) => {
   const { portSlot } = requireIsolation(root);
   const lab = requireRunningLab(root);

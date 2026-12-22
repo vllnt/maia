@@ -35,17 +35,8 @@ import {
   profileTemporaryDirectory,
   writeIsolation,
 } from "../isolation.mjs";
-import { portBlock } from "../ports.mjs";
+import { portBlock } from "../worktree/ports.mjs";
 
-import { bindCli, writeLabMaia } from "./cli.mjs";
-import {
-  assertKeyCommand,
-  keyFailure,
-  readLabConfiguration,
-  scrubLabEnvironment,
-  storeKey,
-} from "./connect.mjs";
-import { pick } from "./json.mjs";
 import {
   launchNode,
   parseLabArguments,
@@ -58,6 +49,15 @@ import {
   stopNode,
   stopSshd,
 } from "./lab.mjs";
+import { bindCli, writeLabMaia } from "./nodes/cli.mjs";
+import {
+  assertKeyCommand,
+  keyFailure,
+  readLabConfiguration,
+  scrubLabEnvironment,
+  storeKey,
+} from "./nodes/connect.mjs";
+import { pick } from "./nodes/json.mjs";
 import {
   assertNodeDirectories,
   assertNoSymlinks,
@@ -82,8 +82,8 @@ import {
   userPrivateGroupId,
   writeLab,
   writeLeaf,
-} from "./record.mjs";
-import { openSsh, prepareSsh } from "./ssh.mjs";
+} from "./nodes/record.mjs";
+import { openSsh, prepareSsh } from "./nodes/ssh.mjs";
 import {
   delegatesCgroups,
   labSshdUnit,
@@ -93,7 +93,7 @@ import {
   stopUnit,
   unitArguments,
   unitEnded,
-} from "./unit.mjs";
+} from "./nodes/unit.mjs";
 
 const sentinel = "sentinel-lab-key-0123456789abcdef";
 
@@ -142,14 +142,14 @@ const privateRuntime = (t) => {
 const sandboxLab = (t, root) =>
   oneLab(root, join(root, "tmp"), privateRuntime(t));
 
-/** A Node's state home, which a lab with an XDG runtime directory has. @param {import("./record.mjs").LabNode} node @param {import("./record.mjs").Lab} lab */
+/** A Node's state home, which a lab with an XDG runtime directory has. @param {import("./nodes/record.mjs").LabNode} node @param {import("./nodes/record.mjs").Lab} lab */
 const stateHomeOf = (node, lab) => {
   const home = labStateHome(node, lab);
   assert.ok(home !== undefined);
   return home;
 };
 
-/** @param {import("./record.mjs").Lab} lab */
+/** @param {import("./nodes/record.mjs").Lab} lab */
 const firstNode = (lab) => {
   const [node] = lab.nodes;
   assert.ok(node !== undefined);
@@ -877,7 +877,7 @@ const codexStandIn = (t) => {
 /**
  * A Codex Session home of the Node, and the folder where Codex 0.163.0 puts
  * its helper links on macOS (`tmp/arg0-macos/codex-arg0<random>/`).
- * @param {import("./record.mjs").LabNode} node @param {import("./record.mjs").Lab} lab
+ * @param {import("./nodes/record.mjs").LabNode} node @param {import("./nodes/record.mjs").Lab} lab
  */
 const codexFolders = (node, lab) => {
   const { state } = labDirectories(node, lab);
@@ -1322,7 +1322,7 @@ void test("the lab finds the user's private group by the Node's own rule", () =>
 
 void test("the lab lets nobody but you, root and your private group write a folder above it, as the Node does", () => {
   const user = { privateGroupId: 1000, uid: 1000 };
-  /** @type {ReadonlyArray<readonly [accepted: boolean, gid: number, mode: number, uid: number, user?: import("./record.mjs").LabUser]>} */
+  /** @type {ReadonlyArray<readonly [accepted: boolean, gid: number, mode: number, uid: number, user?: import("./nodes/record.mjs").LabUser]>} */
   const cases = [
     [true, 1000, 0o755, 1000],
     [true, 1000, 0o775, 1000],

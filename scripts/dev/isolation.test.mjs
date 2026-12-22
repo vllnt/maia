@@ -41,7 +41,7 @@ import {
   userRuntime,
   writeIsolation,
 } from "./isolation.mjs";
-import { hashedPortSlot, portBlock, portSlotCount } from "./ports.mjs";
+import { hashedPortSlot, portBlock, portSlotCount } from "./worktree/ports.mjs";
 
 const profile = "dev-alpha-0a1b2c";
 

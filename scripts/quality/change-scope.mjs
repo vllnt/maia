@@ -9,7 +9,7 @@ import { URLSearchParams } from "node:url";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { fetchGitHubJson, repositoryApiUrl } from "../lib/github-api.mjs";
 import { runCommand, runRepositoryGit } from "../lib/process.mjs";
-import { isGreenCiRun } from "../release/release-plan.mjs";
+import { isGreenCiRun } from "../release/publish/release-plan.mjs";
 
 import { nativeProgramRoots } from "./native-programs.mjs";
 

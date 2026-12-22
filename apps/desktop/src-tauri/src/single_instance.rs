@@ -277,7 +277,7 @@ mod tests {
 
     #[test]
     fn the_socket_name_matches_the_one_the_smoke_check_removes() {
-        // scripts/release/desktop-smoke.test.mjs pins the same name.
+        // scripts/release/verify/desktop-smoke.test.mjs pins the same name.
         let folder = Path::new("/h/Library/Application Support/dev.maia.desktop.nightly");
         let name = socket_path(folder, "nightly")
             .file_name()

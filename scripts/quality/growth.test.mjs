@@ -33,7 +33,7 @@ void test("counts source code and leaves tests, docs and generated files free", 
   [
     "services/node/src/run.ts",
     "apps/client/src/view.tsx",
-    "scripts/dev/clean.mjs",
+    "scripts/dev/worktree/clean.mjs",
     "apps/desktop/src-tauri/src/main.rs",
     ".githooks/install.sh",
   ].forEach((path) => {
