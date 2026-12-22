@@ -1,14 +1,10 @@
 import type { Readable } from "node:stream";
 
 import {
-  type LocalNodeRequestPayload,
-  type LocalNodeSuccessResult,
-  TEAM_WORKSPACE_BOOTSTRAP_APPLY_METHOD,
   TEAM_WORKSPACE_BOOTSTRAP_PREVIEW_METHOD,
   TEAM_WORKSPACE_BOOTSTRAP_PREVIEW_TTL_MILLISECONDS,
   TEAM_WORKSPACE_BOOTSTRAP_SCHEMA_VERSION,
   type TeamWorkspaceBootstrapApplyParameters,
-  type TeamWorkspaceBootstrapApplyResult,
   type TeamWorkspaceBootstrapPreviewParameters,
   type TeamWorkspaceBootstrapPreviewResult,
   teamWorkspaceBootstrapPreviewResultSchema,
@@ -26,40 +22,23 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
   makeNodeRuntimeError,
-  makeSaturatedError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 
 import type { OwnerAuthority, OwnerEvidence } from "./authority.js";
 import {
+  BOOTSTRAP_CONFIRMATION_SETTLE_MILLISECONDS,
   type BootstrapBinding,
   bootstrapDigest,
   type ConfirmationRecord,
+  readConfirmationRecord,
+  refuseConcurrent,
   reserveIdentities,
   reservePreviewId,
-} from "./binding.js";
-import { readConfirmationRecord } from "./confirmation.js";
+  type TeamWorkspaceBootstrapService,
+} from "./bootstrap/index.js";
 import type { TeamWorkspaceStore } from "./database-operations.js";
-import { BOOTSTRAP_CONFIRMATION_SETTLE_MILLISECONDS } from "./policy.js";
 import type { Ownership } from "./store.js";
-
-export type TeamWorkspaceBootstrapService = {
-  readonly apply: (
-    parameters: TeamWorkspaceBootstrapApplyParameters,
-  ) => Effect.Effect<TeamWorkspaceBootstrapApplyResult, NodeRuntimeError>;
-  readonly preview: (
-    parameters: TeamWorkspaceBootstrapPreviewParameters,
-  ) => Effect.Effect<TeamWorkspaceBootstrapPreviewResult, NodeRuntimeError>;
-};
-
-export type TeamWorkspaceRequest = Extract<
-  LocalNodeRequestPayload,
-  {
-    readonly method:
-      | typeof TEAM_WORKSPACE_BOOTSTRAP_APPLY_METHOD
-      | typeof TEAM_WORKSPACE_BOOTSTRAP_PREVIEW_METHOD;
-  }
->;
 
 export type TeamWorkspaceBootstrapInput = {
   readonly authority: OwnerAuthority;
@@ -383,28 +362,6 @@ const openSession = Effect.fn("TeamWorkspace.openSession")(function* (
   return { expiry, input, reader, state };
 });
 
-const refuseConcurrent =
-  (lock: Semaphore.Semaphore) =>
-  <TValue, TRequirements>(
-    effect: Effect.Effect<TValue, NodeRuntimeError, TRequirements>,
-  ): Effect.Effect<TValue, NodeRuntimeError, TRequirements> =>
-    lock
-      .withPermitsIfAvailable(1)(effect)
-      .pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () =>
-              Effect.fail(
-                makeSaturatedError(
-                  "admission",
-                  "Another bootstrap request is in progress.",
-                ),
-              ),
-            onSome: Effect.succeed,
-          }),
-        ),
-      );
-
 export const makeTeamWorkspaceBootstrap = Effect.fn(
   "TeamWorkspace.makeBootstrap",
 )(function* (
@@ -425,19 +382,3 @@ export const makeTeamWorkspaceBootstrap = Effect.fn(
       ),
   };
 });
-
-export const executeTeamWorkspaceRequest = (
-  service: TeamWorkspaceBootstrapService | undefined,
-  request: TeamWorkspaceRequest,
-): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> => {
-  if (service === undefined)
-    return Effect.fail(
-      makeNodeRuntimeError(
-        "bootstrap_authority_unavailable",
-        "This Node does not compose the bootstrap service.",
-      ),
-    );
-  return request.method === TEAM_WORKSPACE_BOOTSTRAP_APPLY_METHOD
-    ? service.apply(request.parameters)
-    : service.preview(request.parameters);
-};

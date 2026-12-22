@@ -29,7 +29,7 @@ import {
   readLiveClaudeSessions,
   sdkClaudeSessionStore,
 } from "./claude.js";
-import type { ListingWindow, Position } from "./window.js";
+import type { ListingWindow, Position } from "./listing/index.js";
 
 vi.mock("@anthropic-ai/claude-agent-sdk", async (importOriginal) => {
   const actual = await importOriginal<typeof ClaudeSdk>();

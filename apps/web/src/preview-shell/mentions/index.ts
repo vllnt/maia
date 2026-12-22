@@ -1,10 +1,22 @@
-export { canSee, roleIn, viewerOf } from "./access";
 export type { MentionSources, MentionTask } from "./catalog";
+export type { MentionContext, MentionQuery } from "./catalog";
 export { mentionCatalogOf } from "./catalog";
-export { chipTextOf, KIND_WORD, MENTION_GLYPHS, MentionChip } from "./chip";
-export type { Directory } from "./directory";
-export { NODE_DIRECTORY, projectAccessOf } from "./directory";
-export { flatTargetsOf, MentionMenu } from "./menu";
+export {
+  agentPath,
+  goalPath,
+  projectPath,
+  sessionPath,
+  settingsPath,
+  workspacePath,
+} from "./catalog";
+export {
+  applyMention,
+  MENTION_KINDS,
+  mentionMatches,
+  mentionQueryOf,
+  triggerOf,
+} from "./catalog";
+export type { Directory } from "./model";
 export type {
   AccessScope,
   MentionGroup,
@@ -14,19 +26,7 @@ export type {
   ProjectAccess,
   Viewer,
 } from "./model";
-export {
-  agentPath,
-  goalPath,
-  projectPath,
-  sessionPath,
-  settingsPath,
-  workspacePath,
-} from "./paths";
-export type { MentionContext, MentionQuery } from "./search";
-export {
-  applyMention,
-  MENTION_KINDS,
-  mentionMatches,
-  mentionQueryOf,
-  triggerOf,
-} from "./search";
+export { canSee, roleIn, viewerOf } from "./model";
+export { chipTextOf, KIND_WORD, MENTION_GLYPHS, MentionChip } from "./model";
+export { NODE_DIRECTORY, projectAccessOf } from "./model";
+export { flatTargetsOf, MentionMenu } from "./model";

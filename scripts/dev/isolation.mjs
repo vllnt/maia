@@ -418,7 +418,7 @@ const stateRoot = (environment, home) =>
 
 /**
  * Mirrors resolveLocalNodeProfileLocation in packages/protocol and
- * defaultStateRoot in services/node/src/runtime/profile-paths.ts for macOS
+ * defaultStateRoot in services/node/src/runtime/instance-lock/profile-paths.ts for macOS
  * and Linux; isolation.test.mjs checks the shared parts against them. A Node
  * started with another HOME (the dogfood lab) keeps its state under that home.
  * @param {string} profile

@@ -6,8 +6,8 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 
-import type { PortLeaseRequest, PortLeaseResult } from "./contract.js";
 import type { PortLeaseService } from "./service.js";
+import type { PortLeaseRequest, PortLeaseResult } from "./store/index.js";
 
 type Services = {
   readonly portLeases?: PortLeaseService;

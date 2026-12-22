@@ -18,7 +18,7 @@ import type { InvocationAttachmentStore } from "./attachment-channel.js";
 import {
   resolveAuthenticatedClientContext,
   resolvePairedPersonContext,
-} from "./resolver.js";
+} from "./attachment-storage/index.js";
 
 export type UnsupervisedAttachmentKind = "dispatch" | "run" | "session";
 export type UnsupervisedAttachmentOperation = "issue" | "renew" | "revoke";
