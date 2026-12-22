@@ -10,8 +10,8 @@ import {
   createShellStreamRelay,
   type ShellChannelOpener,
   type ShellStreamInvoke,
-} from "./relay.js";
-import type { ShellNodeTarget } from "./transport.js";
+} from "./relay/index.js";
+import type { ShellNodeTarget } from "./transport/index.js";
 
 /**
  * The `NodeChangeSource` of a page that a native shell hosts: Node changes

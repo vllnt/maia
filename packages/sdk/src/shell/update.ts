@@ -2,8 +2,8 @@ import { Effect, Option, Schema } from "effect";
 
 import { MaiaClientError } from "../request/index.js";
 
-import { ANSWER_DEADLINE } from "./lifecycle.js";
-import { bridgeClientError } from "./transport.js";
+import { ANSWER_DEADLINE } from "./lifecycle/index.js";
+import { bridgeClientError } from "./transport/index.js";
 
 /** The shell's three update commands, as the host's `invoke` offers them: the status read takes no parameter, the busy report and the apply one record each. */
 export type ShellUpdateInvoke = (

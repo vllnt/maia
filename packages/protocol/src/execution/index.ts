@@ -36,7 +36,7 @@ export {
 } from "./contract.js";
 export { EXECUTION_FEATURE } from "./feature.js";
 export type { ExecutionFileReadParameters } from "./file-operation-contract.js";
-export type { ExecutionCommandRunParameters } from "./operation-contract.js";
+export type { ExecutionCommandRunParameters } from "./operation/index.js";
 export type {
   ExecutionPlacementCreateParameters,
   ExecutionPlacementShowParameters,

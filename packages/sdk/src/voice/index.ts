@@ -1,4 +1,4 @@
-export { type VoiceManagedTurnClient } from "./managed-turn.js";
+export { type VoiceManagedTurnClient } from "./managed-turn/index.js";
 export type { VoiceOrchestratorClient } from "./orchestrator.js";
 export {
   type InvalidVoicePiRelayResponse,
