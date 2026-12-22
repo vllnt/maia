@@ -14,7 +14,10 @@ import {
   previewCommand,
   sendCommand,
 } from "./confirm.js";
-import type { CommandRequest, SessionCommandServices } from "./declared.js";
+import type {
+  CommandRequest,
+  SessionCommandServices,
+} from "./declared/index.js";
 
 export const executeSessionCommandRequest = (
   services: SessionCommandServices,
@@ -39,6 +42,6 @@ export const executeSessionCommandRequest = (
 };
 
 export { confirmationOfSentCommand } from "./confirm.js";
-export type { SessionCommandServices } from "./declared.js";
+export type { SessionCommandServices } from "./declared/index.js";
 export type { GoalMirrorServices } from "./goal-mirror.js";
 export { mirrorGoalCommands } from "./goal-mirror.js";

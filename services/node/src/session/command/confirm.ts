@@ -36,7 +36,7 @@ import {
   type Runnable,
   runnable,
   type SessionCommandServices,
-} from "./declared.js";
+} from "./declared/index.js";
 
 /** The sealed preview of a runnable command; the Node stores and sends nothing. */
 const sealPreview = Effect.fn("SessionCommand.seal")(function* (

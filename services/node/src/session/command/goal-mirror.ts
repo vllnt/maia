@@ -9,7 +9,7 @@ import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import { queueGoalMirrorTurn } from "../turn/application/index.js";
 import { confirmedCommandText } from "../turn/storage/index.js";
 
-import { declaredFor, type SessionCommandServices } from "./declared.js";
+import { declaredFor, type SessionCommandServices } from "./declared/index.js";
 
 /** What the goal mirror reads besides a command: the Session's goal record. */
 export type GoalMirrorServices = SessionCommandServices & {

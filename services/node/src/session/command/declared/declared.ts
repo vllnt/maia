@@ -7,19 +7,19 @@ import {
 } from "@maiaos/protocol";
 import { Effect, FileSystem } from "effect";
 
-import { canonicalJson, hash } from "../../canonical-json/index.js";
+import { canonicalJson, hash } from "../../../canonical-json/index.js";
 import {
   commandsAt,
   declaredCommands,
   refusedCommandMessage,
-} from "../../harness/registry/index.js";
-import { listRepositoryCommands } from "../../repository-files/index.js";
+} from "../../../harness/registry/index.js";
+import { listRepositoryCommands } from "../../../repository-files/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
-import type { NodeDatabaseResource } from "../../storage/database/index.js";
-import type { TurnRequestServices } from "../turn/application/index.js";
+} from "../../../runtime/errors/index.js";
+import type { NodeDatabaseResource } from "../../../storage/database/index.js";
+import type { TurnRequestServices } from "../../turn/application/index.js";
 
 export type CommandRequest = Extract<
   LocalNodeRequestPayload,

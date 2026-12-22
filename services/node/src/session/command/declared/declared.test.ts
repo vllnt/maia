@@ -6,20 +6,19 @@ import type { TurnSendParameters, TurnSendResult } from "@maiaos/protocol";
 import { Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { CODEX_COMMANDS } from "../../harness/codex/index.js";
-import type { ExecutorRuntimeService } from "../../harness/conversation/index.js";
-import { makeExecutorRegistry } from "../../harness/registry/index.js";
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { CODEX_COMMANDS } from "../../../harness/codex/index.js";
+import type { ExecutorRuntimeService } from "../../../harness/conversation/index.js";
+import { makeExecutorRegistry } from "../../../harness/registry/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   steerUnsupported,
   testRegistration,
-} from "../../testing/executor-registry.js";
-import { makePreviewProofs } from "../preview-proof/index.js";
-
+} from "../../../testing/executor-registry.js";
+import { makePreviewProofs } from "../../preview-proof/index.js";
 import {
   executeSessionCommandRequest,
   type SessionCommandServices,
-} from "./requests.js";
+} from "../index.js";
 
 const AT = "2026-11-25T10:00:00.000Z";
 const SESSION_ID = "session_command";
