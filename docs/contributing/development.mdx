@@ -187,7 +187,11 @@ a violation and raise the baseline to match. It reads
 `scripts/quality/`, and the tests CI leaves out of the web E2E job
 (`apps/web/playwright.ci-exclusions.json`). A new entry, or a
 count above the base's, fails with the file and the entry: fix the code,
-never the baseline. A new baseline file passes. When the scriptc version
+never the baseline. A new baseline file passes. A file that git sees as
+renamed since the merge base keeps its entries at its new path, so a move
+adds none; a file deleted and added again without rename detection, or a
+copy, starts with none, and a failed rename lookup counts every moved entry
+as new. When the scriptc version
 in `scripts/quality/native/package.json` changed since the merge base, the native
 program and package counts re-seed, as `pnpm native:gate --write` allows;
 a scriptc version written in the baseline alone changes nothing, and the

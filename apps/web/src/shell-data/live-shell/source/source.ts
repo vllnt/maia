@@ -37,6 +37,8 @@ export type SourceParts = Omit<SendParts, "executor"> & {
   readonly nodeKey: string;
   /** The picker's offer from the Node; absent keeps the snapshot's. */
   readonly offer?: PickerOffer;
+  /** Reads the snapshot again alone, without the open transcript. */
+  readonly refreshSnapshot: () => void;
   /** The transcript the centre shows, or the one it waits for (`shownTranscripts`); none off a conversation. */
   readonly transcripts: readonly LiveTranscript[];
   /** Whether the Node's last read failed after it had answered (`ShellSource.unreachable`). */
@@ -58,7 +60,7 @@ type Commands = Pick<
 
 /** The shell's commands over one snapshot: each change runs through the page's command, and each read through its own fiber. */
 export const commandsOf = (parts: SourceParts): Commands => {
-  const { command, fork, host, live, refresh } = parts;
+  const { command, fork, host, live, refresh, refreshSnapshot } = parts;
   const runner = { command, refresh };
   const executor = executorOf(live.usage);
   const run = runTelling(runner);
@@ -77,7 +79,7 @@ export const commandsOf = (parts: SourceParts): Commands => {
       ...parts,
       ...(executor === undefined ? {} : { executor }),
     }),
-    sessions: sessionEditsOf(runner, fork, run),
+    sessions: sessionEditsOf(runner, { fork, refreshSnapshot }, run),
     stop: stopOf(runner, live),
   };
 };

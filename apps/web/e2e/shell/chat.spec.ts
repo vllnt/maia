@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { refuseRead } from "../faked.ts";
+import { refuseRead, requestedOperation } from "../faked.ts";
 import { replyTo, type SessionKey } from "../fixture.ts";
 import { idOf } from "../seed.ts";
 
@@ -37,6 +37,16 @@ const sentTurns = (page: Page) => {
   return ids;
 };
 
+/** The count of `session.history.read` requests the page sent, refused or answered. */
+const historyReads = (page: Page) => {
+  const reads = { count: 0 };
+  page.on("request", (request) => {
+    if (requestedOperation(request)?.method === "session.history.read")
+      reads.count += 1;
+  });
+  return reads;
+};
+
 test.describe("the chat when the Node refuses", () => {
   test(
     "a refused send keeps its words, and Retry sends it under the same command",
@@ -71,6 +81,7 @@ test.describe("the chat when the Node refuses", () => {
     "a transcript the Node cannot read says so and offers Retry",
     { tag: "@flow:loading-and-errors" },
     async ({ page }) => {
+      const reads = historyReads(page);
       await refuseRead(page, "session.history.read");
       await openSession(page, "main");
       const alert = page
@@ -79,12 +90,16 @@ test.describe("the chat when the Node refuses", () => {
       await expect(alert).toBeVisible();
       // A failed read is not an empty Session.
       await expect(page.getByText("hand it a task")).toHaveCount(0);
+      // A denied read settles: nothing reads the transcript again on its own (D-398).
+      expect(reads.count, "the one refused read").toBe(1);
       await page.unroute("**/panel/api/operations");
+      expect(reads.count, "no read before Retry").toBe(1);
       await alert.getByRole("button", { name: "Retry" }).click();
       await expect(alert).toBeHidden();
       await expect(
         conversation(page).getByRole("article", { name: "You" }).first(),
       ).toBeVisible();
+      expect(reads.count, "one read for the one Retry").toBe(2);
     },
   );
 });
