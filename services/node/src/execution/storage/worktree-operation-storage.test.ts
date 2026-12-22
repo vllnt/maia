@@ -9,7 +9,7 @@ import {
   seedSessionTestProject,
 } from "../../testing/database.js";
 
-import { readExecutionInstanceLaunchIdentity } from "./instance-storage.js";
+import { readExecutionInstanceLaunchIdentity } from "./placement-database-operations/index.js";
 import {
   claimPreparedExecutionWorktreeCheckpoint,
   prepareExecutionWorktreeCheckpoint,

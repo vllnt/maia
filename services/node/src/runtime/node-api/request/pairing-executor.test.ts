@@ -9,13 +9,13 @@ import { describe, expect, it } from "vitest";
 import { resolvePairedPersonContext } from "../../../invocation-context/index.js";
 import { makeNodeRuntimeError } from "../../errors/index.js";
 
+import { successResponse } from "./answer-status/index.js";
 import {
   callerAdmits,
   type CallerGate,
   CallerOperations,
   OPERATOR_CALLER,
 } from "./caller-operations.js";
-import { successResponse } from "./executor.js";
 import {
   addsPrivateWebhook,
   makePairingCredentialRequestExecutor,

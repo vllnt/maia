@@ -44,7 +44,7 @@ import {
 import {
   bindExecutionInstanceForWorkspace,
   findExecutionInstanceForWorkspace,
-} from "./instance-storage.js";
+} from "./placement-database-operations/index.js";
 
 const MAX_EXECUTION_RECORDS = 16;
 const nullValue: null = JSON.parse("null");

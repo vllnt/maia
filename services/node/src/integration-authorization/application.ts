@@ -46,18 +46,18 @@ import { currentNativeHostPlatform } from "../runtime/process/resource/native-ho
 import type { NodeDatabaseResource } from "../storage/database/index.js";
 
 import {
-  type AcpExecutableProvenanceOptions,
-  acpVouchPolicyRevision,
-  resolveAcpExecutable,
-} from "./acp-executable.js";
-import {
   type ClaudeCodeExecutableSource,
   snapshotClaudeCodeExecutable,
 } from "./claude-code-executable.js";
 import {
+  type AcpExecutableProvenanceOptions,
+  acpVouchPolicyRevision,
+  resolveAcpExecutable,
+} from "./executables/index.js";
+import {
   type PiRpcIntegration,
   resolvePiRpcExecutable,
-} from "./pi-rpc-executable.js";
+} from "./executables/index.js";
 
 const maximumPlanAndStatusRequestsPerActor = 4;
 const planAndStatusAdmissions = new WeakMap<

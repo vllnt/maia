@@ -9,18 +9,18 @@ export {
 export {
   type ExecutionFileReadFailure,
   type ExecutionFileReadSettlement,
-} from "./file-operation-storage.js";
-export { type ExecutionInstanceLaunchIdentity } from "./instance-storage.js";
-export { type ExecutionCommandClaim } from "./operation-storage.js";
+} from "./placement-database-operations/index.js";
+export { type ExecutionInstanceLaunchIdentity } from "./placement-database-operations/index.js";
+export { type ExecutionCommandClaim } from "./placement-database-operations/index.js";
 export {
   makePlacementDatabaseOperations,
   type PlacementDatabaseOperations,
-} from "./placement-database-operations.js";
+} from "./placement-database-operations/index.js";
 export {
   attemptPlacementRequestDigest,
   sessionPlacementRequestDigest,
-} from "./placement-storage.js";
-export { recoverExecutionRelocationOperations } from "./relocation-database-operations.js";
+} from "./placement-database-operations/index.js";
+export { recoverExecutionRelocationOperations } from "./placement-database-operations/index.js";
 export { executionStoreInternals } from "./storage.js";
 export { type ExecutionWorktreeCheckpointSettlement } from "./worktree-checkpoint-storage.js";
 export {
