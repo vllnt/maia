@@ -86,10 +86,12 @@ const maximumGraphBytes = 2_497_985 + 8 * 1024;
  * its public types name) adds their import headers to the package entry,
  * measured 2,517,918 B (2,504,400 B before the split). The controller fence
  * stays private, so three parameter schemas spell out its shape as before.
+ * The scope entries for the moved policy, format and contract files add
+ * their import headers to it, measured 2,523,883 B.
  */
 export const maximumGraphBytesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
-    Object.freeze({ ["."]: 2_517_918 })
+    Object.freeze({ ["."]: 2_523_883 })
   );
 /**
  * Declaration files that each package export may reach, measured after source
@@ -240,22 +242,27 @@ export const maximumGraphBytesByExport =
  * The terminal scope's split by responsibility (child-scope entries for the
  * live terminal and the wait pattern, and the model files its public types
  * name) adds seventeen more to both, measured (310 and 269).
+ * Moving the shared policy, version, format, catalog and contract files of
+ * the voice, Session, invocation-context, event, presentation and board task
+ * folders into their own scopes adds eleven entries to both, measured (321
+ * and 280). The voice orchestrator, the voice Pi relay and the invocation
+ * context candidate reach those entries too, measured (10, 8 and 10).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 310,
+      ["."]: 321,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
       ["./extension"]: 5,
-      ["./feature-registry"]: 269,
-      ["./invocation-context-candidate"]: 6,
+      ["./feature-registry"]: 280,
+      ["./invocation-context-candidate"]: 10,
       ["./node-profile"]: 2,
-      ["./voice-orchestrator"]: 8,
-      ["./voice-pi-relay"]: 6,
+      ["./voice-orchestrator"]: 10,
+      ["./voice-pi-relay"]: 8,
     })
   );
 const forbiddenRuntimePattern = /^(?:(?:effect|zod)(?:\/|$)|@effect\/)/u;

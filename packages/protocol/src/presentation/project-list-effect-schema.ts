@@ -9,7 +9,7 @@ import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
 import {
   PRESENTATION_CATALOG_DIGEST,
   PRESENTATION_CATALOG_VERSION,
-} from "./catalog.js";
+} from "./catalog/index.js";
 
 const revision = Schema.String.check(Schema.isPattern(/^[1-9][0-9]{0,19}$/u));
 const containerId = protocolIdentifierEffectSchema.check(

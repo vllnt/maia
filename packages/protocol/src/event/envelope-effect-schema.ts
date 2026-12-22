@@ -8,7 +8,7 @@ import {
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
 
-import { EVENT_KIND_PATTERN, EVENT_SCHEMA_VERSION } from "./format.js";
+import { EVENT_KIND_PATTERN, EVENT_SCHEMA_VERSION } from "./format/index.js";
 
 const MAX_SIGNED_64 = 9_223_372_036_854_775_807n;
 /** Total: a failed pattern check still runs this filter, so it guards BigInt. */

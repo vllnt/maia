@@ -57,7 +57,7 @@ const SOURCE_PATHS = {
   sessionTriageContract: "packages/protocol/src/session/triage/contract.ts",
   shipContract: "packages/protocol/src/session/ship/contract.ts",
   surfaceGaps: "packages/protocol/src/feature/testing/surface-gaps.ts",
-  voicePolicy: "packages/protocol/src/voice/policy.ts",
+  voicePolicy: "packages/protocol/src/voice/policy/policy.ts",
 };
 
 /** The CLI source root; each feature's fragment is its `tree/tree.ts`. */
