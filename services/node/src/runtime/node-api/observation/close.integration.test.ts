@@ -16,8 +16,8 @@ import { describe, expect, it } from "vitest";
 import { quietObservationCommits } from "../../../testing/observation-commits.js";
 
 import { makeNodeApiObservationWebSocket } from "./close.js";
+import { nodeApiObservationByteAdmissionError } from "./events-watch/index.js";
 import { serveNodeApiObservation } from "./observation.js";
-import { nodeApiObservationByteAdmissionError } from "./write.js";
 
 const token = Buffer.alloc(32, 1).toString("base64url");
 const instanceId = "instance_close_pressure";

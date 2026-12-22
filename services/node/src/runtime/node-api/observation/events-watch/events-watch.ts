@@ -9,14 +9,14 @@ import {
 } from "@maiaos/protocol";
 import { Duration, Effect } from "effect";
 
-import type { JournalReader } from "../../../events/index.js";
-import type { ObservationCommitSignal } from "../../../storage/journal/index.js";
+import type { JournalReader } from "../../../../events/index.js";
+import type { ObservationCommitSignal } from "../../../../storage/journal/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
   toProtocolError,
-} from "../../errors/index.js";
-import { localNodeCredentialsMatch } from "../request/index.js";
+} from "../../../errors/index.js";
+import { localNodeCredentialsMatch } from "../../request/index.js";
 
 import { streamIdentifier } from "./attach.js";
 import {

@@ -85,10 +85,10 @@
     "services/node/src/runtime/node-api/node-api.test.ts": {
       "as unknown as": 1
     },
-    "services/node/src/runtime/node-api/observation/attach.integration.test.ts": {
+    "services/node/src/runtime/node-api/observation/events-watch/attach.integration.test.ts": {
       "as unknown as": 1
     },
-    "services/node/src/runtime/node-api/observation/events-watch.test.ts": {
+    "services/node/src/runtime/node-api/observation/events-watch/events-watch.test.ts": {
       "as unknown as": 1
     },
     "services/node/src/runtime/process/resource/native-manager.integration.test.ts": {

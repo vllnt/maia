@@ -13,15 +13,15 @@ import {
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { appendEvent, makeJournalReader } from "../../../events/index.js";
-import { makeObservationCommitSignal } from "../../../storage/journal/index.js";
-import { makeMigratedTestDatabase } from "../../../testing/database.js";
-import { openWebSocket, token } from "../testing/observation-socket.js";
+import { appendEvent, makeJournalReader } from "../../../../events/index.js";
+import { makeObservationCommitSignal } from "../../../../storage/journal/index.js";
+import { makeMigratedTestDatabase } from "../../../../testing/database.js";
+import { openWebSocket, token } from "../../testing/observation-socket.js";
 import {
   input,
   observationCapacity,
   withServer,
-} from "../testing/server-fixture.js";
+} from "../../testing/server-fixture.js";
 
 /** One journal read scans up to this count of sequences. */
 const SCAN_WINDOW_EVENTS = 5000;

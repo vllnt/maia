@@ -19,7 +19,7 @@ import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../errors/index.js";
+} from "../../../errors/index.js";
 
 /** The socket owner's signal to interrupt writers before its policy close. */
 export class PairingRevocation extends Context.Service<

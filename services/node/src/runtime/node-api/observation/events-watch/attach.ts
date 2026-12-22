@@ -18,13 +18,13 @@ import {
   type SessionStreamAttachment,
   type SessionStreamHub,
   utf8Suffix,
-} from "../../../session/stream/index.js";
+} from "../../../../session/stream/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
   toProtocolError,
-} from "../../errors/index.js";
-import { localNodeCredentialsMatch } from "../request/index.js";
+} from "../../../errors/index.js";
+import { localNodeCredentialsMatch } from "../../request/index.js";
 
 import { closeSocket, heartbeatGuard, websocketClosed } from "./socket.js";
 import { writeNodeApiObservationText } from "./write.js";

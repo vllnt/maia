@@ -32,22 +32,22 @@ import {
 } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { ClaudeItemStream } from "../../../harness/claude/index.js";
+import { ClaudeItemStream } from "../../../../harness/claude/index.js";
 import {
   makeSessionStreamDatabaseOperations,
   makeSessionStreamHub,
   type SessionItemSink,
   type SessionStreamDatabaseOperations,
   type SessionStreamHub,
-} from "../../../session/stream/index.js";
-import { writeBenchmarkReport } from "../../../testing/benchmark-report.js";
+} from "../../../../session/stream/index.js";
+import { writeBenchmarkReport } from "../../../../testing/benchmark-report.js";
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
-} from "../../../testing/database.js";
-import { quietObservationCommits } from "../../../testing/observation-commits.js";
-import { NodeApiServer } from "../index.js";
-import { makeLocalNodeRequestExecutor } from "../request/index.js";
+} from "../../../../testing/database.js";
+import { quietObservationCommits } from "../../../../testing/observation-commits.js";
+import { NodeApiServer } from "../../index.js";
+import { makeLocalNodeRequestExecutor } from "../../request/index.js";
 
 const credential = Buffer.alloc(32, 41).toString("base64url");
 const EPOCH = "instance_attach_benchmark";

@@ -144,7 +144,7 @@
   "src/runtime/node-api/index.integration.test.ts": 6.4,
   "src/runtime/node-api/mcp/bot-mcp.integration.test.ts": 2.3,
   "src/runtime/node-api/node-api.integration.test.ts": 38.2,
-  "src/runtime/node-api/observation/attach.integration.test.ts": 16.9,
+  "src/runtime/node-api/observation/events-watch/attach.integration.test.ts": 16.9,
   "src/runtime/node-api/observation/observation.integration.test.ts": 5.6,
   "src/runtime/node-api/panel/panel.integration.test.ts": 2.4,
   "src/runtime/node-api/panel/session.integration.test.ts": 22.7,

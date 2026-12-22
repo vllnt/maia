@@ -8,7 +8,7 @@ import { Clock, Effect } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../errors/index.js";
+} from "../../../errors/index.js";
 
 import { writeNodeApiObservationControl } from "./write.js";
 
