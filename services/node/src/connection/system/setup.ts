@@ -40,7 +40,7 @@ import type {
 import type { Availability, UpdateAvailability } from "./availability.js";
 import { staleSetupConfirmation } from "./store.js";
 import { upkeepOf } from "./upkeep-facts.js";
-import type { DetectOptions, VendorCliService } from "./vendor-cli.js";
+import type { DetectOptions, VendorCliService } from "./vendor-cli/index.js";
 
 type IntegrationRequest = Extract<
   LocalNodeRequestPayload,

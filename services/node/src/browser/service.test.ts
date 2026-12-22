@@ -30,7 +30,7 @@ import {
   setSessionState,
 } from "../testing/port-lease-database.js";
 
-import type { BrowserAutomation } from "./automation.js";
+import type { BrowserAutomation } from "./automation/index.js";
 import {
   type BrowserRequest,
   isBrowserRequest,

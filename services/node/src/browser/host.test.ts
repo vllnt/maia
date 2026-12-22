@@ -18,7 +18,7 @@ import {
 import type {
   BrowserAutomation,
   BrowserAutomationTarget,
-} from "./automation.js";
+} from "./automation/index.js";
 import {
   type BrowserHostOptions,
   launchFailure,

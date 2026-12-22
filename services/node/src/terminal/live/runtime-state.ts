@@ -33,7 +33,7 @@ import type { KeptTerminalRecords } from "../kept/index.js";
 import type { TerminalScreenService } from "../screen/index.js";
 import type { LiveTerminalMutationRecord } from "../storage/live/index.js";
 
-import type { LiveTerminalOutputService } from "./output.js";
+import type { LiveTerminalOutputService } from "./output/index.js";
 
 export type ActiveTerminal = {
   readonly generation: number;

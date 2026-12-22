@@ -65,7 +65,7 @@ import { liveTerminalCommandRequestDigest } from "../storage/commands/index.js";
 
 import { liveTerminalLaunchInternals } from "./launch.js";
 import { performLiveTerminalNative } from "./native-control.js";
-import { makeLiveTerminalOutput } from "./output.js";
+import { makeLiveTerminalOutput } from "./output/index.js";
 import type {
   ActiveTerminal,
   LiveTerminalRuntimeState,
