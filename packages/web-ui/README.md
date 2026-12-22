@@ -84,7 +84,7 @@ shell's navigation; the shell, the address (`?screen=<id>`) and the history
 need no edit.
 
 ```ts
-// src/features/routines/screens.ts
+// src/features/routines/list/screens.ts
 import type { ScreenEntry } from "../../screens/index.js";
 
 import { RoutineRunsScreen } from "./runs.js";
@@ -187,14 +187,14 @@ register.state; // idle | running | done(receipt) | failed(reason, message?)
 `state.status` is `idle`, `running`, `done` (with the SDK's `receipt`) or
 `failed`. A failure names a `reason`:
 
-| Reason        | Means                                                                                                                                                                                                                      |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `denied`      | The credential or role may not do this                                                                                                                                                                                     |
-| `unavailable` | This Node does not offer the operation. `code` is `unsupported_method` (it lacks the method) or `command_not_implemented` (it names the method and has not built it)                                                       |
-| `offline`     | No answer in 30 seconds, or a retryable refusal: the command may have run; `retry` is safe                                                                                                                                 |
-| `conflict`    | The target changed or is gone, or a preview expired: read again, then start again                                                                                                                                          |
-| `invalid`     | The Node refused the input, by a code of the allow-list in `command/failure.ts` (a path, repository or routine schedule). `code` names why; the screen words it. `message` is the SDK's audited text, and absent otherwise |
-| `unknown`     | Any other failure. `code` is the Node's code (`storage_failed`, `internal_error`) when there is one; a screen words the codes it knows                                                                                     |
+| Reason        | Means                                                                                                                                                                                                                              |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `denied`      | The credential or role may not do this                                                                                                                                                                                             |
+| `unavailable` | This Node does not offer the operation. `code` is `unsupported_method` (it lacks the method) or `command_not_implemented` (it names the method and has not built it)                                                               |
+| `offline`     | No answer in 30 seconds, or a retryable refusal: the command may have run; `retry` is safe                                                                                                                                         |
+| `conflict`    | The target changed or is gone, or a preview expired: read again, then start again                                                                                                                                                  |
+| `invalid`     | The Node refused the input, by a code of the allow-list in `command/command/failure.ts` (a path, repository or routine schedule). `code` names why; the screen words it. `message` is the SDK's audited text, and absent otherwise |
+| `unknown`     | Any other failure. `code` is the Node's code (`storage_failed`, `internal_error`) when there is one; a screen words the codes it knows                                                                                             |
 
 Nothing retries on its own, and one request is in flight at a time: a second
 `start` while one runs does nothing. A request in flight is not cancelled when
