@@ -94,7 +94,7 @@
   "src/node-snapshot/restore.test.ts": 19.6,
   "src/pairing/application.integration.test.ts": 2.5,
   "src/pairing/pairing.integration.test.ts": 12.1,
-  "src/port-lease/store.test.ts": 2.3,
+  "src/port-lease/store/store.test.ts": 2.3,
   "src/presentation/presentation.integration.test.ts": 15.1,
   "src/principal/principal.integration.test.ts": 19.4,
   "src/project-knowledge/read/search.test.ts": 2,

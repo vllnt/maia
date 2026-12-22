@@ -12,9 +12,9 @@ import {
   setSessionState,
 } from "../testing/port-lease-database.js";
 
-import type { PortLeaseRequest, PortLeaseResult } from "./contract.js";
 import { makePortLeaseService } from "./service.js";
-import { makePortLeaseStore } from "./store.js";
+import type { PortLeaseRequest, PortLeaseResult } from "./store/index.js";
+import { makePortLeaseStore } from "./store/index.js";
 
 const acquire = (
   commandId: string,

@@ -7,7 +7,7 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect } from "vitest";
 
-import { reconcileSessionActivity } from "../session/activity/index.js";
+import { reconcileSessionActivity } from "../../session/activity/index.js";
 import {
   fakeProbe,
   insertSession,
@@ -15,7 +15,7 @@ import {
   openPortLeaseDatabase,
   operator,
   setSessionState,
-} from "../testing/port-lease-database.js";
+} from "../../testing/port-lease-database.js";
 
 import type { PortLeaseRequest } from "./contract.js";
 

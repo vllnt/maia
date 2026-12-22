@@ -10,14 +10,14 @@ import {
   portLeaseSchema,
 } from "@maiaos/protocol";
 
-import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-import { requireLeaseAdmission } from "../session-guard/index.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { requireLeaseAdmission } from "../../session-guard/index.js";
 import {
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/index.js";
+} from "../../storage/journal/index.js";
 
 import type {
   PortLeaseCommandIdentity,

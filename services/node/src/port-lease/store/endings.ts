@@ -2,8 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { PORT_LEASE_AGGREGATE_TYPE } from "@maiaos/protocol";
 
-import { appendFollowUpEventWithMutation } from "../storage/journal/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
+import { appendFollowUpEventWithMutation } from "../../storage/journal/index.js";
+import { inImmediateTransaction } from "../../storage/transaction/index.js";
 
 import {
   listExpiredPortLeases,
