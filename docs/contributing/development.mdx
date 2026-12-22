@@ -193,8 +193,9 @@ adds none; a file deleted and added again without rename detection, or a
 copy, starts with none, and a failed rename lookup counts every moved entry
 as new. The dependency graph's `splitParts` may grow while the merge
 base's `pureSplitsJoinCyclesUntil` date holds
-([pure splits](./source-organization.mdx#dependency-graph-baseline)); that
-date may stay, move earlier or go, never move later. When the scriptc version
+([pure splits](./source-organization.mdx#dependency-graph-baseline)), and
+each of its entries names the part and its original; that date may stay,
+move earlier or go, never move later or come back. When the scriptc version
 in `scripts/quality/native/package.json` changed since the merge base, the native
 program and package counts re-seed, as `pnpm native:gate --write` allows;
 a scriptc version written in the baseline alone changes nothing, and the

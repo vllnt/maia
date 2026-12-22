@@ -316,9 +316,9 @@ of recorded member `<folder>/<stem>.ts` when it sits under `<folder>/<stem>/`,
 belongs to no recorded cycle at any level, and the original, still in the
 cycle, imports it directly or through other files of that subfolder. A file
 that two originals reach is a part of neither. The check and `--prune` fold
-each part's outgoing edges into its original and drop the edges between an
-original and its own parts; the result must still be a cycle the baseline
-covers. So these still fail: an edge from a part to a member the original
+each part's outgoing edges into its original and drop the edges among an
+original and its own parts, part to part included; a file's import of itself
+stays. The result must still be a cycle the baseline covers. So these still fail: an edge from a part to a member the original
 never imported, a new edge between members, an edge from another member
 into a part, a member from elsewhere, two recorded cycles that merge and a
 new cycle. Run `--prune` after a split: it records each part in the
@@ -335,9 +335,13 @@ After the date, `main` keeps passing: the recorded parts still fold, and the
 check prints a CI warning that counts them, so each such cycle gets its own
 fix. A new split fails: its part is not recorded, so it counts as a new
 member, and the [shrink-only check](./development.mdx#baselines-never-grow)
-lets `splitParts` grow only while the date at the merge base holds. The date
-may stay, move earlier or go, never move later or come back once
-`splitParts` exists. A missing, malformed or impossible date opens nothing.
+lets `splitParts` grow only while the date at the merge base holds. It
+counts each entry as the part and its original together, so pointing a part
+at another original, or moving one under another original, is a new entry.
+The date may stay, move earlier or go, never move later. It may appear only
+while the merge base's copy of the shrink-only check does not name it, so
+removing it never reopens the allowance. A missing, malformed or impossible
+date opens nothing.
 
 ### Package ownership
 

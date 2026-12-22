@@ -15,6 +15,7 @@ import {
 import {
   baselines,
   checkShrinkOnly,
+  dateMoves,
   growthOf,
   openSections,
 } from "./shrink-only.mjs";
@@ -168,9 +169,17 @@ void test("the dependency graph's split allowance date is not an entry", () => {
   assert.deepEqual(
     growthOf(
       graph,
-      { cycles },
       { cycles, pureSplitsJoinCyclesUntil: "2027-01-31" },
+      { cycles, pureSplitsJoinCyclesUntil: "2027-01-15" },
     ),
+    [],
+  );
+  assert.deepEqual(
+    dateMoves(graph, {
+      after: { cycles, pureSplitsJoinCyclesUntil: "2027-01-31" },
+      before: { cycles },
+      introducible: true,
+    }),
     [],
   );
 });
@@ -183,7 +192,9 @@ void test("split parts may grow only while the base's allowance date holds", () 
   assert.deepEqual(openSections(reachable, base, "2026-12-22"), []);
   assert.deepEqual(
     growthOf(graph, base, { ...base, splitParts: { "a/x.ts": "a.ts" } }),
-    [`${graph.path}: "splitParts › a/x.ts" is new since the base; ${fix}`],
+    [
+      `${graph.path}: "splitParts › a/x.ts › a.ts" is new since the base; ${fix}`,
+    ],
   );
 });
 
@@ -203,15 +214,48 @@ void test("the allowance date may stay, move earlier or go, never move later or 
       `${graph.path}: "pureSplitsJoinCyclesUntil" moved from 2027-01-31 to 2099-12-31; ${fix}`,
     ],
   );
-  assert.deepEqual(growthOf(graph, { splitParts: {} }, base), [
+});
+
+void test("without the base's check to read, a date the base lacks is new", () => {
+  const base = { pureSplitsJoinCyclesUntil: "2027-01-31", splitParts: {} };
+  const added = [
     `${graph.path}: "pureSplitsJoinCyclesUntil" is new since the base; ${fix}`,
-  ]);
-  assert.deepEqual(growthOf(graph, {}, base), []);
+  ];
+  assert.deepEqual(growthOf(graph, { splitParts: {} }, base), added);
+  assert.deepEqual(growthOf(graph, {}, base), added);
   assert.deepEqual(
-    growth({ ...base, pureSplitsJoinCyclesUntil: "2027-02-30" }),
+    dateMoves(graph, { after: base, before: {}, introducible: true }),
+    [],
+  );
+  assert.deepEqual(
+    dateMoves(graph, { after: base, before: {}, introducible: false }),
+    added,
+  );
+  assert.deepEqual(
+    growthOf(graph, base, { ...base, pureSplitsJoinCyclesUntil: "2027-02-30" }),
     [
       `${graph.path}: "pureSplitsJoinCyclesUntil" moved from 2027-01-31 to 2027-02-30; ${fix}`,
     ],
+  );
+});
+
+void test("a split part's original is part of its entry", () => {
+  const base = { splitParts: { "a/x.ts": "a.ts" } };
+  assert.deepEqual(
+    growthOf(graph, base, { splitParts: { "a/x.ts": "a.tsx" } }),
+    [
+      `${graph.path}: "splitParts › a/x.ts › a.tsx" is new since the base; ${fix}`,
+    ],
+  );
+  assert.deepEqual(
+    growthOf(
+      reachable,
+      { unreachable: { "a.ts": "old" } },
+      {
+        unreachable: { "a.ts": "new" },
+      },
+    ),
+    [],
   );
 });
 
@@ -262,6 +306,93 @@ const inRepository = (files, check) => {
     rmSync(root, { force: true, recursive: true });
   }
 };
+
+const graphPath = graph.path;
+const splitBase = {
+  [graphPath]: {
+    pureSplitsJoinCyclesUntil: "2027-01-31",
+    splitParts: { "p/a/part.ts": "p/a.ts" },
+  },
+  "p/a/part.ts": { body: "the part split out of p/a.ts, unchanged by a move" },
+  // The base's own check already names the date field.
+  "scripts/quality/shrink-only.mjs": { pureSplitsJoinCyclesUntil: 1 },
+};
+const after = "2027-02-01";
+
+void test("in a repository, split parts grow before the date and never after it", () => {
+  inRepository(splitBase, (root, write) => {
+    write(graphPath, {
+      pureSplitsJoinCyclesUntil: "2027-01-31",
+      splitParts: { "p/a/part.ts": "p/a.ts", "p/c/part.ts": "p/c.ts" },
+    });
+    assert.deepEqual(checkShrinkOnly(root, "base", "2027-01-15"), []);
+    assert.deepEqual(checkShrinkOnly(root, "base", after), [
+      `${graphPath}: "splitParts › p/c/part.ts › p/c.ts" is new since the base; ${fix}`,
+    ]);
+  });
+});
+
+void test("in a repository after the date, a part moved under its own original keeps its entry", () => {
+  inRepository(splitBase, (root, write) => {
+    runIsolatedGit({
+      arguments: ["mv", "p/a/part.ts", "p/a/piece.ts"],
+      cwd: root,
+    });
+    write(graphPath, {
+      pureSplitsJoinCyclesUntil: "2027-01-31",
+      splitParts: { "p/a/piece.ts": "p/a.ts" },
+    });
+    assert.deepEqual(checkShrinkOnly(root, "base", after), []);
+  });
+});
+
+void test("in a repository after the date, a part moved or pointed at another original fails", () => {
+  inRepository(splitBase, (root, write) => {
+    mkdirSync(join(root, "p", "c"));
+    runIsolatedGit({
+      arguments: ["mv", "p/a/part.ts", "p/c/part.ts"],
+      cwd: root,
+    });
+    write(graphPath, {
+      pureSplitsJoinCyclesUntil: "2027-01-31",
+      splitParts: { "p/c/part.ts": "p/c.ts" },
+    });
+    assert.deepEqual(checkShrinkOnly(root, "base", after), [
+      `${graphPath}: "splitParts › p/c/part.ts › p/c.ts" is new since the base; ${fix}`,
+    ]);
+  });
+  inRepository(splitBase, (root, write) => {
+    write(graphPath, {
+      pureSplitsJoinCyclesUntil: "2027-01-31",
+      splitParts: { "p/a/part.ts": "p/a.tsx" },
+    });
+    assert.deepEqual(checkShrinkOnly(root, "base", after), [
+      `${graphPath}: "splitParts › p/a/part.ts › p/a.tsx" is new since the base; ${fix}`,
+    ]);
+  });
+});
+
+void test("in a repository, the date comes back only while the base's check does not know it", () => {
+  const dated = { pureSplitsJoinCyclesUntil: "2099-12-31", splitParts: {} };
+  const reAdded = [
+    `${graphPath}: "pureSplitsJoinCyclesUntil" is new since the base; ${fix}`,
+  ];
+  inRepository({ ...splitBase, [graphPath]: {} }, (root, write) => {
+    write(graphPath, dated);
+    assert.deepEqual(checkShrinkOnly(root, "base", "2026-12-22"), reAdded);
+  });
+  inRepository(
+    { [graphPath]: {}, "scripts/quality/shrink-only.mjs": {} },
+    (root, write) => {
+      write(graphPath, dated);
+      assert.deepEqual(checkShrinkOnly(root, "base", "2026-12-22"), []);
+    },
+  );
+  inRepository({ [graphPath]: {} }, (root, write) => {
+    write(graphPath, dated);
+    assert.deepEqual(checkShrinkOnly(root, "base", "2026-12-22"), reAdded);
+  });
+});
 
 const pin = "scripts/quality/native/package.json";
 /** @param {string} version */

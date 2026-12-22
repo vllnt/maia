@@ -23,14 +23,15 @@ import { listSourcePaths } from "../eslint/source-organization/index.mjs";
  * dependency rules belong to the package ownership check.
  *
  * Until the baseline's `pureSplitsJoinCyclesUntil` date (UTC, inclusive), a
- * file split out of a recorded member may join that member's cycle: each
- * new member under `<folder>/<stem>/` of a recorded `<folder>/<stem>.<ext>`
- * that still sits in the cycle and reaches it through new members alone
- * counts as part of that member. The comparison and `--prune` fold each part
+ * file split out of a recorded member may join that member's cycle: a file
+ * under `<folder>/<stem>/` of a recorded `<folder>/<stem>.<ext>`, in no
+ * recorded cycle, that the original (still in the cycle) reaches through
+ * files of that subfolder alone, and no other original reaches, is part of
+ * that member. The comparison and `--prune` fold each part's outgoing edges
  * into its original, so the cycle may gain no member or edge besides the
  * parts, and `--prune` records each part in `splitParts`. After the date, or
- * under a missing or malformed one, recorded parts still fold and a warning
- * counts them; any other part is a new member.
+ * under a missing, malformed or impossible one, recorded parts still fold and
+ * a warning counts them; any other part is a new member.
  * @typedef {"static" | "withLazy" | "withTypes"} Level
  * @typedef {"lazy" | "static" | "type"} Kind
  * @typedef {Readonly<{ kind: Kind; line?: number; specifier: string }>} Load A module specifier; an empty one with a line marks a dynamic import with a non-literal target.
@@ -759,13 +760,13 @@ const recordFindings = (joined, { splitParts: recorded = {} }) => [
     .filter(([part, original]) => recorded[part] !== original)
     .map(
       ([part, original]) =>
-        `${baselinePath}: ${part} joined the cycle of ${original} as a split part and is not recorded in splitParts; run --prune.`,
+        `${baselinePath}: ${part} joined the cycle of ${original} as a split part and is not recorded in splitParts; run node scripts/quality/dependency-graph.mjs --prune.`,
     ),
   ...Object.entries(recorded)
     .filter(([part, original]) => joined.get(part) !== original)
     .map(
       ([part, original]) =>
-        `${baselinePath}: the split part ${part} recorded in splitParts no longer joins the cycle of ${original}; run --prune.`,
+        `${baselinePath}: the split part ${part} recorded in splitParts no longer joins the cycle of ${original}; run node scripts/quality/dependency-graph.mjs --prune.`,
     ),
 ];
 

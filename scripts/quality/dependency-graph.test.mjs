@@ -388,6 +388,7 @@ void test("a cycle that loses a member shrinks but cannot grow", () => {
   );
 });
 
+const fullPrune = "run node scripts/quality/dependency-graph.mjs --prune.";
 const d = "services/node/src/beta/d.ts";
 const partIndex = "services/node/src/alpha/a/index.ts";
 const part = "services/node/src/alpha/a/part.ts";
@@ -424,7 +425,7 @@ void test("before the date a recorded pure split joins its cycle, and an unrecor
   assert.deepEqual(compareGraphs(graphOf(split), recorded, until), []);
   const unrecorded = compareGraphs(graphOf(split), allowing(cycle), today);
   assert.equal(unrecorded.length, 2);
-  assert.ok(unrecorded.every((finding) => finding.endsWith("run --prune.")));
+  assert.ok(unrecorded.every((finding) => finding.endsWith(fullPrune)));
   assert.match(unrecorded.join("\n"), /is not recorded in splitParts/u);
   assert.match(
     compareGraphs(graphOf(split), graphOf(cycle), today).join("\n"),
@@ -471,7 +472,7 @@ void test("a recorded part that no longer joins its cycle forces a prune", () =>
     after,
   );
   assert.equal(findings.length, 2);
-  assert.ok(findings.every((finding) => finding.endsWith("run --prune.")));
+  assert.ok(findings.every((finding) => finding.endsWith(fullPrune)));
 });
 
 void test("a split part that gains an edge still fails", () => {

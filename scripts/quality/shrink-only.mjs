@@ -45,6 +45,11 @@ import { comparisonBase } from "./known-test-failures.mjs";
  * document's `until` field is a `YYYY-MM-DD` date on or after today (UTC).
  * The check reads the date at the base, so a change that moves it opens
  * nothing until it lands.
+ * The section's string values are data, not reasons: each entry is
+ * `<section> › <key> › <value>`, so a value that changes is a new entry.
+ * The date may come back while the base's own copy of this check does not
+ * name it, and never after, so deleting it from the baseline never reopens
+ * it.
  * @typedef {Readonly<{ section: string; until: string }>} Opening
  * @typedef {Readonly<{ opens?: Opening; path: string; reseed?: Reseed; rules?: RuleLedger }>} Baseline
  */
@@ -98,29 +103,43 @@ const under = (place, part) => (place === "" ? part : `${place} › ${part}`);
 /**
  * Every entry of a baseline document and its count. A number counts as
  * itself; a string counts once, under its place in a list or, as an
- * object's value (a reason), as that object's key. A list item has no
- * index, so a reordered or split list keeps its entries.
+ * object's value (a reason), as that object's key; in a `valued` section
+ * the value is data and joins the entry. A list item has no index, so a
+ * reordered or split list keeps its entries.
  * @param {unknown} value @param {string} [place]
+ * @param {ReadonlySet<string>} [valued]
  * @returns {ReadonlyArray<readonly [string, number]>}
  */
-const flatten = (value, place = "") => {
+const flatten = (value, place = "", valued = new Set()) => {
   if (typeof value === "number") return [[place, value]];
   if (typeof value === "string") return [[under(place, value), 1]];
   if (Array.isArray(value))
-    return value.flatMap((item) => flatten(item, place));
+    return value.flatMap((item) => flatten(item, place, valued));
   if (typeof value !== "object" || value === null) return [];
   return Object.entries(value)
     .filter(([key]) => !ignored.has(key))
     .flatMap(([key, item]) =>
       typeof item === "string"
-        ? [/** @type {const} */ ([under(place, key), 1])]
-        : flatten(item, under(place, key)),
+        ? [
+            /** @type {const} */ ([
+              valued.has(place)
+                ? under(under(place, key), item)
+                : under(place, key),
+              1,
+            ]),
+          ]
+        : flatten(item, under(place, key), valued),
     );
 };
 
-/** @param {unknown} document @returns {ReadonlyMap<string, number>} */
-export const entriesOf = (document) =>
-  flatten(document).reduce(
+/**
+ * Every entry of a baseline document and its count; the `valued`
+ * top-level sections count each string value as part of its entry.
+ * @param {unknown} document @param {ReadonlySet<string>} [valued]
+ * @returns {ReadonlyMap<string, number>}
+ */
+export const entriesOf = (document, valued) =>
+  flatten(document, "", valued).reduce(
     (entries, [key, count]) =>
       entries.set(key, (entries.get(key) ?? 0) + count),
     /** @type {Map<string, number>} */ (new Map()),
@@ -159,6 +178,10 @@ const movedEntries = (entries, renames) =>
     return moves.set(at, (moves.get(at) ?? 0) + count);
   }, /** @type {Map<string, number>} */ (new Map()));
 
+/** The sections whose string values are data. @param {Baseline} baseline */
+const valuedOf = ({ opens }) =>
+  new Set(opens === undefined ? [] : [opens.section]);
+
 /** The fix every growth message names. */
 const fix =
   "fix the code instead; a baseline never grows (docs/contributing/development.mdx#baselines-never-grow)";
@@ -170,7 +193,7 @@ const fix =
  * @param {unknown} after @returns {ReadonlyArray<string>}
  */
 const growthPast = (baseline, old, after) =>
-  [...entriesOf(after)].flatMap(([entry, count]) => {
+  [...entriesOf(after, valuedOf(baseline))].flatMap(([entry, count]) => {
     const allowed = old.get(entry) ?? 0;
     if (count <= allowed) return [];
     return [
@@ -182,22 +205,22 @@ const growthPast = (baseline, old, after) =>
 
 /**
  * How the tree's `opens` date moved past the base's: it may stay, move
- * earlier or go, never move later. A base without the date and without the
- * opened section is the first introduction, so the date may appear; a base
- * that has the section but not the date refuses it.
- * @param {Baseline} baseline @param {unknown} before @param {unknown} after
+ * earlier or go, never move later. Where the base has no date, it may
+ * appear when `introducible`, which means the base's copy of this check does
+ * not name it yet, and never otherwise.
+ * @param {Baseline} baseline
+ * @param {Readonly<{ after: unknown; before: unknown; introducible: boolean }>} sides
  * @returns {ReadonlyArray<string>}
  */
-const dateMoves = ({ opens, path }, before, after) => {
+export const dateMoves = ({ opens, path }, { after, before, introducible }) => {
   if (opens === undefined || !isRecord(after)) return [];
   const later = after[opens.until];
   if (later === undefined) return [];
-  const base = isRecord(before) ? before : {};
-  const earlier = base[opens.until];
+  const earlier = isRecord(before) ? before[opens.until] : undefined;
   if (earlier === undefined)
-    return Object.hasOwn(base, opens.section)
-      ? [`${path}: "${opens.until}" is new since the base; ${fix}`]
-      : [];
+    return introducible
+      ? []
+      : [`${path}: "${opens.until}" is new since the base; ${fix}`];
   return later === earlier ||
     (isCalendarDate(later) && isCalendarDate(earlier) && later < earlier)
     ? []
@@ -208,14 +231,15 @@ const dateMoves = ({ opens, path }, before, after) => {
 
 /**
  * Pure: every way a baseline grew since the base, as a message that
- * names the file, the entry and the fix.
+ * names the file, the entry and the fix. Without the base's check to
+ * read, an `opens` date the base lacks counts as new.
  * @param {Baseline} baseline @param {unknown} before the base's document
  * @param {unknown} after the working tree's document
  * @returns {ReadonlyArray<string>}
  */
 export const growthOf = (baseline, before, after) => [
-  ...dateMoves(baseline, before, after),
-  ...growthPast(baseline, entriesOf(before), after),
+  ...dateMoves(baseline, { after, before, introducible: false }),
+  ...growthPast(baseline, entriesOf(before, valuedOf(baseline)), after),
 ];
 
 /**
@@ -326,15 +350,38 @@ const skippedSections = (baseline, { base, inTree, old }) => {
 };
 
 /**
+ * Whether the base's copy of this check does not name the baseline's
+ * `opens` date yet, so the date may first appear.
+ * @param {Baseline} baseline @param {Readonly<{ names: (text: string) => boolean }>} base
+ */
+const introducibleAt = ({ opens }, base) =>
+  opens !== undefined && !base.names(`"${opens.until}"`);
+
+/**
+ * The tree's document as the comparison reads it: a rule ledger leaves out
+ * the new rules that seed their first counts.
+ * @param {Baseline} baseline
+ * @param {Readonly<{ base: Readonly<{ defines: (sources: string, rule: string) => boolean }>; now: unknown; old: unknown }>} sides
+ * @returns {unknown}
+ */
+const treeSide = ({ rules }, { base, now, old }) =>
+  rules === undefined
+    ? now
+    : withoutNewRules(old, now, {
+        definedAtBase: (rule) => base.defines(rules.sources, rule),
+        sections: rules.sections,
+      });
+
+/**
  * One baseline's growth between its two versions; a file missing from
  * either side gives none.
  * @param {Baseline} baseline
- * @param {Readonly<{ defines: (sources: string, rule: string) => boolean; read: (path: string) => string | undefined; renames: ReadonlyMap<string, string>; today: string }>} base
+ * @param {Readonly<{ defines: (sources: string, rule: string) => boolean; names: (text: string) => boolean; read: (path: string) => string | undefined; renames: ReadonlyMap<string, string>; today: string }>} base
  * @param {(path: string) => string | undefined} inTree
  * @returns {ReadonlyArray<string>}
  */
 const findingsOf = (baseline, base, inTree) => {
-  const { path, rules } = baseline;
+  const { path } = baseline;
   const before = base.read(path);
   const after = inTree(path);
   if (before === undefined || after === undefined) return [];
@@ -343,19 +390,18 @@ const findingsOf = (baseline, base, inTree) => {
   const now = /** @type {unknown} */ (JSON.parse(after));
   // A renamed file's entries count at its new path, and no longer at the old.
   return [
-    ...dateMoves(baseline, old, now),
+    ...dateMoves(baseline, {
+      after: now,
+      before: old,
+      introducible: introducibleAt(baseline, base),
+    }),
     ...growthPast(
       baseline,
-      movedEntries(entriesOf(without(old, skipped)), base.renames),
-      without(
-        rules === undefined
-          ? now
-          : withoutNewRules(old, now, {
-              definedAtBase: (rule) => base.defines(rules.sources, rule),
-              sections: rules.sections,
-            }),
-        skipped,
+      movedEntries(
+        entriesOf(without(old, skipped), valuedOf(baseline)),
+        base.renames,
       ),
+      without(treeSide(baseline, { base, now, old }), skipped),
     ),
   ];
 };
@@ -410,6 +456,31 @@ const definesAt = (root, since) => (sources, rule) => {
   return searched.signal !== null || searched.status !== 1;
 };
 
+/** This check's own path, where the check reads the base's copy. */
+const selfPath = "scripts/quality/shrink-only.mjs";
+
+/**
+ * Whether the commit `since`'s copy of this check holds `text`. A missing
+ * file, a git failure or a signal counts as yes, so a date that may not
+ * come back fails closed.
+ * @param {string} root @param {string} since
+ * @returns {(text: string) => boolean}
+ */
+const namesAt = (root, since) => (text) => {
+  const held = runGit(root, ["cat-file", "-e", `${since}:${selfPath}`]);
+  if (held.signal !== null || held.status !== 0) return true;
+  const searched = runGit(root, [
+    "grep",
+    "--quiet",
+    "--fixed-strings",
+    text,
+    since,
+    "--",
+    selfPath,
+  ]);
+  return searched.signal !== null || searched.status !== 1;
+};
+
 /**
  * Every finding for the working tree against the merge base of `base`.
  * @param {string} root @param {string} base @param {string} [today] `YYYY-MM-DD`, UTC
@@ -434,11 +505,14 @@ export const checkShrinkOnly = (
     existsSync(join(root, path))
       ? readFileSync(join(root, path), "utf8")
       : undefined;
-  const defines = definesAt(root, since);
-  const renames = renamesSince(root, since);
-  return baselines.flatMap((baseline) =>
-    findingsOf(baseline, { defines, read: atBase, renames, today }, inTree),
-  );
+  const context = {
+    defines: definesAt(root, since),
+    names: namesAt(root, since),
+    read: atBase,
+    renames: renamesSince(root, since),
+    today,
+  };
+  return baselines.flatMap((baseline) => findingsOf(baseline, context, inTree));
 };
 
 if (isDirectRun(import.meta.url)) {
