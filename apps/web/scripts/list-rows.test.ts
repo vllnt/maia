@@ -29,12 +29,12 @@ const read = (path: string) => readFileSync(join(WEB, path), "utf8");
 
 /** The list views that render the shared row. A list view joins it, never leaves it. */
 const SHARED = [
-  "src/preview-shell/agents/table.tsx",
+  "src/preview-shell/agents/tabs/table.tsx",
   "src/preview-shell/dock/project/agents.tsx",
-  "src/preview-shell/goals/items.tsx",
-  "src/preview-shell/inbox/running.tsx",
-  "src/preview-shell/inbox/view.tsx",
-  "src/preview-shell/sessions-panel/session-row-item.tsx",
+  "src/preview-shell/goals/items/items.tsx",
+  "src/preview-shell/inbox/queue/running.tsx",
+  "src/preview-shell/inbox/queue/view.tsx",
+  "src/preview-shell/sessions-panel/sessions-groups/session-row-item.tsx",
 ];
 
 /**
@@ -43,18 +43,18 @@ const SHARED = [
  * from its first commit.
  */
 const PENDING = [
-  "src/preview-shell/agents/section.tsx",
+  "src/preview-shell/agents/tabs/section.tsx",
   "src/preview-shell/conversation/commands/menu.tsx",
   "src/preview-shell/dock/project/routines.tsx",
-  "src/preview-shell/goals/workspace-goals.tsx",
+  "src/preview-shell/goals/detail/workspace-goals.tsx",
   "src/preview-shell/launcher/launcher.tsx",
   "src/preview-shell/mentions/menu.tsx",
   "src/preview-shell/project-github/rows.tsx",
-  "src/preview-shell/rail/agent-row.tsx",
-  "src/preview-shell/rail/projects.tsx",
+  "src/preview-shell/rail/agent-row/agent-row.tsx",
+  "src/preview-shell/rail/agent-row/projects.tsx",
   "src/preview-shell/routines/list.tsx",
   "src/preview-shell/settings/machines/list.tsx",
-  "src/preview-shell/topbar/bell.tsx",
+  "src/preview-shell/topbar/model/bell.tsx",
   "src/preview-shell/workspace-home/row.tsx",
   "src/sidebar/projects-section.tsx",
   "src/threads/list.tsx",
@@ -73,10 +73,10 @@ const ROW_TOKENS = [
  * ("AGENTS 0"), which UI-AUDIT slice 1 owns.
  */
 const TOKEN_PENDING = new Set([
-  "src/preview-shell/agents/section.tsx",
+  "src/preview-shell/agents/tabs/section.tsx",
   "src/preview-shell/dock/project/routines.tsx",
   "src/preview-shell/dock/project/section.tsx",
-  "src/preview-shell/goals/workspace-goals.tsx",
+  "src/preview-shell/goals/detail/workspace-goals.tsx",
 ]);
 
 const FIX =

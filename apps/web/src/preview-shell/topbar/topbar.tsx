@@ -20,23 +20,23 @@ import { PanelLeft } from "lucide-react";
 import type { BuildFacts, ReleaseChannel } from "../frame";
 import { inboxPath } from "../inbox";
 
-import { NotificationsBell } from "./bell";
-import { Brand } from "./brand";
-import type { CommandId, PanesShown } from "./menus";
+import type { CommandId, PanesShown } from "./model";
+import { NotificationsBell } from "./model";
+import { Brand } from "./model";
 import {
   type AboutLine,
   aboutLines,
   CHANNEL_LABEL,
   type TopBarData,
 } from "./model";
-import { NodeStatusDot, UsageRing } from "./status";
-import { FONT, ICON, ICON_BUTTON } from "./styles";
-import { UserMenu } from "./user-menu";
+import { FONT, ICON, ICON_BUTTON } from "./model";
+import { NodeStatusDot, UsageRing } from "./route";
+import { UserMenu } from "./route";
 import {
   WorkspaceMenu,
   WorkspaceSheet,
   type WorkspaceSwitcherProps,
-} from "./workspaces";
+} from "./route";
 
 export type TopBarProps = {
   /** Where the bar sits in the frame; the bar sets no width or position of its own. */
