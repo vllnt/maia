@@ -1,0 +1,251 @@
+import * as Protocol from "@maiaos/protocol";
+import { Deferred, Effect, type Scope } from "effect";
+
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+
+import type { TerminalLiveTracker } from "./osc.js";
+
+/**
+ * Bounds of the in-memory output buffer: the scrollback limits stored output
+ * had, plus a global chunk count, because every chunk costs memory beyond its
+ * bytes. Output never reaches SQLite or another file (D-175).
+ *
+ * Generation `g` owns the chunk cursors after `(g - 1) × generationCursors`
+ * and before `g × generationCursors`. Recovery disconnects every generation
+ * still running when a Node restarts, so a later Node process writes cursors
+ * of later generations. A Terminal a Node takes back from its helper keeps its
+ * generation instead: the helper counts the output bytes it sent to earlier
+ * Nodes, and a Node issues at most one cursor per byte it receives, so the new
+ * process starts above the generation's floor by that byte count and never
+ * repeats a cursor an earlier process issued. It reports those cursors as lost.
+ */
+export type LiveTerminalOutputPolicy = {
+  readonly generationCursors: bigint;
+  readonly globalBytes: number;
+  readonly globalChunks: number;
+  readonly terminalBytes: number;
+  readonly terminalChunks: number;
+  readonly terminalLines: number;
+};
+
+export const liveTerminalOutputPolicy: LiveTerminalOutputPolicy = {
+  generationCursors: 2n ** 47n,
+  globalBytes: Protocol.MAX_TERMINAL_DURABLE_SCROLLBACK_BYTES_GLOBAL,
+  globalChunks: 131_072,
+  terminalBytes: Protocol.MAX_TERMINAL_SCROLLBACK_BYTES,
+  terminalChunks: 50_000,
+  terminalLines: Protocol.MAX_TERMINAL_SCROLLBACK_LINES,
+};
+
+/** `bytesBefore` and `linesBefore` count what the terminal appended before this chunk. */
+export type OutputChunk = {
+  readonly bytes: Uint8Array;
+  readonly bytesBefore: number;
+  readonly cursor: bigint;
+  readonly generation: number;
+  readonly linesBefore: number;
+  readonly order: number;
+  readonly recordedAt: string;
+};
+
+export type LiveTerminalViewport = {
+  readonly columns: number;
+  readonly rows: number;
+};
+
+export type LiveTerminalResizeEvent = {
+  readonly afterCursor: bigint;
+  readonly generation: number;
+  readonly seq: number;
+  readonly viewport: LiveTerminalViewport;
+};
+
+export type LiveTerminalScreenReplay = {
+  readonly chunks: readonly {
+    readonly bytes: Uint8Array;
+    readonly cursor: bigint;
+  }[];
+  readonly head: bigint;
+  readonly headViewport?: LiveTerminalViewport;
+  readonly initialViewport?: LiveTerminalViewport;
+  readonly latestResizeSeq: number;
+  readonly resizes: readonly LiveTerminalResizeEvent[];
+  readonly resyncRequired: boolean;
+  readonly truncated: boolean;
+};
+
+/**
+ * One terminal's chunks, held from `start`, oldest first; eviction empties
+ * their slots at once. The buffer lost every cursor up to `lostThrough`: it
+ * evicted them, or an earlier Node process issued them.
+ */
+export type TerminalOutput = {
+  appendedBytes: number;
+  appendedLines: number;
+  readonly chunks: (OutputChunk | undefined)[];
+  generation: number;
+  head: bigint;
+  initialViewport?: LiveTerminalViewport;
+  lastOutputAtMs?: number;
+  latestViewport?: LiveTerminalViewport;
+  readonly live: TerminalLiveTracker;
+  lostThrough: bigint;
+  resizes: LiveTerminalResizeEvent[];
+  resizeSeq: number;
+  screenFloor: bigint;
+  screenTruncated: boolean;
+  start: number;
+};
+
+export type OutputState = {
+  order: number;
+  readonly policy: LiveTerminalOutputPolicy;
+  retainedBytes: number;
+  retainedChunks: number;
+  readonly terminals: Map<string, TerminalOutput>;
+  readonly waiters: Map<string, Set<Deferred.Deferred<true>>>;
+};
+
+export type LiveTerminalOutputSnapshot = {
+  readonly chunks: readonly {
+    readonly bytes: Uint8Array;
+    readonly cursor: bigint;
+  }[];
+  readonly gap?: Protocol.TerminalReadResult["gap"];
+  readonly head: bigint;
+  readonly lastOutputAtMs?: number;
+};
+
+export type LiveTerminalOutputChunk = {
+  readonly bytes: Uint8Array;
+  readonly generation: number;
+  readonly terminalId: string;
+};
+
+export type LiveTerminalMetadataReader = ReturnType<typeof makeLiveMetadata>;
+
+export type LiveTerminalOutputService = {
+  /** Records one output chunk, evicting the oldest output past the bounds. */
+  readonly append: (
+    chunk: LiveTerminalOutputChunk,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+  readonly liveMetadata: LiveTerminalMetadataReader;
+  readonly markScreenTruncated: (
+    terminalId: string,
+    generation: number,
+  ) => Effect.Effect<void>;
+  readonly notifyExit: (terminalId: string) => Effect.Effect<void>;
+  /**
+   * Starts holding output for a generation. `earlierCursors` is the most
+   * cursors an earlier Node process issued for it: the buffer starts above
+   * them, reports them lost, and fails with `saturated` when they leave no
+   * cursor in the generation's range. A Terminal this Node process launched
+   * passes 0n. A terminal this process already holds keeps its cursors.
+   */
+  readonly open: (
+    terminalId: string,
+    generation: number,
+    earlierCursors: bigint,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+  /** Serves `terminal.read` for an exact terminal record from memory. */
+  readonly read: (
+    terminal: Protocol.Terminal,
+    parameters: Protocol.TerminalReadParameters,
+  ) => Effect.Effect<Protocol.TerminalReadResult, NodeRuntimeError>;
+  readonly recordInitialViewport: (
+    terminalId: string,
+    generation: number,
+    viewport: LiveTerminalViewport,
+  ) => Effect.Effect<void>;
+  readonly recordResize: (
+    terminalId: string,
+    generation: number,
+    viewport: LiveTerminalViewport,
+  ) => Effect.Effect<void>;
+  readonly registerWaiter: (
+    terminalId: string,
+  ) => Effect.Effect<Deferred.Deferred<true>, never, Scope.Scope>;
+  readonly screenReplay: (
+    terminal: Protocol.Terminal,
+    after?: { readonly cursor: bigint; readonly resizeSeq: number },
+  ) => Effect.Effect<LiveTerminalScreenReplay>;
+  readonly snapshot: (
+    terminal: Protocol.Terminal,
+    afterCursor?: string,
+  ) => Effect.Effect<LiveTerminalOutputSnapshot, NodeRuntimeError>;
+  readonly waiterCount: () => number;
+};
+
+export type OutputView = {
+  readonly head: bigint;
+  readonly lostThrough: bigint;
+};
+
+const removeWaiter = (
+  state: OutputState,
+  terminalId: string,
+  waiter: Deferred.Deferred<true>,
+) => {
+  const set = state.waiters.get(terminalId);
+  if (set === undefined) return;
+  set.delete(waiter);
+  if (set.size === 0) state.waiters.delete(terminalId);
+};
+
+export const notifyTerminal = (state: OutputState, terminalId: string) =>
+  Effect.suspend(() => {
+    const set = state.waiters.get(terminalId);
+    if (set === undefined) return Effect.void;
+    state.waiters.delete(terminalId);
+    return Effect.forEach(
+      [...set],
+      (waiter) => Effect.asVoid(Deferred.succeed(waiter, true)),
+      { discard: true },
+    );
+  });
+
+export const registerWaiter = (state: OutputState, terminalId: string) =>
+  Effect.acquireRelease(
+    Deferred.make<true>().pipe(
+      Effect.tap((waiter) =>
+        Effect.sync(() => {
+          const set = state.waiters.get(terminalId) ?? new Set();
+          set.add(waiter);
+          state.waiters.set(terminalId, set);
+        }),
+      ),
+    ),
+    (waiter) =>
+      Effect.sync(() => {
+        removeWaiter(state, terminalId, waiter);
+      }),
+  );
+
+export const closeOutput = (state: OutputState) =>
+  Effect.forEach(
+    [...state.waiters.values()].flatMap((set) => [...set]),
+    (waiter) => Effect.asVoid(Deferred.succeed(waiter, true)),
+    { discard: true },
+  ).pipe(
+    Effect.andThen(
+      Effect.sync(() => {
+        state.waiters.clear();
+        state.terminals.clear();
+      }),
+    ),
+  );
+
+export const makeLiveMetadata = (state: OutputState) => ({
+  liveEvents: (id: string, generation: number) => {
+    const out = state.terminals.get(id);
+    const events =
+      out?.generation === generation ? out.live.snapshotEvents() : [];
+    return events.length > 0 ? { events, generation } : undefined;
+  },
+  liveSummary: (id: string, generation: number) => {
+    const out = state.terminals.get(id);
+    const block =
+      out?.generation === generation ? out.live.latestBlock() : undefined;
+    return block ? { block, generation, terminalId: id } : undefined;
+  },
+});
