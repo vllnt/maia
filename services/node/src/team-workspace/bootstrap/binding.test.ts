@@ -3,17 +3,18 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import { describe, expect, it } from "vitest";
 
 import {
+  bootstrapApplyRequest,
+  bootstrapBinding,
+  sequentialCrypto,
+} from "../testing/bootstrap-database.js";
+
+import {
   applyRequestDigest,
   type BootstrapBinding,
   bootstrapDigest,
   reserveIdentities,
   reservePreviewId,
 } from "./binding.js";
-import {
-  bootstrapApplyRequest,
-  bootstrapBinding,
-  sequentialCrypto,
-} from "./testing/bootstrap-database.js";
 
 const REQUEST_CHANGES: Readonly<
   Record<keyof typeof bootstrapApplyRequest, string>

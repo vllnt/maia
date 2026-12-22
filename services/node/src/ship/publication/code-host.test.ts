@@ -2,8 +2,8 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import { GhWriteFailure, type GhWriteReason } from "../github/host/index.js";
-import { makeFakeCodeHost } from "../testing/ship.js";
+import { GhWriteFailure, type GhWriteReason } from "../../github/host/index.js";
+import { makeFakeCodeHost } from "../../testing/ship.js";
 
 import {
   codeHostFailure,

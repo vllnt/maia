@@ -26,7 +26,7 @@ import {
   pendingApprovalSql,
   settledUnreviewedSql,
   usageLimitSnoozedSql,
-} from "./attention-sql.js";
+} from "./fields/index.js";
 import {
   decodeSessionRow,
   noteSessionFailures,

@@ -20,6 +20,7 @@ import {
   streamedTextBound,
   utf8ByteLength,
   utf8Prefix,
+  withStreamedText,
 } from "./text.js";
 
 /** What a harness adapter reports about its native items, keyed by its own ids. */
@@ -89,28 +90,6 @@ type RecordInput =
 export type SessionStreamPosition = {
   readonly openItems: readonly SessionOpenItem[];
   readonly sequence: number;
-};
-
-const withStreamedText = (
-  item: SessionItem,
-  text: string,
-  truncated: boolean,
-): SessionItem => {
-  const flag = truncated ? { truncated: true as const } : {};
-  switch (item.kind) {
-    case "message":
-    case "reasoning":
-      return { ...item, text, ...flag };
-    case "command":
-    case "tool_call":
-      return text.length === 0 ? item : { ...item, output: text, ...flag };
-    case "approval_request":
-    case "error":
-    case "file_change":
-    case "html":
-    case "usage":
-      return item;
-  }
 };
 
 const closedItemStatus = (status: SessionTurnStatus): SessionItemStatus =>

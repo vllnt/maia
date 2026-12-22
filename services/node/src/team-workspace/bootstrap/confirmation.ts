@@ -7,7 +7,7 @@ import { Effect, Schema, Stream } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
 
 import type { ConfirmationRecord } from "./binding.js";
 import {

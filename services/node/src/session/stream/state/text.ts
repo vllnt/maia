@@ -344,3 +344,25 @@ export const streamedTextBound = (kind: SessionItem["kind"]): number =>
   kind === "command" || kind === "tool_call"
     ? MAX_SESSION_ITEM_OUTPUT_BYTES
     : MAX_SESSION_ITEM_TEXT_BYTES;
+
+export const withStreamedText = (
+  item: SessionItem,
+  text: string,
+  truncated: boolean,
+): SessionItem => {
+  const flag = truncated ? { truncated: true as const } : {};
+  switch (item.kind) {
+    case "message":
+    case "reasoning":
+      return { ...item, text, ...flag };
+    case "command":
+    case "tool_call":
+      return text.length === 0 ? item : { ...item, output: text, ...flag };
+    case "approval_request":
+    case "error":
+    case "file_change":
+    case "html":
+    case "usage":
+      return item;
+  }
+};

@@ -9,7 +9,7 @@ import {
   wrapStoreWriteAtLock,
 } from "../storage/journal/index.js";
 
-import type { ApplyRequest } from "./binding.js";
+import type { ApplyRequest } from "./bootstrap/index.js";
 import {
   commitBootstrap,
   type CommitInput,
