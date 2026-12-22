@@ -1,2 +1,2 @@
-export { SessionDetail } from "./detail.js";
-export { SessionsScreen } from "./list.js";
+export { SessionDetail } from "./use-transcript/index.js";
+export { SessionsScreen } from "./use-transcript/index.js";

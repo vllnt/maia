@@ -35,7 +35,7 @@ Maia Node (loopback or its private-network listener)
 
 - **One UI.** Every screen, the pairing form included, is apps/web's. The
   page picks its bridge adapter from the window's mark
-  (`apps/web/src/host/message-bridge.ts`); a tablet layout comes from media
+  (`apps/web/src/host/context/message-bridge.ts`); a tablet layout comes from media
   queries, never from a host branch.
 - **Pairing.** Without a credential the shell reports `not_paired`, and the
   shared boot panel asks for the Node's address and the one-time code that

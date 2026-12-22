@@ -694,7 +694,7 @@ void test("the web renderer touches the shell through one adapter", () => {
   ]
     .filter((path) => readFileSync(path, "utf8").includes("@tauri-apps/"))
     .map((path) => relative(repositoryRoot, path));
-  assert.deepEqual(importers, ["apps/web/src/host/shell-bridge.ts"]);
+  assert.deepEqual(importers, ["apps/web/src/host/context/shell-bridge.ts"]);
 });
 
 void test("Desktop registers every shell command the SDK declares for the page", () => {
