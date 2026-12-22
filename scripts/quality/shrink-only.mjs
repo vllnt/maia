@@ -71,9 +71,15 @@ export const baselines = [
 
 /**
  * Fields that describe a file or a program rather than list what it
- * excuses: a schema version, an entry file and the tool version.
+ * excuses: a schema version, an entry file, the tool version and the date
+ * the dependency graph's pure-split allowance ends (a date, not an entry).
  */
-const ignored = new Set(["entry", "schemaVersion", "scriptc"]);
+const ignored = new Set([
+  "entry",
+  "pureSplitsJoinCyclesUntil",
+  "schemaVersion",
+  "scriptc",
+]);
 
 /** @param {string} place @param {string} part */
 const under = (place, part) => (place === "" ? part : `${place} › ${part}`);

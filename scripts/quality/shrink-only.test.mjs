@@ -156,6 +156,20 @@ void test("the schema version and a reason's text are not entries", () => {
   );
 });
 
+void test("the dependency graph's split allowance date is not an entry", () => {
+  const cycles = {
+    withTypes: [{ "a.ts": ["type b.ts"], "b.ts": ["type a.ts"] }],
+  };
+  assert.deepEqual(
+    growthOf(
+      graph,
+      { cycles },
+      { cycles, pureSplitsJoinCyclesUntil: "2027-01-31" },
+    ),
+    [],
+  );
+});
+
 void test("a duplicate entry counts twice, so a second copy is growth", () => {
   assert.deepEqual(
     growthOf(lintPolicy, { findings: ["a"] }, { findings: ["a", "a"] }),

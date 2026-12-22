@@ -13,6 +13,7 @@ import {
   installedIn,
   isGraphSource,
   packageDirectory,
+  prunedGraph,
   readPaths,
   readSpecifiers,
 } from "./dependency-graph.mjs";
@@ -383,6 +384,116 @@ void test("a cycle that loses a member shrinks but cannot grow", () => {
     compareGraphs(graphOf(three), graphOf(cycle)).join("\n"),
     /New static import cycle/u,
   );
+});
+
+const d = "services/node/src/beta/d.ts";
+const partIndex = "services/node/src/alpha/a/index.ts";
+const part = "services/node/src/alpha/a/part.ts";
+const until = "2027-01-31";
+const today = "2026-12-22";
+/** @param {ReadonlyArray<ReadonlyArray<string>>} entries */
+const allowing = (entries) => ({
+  ...graphOf(entries),
+  pureSplitsJoinCyclesUntil: until,
+});
+/** `a` split into a subfolder named after it, behind that subfolder's index. */
+const split = [
+  [a, 'export * from "./a/index.js";'],
+  [partIndex, 'export * from "./part.js";'],
+  [part, 'import { x } from "../b.js"; export const a = x;'],
+  [b, loop("b", "a")],
+];
+const triangle = [
+  [a, loop("a", "b")],
+  [b, loop("b", "c")],
+  [c, loop("c", "a")],
+];
+
+void test("a pure split of a cycle member joins its recorded cycle until the allowance ends", () => {
+  assert.deepEqual(compareGraphs(graphOf(split), allowing(cycle), today), []);
+  assert.deepEqual(compareGraphs(graphOf(split), allowing(cycle), until), []);
+  assert.match(
+    compareGraphs(graphOf(split), graphOf(cycle), today).join("\n"),
+    /New withTypes import cycle/u,
+  );
+});
+
+void test("the pure-split allowance ends after its date and fails closed on a bad one", () => {
+  const expired = compareGraphs(graphOf(split), allowing(cycle), "2027-02-01");
+  assert.match(expired.join("\n"), /New static import cycle/u);
+  const malformed = { ...graphOf(cycle), pureSplitsJoinCyclesUntil: "soon" };
+  assert.match(
+    compareGraphs(graphOf(split), malformed, today).join("\n"),
+    /New static import cycle/u,
+  );
+});
+
+void test("a split part that gains an edge, or a new edge between members, still fails", () => {
+  const planted = [
+    [a, 'export * from "./a/part.js";'],
+    [
+      part,
+      'import { x } from "../b.js"; import { z } from "../c.js"; export const a = [x, z];',
+    ],
+    [b, loop("b", "c")],
+    [c, loop("c", "a")],
+  ];
+  assert.match(
+    compareGraphs(graphOf(planted), allowing(triangle), today).join("\n"),
+    /New static import cycle/u,
+  );
+  const between = [
+    [a, 'export * from "./a/part.js";'],
+    [part, 'import { x } from "../b.js"; export const a = x;'],
+    [b, loop("b", "c")],
+    [
+      c,
+      'import { a } from "./a.js"; import { b } from "./b.js"; export const c = [a, b];',
+    ],
+  ];
+  assert.match(
+    compareGraphs(graphOf(between), allowing(triangle), today).join("\n"),
+    /New static import cycle/u,
+  );
+});
+
+void test("a new member that is no part of the original still fails", () => {
+  const unrelated = [
+    [a, 'export * from "./a/part.js";'],
+    [part, 'import { x } from "../../beta/d.js"; export const a = x;'],
+    [d, 'import { x } from "../alpha/b.js"; export { x };'],
+    [b, loop("b", "a")],
+  ];
+  assert.match(
+    compareGraphs(graphOf(unrelated), allowing(cycle), today).join("\n"),
+    /New static import cycle/u,
+  );
+  const unreached = [
+    [a, loop("a", "b")],
+    [b, 'import { x } from "./a/part.js"; export const b = x;'],
+    [part, 'import { a } from "../a.js"; export const x = a;'],
+  ];
+  assert.match(
+    compareGraphs(graphOf(unreached), allowing(cycle), today).join("\n"),
+    /New static import cycle/u,
+  );
+});
+
+void test("a new cycle still fails while the allowance runs", () => {
+  const extra = [
+    ...cycle,
+    [c, 'import { x } from "../beta/d.js"; export const c = x;'],
+    [d, 'import { c } from "../alpha/c.js"; export const x = c;'],
+  ];
+  assert.match(
+    compareGraphs(graphOf(extra), allowing(cycle), today).join("\n"),
+    /New static import cycle/u,
+  );
+});
+
+void test("a prune after a pure split records the original members, so the baseline never grows", () => {
+  const pruned = prunedGraph(graphOf(split), allowing(cycle), today);
+  assert.deepEqual(pruned, allowing(cycle));
 });
 
 void test("the current tree matches the committed baseline", () => {
