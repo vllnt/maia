@@ -21,8 +21,8 @@ import {
   makeRecordsLayer,
   type RecordsApi,
   type RecordsClient,
-} from "../service.js";
-import type { RecordsState } from "../state.js";
+  type RecordsState,
+} from "../view/index.js";
 
 /** The Project the fixture records belong to. */
 export const PROJECT = "project_01";
