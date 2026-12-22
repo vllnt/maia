@@ -17,10 +17,11 @@ import {
 
 /**
  * Fork on the seeded Node, as the CLI does it: the person forks from the
- * newest reply and confirms; the page then starts the new Session and sends
- * the source's turns to it as its first turn (`session.start`, then
- * `turn.send`), so the fork runs with the conversation and takes the next
- * message. The stand-in Codex repeats each turn's words (`codex-driver.ts`).
+ * newest reply and confirms; the page then starts the new Session
+ * (`session.start`), which waits idle. The Node puts the source's turns
+ * before the fork's first message, so its first turn carries the
+ * conversation and the next message. The stand-in Codex repeats each turn's
+ * words (`codex-driver.ts`).
  */
 
 const conversation = (page: Page) =>
@@ -441,15 +442,19 @@ test.describe(
       });
       const fork = shownSession(page);
 
-      // The Node holds the fork running, with the source's turns as its first turn.
+      // The Node holds the fork running and idle; its first message takes the source's turns first.
       const session = await stateOf(fork);
       expect(session.state).toBe("running");
       expect(session.labels?.["fork-of"]).toBe(source);
+      // The address changes before the page draws the fork: wait for the fork's own view.
+      await expect(
+        page.getByRole("region", { name: `${first} (fork)` }),
+      ).toBeVisible({ timeout: 15_000 });
+
+      await sendAndHear(page, ownWords("Name the word you remember"));
       await expect(
         conversation(page).getByRole("article", { name: "Reply" }).first(),
       ).toContainText(first, { timeout: 60_000 });
-
-      await sendAndHear(page, ownWords("Name the word you remember"));
       await expectLayoutHolds(page);
       expectQuiet(watched);
     });
