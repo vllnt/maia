@@ -25,7 +25,7 @@ const TURN_REPLY_PREFIX = "Heard: Live turn check #";
 
 const UTF8 = new TextEncoder();
 
-/** FNV-1a 32-bit hex digest matching `apps/web/src/host/message-bridge.ts`. */
+/** FNV-1a 32-bit hex digest matching `apps/web/src/host/context/message-bridge.ts`. */
 export const relayFrameDigest = (text: string): string =>
   (
     UTF8.encode(text).reduce(

@@ -1,3 +1,4 @@
+export { formatSessionObservation } from "./details/index.js";
 export { formatSessionDiff } from "./diff.js";
 export {
   formatFailure,
@@ -10,7 +11,6 @@ export {
   formatSessionShow,
   writeSessionResult,
 } from "./human.js";
-export { formatSessionObservation } from "./observe.js";
 export {
   type CliSessionList,
   type CliSessionTasksResult,

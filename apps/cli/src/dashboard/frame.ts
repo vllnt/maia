@@ -1,7 +1,7 @@
 import { cell } from "../command-line/index.js";
 
-import type { ScreenSize } from "./terminal.js";
-import { tooSmall } from "./tree.js";
+import type { ScreenSize } from "./terminal/index.js";
+import { tooSmall } from "./tree/index.js";
 
 const statusLine = (profile: string): string =>
   `Maia dashboard | profile: ${cell(profile)}`;

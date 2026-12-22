@@ -6,7 +6,7 @@ import { PREVIEW_DATA } from "../../testing/workspace";
 import { mentionSourceOf } from "../multiplayer";
 
 import { Composer } from "./composer";
-import { TargetChip } from "./target";
+import { TargetChip } from "./parts";
 
 const ignore = () => {
   // The markup alone is under test: nothing happens on a press.

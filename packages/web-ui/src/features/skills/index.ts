@@ -1,1 +1,1 @@
-export { screens } from "./screens.js";
+export { screens } from "./screens/index.js";

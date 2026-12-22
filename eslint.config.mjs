@@ -24,7 +24,7 @@ export default [
   testQuality,
   projectServiceOnly,
   {
-    files: ["services/node/src/storage/migrations/v009-v019/v014.ts"],
+    files: ["services/node/src/storage/migrations/v009-v019/v013-v016/v014.ts"],
     rules: {
       // Keep shared historical DDL readable without splitting SQL definitions.
       "max-lines-per-function": "off",

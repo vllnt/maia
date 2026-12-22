@@ -1,10 +1,16 @@
-export { migrationSixtySql } from "./v060.js";
-export { migrationSixtyOneSql } from "./v061.js";
-export { migrationSixtyTwoSql } from "./v062.js";
-export { migrationSixtyThreeSql } from "./v063.js";
-export { migrationSixtyFourSql } from "./v064.js";
-export { migrationSixtyFiveSql } from "./v065.js";
-export { migrationSixtySixSql } from "./v066.js";
-export { migrationSixtySevenSql } from "./v067.js";
-export { migrationSixtyEightSql } from "./v068.js";
+export {
+  migrationSixtyOneSql,
+  migrationSixtySql,
+  migrationSixtyTwoSql,
+} from "./v060-v062/index.js";
+export {
+  migrationSixtyFiveSql,
+  migrationSixtyFourSql,
+  migrationSixtyThreeSql,
+} from "./v063-v065/index.js";
+export {
+  migrationSixtyEightSql,
+  migrationSixtySevenSql,
+  migrationSixtySixSql,
+} from "./v066-v068/index.js";
 export { migrationSixtyNineSql, runEventJournalMigration } from "./v069.js";

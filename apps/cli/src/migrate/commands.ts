@@ -31,14 +31,14 @@ import {
   MAX_MIGRATION_BYTES,
   type MigrationFile,
   parseMigrationFile,
-} from "./format.js";
-import type { PlanContext, PlanItem, Read } from "./item.js";
+} from "./format/index.js";
+import type { PlanContext, PlanItem, Read } from "./plan/index.js";
 import {
   type MigrationPlan,
   PLAN_CLASSES,
   type PlanClass,
   planMigration,
-} from "./plan.js";
+} from "./plan/index.js";
 import { isGap, type MigrationVerify, verifyPlan } from "./verify.js";
 
 type CommandEffect = Effect.Effect<

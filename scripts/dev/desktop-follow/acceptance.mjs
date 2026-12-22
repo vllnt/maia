@@ -165,7 +165,7 @@ const FAKE = {
 const REAL = {
   branch: REAL_BRANCH,
   breakApp: (repo) =>
-    editFile(repo, "apps/web/src/host/context.tsx", (text) =>
+    editFile(repo, "apps/web/src/host/context/context.tsx", (text) =>
       text.replace(
         "if (page?.shell !== undefined) page.runtime.runFork(page.shell.reportReady);",
         'throw new Error("desktop-follow acceptance: deliberately broken edit");',
