@@ -1,7 +1,7 @@
 import type { BoardTaskSummary } from "@maiaos/sdk";
 
 import type { Reply } from "../../../../testing/scripted-transport.js";
-import type { HeldTask, HeldTasks } from "../held-tasks.js";
+import type { HeldTask, HeldTasks } from "../held-tasks-view/index.js";
 
 /** A lease that ends long after any test runs. */
 export const LEASE_LATER = "2099-01-01T00:05:00.000Z";

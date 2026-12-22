@@ -1,8 +1,11 @@
-export type { CommandCall, CommandRun, CommandState } from "./command.js";
-export type { CommandFailure } from "./failure.js";
-export { busyText } from "./failure.js";
-export type { PreviewConfirmRun, PreviewConfirmState } from "./preview.js";
-export type { CommandHandle } from "./use-command.js";
-export { useCommand } from "./use-command.js";
-export type { PreviewConfirmHandle } from "./use-preview-confirm.js";
-export { usePreviewConfirm } from "./use-preview-confirm.js";
+export type { CommandCall, CommandRun, CommandState } from "./command/index.js";
+export type { CommandFailure } from "./command/index.js";
+export { busyText } from "./command/index.js";
+export type {
+  PreviewConfirmRun,
+  PreviewConfirmState,
+} from "./use-command/index.js";
+export type { CommandHandle } from "./use-command/index.js";
+export type { PreviewConfirmHandle } from "./use-command/index.js";
+export { useCommand } from "./use-command/index.js";
+export { usePreviewConfirm } from "./use-command/index.js";

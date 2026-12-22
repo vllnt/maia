@@ -4,7 +4,7 @@ import type {
   SkillsSyncShowResult,
 } from "@maiaos/sdk";
 
-import type { RollbackState } from "../operations.js";
+import type { RollbackState } from "../drift/index.js";
 
 export const WORKSPACE = "team";
 export const COMMIT = "c".repeat(40);

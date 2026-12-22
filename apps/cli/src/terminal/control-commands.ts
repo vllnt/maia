@@ -24,7 +24,7 @@ import {
   readTerminalRows,
   terminalControllerFenceOptionNames,
 } from "./arguments.js";
-import { terminalInputBytes, UnknownKeyError } from "./keys.js";
+import { terminalInputBytes, UnknownKeyError } from "./keys/index.js";
 import { writeTerminalResult } from "./output/index.js";
 
 const optionNames = (...additional: readonly string[]): ReadonlySet<string> =>

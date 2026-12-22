@@ -50,7 +50,7 @@ import {
   acpLaunchRequest,
   acpTemporaryFolder,
   prepareAcpTemporaryFolder,
-} from "./launch.js";
+} from "./launch/index.js";
 import { acpDarwinSeatbelt } from "./seatbelt.js";
 
 /** What the Node gives the ACP adapter. */

@@ -524,7 +524,10 @@ void test("derives the state directories like the Node", () => {
   );
   assert.match(stateRoot, /join\(stateRoot, "maia", "state"\)/u);
   const nodePaths = readFileSync(
-    join(repositoryRoot, "services/node/src/runtime/profile-paths.ts"),
+    join(
+      repositoryRoot,
+      "services/node/src/runtime/instance-lock/profile-paths.ts",
+    ),
     "utf8",
   );
   assert.match(

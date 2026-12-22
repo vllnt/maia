@@ -5,7 +5,7 @@ import { connect } from "node:net";
 import type { StreamRelayEvent } from "@maiaos/sdk";
 import { describe, expect, it } from "vitest";
 
-import { messageBridgeOf } from "../src/host/message-bridge";
+import { messageBridgeOf } from "../src/host/context/message-bridge";
 
 import {
   parseSeededMaestroCommand,

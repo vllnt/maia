@@ -11,6 +11,7 @@ import {
   openIn,
   openRail,
   projectRow,
+  settleAnimations,
   sidebar,
   stackOf,
   watchErrors,
@@ -32,6 +33,9 @@ const openNewProject = async (page: Page) => {
   await openIn(page, await inProject("web"));
   await openRail(page);
   const button = sidebar(page).getByRole("button", { name: "New Project" });
+  // The phone's drawer slides in: measure the button where it comes to rest.
+  await expect(button).toBeVisible();
+  await settleAnimations(page);
   await expectTouchTargets(page, [button]);
   await button.click();
   await expect(newProjectDialog(page)).toBeVisible();

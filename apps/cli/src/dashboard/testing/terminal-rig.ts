@@ -7,7 +7,7 @@ import type {
   ScreenSize,
   Surface,
   TerminalHost,
-} from "../terminal.js";
+} from "../terminal/index.js";
 
 /** What pi-tui writes to turn its modes on, and the reset it writes in reverse. */
 export const ENTER =

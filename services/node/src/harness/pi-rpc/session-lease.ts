@@ -10,7 +10,7 @@ import type { PiManagedSessionActivationInput } from "../pi-managed/index.js";
 
 import { writePiRpcAuthFile } from "./auth-file.js";
 import { type PiRpcFailure, piRpcFailure } from "./contract/index.js";
-import type { PiRpcCleanupOutcome } from "./conversation.js";
+import type { PiRpcCleanupOutcome } from "./runtime-probe/index.js";
 
 const digest = (value: string): string =>
   createHash("sha256").update(value).digest("hex").slice(0, 48);

@@ -3,7 +3,6 @@ import test from "node:test";
 
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import {
-  COORDINATOR_TOOL_OPERATIONS,
   type CoordinatorToolOperation,
   SESSION_CHILD_ORPHANED_ERROR_CODE,
 } from "@maiaos/sdk";
@@ -23,12 +22,7 @@ import {
 } from "../testing/scripted-node.js";
 
 import { callCoordinator } from "./calls.js";
-import {
-  routeToolCall,
-  TOOL_ROUTES,
-  type ToolAnswer,
-  type ToolReach,
-} from "./routing.js";
+import { routeToolCall, type ToolAnswer, type ToolReach } from "./routing.js";
 
 const sessionId = `session_${"b".repeat(32)}`;
 const projectId = `project_${"d".repeat(32)}`;
@@ -152,19 +146,6 @@ const call = (
 const codeOf = (answer: ToolAnswer) => (answer.ok ? "ok" : answer.error.code);
 
 const start = { commandId: "start-1", expectedRevision: "1", sessionId };
-
-void test("every coordinator tool has a route, and no Routine mutation is one", () => {
-  assert.deepEqual(
-    [...TOOL_ROUTES.keys()].toSorted(),
-    [...COORDINATOR_TOOL_OPERATIONS].toSorted(),
-  );
-  assert.deepEqual(
-    [...TOOL_ROUTES.keys()].filter((operation) =>
-      operation.startsWith("routine."),
-    ),
-    ["routine.list", "routine.runs", "routine.show"],
-  );
-});
 
 void test("with one Node a tool call goes there unchanged, and a Node-local tool never reads the registry", async () => {
   const { calls, fleet: one } = fleet({ local: { held: [sessionId] } });

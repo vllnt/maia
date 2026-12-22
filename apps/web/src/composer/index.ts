@@ -1,15 +1,15 @@
 export type { Message, MessageFile, Steer, SteerPreview } from "./commands";
+export type { Choice, HarnessOption } from "./commands";
 export {
   confirmSteer,
   previewSteer,
   queueMessage,
   STEER_PATH_WARNING,
 } from "./commands";
-export { Composer } from "./composer";
-export type { Choice, HarnessOption } from "./harness-options";
-export { choiceFor } from "./harness-options";
-export { HarnessSelector } from "./harness-selector";
+export { choiceFor } from "./commands";
+export { HarnessSelector } from "./commands";
 export type { ComposerState, SendMode } from "./send-mode";
+export { Composer } from "./send-mode";
 export {
   CLOSED_PLACEHOLDER,
   composerStateOf,

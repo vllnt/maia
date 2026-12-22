@@ -11,4 +11,4 @@ export {
   makeAcpExecutorRuntime,
   requireUsableAcpSession,
 } from "./executor-runtime.js";
-export { acpLaunchRequest, acpTemporaryFolder } from "./launch.js";
+export { acpLaunchRequest, acpTemporaryFolder } from "./launch/index.js";

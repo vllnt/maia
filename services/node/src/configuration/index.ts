@@ -2,7 +2,7 @@ export {
   type AdmissionCaps,
   defaultAdmissionCaps,
   readAdmissionCaps,
-} from "./admission.js";
+} from "./admission/index.js";
 export { defaultAutoResumeLimit, readAutoResumeLimit } from "./auto-resume.js";
 export {
   prepareUserConfigurationRoot,

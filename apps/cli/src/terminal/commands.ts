@@ -20,7 +20,7 @@ import {
 } from "./arguments.js";
 import type { CreateTerminalInput } from "./client.js";
 import * as Output from "./output/index.js";
-import { lookupShellIntegration } from "./shell-integration.js";
+import { lookupShellIntegration } from "./shell-integration/index.js";
 
 type UnavailableTerminalCreateResult = Extract<
   Sdk.TerminalCreateResult,

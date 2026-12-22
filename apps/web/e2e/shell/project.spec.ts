@@ -73,9 +73,7 @@ test.describe(
       await expect(
         rightPanel(page).getByRole("button", { name: /more tabs$/u }),
       ).toHaveCount(0);
-      await expect(
-        rightPanel(page).getByRole("tab", { exact: true, name: "Automation" }),
-      ).toBeVisible();
+      await expect(automationTab(page)).toBeVisible();
       await expect(
         rightPanel(page).getByRole("tab", { exact: true, name: "Settings" }),
       ).toBeVisible();
@@ -280,7 +278,7 @@ test.describe(
       await expect(panel.getByRole("region", { name: "Routines" })).toHaveCount(
         0,
       );
-      await openAutomation(page);
+      await automationTab(page).click();
       await expect(page).toHaveURL(/\?panel=automation$/u);
       const agents = panel.getByRole("region", { name: "Agents" });
       const routines = panel.getByRole("region", { name: "Routines" });
@@ -290,10 +288,11 @@ test.describe(
       await expect(routines.getByText(ROUTINES.digest.name)).toBeVisible();
       // The address keeps the tab: a reload opens Automation again.
       await page.reload();
-      await showPanel(page);
-      await expect(
-        rightPanel(page).getByRole("tab", { name: /Automation/u }),
-      ).toHaveAttribute("aria-selected", "true");
+      await expect(rightPanel(page)).toBeVisible();
+      await expect(automationTab(page)).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
       await expect(
         rightPanel(page)
           .getByRole("tabpanel")
@@ -357,7 +356,7 @@ test.describe(
       await expect(sessionsOf(page)).toContainText(
         "No Sessions yet. Describe a task to start one.",
       );
-      await openAutomation(page);
+      await automationTab(page).click();
       const panel = rightPanel(page).getByRole("tabpanel");
       await expect(panel.getByRole("region", { name: "Agents" })).toContainText(
         "No Agents in this Project yet.",
@@ -379,12 +378,9 @@ const homeRoutinesOf = (page: Page) =>
     .getByRole("tabpanel")
     .getByRole("region", { name: "Routines" });
 
-/** Shows the right panel's Automation tab, which holds the Agents and the Routines. */
-const openAutomation = async (page: Page) => {
-  await rightPanel(page)
-    .getByRole("tab", { name: /Automation/u })
-    .click();
-};
+/** The right panel's Automation tab, which holds the Agents and the Routines. */
+const automationTab = (page: Page) =>
+  rightPanel(page).getByRole("tab", { exact: true, name: "Automation" });
 
 test.describe(
   "a Project's Routines live on its Automation tab",
@@ -399,7 +395,7 @@ test.describe(
       const name = ownWords("Weekday check");
       await openIn(page, await projectUrl("web"));
       await showPanel(page);
-      await openAutomation(page);
+      await automationTab(page).click();
       await homeRoutinesOf(page)
         .getByRole("link", { name: "New Routine" })
         .first()
@@ -430,7 +426,7 @@ test.describe(
       ).toBeVisible();
       await openIn(page, await projectUrl("web"));
       await showPanel(page);
-      await openAutomation(page);
+      await automationTab(page).click();
       const routines = homeRoutinesOf(page);
       await expect(
         routines.getByRole("heading", { name: /^Routines \d+$/u }),
@@ -469,7 +465,11 @@ test.describe(
       await expect(page).toHaveURL(
         `${await projectUrl("web")}?panel=automation#routines`,
       );
-      await showPanel(page);
+      await expect(rightPanel(page)).toBeVisible();
+      await expect(automationTab(page)).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
       await expect(
         homeRoutinesOf(page).getByText(ROUTINES.triage.name),
       ).toBeVisible();

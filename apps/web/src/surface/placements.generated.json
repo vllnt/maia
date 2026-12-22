@@ -74,7 +74,7 @@
     "node.pairing.show": ["shell-data/settings.ts"],
     "node.reach.show": ["shell-data/settings.ts"],
     "node.remote.list": [
-      "host/shell-page.ts",
+      "host/context/shell-page.ts",
       "shell-data/machines/reads.ts",
       "shell-data/onboarding/reads.ts",
       "shell-data/picker/sources.ts"
@@ -82,22 +82,28 @@
     "node.status": [
       "connection/connection.ts",
       "connection/recheck.ts",
-      "host/channel.ts",
+      "host/resource/channel.ts",
       "node-status/node-status.ts",
       "shell-data/machines/reads.ts",
       "shell-data/settings.ts"
     ],
     "node.update.apply.confirm": ["shell-data/machines/commands.ts"],
     "node.update.apply.preview": ["shell-data/machines/commands.ts"],
-    "node.update.check": ["shell-data/settings.ts", "updater/follow.ts"],
-    "node.update.pause": ["updater/commands.ts"],
-    "node.update.policy.get": ["shell-data/settings.ts", "updater/follow.ts"],
-    "node.update.policy.set": ["updater/commands.ts"],
-    "node.update.resume": ["updater/commands.ts"],
-    "node.update.rollback.confirm": ["updater/commands.ts"],
-    "node.update.rollback.preview": ["updater/commands.ts"],
-    "node.update.show": ["updater/follow.ts"],
-    "node.update.status": ["host/shell-page.ts"],
+    "node.update.check": [
+      "shell-data/settings.ts",
+      "updater/release/follow.ts"
+    ],
+    "node.update.pause": ["updater/commands/commands.ts"],
+    "node.update.policy.get": [
+      "shell-data/settings.ts",
+      "updater/release/follow.ts"
+    ],
+    "node.update.policy.set": ["updater/commands/commands.ts"],
+    "node.update.resume": ["updater/commands/commands.ts"],
+    "node.update.rollback.confirm": ["updater/commands/commands.ts"],
+    "node.update.rollback.preview": ["updater/commands/commands.ts"],
+    "node.update.show": ["updater/release/follow.ts"],
+    "node.update.status": ["host/context/shell-page.ts"],
     "pr.link": ["shell-data/review/programs.ts"],
     "pr.merge.confirm": ["shell-data/review/merge.ts"],
     "pr.merge.preview": ["shell-data/review/merge.ts"],
@@ -245,13 +251,13 @@
     ],
     "turn.queue.promote": ["shell-data/send/outbox.ts"],
     "turn.send": [
-      "composer/commands.ts",
+      "composer/commands/commands.ts",
       "new-session/commands.ts",
       "shell-data/chat/programs.ts"
     ],
     "turn.show": ["shell-data/read.ts", "shell-data/send/outbox.ts"],
-    "turn.steer.confirm": ["composer/commands.ts"],
-    "turn.steer.preview": ["composer/commands.ts"],
+    "turn.steer.confirm": ["composer/commands/commands.ts"],
+    "turn.steer.preview": ["composer/commands/commands.ts"],
     "webhooks.change.confirm": ["shell-data/webhooks/commands.ts"],
     "webhooks.change.preview": ["shell-data/webhooks/commands.ts"],
     "webhooks.list": [

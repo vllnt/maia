@@ -324,7 +324,7 @@ connection layer (`src/connection/nodes`):
   (`node.remote.list` on its own Node). A later slice adds an HTTPS origin
   with its own pairing as a second kind.
 - **The seam** is the host's `open(entry)` and its Node list. In a shell,
-  `src/host/shell-page.ts` lists `local` plus every registered remote Node
+  `src/host/context/shell-page.ts` lists `local` plus every registered remote Node
   but a removed one (`shellNodesOf`), and opens each with
   `makeShellConnection(bridge, target)` in its own runtime; it reads the
   route, and nothing else does. `NodeSwitch` makes a Node's page once and

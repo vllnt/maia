@@ -11,7 +11,7 @@ import {
   issueInvocationSessionAttachment,
   resolveInvocationSessionAttachment,
   revokeInvocationSessionAttachment,
-} from "./attachment-storage.js";
+} from "./attachment-storage/index.js";
 
 type AttachmentStoreInput = {
   readonly database: DatabaseSync;

@@ -8,7 +8,7 @@ tags:
   - send
 ---
 - runFlow: open-session.yaml
-# apps/web/src/preview-shell/conversation/composer/field.tsx
+# apps/web/src/preview-shell/conversation/composer/send-intent/field.tsx
 - tapOn: "Message"
 - waitForAnimationToEnd:
     timeout: 2000
@@ -23,7 +23,7 @@ tags:
       notVisible: "Send message|Steer the running turn"
     commands:
       - hideKeyboard
-# apps/web/src/preview-shell/conversation/composer/parts.tsx
+# apps/web/src/preview-shell/conversation/composer/parts/parts.tsx
 # While an earlier run's turn still runs, the same button steers it.
 - waitForAnimationToEnd:
     timeout: 2000
@@ -34,7 +34,7 @@ tags:
 - tapOn: "Send message|Steer the running turn"
 # The bubble reads "Sending…" until the Node takes the message, then shows it
 # plainly or says why it refused
-# (apps/web/src/preview-shell/conversation/transcript/messages.tsx).
+# (apps/web/src/preview-shell/conversation/transcript/step/messages.tsx).
 - extendedWaitUntil:
     notVisible: "Sending…"
     timeout: 30000
