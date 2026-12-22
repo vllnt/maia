@@ -1,10 +1,16 @@
-export { migrationOneHundredThirtySql } from "./v130.js";
-export { migrationOneHundredThirtyOneSql } from "./v131.js";
-export { migrationOneHundredThirtyTwoSql } from "./v132.js";
-export { migrationOneHundredThirtyThreeSql } from "./v133.js";
-export { migrationOneHundredThirtyFourSql } from "./v134.js";
-export { migrationOneHundredThirtyFiveSql } from "./v135.js";
-export { migrationOneHundredThirtySixSql } from "./v136.js";
-export { migrationOneHundredThirtySevenSql } from "./v137.js";
-export { migrationOneHundredThirtyEightSql } from "./v138.js";
-export { migrationOneHundredThirtyNineSql } from "./v139.js";
+export {
+  migrationOneHundredThirtyOneSql,
+  migrationOneHundredThirtySql,
+  migrationOneHundredThirtyThreeSql,
+  migrationOneHundredThirtyTwoSql,
+} from "./v130-v133/index.js";
+export {
+  migrationOneHundredThirtyFiveSql,
+  migrationOneHundredThirtyFourSql,
+  migrationOneHundredThirtySixSql,
+} from "./v134-v136/index.js";
+export {
+  migrationOneHundredThirtyEightSql,
+  migrationOneHundredThirtyNineSql,
+  migrationOneHundredThirtySevenSql,
+} from "./v137-v139/index.js";

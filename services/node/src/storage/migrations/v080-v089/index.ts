@@ -1,10 +1,16 @@
-export { migrationEightySql } from "./v080.js";
-export { migrationEightyOneSql } from "./v081.js";
-export { migrationEightyTwoSql } from "./v082.js";
-export { migrationEightyThreeSql } from "./v083.js";
-export { migrationEightyFourSql } from "./v084.js";
-export { migrationEightyFiveSql } from "./v085.js";
-export { migrationEightySixSql } from "./v086.js";
-export { migrationEightySevenSql } from "./v087.js";
-export { migrationEightyEightSql } from "./v088.js";
-export { migrationEightyNineSql } from "./v089.js";
+export {
+  migrationEightyOneSql,
+  migrationEightySql,
+  migrationEightyThreeSql,
+  migrationEightyTwoSql,
+} from "./v080-v083/index.js";
+export {
+  migrationEightyFiveSql,
+  migrationEightyFourSql,
+  migrationEightySixSql,
+} from "./v084-v086/index.js";
+export {
+  migrationEightyEightSql,
+  migrationEightyNineSql,
+  migrationEightySevenSql,
+} from "./v087-v089/index.js";
