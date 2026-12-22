@@ -446,9 +446,11 @@ test.describe(
       const session = await stateOf(fork);
       expect(session.state).toBe("running");
       expect(session.labels?.["fork-of"]).toBe(source);
-      // The address changes before the page draws the fork: wait for the fork's own view.
+      // The address changes before the page draws the fork: wait for the fork's own view, still empty.
+      const forkView = page.getByRole("region", { name: `${first} (fork)` });
+      await expect(forkView).toBeVisible({ timeout: 15_000 });
       await expect(
-        page.getByRole("region", { name: `${first} (fork)` }),
+        forkView.getByText("This Session has no messages yet."),
       ).toBeVisible({ timeout: 15_000 });
 
       await sendAndHear(page, ownWords("Name the word you remember"));
