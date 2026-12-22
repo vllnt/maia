@@ -9,34 +9,24 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import { makeSilentHarness } from "../../testing/silent-harness.js";
-import { CODEX_DRIVER_SOURCE, codexThread } from "../testing/fixtures.js";
+import {
+  CODEX_DRIVER_SOURCE,
+  codexListing,
+  codexRecentThreads,
+  codexThread,
+  positionOf,
+  windowOf,
+} from "../testing/fixtures.js";
 
 import { type CodexThreadStore, makeCodexThreadStore } from "./codex.js";
-import type { ListingWindow, Position } from "./window.js";
+import type { Position } from "./listing/index.js";
 
 const now = 1_790_000_000;
 /** The user's own Codex account folder. */
 const own = { kind: "system-default" } as const;
 let root = "";
 
-const windowOf = (since: number, after?: Position): ListingWindow => ({
-  ...(after === undefined ? {} : { after }),
-  keyOf: (nativeId) => `codex-cli\u0000${nativeId}`,
-  since,
-});
-const positionOf = (updatedAt: number, id: string): Position => ({
-  key: `codex-cli\u0000${id}`,
-  time: updatedAt * 1000,
-});
-
-const recentThreads = (count: number) =>
-  Array.from({ length: count }, (_, index) =>
-    codexThread({
-      cwd: "/work/app",
-      id: `recent_${String(index)}`,
-      updatedAt: now - index,
-    }),
-  );
+const recentThreads = (count: number) => codexRecentThreads(now, count);
 
 const store = (data = "threads.json") =>
   Effect.runPromise(
@@ -78,66 +68,9 @@ const listRecent = async (count: number, after?: Position) => {
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), "maia-codex-"));
   await writeFile(join(root, "driver.mjs"), CODEX_DRIVER_SOURCE);
-  const threads = [
-    codexThread({ cwd: "/work/app", id: "thread_user", updatedAt: now }),
-    codexThread({
-      cwd: "/work/app",
-      historyMode: "paginated",
-      id: "thread_paged",
-      updatedAt: now - 5,
-    }),
-    codexThread({
-      cwd: "/work/app",
-      id: "thread_voice",
-      threadSource: "voice_chat",
-      updatedAt: now - 10,
-    }),
-    codexThread({
-      cwd: "/work/app",
-      id: "thread_child",
-      parentThreadId: "thread_user",
-      updatedAt: now - 20,
-    }),
-    codexThread({
-      cwd: "/work/app",
-      id: "thread_review",
-      threadSource: "guardian_review",
-      updatedAt: now - 30,
-    }),
-    codexThread({
-      cwd: "/work/app",
-      id: "thread_maia",
-      originator: "maia_node",
-      updatedAt: now - 40,
-    }),
-    ...Array.from({ length: 60 }, (_, index) =>
-      codexThread({
-        cwd: "/work/old",
-        id: `thread_old_${String(index)}`,
-        updatedAt: now - 100_000 - index,
-      }),
-    ),
-  ];
-  const items = Object.fromEntries([
-    [
-      "thread_user",
-      [
-        {
-          content: [{ text: "Fix it", type: "text" }],
-          id: "i1",
-          type: "userMessage",
-        },
-        { id: "i2", text: "Done.", type: "agentMessage" },
-      ],
-    ],
-    [
-      "thread_paged",
-      ["p1", "p2", "p3"].map((id) => ({ id, text: id, type: "agentMessage" })),
-    ],
-  ]);
   await writeFile(
     join(root, "threads.json"),
-    JSON.stringify({ items, threads }),
+    JSON.stringify(codexListing(now)),
   );
 });
 

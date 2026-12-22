@@ -1,5 +1,5 @@
 import type { Connection } from "@maiaos/protocol";
-import { Effect, type FileSystem, Option, Schema } from "effect";
+import { Effect, type FileSystem, Option, type Schema } from "effect";
 
 import {
   type CodexRouteBudget,
@@ -13,39 +13,26 @@ import {
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
 
 import {
+  type CodexThread,
+  type CodexThreadItem,
+  type CodexThreadListing,
   cutWindow,
+  decodeList,
+  decodeMode,
+  decodeRead,
+  decodeTurnPage,
+  decodeTurns,
   filled,
   follows,
+  invalidAnswer,
+  isSubagent,
+  LISTED_SOURCE_KINDS,
   type ListingWindow,
-  type Position,
-} from "./window.js";
-
-/** One Codex thread as discovery keeps it; `preview` and `name` are content. */
-export type CodexThread = {
-  readonly active: boolean;
-  readonly branch?: string;
-  readonly createdAt: number;
-  readonly cwd: string;
-  readonly id: string;
-  readonly model?: string;
-  readonly name?: string;
-  readonly preview: string;
-  readonly updatedAt: number;
-};
-
-export type CodexThreadListing = {
-  readonly maiaOwned: number;
-  /** Set when the window held more threads than one listing keeps; see `Cut`. */
-  readonly resumeAfter?: Position;
-  readonly subagent: number;
-  readonly threads: readonly CodexThread[];
-};
-
-/** One raw thread item and the ID of the Codex turn it belongs to, when Codex names one. */
-export type CodexThreadItem = {
-  readonly item: unknown;
-  readonly turnId?: string;
-};
+  MAIA_ORIGINATOR,
+  type RawThread,
+  toThread,
+  turnItems,
+} from "./listing/index.js";
 
 /** The account folder a read opens: the user's own, or a Maia-managed account's. */
 export type CodexConfigRoot = Connection["configRoot"];
@@ -100,127 +87,6 @@ const HISTORY_BUDGET: CodexRouteBudget = {
   maximumChunks: 65_536,
   maximumRecords: 65_536,
 };
-const LISTED_SOURCE_KINDS = [
-  "appServer",
-  "cli",
-  "exec",
-  "subAgent",
-  "subAgentCompact",
-  "subAgentOther",
-  "subAgentReview",
-  "subAgentThreadSpawn",
-  "unknown",
-  "vscode",
-] as const;
-/** `threadSource` values of threads a person started; anything else is a worker. */
-const USER_THREAD_SOURCES = new Set(["realtime_voice", "user", "voice_chat"]);
-/** Maia's own Codex workers identify as this client. */
-const MAIA_ORIGINATOR = "maia_node";
-
-const nullable = <TSchema extends Schema.Top>(schema: TSchema) =>
-  Schema.optional(Schema.NullOr(schema));
-
-const threadSchema = Schema.Struct({
-  createdAt: Schema.Number,
-  cwd: Schema.String,
-  ephemeral: Schema.Boolean,
-  gitInfo: nullable(Schema.Struct({ branch: nullable(Schema.String) })),
-  id: Schema.String,
-  model: nullable(Schema.String),
-  name: nullable(Schema.String),
-  originator: nullable(Schema.String),
-  parentThreadId: nullable(Schema.String),
-  preview: Schema.String,
-  source: Schema.Unknown,
-  status: Schema.Struct({ type: Schema.String }),
-  threadSource: nullable(Schema.String),
-  updatedAt: Schema.Number,
-});
-type RawThread = typeof threadSchema.Type;
-
-const decodeOptions = { onExcessProperty: "ignore" } as const;
-const decodeList = Schema.decodeUnknownEffect(
-  Schema.Struct({
-    data: Schema.Array(threadSchema),
-    nextCursor: nullable(Schema.String),
-  }),
-  decodeOptions,
-);
-const decodeRead = Schema.decodeUnknownEffect(
-  Schema.Struct({ thread: threadSchema }),
-  decodeOptions,
-);
-/** A Codex turn: its ID, which a legacy thread may lack, and its items. */
-const turnSchema = Schema.Struct({
-  id: Schema.optional(Schema.String),
-  items: Schema.Array(Schema.Unknown),
-});
-
-/** Each turn's items in order, each with the turn's ID. */
-const turnItems = (
-  turns: readonly (typeof turnSchema.Type)[],
-): readonly CodexThreadItem[] =>
-  turns.flatMap(({ id, items }) =>
-    items.map((item) => (id === undefined ? { item } : { item, turnId: id })),
-  );
-
-const decodeTurns = Schema.decodeUnknownEffect(
-  Schema.Struct({
-    thread: Schema.Struct({
-      turns: Schema.Array(turnSchema),
-    }),
-  }),
-  decodeOptions,
-);
-
-const decodeMode = Schema.decodeUnknownEffect(
-  Schema.Struct({
-    thread: Schema.Struct({
-      historyMode: nullable(Schema.Literals(["legacy", "paginated"])),
-    }),
-  }),
-  decodeOptions,
-);
-const decodeTurnPage = Schema.decodeUnknownEffect(
-  Schema.Struct({
-    data: Schema.Array(turnSchema),
-    nextCursor: nullable(Schema.String),
-  }),
-  decodeOptions,
-);
-
-const invalidAnswer = () =>
-  makeNodeRuntimeError(
-    "configuration_invalid",
-    "Codex returned a thread shape this Maia does not read.",
-  );
-
-const isSubagent = (thread: RawThread): boolean =>
-  thread.ephemeral ||
-  (thread.parentThreadId ?? undefined) !== undefined ||
-  (typeof thread.source === "object" &&
-    thread.source !== null &&
-    "subAgent" in thread.source) ||
-  (thread.threadSource !== undefined &&
-    thread.threadSource !== null &&
-    !USER_THREAD_SOURCES.has(thread.threadSource));
-
-const toThread = (thread: RawThread): CodexThread => {
-  const branch = thread.gitInfo?.branch ?? undefined;
-  const model = thread.model ?? undefined;
-  const name = thread.name ?? undefined;
-  return {
-    active: thread.status.type === "active",
-    ...(branch === undefined ? {} : { branch }),
-    createdAt: thread.createdAt * 1000,
-    cwd: thread.cwd,
-    id: thread.id,
-    ...(model === undefined ? {} : { model }),
-    ...(name === undefined ? {} : { name }),
-    preview: thread.preview,
-    updatedAt: thread.updatedAt * 1000,
-  };
-};
 
 const prepareDirectory = (dependencies: CodexDiscoveryDependencies) =>
   dependencies.fileSystem
@@ -243,7 +109,7 @@ const prepareDirectory = (dependencies: CodexDiscoveryDependencies) =>
  * never answers a method would otherwise hold its request slot until the Node
  * stops. A client gives these operations 15 s (`HASHING_DEADLINE_MS` in
  * `packages/sdk/src/node/deadlines.ts`), and a request may first wait 3 s for
- * a slot (`ORDINARY_TURNS` in `runtime/node-api/request/executor.ts`): 10 s
+ * a slot (`ORDINARY_TURNS` in `runtime/node-api/request/answer-status/executor.ts`): 10 s
  * leaves 2 s for the rest of the handler, so the Node answers before the
  * client gives up. The Node cannot import the SDK's constant: keep this
  * below it.

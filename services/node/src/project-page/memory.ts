@@ -13,7 +13,7 @@ export { redactMemorySecrets } from "../session/handoff/index.js";
 import { appendDerivedEvent } from "../storage/journal/index.js";
 import { storeConnection } from "../storage/transaction/index.js";
 
-import { NODE_ACTOR } from "./home.js";
+import { NODE_ACTOR } from "./home/index.js";
 import * as stored from "./stored/index.js";
 
 const BLK = "blk_memory";

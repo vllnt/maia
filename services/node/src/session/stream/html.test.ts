@@ -26,7 +26,7 @@ import { readFileInside } from "../worktree/index.js";
 
 import { followHtmlPages, HTML_PAGE_WAIT } from "./html.js";
 import type { SessionStreamIngest } from "./hub.js";
-import { SessionStreamState } from "./state.js";
+import { SessionStreamState } from "./state/index.js";
 
 /** A working directory with a folder beside it that a Session must not read. */
 const folders = Effect.acquireRelease(

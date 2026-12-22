@@ -63,12 +63,12 @@ import {
 import type {
   ConversationObservation,
   RuntimeSessionObservation,
-} from "./observation.js";
+} from "./observation/index.js";
 import {
   makeTurnSignalSink,
   noticeCompaction,
   type TurnSignalSink,
-} from "./signal.js";
+} from "./observation/index.js";
 import {
   type ConversationWakeSink,
   makeWakeInbox,

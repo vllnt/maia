@@ -5,13 +5,13 @@ import { TestClock } from "effect/testing";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  type NodeApiObservationControlSocket,
+  writeNodeApiObservationControl,
+} from "./events-watch/index.js";
+import {
   MAX_NODE_API_PENDING_PONGS,
   serveNodeApiObservationPongs,
 } from "./pong.js";
-import {
-  type NodeApiObservationControlSocket,
-  writeNodeApiObservationControl,
-} from "./write.js";
 
 type NativeWrite = {
   readonly complete: (error?: Error | null) => void;

@@ -1,6 +1,10 @@
-import { MANAGED_HEADER } from "./facts.js";
+import { MANAGED_HEADER } from "./assessment/index.js";
+import {
+  isPlainAbsolutePath,
+  PROFILE_PATTERN,
+  shellQuote,
+} from "./assessment/index.js";
 import type { ServiceDefinition } from "./plan.js";
-import { isPlainAbsolutePath, PROFILE_PATTERN, shellQuote } from "./quote.js";
 
 /** Node.js variables a login or user-manager environment could inject. */
 export const NODE_ENVIRONMENT: readonly string[] = [

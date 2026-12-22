@@ -4,11 +4,11 @@ import { describe, expect, it } from "vitest";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { TurnContextSource } from "../turn-context/index.js";
 
+import type { ExecutorSessionActivationInput } from "./executor.js";
 import {
   declineFeedbackMessage,
   type WorkerApprovalOutcome,
-} from "./approvals.js";
-import type { ExecutorSessionActivationInput } from "./executor.js";
+} from "./observation/index.js";
 import {
   activation,
   conversation,

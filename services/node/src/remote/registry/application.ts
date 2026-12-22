@@ -18,20 +18,21 @@ import {
   registerInputDigest,
   registerPlanDigest,
   type RegisterPreviewRequest,
+  type RemoteNodeJobs,
   type RemoteNodeRequest,
   type RemoteNodeResult,
   type RemoveConfirmRequest,
   type RemovePreviewRequest,
 } from "./contract.js";
-import type { RemoteNodeJobs } from "./jobs.js";
-import type { RemoteNodeStore } from "./store.js";
 import {
   blockersSummary,
   factsSummary,
   planDigest,
   planSummary,
-} from "./summary.js";
-import { type UpdaterListing, withUpdateStates } from "./update-state.js";
+  type UpdaterListing,
+  withUpdateStates,
+} from "./projection/index.js";
+import type { RemoteNodeStore } from "./store.js";
 
 export type RemoteNodeServices = {
   /** Absent where this Node runs no remote work (tests of other scopes). */

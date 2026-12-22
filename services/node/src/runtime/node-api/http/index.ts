@@ -6,10 +6,10 @@ export {
   withAdmission,
   withNonControlAdmission,
   withStreamAdmission,
-} from "./admission.js";
-export { readNodeApiHttpBody } from "./body.js";
-export { makeNodeApiHeaderDeadline } from "./header-deadline.js";
+} from "./admission/index.js";
+export { readNodeApiHttpBody } from "./admission/index.js";
+export { makeNodeApiHeaderDeadline } from "./admission/index.js";
+export { writeNodeApiHttpBody } from "./admission/index.js";
 export { hasSafeHeaders, singleHeader } from "./headers.js";
 export { makeNodeApiPipelineRejectionHandler } from "./pipeline.js";
 export { rejectNodeApiUpgrade } from "./upgrade-rejection.js";
-export { writeNodeApiHttpBody } from "./write.js";

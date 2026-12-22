@@ -22,14 +22,14 @@ import {
 } from "../storage/journal/index.js";
 import { storeConnection } from "../storage/transaction/index.js";
 
-import { sessionPageCaller } from "./caller.js";
-import * as memory from "./memory.js";
-import { readSessionOperatorProfile } from "./profile.js";
+import { sessionPageCaller } from "./home/index.js";
 import {
   decodeProjectPageRequest,
   executeProjectPageStoreRequest,
   projectPageStoreError,
-} from "./store.js";
+} from "./home/index.js";
+import * as memory from "./memory.js";
+import { readSessionOperatorProfile } from "./profile.js";
 import {
   isProjectPageRead,
   type ProjectPageCaller,

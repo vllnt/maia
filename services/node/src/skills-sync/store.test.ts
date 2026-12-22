@@ -11,7 +11,7 @@ import { NodeRuntimeError } from "../runtime/errors/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
 import { setOf, skillFolder } from "../testing/skills-sync.js";
 
-import { pinOf, verifySet } from "./manifest.js";
+import { pinOf, verifySet } from "./session-skills/index.js";
 import {
   admitConfirmation,
   mintConfirmation,

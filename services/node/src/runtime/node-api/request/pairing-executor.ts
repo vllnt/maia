@@ -18,8 +18,11 @@ import {
   type NodeRuntimeError,
 } from "../../errors/index.js";
 
+import {
+  type LocalNodeRequestOutcome,
+  successResponse,
+} from "./answer-status/index.js";
 import { CallerOperations } from "./caller-operations.js";
-import { type LocalNodeRequestOutcome, successResponse } from "./executor.js";
 
 type PairingRole = "operator" | "reader";
 

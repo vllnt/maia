@@ -7,7 +7,6 @@ import {
   SESSION_PERMISSION_MODES,
   type SessionStatus,
   sessionStatusSchema,
-  sessionUsageLimitSchema,
 } from "@maiaos/protocol";
 import {
   agentDefinitionReferenceSchema,
@@ -29,11 +28,14 @@ import {
 } from "../projection/index.js";
 import { toolSelectionOfRow } from "../tool-selection/index.js";
 
-import { noteUnreadableFailure } from "./unreadable-failures.js";
 import {
+  labelsProjection,
+  parentProjection,
   sessionWorktreeJsonColumn,
-  worktreeFromJson,
-} from "./worktree-projection.js";
+  usageLimitProjection,
+  worktreeProjection,
+} from "./fields/index.js";
+import { noteUnreadableFailure } from "./unreadable-failures.js";
 
 const executorProjection = ({
   executorEffortDefault,
@@ -46,25 +48,6 @@ const executorProjection = ({
   };
 };
 
-const worktreeProjection = (
-  value: null | string,
-): Pick<StoredSession, "worktree"> => {
-  const worktree = worktreeFromJson(value);
-  return worktree === undefined ? {} : { worktree };
-};
-
-const decodeLabels = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
-);
-
-const parentProjection = (
-  parentSessionId: null | string,
-): Pick<StoredSession, "parentSessionId"> =>
-  parentSessionId === null ? {} : { parentSessionId };
-
-const labelsProjection = (labelsJson: null | string) =>
-  labelsJson === null ? {} : { labels: decodeLabels(labelsJson) };
-
 const definitionProjection = (
   value: null | string,
 ): Pick<StoredSession, "agentDefinitionRef"> =>
@@ -75,10 +58,6 @@ const definitionProjection = (
           JSON.parse(value),
         ),
       };
-
-const decodeUsageLimit = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Unknown),
-);
 
 export const SESSION_AGGREGATE_TYPE = "session";
 
@@ -320,11 +299,6 @@ const marks = (
   ...(row.archivedAt === null ? {} : { archivedAt: row.archivedAt }),
   ...(row.pinnedAt === null ? {} : { pinnedAt: row.pinnedAt }),
 });
-
-const usageLimitProjection = (json: null | string) =>
-  json === null
-    ? {}
-    : { usageLimit: sessionUsageLimitSchema.parse(decodeUsageLimit(json)) };
 
 const activityProjection = (
   row: SessionRow,

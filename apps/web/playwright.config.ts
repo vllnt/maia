@@ -89,7 +89,7 @@ export default defineConfig({
         viewport: { height: 900, width: 1440 },
       },
     },
-    // The frame's tablet layout spans 768 to 1099 px (`src/preview-shell/frame/layout.ts`):
+    // The frame's tablet layout spans 768 to 1099 px (`src/preview-shell/frame/browser/layout.ts`):
     // both ends of it, as a tablet held either way.
     {
       name: "tablet-landscape",

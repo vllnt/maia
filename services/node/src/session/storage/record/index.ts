@@ -1,10 +1,18 @@
 export {
+  defaultSessionTitle,
+  forkSessionTitle,
   lastTurnFailedSql,
+  managerSessionTitle,
   openQuestionSql,
   pendingApprovalSql,
+  type SessionEventWrite,
+  sessionRuntimeProfile,
+  sessionWorktreeJsonColumn,
+  type SessionWorktreeProjection,
   settledUnreviewedSql,
   usageLimitSnoozedSql,
-} from "./attention-sql.js";
+  worktreeFromJson,
+} from "./fields/index.js";
 export {
   findSessionGrantRefusal,
   findSessionHold,
@@ -36,15 +44,6 @@ export {
   sessionUnarchiveRequestDigest,
 } from "./request-digest.js";
 export {
-  type SessionEventWrite,
-  sessionRuntimeProfile,
-} from "./runtime-profile.js";
-export {
-  defaultSessionTitle,
-  forkSessionTitle,
-  managerSessionTitle,
-} from "./title.js";
-export {
   clearSessionUsageLimit,
   inTransaction,
   markSessionStopped,
@@ -56,8 +55,3 @@ export {
   reportUnreadableFailures,
   type UnreadableFailure,
 } from "./unreadable-failures.js";
-export {
-  sessionWorktreeJsonColumn,
-  type SessionWorktreeProjection,
-  worktreeFromJson,
-} from "./worktree-projection.js";
