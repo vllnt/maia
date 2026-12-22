@@ -74,7 +74,7 @@
   "src/harness/pi-managed/session-launch.integration.test.ts": 2.6,
   "src/harness/pi-managed/session-launch.test.ts": 3.5,
   "src/harness/pi-rpc/contract/artifact.test.ts": 2.5,
-  "src/harness/pi-rpc/conversation.test.ts": 4.4,
+  "src/harness/pi-rpc/runtime-probe/conversation.test.ts": 4.4,
   "src/harness/pi-rpc/session-open.test.ts": 3.5,
   "src/hold/application.test.ts": 17.3,
   "src/hold/hold.integration.test.ts": 7.1,

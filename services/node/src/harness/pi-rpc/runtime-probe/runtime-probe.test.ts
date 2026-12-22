@@ -1,18 +1,18 @@
 import { Deferred, Effect, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { piRpcIntegrationRuntimePolicy } from "../../integration-authorization/index.js";
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
-import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
-import type { NodeDatabaseResource } from "../../storage/database/index.js";
-import type { InstalledHarnessScannerService } from "../installed/index.js";
-
-import type { PiRpcAuthorizationProjection } from "./authorization/index.js";
+import { piRpcIntegrationRuntimePolicy } from "../../../integration-authorization/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import type { ProcessResourceManagerService } from "../../../runtime/process/resource/contract/index.js";
+import type { NodeDatabaseResource } from "../../../storage/database/index.js";
+import type { InstalledHarnessScannerService } from "../../installed/index.js";
+import type { PiRpcAuthorizationProjection } from "../authorization/index.js";
 import type {
   PiRpcBoundPathIdentity,
   PiRpcFilesystemIdentity,
   ResolvedPiRpcArtifact,
-} from "./contract/index.js";
+} from "../contract/index.js";
+
 import { PI_RPC_NO_MODEL_HANDSHAKE_TIMEOUT_MILLISECONDS } from "./probe.js";
 import {
   authorizationMatchesPiRpcArtifact,

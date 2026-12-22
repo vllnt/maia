@@ -1,6 +1,6 @@
 import { Effect, type Scope, Stream } from "effect";
 
-import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import type { NodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   hasAuthorizedSpawn,
   type ManagedOrdinaryProcess,
@@ -9,14 +9,13 @@ import {
   type PiRpcLaunchAuthorization,
   processResourceManagerAuthorizedSpawn,
   type ProcessResourceManagerService,
-} from "../../runtime/process/resource/contract/index.js";
-
+} from "../../../runtime/process/resource/contract/index.js";
 import {
   type PiRpcFailure,
   piRpcFailure,
   type PiRpcProcess,
   type PiRpcProcessExit,
-} from "./contract/index.js";
+} from "../contract/index.js";
 
 const transportFailure = (message: string): PiRpcFailure =>
   piRpcFailure("transport_failed", message);

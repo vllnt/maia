@@ -61,7 +61,7 @@
     "services/node/src/harness/pi-managed/session-service.test.ts": {
       "as unknown as": 8
     },
-    "services/node/src/harness/pi-rpc/runtime-probe.integration.test.ts": {
+    "services/node/src/harness/pi-rpc/runtime-probe/runtime-probe.integration.test.ts": {
       "as unknown as": 1
     },
     "services/node/src/harness/pi-rpc/session-service.test.ts": {

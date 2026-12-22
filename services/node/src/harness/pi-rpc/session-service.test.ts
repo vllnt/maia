@@ -13,7 +13,7 @@ import type {
   PiRpcConversation,
   PiRpcPromptRun,
   PiRpcSettlement,
-} from "./conversation.js";
+} from "./runtime-probe/index.js";
 import { makePiRpcRuntimeService } from "./session-service.js";
 
 const roots = new Set<string>();

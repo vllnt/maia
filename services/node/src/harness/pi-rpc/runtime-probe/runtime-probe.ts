@@ -9,24 +9,23 @@ import {
 } from "@maiaos/protocol";
 import { Clock, Effect, Ref, Semaphore } from "effect";
 
-import { piRpcIntegrationRuntimePolicy } from "../../integration-authorization/index.js";
+import { piRpcIntegrationRuntimePolicy } from "../../../integration-authorization/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
 import {
   type PiRpcLaunchAuthorization,
   type ProcessResourceLaunchRequest,
   type ProcessResourceManagerService,
   processResourcePolicy,
-} from "../../runtime/process/resource/contract/index.js";
-import type { NodeDatabaseResource } from "../../storage/database/index.js";
-import type { InstalledHarnessScannerService } from "../installed/index.js";
-
+} from "../../../runtime/process/resource/contract/index.js";
+import type { NodeDatabaseResource } from "../../../storage/database/index.js";
+import type { InstalledHarnessScannerService } from "../../installed/index.js";
 import type {
   PiRpcAuthorizationProjection,
   PiRpcPermitTerminalReason,
-} from "./authorization/index.js";
+} from "../authorization/index.js";
 import {
   buildPiRpcLaunchPlan,
   type PiRpcArtifactIdentity,
@@ -34,7 +33,8 @@ import {
   type PiRpcLaunchPlan,
   type ResolvedPiRpcArtifact,
   resolvePiRpcArtifact,
-} from "./contract/index.js";
+} from "../contract/index.js";
+
 import { probeAuthorizedPiRpcNoModel } from "./probe.js";
 
 export const piRpcPublicProbeProcessPolicy = Object.freeze({

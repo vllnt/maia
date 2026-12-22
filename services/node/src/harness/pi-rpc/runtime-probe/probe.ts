@@ -7,14 +7,14 @@ import type {
   PiRpcLaunchAuthorization,
   ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
-} from "../../runtime/process/resource/contract/index.js";
-
+} from "../../../runtime/process/resource/contract/index.js";
 import {
   PiRpcFailure,
   piRpcFailure,
   type PiRpcLaunchPlan,
   type PiRpcProcess,
-} from "./contract/index.js";
+} from "../contract/index.js";
+
 import { acquirePiRpcConversation } from "./conversation.js";
 import { acquireAuthorizedPiRpcProcess } from "./managed-process.js";
 
