@@ -2,7 +2,7 @@ import { it } from "@effect/vitest";
 import { Effect, Ref } from "effect";
 import { describe, expect } from "vitest";
 
-import { defaultHeadroomConfig } from "../../configuration/index.js";
+import { defaultHeadroomConfig } from "../../../configuration/index.js";
 
 import { makeMemoryWatch, type MemoryCrossing } from "./memory-pressure.js";
 

@@ -1,4 +1,4 @@
-import type { HeadroomConfig } from "../../configuration/index.js";
+import type { HeadroomConfig } from "../../../configuration/index.js";
 
 const BYTES_PER_GIB = 1024 ** 3;
 

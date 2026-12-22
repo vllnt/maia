@@ -1,6 +1,6 @@
 import { Effect, Ref } from "effect";
 
-import type { HeadroomConfig } from "../../configuration/index.js";
+import type { HeadroomConfig } from "../../../configuration/index.js";
 
 export type MemoryLevel = "ok" | "refuse" | "warn";
 

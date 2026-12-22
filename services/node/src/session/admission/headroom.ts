@@ -13,7 +13,7 @@ import {
   requireHostHeadroom,
 } from "./gate.js";
 import { HostCapacity } from "./host.js";
-import { makeMemoryWatch, type MemoryCrossing } from "./memory-pressure.js";
+import { makeMemoryWatch, type MemoryCrossing } from "./thresholds/index.js";
 
 /**
  * The per-command checks over one host reading. They share one memory watch,
