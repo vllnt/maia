@@ -85,7 +85,7 @@ need no edit.
 
 ```ts
 // src/features/routines/list/screens.ts
-import type { ScreenEntry } from "../../screens/index.js";
+import type { ScreenEntry } from "../../../screens/index.js";
 
 import { RoutineRunsScreen } from "./runs.js";
 
