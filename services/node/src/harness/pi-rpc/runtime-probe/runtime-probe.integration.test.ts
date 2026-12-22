@@ -25,7 +25,7 @@ import {
 } from "./runtime-probe.js";
 
 const NODE_BIN_PATH = fileURLToPath(
-  new URL("../../../dist/bin/maia-node.mjs", import.meta.url),
+  new URL("../../../../dist/bin/maia-node.mjs", import.meta.url),
 );
 const PI_ENTRY_PATH =
   "/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/dist/cli.js";

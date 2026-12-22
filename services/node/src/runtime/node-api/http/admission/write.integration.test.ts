@@ -30,7 +30,7 @@ import { builtNodeHomeEnvironment } from "../../../../testing/built-node-environ
 import { NODE_API_MAX_CONNECTIONS } from "../../index.js";
 
 const BUILT_NODE = fileURLToPath(
-  new URL("../../../../dist/bin/maia-node.mjs", import.meta.url),
+  new URL("../../../../../dist/bin/maia-node.mjs", import.meta.url),
 );
 const EXACT_NODE = process.execPath;
 const PROFILE = "disconnect-integration";

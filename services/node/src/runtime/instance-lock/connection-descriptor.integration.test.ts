@@ -14,10 +14,10 @@ import { describe, expect } from "vitest";
 import { builtNodeHomeEnvironment } from "../../testing/built-node-environment.js";
 
 const BUILT_CLI = fileURLToPath(
-  new URL("../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
+  new URL("../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
 );
 const BUILT_NODE = fileURLToPath(
-  new URL("../../dist/bin/maia-node.mjs", import.meta.url),
+  new URL("../../../dist/bin/maia-node.mjs", import.meta.url),
 );
 const EXACT_NODE = process.execPath;
 const MAX_CAPTURE_BYTES = 64 * 1024;

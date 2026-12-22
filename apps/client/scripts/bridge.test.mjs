@@ -563,7 +563,7 @@ void test("the shell forgets its pairing on exactly the refusals the Node gives 
   const store = readFileSync(join(NODE, "pairing", "store.ts"), "utf8");
   // The HTTP status of each error the Node's operation route answers with.
   const statuses = readFileSync(
-    join(NODE, "runtime", "node-api", "request", "answer-status.ts"),
+    join(NODE, "runtime/node-api/request/answer-status/answer-status.ts"),
     "utf8",
   );
   const [, code] =

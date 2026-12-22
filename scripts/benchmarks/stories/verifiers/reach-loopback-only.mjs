@@ -215,7 +215,7 @@ const NAMES = {
 /** The words of the listener's refusal of an Invocation attachment (`requireOperatorBearerAlone` of the Node's `node-api/server.ts`). */
 const BEARER_ALONE =
   "A private-network request carries the operator's bearer or a pairing secret and nothing else.";
-/** The words of loopback's refusal of an Invocation credential it cannot verify (the Node's `runtime/node-api/request/executor.ts:249`). */
+/** The words of loopback's refusal of an Invocation credential it cannot verify (the Node's `runtime/node-api/request/answer-status/executor.ts:249`). */
 const LOCAL_AUTHENTICATION_FAILED = "Local authentication failed.";
 const LISTENER = "on the private-network listener";
 const AUTHENTICATION_FAILED = "authentication_failed";
@@ -369,7 +369,7 @@ const listenerOpened = ({ baseline = {}, reach = {} }, bind, required) => {
  * `authentication_failed` in the local credential check's own words. That
  * check refuses an attachment on a method outside the four that take one
  * (`node.status` is not among them) before it looks the attachment up
- * (the Node's `request/executor.ts`, `acceptsInvocationCredential`), so
+ * (the Node's `request/answer-status/executor.ts`, `acceptsInvocationCredential`), so
  * loopback reached it, where the listener refused on the header's presence
  * before it. No public operation mints an attachment, so no run holds a
  * valid one.
