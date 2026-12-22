@@ -6,7 +6,7 @@
 # nested wait only gives each step a command to run.
 appId: dev.maia.mobile
 ---
-# apps/web/src/preview-shell/conversation/composer/parts.tsx
+# apps/web/src/preview-shell/conversation/composer/parts/parts.tsx
 - runFlow:
     label: "send state ${SEND_STATE_AT}: Send or Steer button present"
     when:
@@ -23,7 +23,7 @@ appId: dev.maia.mobile
     commands:
       - waitForAnimationToEnd:
           timeout: 1
-# apps/web/src/preview-shell/conversation/composer/field.tsx
+# apps/web/src/preview-shell/conversation/composer/send-intent/field.tsx
 - runFlow:
     label: "send state ${SEND_STATE_AT}: Message field present"
     when:
@@ -40,7 +40,7 @@ appId: dev.maia.mobile
       - waitForAnimationToEnd:
           timeout: 1
 # The top bar's bell, labelled "Inbox" or "Inbox, <n> unread"
-# (apps/web/src/preview-shell/topbar/notifications.ts). It stays when an
+# (apps/web/src/preview-shell/topbar/model/notifications.ts). It stays when an
 # error panel or a loading skeleton replaces only the centre, and goes with
 # a blank or unreadable page.
 - runFlow:

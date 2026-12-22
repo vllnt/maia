@@ -276,17 +276,25 @@
   },
   "named": {
     "execution.file.read": ["preview-shell/skills/gaps.ts"],
-    "node.remote.list": ["preview-shell/settings/sections/section-view.tsx"],
-    "receipt.list": ["preview-shell/settings/sections/section-view.tsx"]
+    "node.remote.list": [
+      "preview-shell/settings/sections/providers/section-view.tsx"
+    ],
+    "receipt.list": [
+      "preview-shell/settings/sections/providers/section-view.tsx"
+    ]
   },
   "proposed": {
-    "audit.export": ["preview-shell/settings/sections/section-view.tsx"],
+    "audit.export": [
+      "preview-shell/settings/sections/providers/section-view.tsx"
+    ],
     "config.apply.confirm": ["preview-shell/skills/gaps.ts"],
     "config.apply.preview": ["preview-shell/skills/gaps.ts"],
     "config.drift.show": ["preview-shell/skills/gaps.ts"],
     "config.resolve": ["preview-shell/skills/gaps.ts"],
     "instructions.show": ["preview-shell/skills/gaps.ts"],
-    "policy.explain": ["preview-shell/settings/sections/section-view.tsx"],
+    "policy.explain": [
+      "preview-shell/settings/sections/providers/section-view.tsx"
+    ],
     "session.skills.list": ["preview-shell/skills/gaps.ts"],
     "skills.add": ["preview-shell/skills/gaps.ts"],
     "skills.list": ["preview-shell/skills/gaps.ts"],
@@ -294,14 +302,16 @@
     "skills.sync.set.build": ["preview-shell/skills/gaps.ts"],
     "skills.update": ["preview-shell/skills/gaps.ts"],
     "workspace.invite.list": [
-      "preview-shell/settings/sections/section-view.tsx"
+      "preview-shell/settings/sections/providers/section-view.tsx"
     ],
     "workspace.member.list": [
-      "preview-shell/settings/sections/section-view.tsx"
+      "preview-shell/settings/sections/providers/section-view.tsx"
     ],
     "workspace.security.show": [
-      "preview-shell/settings/sections/section-view.tsx"
+      "preview-shell/settings/sections/providers/section-view.tsx"
     ],
-    "workspace.team.list": ["preview-shell/settings/sections/section-view.tsx"]
+    "workspace.team.list": [
+      "preview-shell/settings/sections/providers/section-view.tsx"
+    ]
   }
 }
