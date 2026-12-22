@@ -22,7 +22,7 @@ import {
 } from "@maiaos/protocol";
 import { Cause, Clock, Effect } from "effect";
 
-import type { NodeRuntimeError } from "../../errors/index.js";
+import type { NodeRuntimeError } from "../../../errors/index.js";
 
 import type { ParsedRequest } from "./parse.js";
 

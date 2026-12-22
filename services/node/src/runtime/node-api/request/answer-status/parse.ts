@@ -8,7 +8,7 @@ import { Effect, Schema, SchemaIssue } from "effect";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
-} from "../../errors/index.js";
+} from "../../../errors/index.js";
 
 import { asCurrentProtocol } from "./executor.js";
 

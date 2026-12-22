@@ -20,14 +20,14 @@ import {
   makeTurnAdmission,
   takeTurn,
   type TurnAdmission,
-} from "../../admission/index.js";
+} from "../../../admission/index.js";
 import {
   makeNodeRuntimeError,
   makeSaturatedError,
   type NodeRuntimeError,
   type NodeRuntimeErrorCode,
   toProtocolError,
-} from "../../errors/index.js";
+} from "../../../errors/index.js";
 /**
  * Six ordinary requests run at once. One that finds the six slots full waits
  * for its turn; the limit refused it at once before, and a page that reads

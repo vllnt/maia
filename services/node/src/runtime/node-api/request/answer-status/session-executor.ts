@@ -13,7 +13,7 @@ import {
   makeNodeRuntimeError,
   makeSaturatedError,
   type NodeRuntimeError,
-} from "../../errors/index.js";
+} from "../../../errors/index.js";
 
 import {
   authenticatedStatusOutcome,

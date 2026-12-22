@@ -8,7 +8,7 @@ import { Deferred, Effect, Exit, Fiber, Ref, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
-import { makeNodeRuntimeError } from "../../errors/index.js";
+import { makeNodeRuntimeError } from "../../../errors/index.js";
 
 import { makeLocalNodeRequestExecutor } from "./executor.js";
 
