@@ -69,6 +69,161 @@ type Faults = {
   readonly stuckRelease?: boolean;
 };
 
+/** What the fake Node keeps across every connection. */
+type NodeState = {
+  readonly active: Set<string>;
+  readonly calls: string[];
+  readonly confirmations: string[];
+  readonly confirms: Map<string, number>;
+  readonly faults: Faults;
+  readonly holds: Map<string, string>;
+  lookups: number;
+  readonly polls: number[];
+  readonly projects: number;
+};
+
+/** One connection: whether it dropped, and a way to drop it. */
+type Link = { readonly drop: () => void; readonly dropped: () => boolean };
+
+type PlaceParameters = Parameters<DrainClient["confirmHoldPlace"]>[0];
+type ReleaseParameters = Parameters<DrainClient["confirmHoldRelease"]>[0];
+type SessionParameters = Parameters<DrainClient["listSessions"]>[0];
+
+const holdFor = (state: NodeState, commandId: string) =>
+  state.holds.get(commandId) ?? `hold_${String(state.holds.size + 1)}`;
+
+/** Counts a confirm of `kind` and says whether the Node drops its response. */
+const lost = (state: NodeState, kind: string) => {
+  const count = (state.confirms.get(kind) ?? 0) + 1;
+  state.confirms.set(kind, count);
+  return (
+    state.faults.lostEveryResponse === true ||
+    (state.faults.lostFirstResponse === true && count === 1)
+  );
+};
+
+/** Runs `run` while the connection stands; fails once it dropped. */
+const liveOn =
+  (link: Link) =>
+  <TValue>(run: () => TValue): Effect.Effect<TValue, Error> =>
+    Effect.suspend(() =>
+      link.dropped() ? Effect.fail(new Error("connection closed")) : ok(run()),
+    );
+
+const placeHold = (
+  state: NodeState,
+  link: Link,
+  parameters: PlaceParameters,
+): ReturnType<DrainClient["confirmHoldPlace"]> =>
+  Effect.suspend(() => {
+    state.calls.push(`place:${String(parameters.targets.length)}`);
+    if (link.dropped()) return Effect.fail(new Error("connection closed"));
+    state.confirmations.push(JSON.stringify(parameters));
+    if (parameters.targets.length === state.faults.refuseTargets)
+      return Effect.fail(new Error("refused"));
+    const id = holdFor(state, parameters.commandId);
+    state.holds.set(parameters.commandId, id);
+    state.active.add(id);
+    if (state.faults.dropConnection === true && state.confirms.size === 0) {
+      state.confirms.set("place", 1);
+      link.drop();
+      return Effect.fail(new Error("connection closed"));
+    }
+    if (state.faults.hangPlace === true) return Effect.never;
+    if (state.faults.lostPlace === true)
+      return Effect.fail(new Error("response lost"));
+    return lost(state, "place")
+      ? Effect.fail(new Error("response lost"))
+      : ok({ hold: { id, revision: "1" } });
+  });
+
+const releaseHold = (
+  state: NodeState,
+  link: Link,
+  parameters: ReleaseParameters,
+): ReturnType<DrainClient["confirmHoldRelease"]> =>
+  Effect.suspend(() => {
+    state.calls.push(`release:${parameters.holdId}`);
+    if (link.dropped()) return Effect.fail(new Error("connection closed"));
+    state.confirmations.push(JSON.stringify(parameters));
+    if (state.faults.stuckRelease === true)
+      return Effect.fail(new Error("unreachable"));
+    state.active.delete(parameters.holdId);
+    return lost(state, "release")
+      ? Effect.fail(new Error("response lost"))
+      : ok({});
+  });
+
+const listHolds = (
+  state: NodeState,
+  link: Link,
+): ReturnType<DrainClient["listHolds"]> =>
+  Effect.suspend(() => {
+    state.lookups += 1;
+    return state.lookups <= (state.faults.listFailures ?? 0)
+      ? Effect.fail(new Error("lookup failed"))
+      : liveOn(link)(() => ({
+          items: [...state.active].map((id) => ({ id })),
+        }));
+  });
+
+/** The running Sessions, or the next transitional count `busyPolls` gives. */
+const sessionsOf = (state: NodeState, parameters: SessionParameters) => {
+  if (parameters.states.includes("running")) {
+    return {
+      items: (state.faults.running ?? []).map((_turns, index) => ({
+        id: `r${String(index)}`,
+      })),
+    };
+  }
+  const count =
+    state.polls.length > 1 ? (state.polls.shift() ?? 0) : (state.polls[0] ?? 0);
+  state.calls.push(`busy:${String(count)}`);
+  return {
+    items: Array.from({ length: count }, (_, index) => ({
+      id: `s${String(index)}`,
+    })),
+  };
+};
+
+const turnQueueOf = (state: NodeState, sessionId: string) => {
+  const turns = (state.faults.running ?? [])[Number(sessionId.slice(1))];
+  return {
+    ...(turns?.active === true ? { activeTurn: { id: "turn_1" } } : {}),
+    queue: Array.from({ length: turns?.queued ?? 0 }, () => ({})),
+  };
+};
+
+const connect = (state: NodeState): DrainClient => {
+  let dropped = false;
+  const link: Link = {
+    drop: () => {
+      dropped = true;
+    },
+    dropped: () => dropped,
+  };
+  const live = liveOn(link);
+  return {
+    confirmHoldPlace: (parameters) => placeHold(state, link, parameters),
+    confirmHoldRelease: (parameters) => releaseHold(state, link, parameters),
+    listHolds: () => listHolds(state, link),
+    listProjects: () =>
+      live(() => ({
+        items: Array.from({ length: state.projects }, (_, index) => ({
+          id: `p${String(index)}`,
+        })),
+      })),
+    listSessions: (parameters) => live(() => sessionsOf(state, parameters)),
+    listTurnQueue: ({ sessionId }) => live(() => turnQueueOf(state, sessionId)),
+    previewHoldPlace: (parameters) =>
+      live(() => ({
+        ...CONFIRMATION,
+        holdId: holdFor(state, parameters.commandId),
+      })),
+    previewHoldRelease: () => live(() => CONFIRMATION),
+  };
+};
+
 /**
  * A Node with `projects` Projects whose transitional Session count follows
  * `busyPolls`. It keeps the holds it commits, so a lookup finds them. Every
@@ -79,117 +234,22 @@ export const fakeNode = (
   busyPolls: readonly number[],
   faults: Faults = {},
 ): Fake => {
-  const calls: string[] = [];
-  const confirmations: string[] = [];
-  const polls = [...busyPolls];
-  const active = new Set<string>();
-  const confirms = new Map<string, number>();
-  let listCalls = 0;
-  const holds = new Map<string, string>();
-  const holdFor = (commandId: string) =>
-    holds.get(commandId) ?? `hold_${String(holds.size + 1)}`;
-  const lost = (kind: string) => {
-    const count = (confirms.get(kind) ?? 0) + 1;
-    confirms.set(kind, count);
-    return (
-      faults.lostEveryResponse === true ||
-      (faults.lostFirstResponse === true && count === 1)
-    );
+  const state: NodeState = {
+    active: new Set<string>(),
+    calls: [],
+    confirmations: [],
+    confirms: new Map<string, number>(),
+    faults,
+    holds: new Map<string, string>(),
+    lookups: 0,
+    polls: [...busyPolls],
+    projects,
   };
-  const connect = (): DrainClient => {
-    let dropped = false;
-    const live = <TValue>(run: () => TValue): Effect.Effect<TValue, Error> =>
-      Effect.suspend(() =>
-        dropped ? Effect.fail(new Error("connection closed")) : ok(run()),
-      );
-    return {
-      confirmHoldPlace: (parameters) =>
-        Effect.suspend(() => {
-          calls.push(`place:${String(parameters.targets.length)}`);
-          if (dropped) return Effect.fail(new Error("connection closed"));
-          confirmations.push(JSON.stringify(parameters));
-          if (parameters.targets.length === faults.refuseTargets)
-            return Effect.fail(new Error("refused"));
-          const id = holdFor(parameters.commandId);
-          holds.set(parameters.commandId, id);
-          active.add(id);
-          if (faults.dropConnection === true && confirms.size === 0) {
-            confirms.set("place", 1);
-            dropped = true;
-            return Effect.fail(new Error("connection closed"));
-          }
-          if (faults.hangPlace === true) return Effect.never;
-          if (faults.lostPlace === true)
-            return Effect.fail(new Error("response lost"));
-          return lost("place")
-            ? Effect.fail(new Error("response lost"))
-            : ok({ hold: { id, revision: "1" } });
-        }),
-      confirmHoldRelease: (parameters) =>
-        Effect.suspend(() => {
-          calls.push(`release:${parameters.holdId}`);
-          if (dropped) return Effect.fail(new Error("connection closed"));
-          confirmations.push(JSON.stringify(parameters));
-          if (faults.stuckRelease === true)
-            return Effect.fail(new Error("unreachable"));
-          active.delete(parameters.holdId);
-          return lost("release")
-            ? Effect.fail(new Error("response lost"))
-            : ok({});
-        }),
-      listHolds: () =>
-        Effect.suspend(() => {
-          listCalls += 1;
-          return listCalls <= (faults.listFailures ?? 0)
-            ? Effect.fail(new Error("lookup failed"))
-            : live(() => ({ items: [...active].map((id) => ({ id })) }));
-        }),
-      listProjects: () =>
-        live(() => ({
-          items: Array.from({ length: projects }, (_, index) => ({
-            id: `p${String(index)}`,
-          })),
-        })),
-      listSessions: (parameters) =>
-        live(() => {
-          if (parameters.states.includes("running")) {
-            return {
-              items: (faults.running ?? []).map((_turns, index) => ({
-                id: `r${String(index)}`,
-              })),
-            };
-          }
-          const count =
-            polls.length > 1 ? (polls.shift() ?? 0) : (polls[0] ?? 0);
-          calls.push(`busy:${String(count)}`);
-          return {
-            items: Array.from({ length: count }, (_, index) => ({
-              id: `s${String(index)}`,
-            })),
-          };
-        }),
-      listTurnQueue: ({ sessionId }) =>
-        live(() => {
-          const turns = (faults.running ?? [])[Number(sessionId.slice(1))];
-          return {
-            ...(turns?.active === true ? { activeTurn: { id: "turn_1" } } : {}),
-            queue: Array.from({ length: turns?.queued ?? 0 }, () => ({})),
-          };
-        }),
-      previewHoldPlace: (parameters) =>
-        live(() => ({
-          ...CONFIRMATION,
-          holdId: holdFor(parameters.commandId),
-        })),
-      previewHoldRelease: () => live(() => CONFIRMATION),
-    };
-  };
-  const shared = connect();
   return {
-    calls,
-    client: shared,
-    confirmations,
-    held: () => [...active],
-    open: (use) => use(connect()),
+    calls: state.calls,
+    client: connect(state),
+    confirmations: state.confirmations,
+    held: () => [...state.active],
+    open: (use) => use(connect(state)),
   };
 };

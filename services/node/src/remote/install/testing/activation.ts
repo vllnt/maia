@@ -119,6 +119,28 @@ type Cut = {
   readonly renamed: boolean;
 };
 
+type CutRun = {
+  readonly check: (cut: Cut) => void;
+  readonly freshHome: string;
+  readonly lines: readonly string[];
+  readonly plan: InstallPlan;
+  readonly rename: number;
+};
+
+/** Runs the activation's first `cut` lines and hands what the service reads to `check`. */
+const runCut = (run: CutRun, cut: number) =>
+  runStep("Cut", run.lines.slice(0, cut).join("\n")).pipe(
+    Effect.ignore,
+    Effect.andThen(Effect.promise(() => serviceFiles(run.freshHome, run.plan))),
+    Effect.map((files) => {
+      run.check({
+        after: run.lines[cut - 1] ?? "",
+        files,
+        renamed: cut > run.rename,
+      });
+    }),
+  );
+
 /**
  * Uploads and verifies the release, then cuts the activation at each
  * boundary up to the restart and hands what the service reads to `check`.
@@ -137,20 +159,10 @@ export const interruptAt = (
       const restarts = yield* Effect.promise(() => restartCalls(freshHome));
       expect(rename).toBeGreaterThan(0);
       expect(restart).toBeGreaterThan(rename);
+      const run: CutRun = { check, freshHome, lines, plan, rename };
       yield* Effect.forEach(
         boundaries(lines, restart),
-        (cut) =>
-          runStep("Cut", lines.slice(0, cut).join("\n")).pipe(
-            Effect.ignore,
-            Effect.andThen(Effect.promise(() => serviceFiles(freshHome, plan))),
-            Effect.map((files) => {
-              check({
-                after: lines[cut - 1] ?? "",
-                files,
-                renamed: cut > rename,
-              });
-            }),
-          ),
+        (cut) => runCut(run, cut),
         { discard: true },
       );
       expect(yield* Effect.promise(() => restartCalls(freshHome))).toBe(
@@ -158,6 +170,41 @@ export const interruptAt = (
       );
     }),
   );
+
+/** Uploads and verifies `plan`, then runs its activation through the line holding `marker`. */
+const cutAfterMarker = (plan: InstallPlan, marker: string) =>
+  withInstallLock(lockOf(plan), (nonce) =>
+    Effect.gen(function* () {
+      yield* uploadRelease(plan, nonce);
+      yield* verifyRelease(plan, nonce);
+      const { lines } = activationOf(plan, nonce);
+      const cut = lines.findIndex((line) => line.includes(marker));
+      expect(cut).toBeGreaterThan(0);
+      yield* runStep("Cut", lines.slice(0, cut + 1).join("\n"));
+    }),
+  );
+
+const retryOnHome = (freshHome: string, marker: string) =>
+  Effect.gen(function* () {
+    const first = yield* planFor(helperA);
+    yield* stageAndActivate(first);
+    yield* Effect.promise(() => olderLayout(freshHome, first));
+    const second = yield* planFor(helperB);
+    yield* cutAfterMarker(second, marker);
+    const log = join(freshHome, "reload-link.log");
+    yield* Effect.promise(() => rm(log, { force: true }));
+    yield* stageAndActivate(yield* planFor(helperB));
+    const reloads = (yield* Effect.promise(() => readFile(log, "utf8")))
+      .trim()
+      .split("\n");
+    const files = yield* Effect.promise(() => serviceFiles(freshHome, second));
+    return {
+      after: files.link,
+      before: `versions/${first.release.id}`,
+      link: `versions/${second.release.id}`,
+      reloads,
+    };
+  });
 
 /**
  * Cuts the activation of a legacy migration after the line holding `marker`,
@@ -167,40 +214,7 @@ export const interruptAt = (
 export const retryAfterCut = async (marker: string) => {
   const fresh = await makeTestHome();
   try {
-    return await runLocal(
-      fresh,
-      Effect.gen(function* () {
-        const first = yield* planFor(helperA);
-        yield* stageAndActivate(first);
-        yield* Effect.promise(() => olderLayout(fresh.home, first));
-        const second = yield* planFor(helperB);
-        yield* withInstallLock(lockOf(second), (nonce) =>
-          Effect.gen(function* () {
-            yield* uploadRelease(second, nonce);
-            yield* verifyRelease(second, nonce);
-            const { lines } = activationOf(second, nonce);
-            const cut = lines.findIndex((line) => line.includes(marker));
-            expect(cut).toBeGreaterThan(0);
-            yield* runStep("Cut", lines.slice(0, cut + 1).join("\n"));
-          }),
-        );
-        const log = join(fresh.home, "reload-link.log");
-        yield* Effect.promise(() => rm(log, { force: true }));
-        yield* stageAndActivate(yield* planFor(helperB));
-        const reloads = (yield* Effect.promise(() => readFile(log, "utf8")))
-          .trim()
-          .split("\n");
-        const files = yield* Effect.promise(() =>
-          serviceFiles(fresh.home, second),
-        );
-        return {
-          after: files.link,
-          before: `versions/${first.release.id}`,
-          link: `versions/${second.release.id}`,
-          reloads,
-        };
-      }),
-    );
+    return await runLocal(fresh, retryOnHome(fresh.home, marker));
   } finally {
     await removeTestHome(fresh);
   }

@@ -54,16 +54,56 @@ const answeringRelease = async (root: string): Promise<string> => {
   return /\/versions\/([^/\s']+)\//u.exec(text)?.[1] ?? "none";
 };
 
-/**
- * Health decided from the Node the entry point starts: a Node is ready when
- * `current/launch` answers `version` and runs a release other than `bad`. It
- * records whether the install lock stood, and whether a second install could
- * take it.
- */
-const scriptedHealth = (script: HealthScript) => {
-  const sessionChecks: string[] = [];
+/** Whether the install lock stands, and what a second install that tries to take it gets. */
+const lockState = (root: string) =>
+  Effect.gen(function* () {
+    const locked = (yield* Effect.promise(() => readdir(root))).includes(
+      LOCK_DIRECTORY,
+    );
+    const intruder = yield* withInstallLock({ root }, () => Effect.void).pipe(
+      Effect.match({
+        onFailure: (error) => error.detail ?? error.message,
+        onSuccess: () => "took the lock",
+      }),
+    );
+    return { intruder, locked };
+  });
+
+/** Ready unless the release `names` is the script's unsafe or bad one. */
+const readyVerdict = (
+  script: HealthScript,
+  names: string,
+): Effect.Effect<ReadyReport, RemoteInstallError> => {
+  if (names === script.unsafe) {
+    return Effect.fail(
+      new RemoteInstallError({
+        code: "reboot_unsafe",
+        message: "The Node runs but would not survive a reboot.",
+        remedy: "Enable linger.",
+      }),
+    );
+  }
+  return names === script.bad
+    ? Effect.fail(notHealthy("The new release is not ready."))
+    : Effect.succeed({} as ReadyReport);
+};
+
+const awaitReadyFor = (script: HealthScript) => () =>
+  Effect.gen(function* () {
+    const root = join(script.base ?? home.home, ".maia");
+    const names = yield* Effect.tryPromise({
+      catch: () => notHealthy("The release's Node does not answer."),
+      try: () => answeringRelease(root),
+    });
+    const { intruder, locked } = yield* lockState(root);
+    script.checks.push({ intruder, locked, names });
+    return yield* readyVerdict(script, names);
+  });
+
+/** Every Session reads as recovering for the first `recoveringReads` reads, then idle. */
+const settlingSessions = (script: HealthScript) => {
   const reads: string[] = [];
-  const settling = (launcher: string, before: readonly string[]) =>
+  return (launcher: string, before: readonly string[]) =>
     awaitSessionsBack(launcher, before, () =>
       Effect.sync(() => {
         reads.push("read");
@@ -72,57 +112,39 @@ const scriptedHealth = (script: HealthScript) => {
         return new Map(before.map((id) => [id, state] as const));
       }),
     );
-  return {
-    awaitReady: () =>
-      Effect.gen(function* () {
-        const root = join(script.base ?? home.home, ".maia");
-        const names = yield* Effect.tryPromise({
-          catch: () => notHealthy("The release's Node does not answer."),
-          try: () => answeringRelease(root),
-        });
-        const locked = (yield* Effect.promise(() => readdir(root))).includes(
-          LOCK_DIRECTORY,
-        );
-        const intruder = yield* withInstallLock(
-          { root },
-          () => Effect.void,
-        ).pipe(
-          Effect.match({
-            onFailure: (error) => error.detail ?? error.message,
-            onSuccess: () => "took the lock",
-          }),
-        );
-        script.checks.push({ intruder, locked, names });
-        if (names === script.unsafe) {
-          return yield* Effect.fail(
-            new RemoteInstallError({
-              code: "reboot_unsafe",
-              message: "The Node runs but would not survive a reboot.",
-              remedy: "Enable linger.",
-            }),
-          );
-        }
-        return names === script.bad
-          ? yield* Effect.fail(notHealthy("The new release is not ready."))
-          : ({} as ReadyReport);
-      }),
-    awaitSessions: (launcher: string, before: readonly string[]) =>
-      script.recoveringReads === undefined
-        ? Effect.suspend(() => {
-            sessionChecks.push("checked");
-            return script.lost !== undefined &&
-              before.includes(script.lost) &&
-              (sessionChecks.length === 1 || script.lostAgain === true)
-              ? Effect.fail(notHealthy(`${script.lost} is no longer alive`))
-              : Effect.void;
-          })
-        : settling(launcher, before),
-    listSessions: () =>
-      Effect.succeed(
-        new Map((script.sessions ?? []).map((id) => [id, "idle"] as const)),
-      ),
-  };
 };
+
+/** `lost` fails the first check, or every check with `lostAgain`. */
+const losingSessions = (script: HealthScript) => {
+  const sessionChecks: string[] = [];
+  return (_launcher: string, before: readonly string[]) =>
+    Effect.suspend(() => {
+      sessionChecks.push("checked");
+      return script.lost !== undefined &&
+        before.includes(script.lost) &&
+        (sessionChecks.length === 1 || script.lostAgain === true)
+        ? Effect.fail(notHealthy(`${script.lost} is no longer alive`))
+        : Effect.void;
+    });
+};
+
+/**
+ * Health decided from the Node the entry point starts: a Node is ready when
+ * `current/launch` answers `version` and runs a release other than `bad`. It
+ * records whether the install lock stood, and whether a second install could
+ * take it.
+ */
+const scriptedHealth = (script: HealthScript) => ({
+  awaitReady: awaitReadyFor(script),
+  awaitSessions:
+    script.recoveringReads === undefined
+      ? losingSessions(script)
+      : settlingSessions(script),
+  listSessions: () =>
+    Effect.succeed(
+      new Map((script.sessions ?? []).map((id) => [id, "idle"] as const)),
+    ),
+});
 
 /** Provides the scripted health and no drain: the unit runs a stand-in release with no Node to drain. */
 export const withHealth =
@@ -133,6 +155,38 @@ export const withHealth =
       Effect.provideService(NodeDrain, () => Effect.void),
     );
 
+const linkedRelease = (base: string) =>
+  readlink(join(base, ".maia", "current"));
+
+/** Installs release A on `base`, then upgrades it to B under the scripted health. */
+const upgradeOn = (base: string, script: HealthScript, unsafe: boolean) =>
+  Effect.gen(function* () {
+    yield* stageAndActivate(yield* planFor(helperA));
+    const before = yield* Effect.promise(() => linkedRelease(base));
+    const plan = yield* planFor(helperB);
+    expect(plan.mode).toBe("upgrade");
+    const result = yield* applyWithRollback(
+      ROOT,
+      plan,
+      join(base, "never-paused"),
+    ).pipe(
+      withHealth({
+        ...script,
+        base,
+        unsafe: unsafe ? plan.release.id : undefined,
+      }),
+      Effect.result,
+    );
+    return {
+      after: yield* Effect.promise(() => linkedRelease(base)),
+      before,
+      checks: script.checks,
+      failure: result._tag === "Failure" ? result.failure : undefined,
+      plan,
+      result,
+    };
+  });
+
 /**
  * An upgrade on a host of its own, so no earlier case can turn it into a
  * reinstall. `unsafe` makes the new release ready but unsafe across a reboot.
@@ -142,7 +196,6 @@ export const upgradeOnFreshHome = async (
   unsafe = false,
 ) => {
   const fresh = await makeTestHome();
-  const linked = () => readlink(join(fresh.home, ".maia", "current"));
   try {
     return await runLocal(
       {
@@ -152,32 +205,7 @@ export const upgradeOnFreshHome = async (
           ["MAIA_FAKE_ACTIVE_STATE"]: "active",
         },
       },
-      Effect.gen(function* () {
-        yield* stageAndActivate(yield* planFor(helperA));
-        const before = yield* Effect.promise(linked);
-        const plan = yield* planFor(helperB);
-        expect(plan.mode).toBe("upgrade");
-        const result = yield* applyWithRollback(
-          ROOT,
-          plan,
-          join(fresh.home, "never-paused"),
-        ).pipe(
-          withHealth({
-            ...script,
-            base: fresh.home,
-            unsafe: unsafe ? plan.release.id : undefined,
-          }),
-          Effect.result,
-        );
-        return {
-          after: yield* Effect.promise(linked),
-          before,
-          checks: script.checks,
-          failure: result._tag === "Failure" ? result.failure : undefined,
-          plan,
-          result,
-        };
-      }),
+      upgradeOn(fresh.home, script, unsafe),
     );
   } finally {
     await removeTestHome(fresh);

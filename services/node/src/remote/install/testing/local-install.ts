@@ -114,8 +114,8 @@ export const artifactsWith = (helper: string, cli = CLI) =>
 /** The probe's view of the temporary root, on the recorded Linux host. */
 export const factsNow = () =>
   probeHost({
-    // The recorded host has no executors. Keep discovery inside the fixture
-    // so planning never hashes the runner's installed CLIs.
+    // The recorded host has no executors. Keeping discovery inside the
+    // fixture stops planning from hashing the runner's installed CLIs.
     executables: {
       claude: join(home.home, "bin", "claude"),
       codex: join(home.home, "bin", "codex"),

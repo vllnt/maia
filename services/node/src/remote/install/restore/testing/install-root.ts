@@ -72,24 +72,26 @@ const seedDatabase = (
   path: string,
   version: number,
   seed: (database: Pick<StoreConnection, "exec" | "prepare">) => void,
-) =>
+) => {
   scopedConnection(path).pipe(
-    Effect.map((database) =>
+    Effect.map((database) => {
       inImmediateTransaction(database, () => {
         database.exec(`PRAGMA user_version = ${String(version)}`);
         database.exec("CREATE TABLE IF NOT EXISTS notes (value TEXT)");
         seed(database);
-      }),
-    ),
+      });
+    }),
     Effect.scoped,
     Effect.runSync,
   );
+};
 
-export const databaseAt = (path: string, value: string, version = 80) =>
+export const databaseAt = (path: string, value: string, version = 80) => {
   seedDatabase(path, version, (database) => {
     database.exec("DELETE FROM notes");
     database.prepare("INSERT INTO notes VALUES (?)").run(value);
   });
+};
 
 export const valueAt = (path: string): string =>
   scopedConnection(path, { readOnly: true }).pipe(
@@ -108,7 +110,7 @@ export const journalAt = (
   path: string,
   version: number,
   types: readonly string[],
-) =>
+) => {
   seedDatabase(path, version, (database) => {
     database.exec(
       "CREATE TABLE IF NOT EXISTS domain_events (global_sequence INTEGER PRIMARY KEY, event_type TEXT NOT NULL)",
@@ -118,6 +120,7 @@ export const journalAt = (
     );
     types.forEach((type) => insert.run(type));
   });
+};
 
 export const eventCount = (path: string): number =>
   scopedConnection(path, { readOnly: true }).pipe(

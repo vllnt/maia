@@ -64,6 +64,23 @@ export const activeRelease = async (host: TestHome): Promise<string> => {
 };
 
 /**
+ * A readiness check that, the first time it runs with a `to` schema, copies
+ * the database at `path` to `backupPath` and moves it to that schema.
+ */
+const migratingReady = (path: string, backupPath: string, to?: number) => {
+  let started = false;
+  return () =>
+    Effect.gen(function* () {
+      if (!started && to !== undefined) {
+        started = true;
+        yield* Effect.promise(() => copyFile(path, backupPath));
+        versionOf(path, to);
+      }
+      return {} as ReadyReport;
+    });
+};
+
+/**
  * Installs release A, then upgrades to B. A profile database at schema `from`
  * exists before the upgrade; B's start leaves it there, or, with `to`, moves
  * it to that schema and leaves a backup of the schema before.
@@ -82,18 +99,11 @@ export const upgradeWith = async (
     await mkdir(join(state, "migration-backups"), { recursive: true });
     versionOf(path, database.from);
   }
-  let started = false;
-  const awaitReady = () =>
-    Effect.gen(function* () {
-      if (!started && database?.to !== undefined) {
-        started = true;
-        yield* Effect.promise(() =>
-          copyFile(path, join(state, "migration-backups", backup)),
-        );
-        versionOf(path, database.to);
-      }
-      return {} as ReadyReport;
-    });
+  const awaitReady = migratingReady(
+    path,
+    join(state, "migration-backups", backup),
+    database?.to,
+  );
   await runLocal(
     host,
     applyWithRollback(ROOT, plan, join(host.home, "never-paused")).pipe(
@@ -102,6 +112,40 @@ export const upgradeWith = async (
     ),
   );
   return { backup, good, path, plan, state };
+};
+
+/** A logger that keeps each step's message without its duration. */
+const stepCollector = (steps: string[]) =>
+  Logger.make(({ message }) => {
+    // The durations vary; the step names and states do not.
+    steps.push(
+      [message]
+        .flat()
+        .map(String)
+        .join(" ")
+        .replace(/ ms=\d+$/u, ""),
+    );
+  });
+
+/** The host runs no systemd service. Simulate one lost Session at the readiness port. */
+const healthLosing = (lost?: string) => {
+  let checks = 0;
+  return {
+    awaitReady: NODE_HEALTH.awaitReady,
+    awaitSessions: () =>
+      lost !== undefined && (checks += 1) === 1
+        ? Effect.fail(
+            new RemoteInstallError({
+              code: "not_ready",
+              message: `${lost} is no longer alive`,
+            }),
+          )
+        : Effect.void,
+    listSessions: () =>
+      Effect.succeed(
+        new Map<string, string>(lost === undefined ? [] : [[lost, "idle"]]),
+      ),
+  };
 };
 
 /** The logged steps of an upgrade on a host of its own; `lost` names a Session that does not come back. */
@@ -116,37 +160,12 @@ export const upgradeSteps = async (lost?: string) => {
     const plan = await runLocal(active, planFor(helperB));
     expect(plan.mode).toBe("upgrade");
     const steps: string[] = [];
-    const collect = Logger.make(({ message }) => {
-      // The durations vary; the step names and states do not.
-      steps.push(
-        [message]
-          .flat()
-          .map(String)
-          .join(" ")
-          .replace(/ ms=\d+$/u, ""),
-      );
-    });
-    // The host runs no systemd service. Simulate one lost Session at the readiness port.
-    let checks = 0;
     const result = await runLocal(
       active,
       applyWithRollback(ROOT, plan, join(host.home, "never-paused")).pipe(
-        Effect.provideService(NodeHealth, {
-          awaitReady: NODE_HEALTH.awaitReady,
-          awaitSessions: () =>
-            lost !== undefined && (checks += 1) === 1
-              ? Effect.fail(
-                  new RemoteInstallError({
-                    code: "not_ready",
-                    message: `${lost} is no longer alive`,
-                  }),
-                )
-              : Effect.void,
-          listSessions: () =>
-            Effect.succeed(new Map(lost === undefined ? [] : [[lost, "idle"]])),
-        }),
+        Effect.provideService(NodeHealth, healthLosing(lost)),
         Effect.provideService(NodeDrain, () => Effect.void),
-        Effect.provide(Logger.layer([collect])),
+        Effect.provide(Logger.layer([stepCollector(steps)])),
         Effect.result,
       ),
     );

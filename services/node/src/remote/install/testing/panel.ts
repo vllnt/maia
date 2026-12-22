@@ -40,6 +40,35 @@ const homes: TestHome[] = [];
 const roots: string[] = [];
 const children = new Set<ChildProcess>();
 
+/** The worker package, copied from the workspace into the stage. */
+const copyAgent = async (stage: string) => {
+  const agent = join(stage, "node_modules/@maiaos/agent");
+  await mkdir(agent, { recursive: true });
+  await Promise.all(
+    ["package.json", "README.md", "dist"].map((entry) =>
+      cp(join(AGENT, entry), join(agent, entry), { recursive: true }),
+    ),
+  );
+};
+
+/** The build's release manifest, without its panel entries when `panel` is off. */
+const stageManifest = async (stage: string, panel: boolean) => {
+  const manifest = JSON.parse(
+    await readFile(join(BIN, "maia-node.release.json"), "utf8"),
+  ) as { artifacts: { role: string }[] };
+  if (panel) {
+    await cp(join(BIN, "panel"), join(stage, "panel"), { recursive: true });
+  } else {
+    manifest.artifacts = manifest.artifacts.filter(
+      ({ role }) => role !== "panel",
+    );
+  }
+  await writeFile(
+    join(stage, "maia-node.release.json"),
+    JSON.stringify(manifest),
+  );
+};
+
 /**
  * The Node's build as `readReleaseArtifacts` reads it: the launcher, bundle,
  * helper, panel and release manifest of `dist/bin`, the CLI and the worker
@@ -55,27 +84,8 @@ export const stageBuild = async (options: { readonly panel: boolean }) => {
     ),
   );
   await copyFile(CLI, join(stage, "maia.mjs"));
-  const agent = join(stage, "node_modules/@maiaos/agent");
-  await mkdir(agent, { recursive: true });
-  await Promise.all(
-    ["package.json", "README.md", "dist"].map((entry) =>
-      cp(join(AGENT, entry), join(agent, entry), { recursive: true }),
-    ),
-  );
-  const manifest = JSON.parse(
-    await readFile(join(BIN, "maia-node.release.json"), "utf8"),
-  ) as { artifacts: { role: string }[] };
-  if (options.panel) {
-    await cp(join(BIN, "panel"), join(stage, "panel"), { recursive: true });
-  } else {
-    manifest.artifacts = manifest.artifacts.filter(
-      ({ role }) => role !== "panel",
-    );
-  }
-  await writeFile(
-    join(stage, "maia-node.release.json"),
-    JSON.stringify(manifest),
-  );
+  await copyAgent(stage);
+  await stageManifest(stage, options.panel);
   return stage;
 };
 
@@ -117,6 +127,28 @@ export const planForPanel = (stage: string) =>
       : yield* Effect.die(new Error(JSON.stringify(outcome.blockers)));
   });
 
+const parseLine = (line: string): unknown => {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+};
+
+/** The origin the Node's ready record names, once `output` holds that record. */
+const readyOrigin = (output: string): unknown => {
+  const ready = output
+    .split("\n")
+    .map((line) => parseLine(line))
+    .find(
+      (record) =>
+        typeof record === "object" &&
+        record !== null &&
+        Reflect.get(record, "kind") === "maia.node-api.ready",
+    );
+  return Reflect.get(Reflect.get(ready ?? {}, "endpoint") ?? {}, "origin");
+};
+
 const waitForOrigin = (child: ChildProcess): Promise<string> =>
   new Promise((resolve, reject) => {
     let output = "";
@@ -125,25 +157,7 @@ const waitForOrigin = (child: ChildProcess): Promise<string> =>
     }, 20_000);
     child.stdout?.on("data", (chunk: Buffer) => {
       output += chunk.toString("utf8");
-      const ready = output
-        .split("\n")
-        .map((line): unknown => {
-          try {
-            return JSON.parse(line);
-          } catch {
-            return undefined;
-          }
-        })
-        .find(
-          (record) =>
-            typeof record === "object" &&
-            record !== null &&
-            Reflect.get(record, "kind") === "maia.node-api.ready",
-        );
-      const origin: unknown = Reflect.get(
-        Reflect.get(ready ?? {}, "endpoint") ?? {},
-        "origin",
-      );
+      const origin = readyOrigin(output);
       if (typeof origin !== "string") return;
       clearTimeout(timer);
       resolve(origin);
