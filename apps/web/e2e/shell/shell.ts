@@ -340,7 +340,9 @@ export const rightPanel = (page: Page) =>
 /**
  * Below 1100 px the right panel is a drawer: the page's button opens it. A
  * Session's page below 768 px shows its details button in that button's
- * place. A link naming a tab may have already opened the drawer.
+ * place. Not for a page opened at an address naming a tab
+ * (`?panel=`): that page opens the drawer itself a paint after it shows, and
+ * a click here races it; wait for `rightPanel` instead.
  */
 export const showPanel = async (page: Page) => {
   if (

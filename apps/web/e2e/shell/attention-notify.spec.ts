@@ -7,6 +7,7 @@ import {
   layNodeStatus,
   requestedOperation,
 } from "../faked.ts";
+import { PROJECTS } from "../fixture.ts";
 import { nodeClientOf, stopSession } from "../node.ts";
 
 import { openIn, projectUrl, stackOf, urlOf } from "./shell.ts";
@@ -143,13 +144,22 @@ test.describe("one notifier for what needs you", { tag: "@flow:inbox" }, () => {
     });
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", "true");
-    // The page's first Inbox read is its quiet baseline: ask after it.
-    const firstRead = page.waitForResponse(
-      (response) =>
-        requestedOperation(response.request())?.method === "inbox.list",
+    // The Docs page's own first Inbox read is its quiet baseline: ask after
+    // it. A read the Settings page issued never counts, even one answered
+    // after the Docs page commits: the frame showed Settings when it left.
+    const documentationUrl = await projectUrl("docs");
+    const firstRead = page.waitForRequest(
+      (request) =>
+        requestedOperation(request)?.method === "inbox.list" &&
+        request.frame().url().startsWith(documentationUrl),
     );
-    await page.goto(await projectUrl("docs"));
-    await firstRead;
+    await page.goto(documentationUrl);
+    const read = await firstRead;
+    const response = await read.response();
+    expect(response?.ok()).toBe(true);
+    await expect(
+      page.getByRole("heading", { level: 1, name: PROJECTS.docs.name }),
+    ).toBeVisible();
     await expect(page).not.toHaveTitle(/^\(\d+\)/u);
     await expect(async () => {
       await session.ask();
