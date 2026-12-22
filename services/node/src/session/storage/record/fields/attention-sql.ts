@@ -1,4 +1,4 @@
-import { WITHDRAWN_TURN } from "../../activity/index.js";
+import { WITHDRAWN_TURN } from "../../../activity/index.js";
 
 /** Suppresses an ordinary Session attention flag until the provider reset. */
 export const usageLimitSnoozedSql = (sessionId: string): string => `EXISTS (

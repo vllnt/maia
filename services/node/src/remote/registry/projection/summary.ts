@@ -13,7 +13,7 @@ import {
   currentManifest,
   type HostFacts,
   type InstallPlan,
-} from "../host/index.js";
+} from "../../host/index.js";
 
 const text = (value: string, maximum: number): string =>
   value.length > maximum ? `${value.slice(0, maximum - 1)}…` : value;

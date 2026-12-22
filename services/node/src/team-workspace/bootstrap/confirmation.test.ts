@@ -5,10 +5,10 @@ import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, vi } from "vitest";
 
-import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import { bootstrapConfirmation } from "../testing/bootstrap-database.js";
 
 import { readConfirmationRecord } from "./confirmation.js";
-import { bootstrapConfirmation } from "./testing/bootstrap-database.js";
 
 const canonical = JSON.stringify(bootstrapConfirmation);
 

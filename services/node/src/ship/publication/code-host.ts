@@ -8,12 +8,12 @@ import type {
   GhRestRequest,
   GhWriteFailure,
   GhWriteReason,
-} from "../github/host/index.js";
+} from "../../github/host/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
   type NodeRuntimeErrorCode,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
 
 type MergeMethod = PrMergeConfirmParameters["mergeMethod"];
 

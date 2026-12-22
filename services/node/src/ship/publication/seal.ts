@@ -1,11 +1,11 @@
 import { Clock, Effect } from "effect";
 
-import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   PREVIEW_TTL_MS,
   previewProofBinding,
   type PreviewProofs,
-} from "../session/preview-proof/index.js";
+} from "../../session/preview-proof/index.js";
 
 /** What a preview hands the person to confirm with: its digest, this Node's proof of it, and its expiry. */
 export type Sealed = {

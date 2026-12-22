@@ -10,24 +10,34 @@ import {
 import type { ShipSnapshot } from "../session/worktree/index.js";
 import type { PersistedCommandResult } from "../storage/journal/index.js";
 
-import { claimedBy, claimOf, decodeClaimed, underClaim } from "./claim.js";
 import {
-  type CodeHostPull,
-  createPull,
-  findOpenPull,
-  readAuthor,
-  readRepository,
-  updatePull,
-} from "./code-host.js";
+  claimedBy,
+  claimOf,
+  commandSchema,
+  decodeClaimed,
+  targetSchema,
+  underClaim,
+} from "./claim.js";
 import {
   SESSION_SHIP_AGGREGATE,
   type ShipInput,
   type ShipResult,
   type ShipServices,
 } from "./contract.js";
-import { requireSealed, sealPreview } from "./seal.js";
+import {
+  type CodeHostPull,
+  createPull,
+  defaultBody,
+  defaultMessage,
+  findOpenPull,
+  readAuthor,
+  readRepository,
+  requireSealed,
+  sealPreview,
+  titleOf,
+  updatePull,
+} from "./publication/index.js";
 import type { ShipClaim, ShipIdentity } from "./storage/index.js";
-import { defaultBody, defaultMessage, titleOf } from "./text.js";
 
 const CONFIRM_METHOD = "session.git.ship.confirm";
 
@@ -52,15 +62,6 @@ type Edits = Pick<Confirm, "body" | "draft" | "message" | "title">;
 
 /** Where a ship lands: the repository, the branch, the base and the open pull request, absent when the ship opens one. */
 type Target = NonNullable<Preview["expectedTarget"]>;
-
-const targetSchema = Schema.fromJsonString(
-  Schema.Struct({
-    base: Schema.String,
-    branch: Schema.String,
-    pullRequest: Schema.optional(Schema.Int),
-    repository: Schema.String,
-  }),
-);
 
 const targetOf = ({ base, open, repository, snapshot }: Plan): Target => ({
   base: open?.base ?? base,
@@ -260,20 +261,6 @@ const commitOf = (services: ShipServices, { message }: Edits) =>
     : readAuthor(services.host.rest).pipe(
         Effect.map((author) => ({ commit: { author, message } })),
       );
-
-/** A ship command as its claim holds it: the confirmation without the preview's seal. */
-const commandSchema = Schema.fromJsonString(
-  Schema.Struct({
-    body: Schema.String,
-    commandId: Schema.String,
-    draft: Schema.Boolean,
-    headRevision: Schema.String,
-    message: Schema.optional(Schema.String),
-    sessionId: Schema.String,
-    title: Schema.String,
-    tree: Schema.String,
-  }),
-);
 
 /** The command a new preview seals: the worktree's head and tree, with the person's edits. */
 const previewedCommand = Effect.fn("Ship.command")(function* (
