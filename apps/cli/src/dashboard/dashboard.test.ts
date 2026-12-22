@@ -23,7 +23,7 @@ import {
   type LoadSurface,
   TerminalFailure,
   terminalLayer,
-} from "./terminal.js";
+} from "./terminal/index.js";
 import {
   ENTER,
   EXIT,
