@@ -1,6 +1,6 @@
 import { Effect, type Option } from "effect";
 
-import type { PresentationError } from "../presentation/index.js";
+import type { PresentationError } from "../../presentation/index.js";
 
 import {
   type Carry,

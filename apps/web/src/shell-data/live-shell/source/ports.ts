@@ -45,6 +45,12 @@ export type Runner = {
 
 type Edits = NonNullable<ShellSource["sessions"]>;
 
+/** The fiber a Session's mark runs in, and the snapshot read that follows it. */
+type MarkReader = {
+  readonly fork: Fork;
+  readonly refreshSnapshot: () => void;
+};
+
 /** `program`, telling `onDone` its value once it succeeds. */
 export const tellingDone = <TValue, TFailure, TContext>(
   program: Effect.Effect<TValue, TFailure, TContext>,
@@ -178,18 +184,20 @@ const settingsEditOf =
 /** Pin, Rename, Restore and the next turn's model and effort, each at the revision the Node holds now. */
 export const sessionEditsOf = (
   runner: Runner,
-  fork: Fork,
+  { fork, refreshSnapshot }: MarkReader,
   run: Telling,
 ): Edits => ({
   pin: (sessionId, pinned, onFailed) => {
     run(pinCurrent(sessionId, pinned), onFailed);
   },
   // Its own fiber, off the page's command: a Session in a hidden tab reads
-  // unread until the person sees it, and a refused mark says nothing.
+  // unread until the person sees it, and a refused mark says nothing. The
+  // mark changes the snapshot's unread state alone: reading the transcript
+  // again would replace one the person is retrying.
   read: (sessionId) =>
     fork(
       Effect.ignore(Effect.andThen(whenShown, markRead(sessionId))),
-      runner.refresh,
+      refreshSnapshot,
     ),
   rename: (sessionId, title, onFailed) => {
     run(renameCurrent(sessionId, title), onFailed);

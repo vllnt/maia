@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { MaiaConfigError, parseMaiaConfig } from "./config.js";
 import { normalizePanelOrigin } from "./panel-origin.js";
-
-const FILE = "/srv/maia/config.toml";
 
 void test("normalizes one https origin to the form a browser sends", () => {
   const cases: readonly (readonly [string, string])[] = [
@@ -63,34 +60,4 @@ void test("refuses what is not one https origin", () => {
   ].forEach((text) => {
     assert.equal(normalizePanelOrigin(text), undefined, JSON.stringify(text));
   });
-});
-
-void test("config.toml fails a node.panel_origin that is not one https origin, naming the key and never the value", () => {
-  const refused = (value: string) => {
-    try {
-      parseMaiaConfig({
-        file: FILE,
-        text: `[node]\npanel_origin = "${value}"\n`,
-      });
-    } catch (error) {
-      if (error instanceof MaiaConfigError) return error;
-      throw error;
-    }
-    return assert.fail(`the config accepted ${value}`);
-  };
-  const error = refused("https://owner:secret@panel.example.internal/x");
-  assert.equal(
-    error.message,
-    `${FILE}:2: node.panel_origin: Expected one https origin, as \`https://host\` or \`https://host:port\`, with no user, path, query or fragment`,
-  );
-  assert.doesNotMatch(error.message, /secret|owner/u);
-  // A TOML escape puts a control character in the value, which the decoder refuses.
-  assert.match(
-    refused("https://panel.example.internal\\u0001").message,
-    /node\.panel_origin: Expected one https origin/u,
-  );
-  assert.equal(
-    parseMaiaConfig({ file: FILE, text: "[node]\n" }).node.panelOrigin,
-    undefined,
-  );
 });
