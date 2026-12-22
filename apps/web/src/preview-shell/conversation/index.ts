@@ -9,14 +9,13 @@ export {
 export type { CommandName, PanelTab } from "./commands";
 export { COMMANDS } from "./commands";
 export type { TargetOption } from "./composer";
-export { Conversation, type ConversationProps } from "./connect";
+export { GoalBar, type GoalColumn, type SessionGoal } from "./goal-bar";
 export {
   createDraftStore,
   type DraftStore,
   prefillNewSessionDraft,
-} from "./drafts";
-export { GoalBar, type GoalColumn, type SessionGoal } from "./goal-bar";
-export { HEADER_BUTTON, HEADER_ICON } from "./header";
+} from "./lookup";
+export { HEADER_BUTTON, HEADER_ICON } from "./lookup";
 export {
   commandSessionOf,
   type ConversationRef,
@@ -26,7 +25,7 @@ export {
   subjectOf,
   type WaitingSession,
 } from "./lookup";
-export { NameField } from "./name-field";
+export { NameField } from "./lookup";
 export type {
   SendMode,
   SendOptions,
@@ -41,4 +40,5 @@ export {
   TOOL_GROUPS,
 } from "./picker";
 export { Transcript, type TranscriptProps } from "./transcript";
+export { Conversation, type ConversationProps } from "./view";
 export { ConversationView, type ConversationViewProps } from "./view";

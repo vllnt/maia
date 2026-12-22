@@ -9,7 +9,7 @@ import {
   showAuthenticatedClientContext,
 } from "./application.js";
 import type { InvocationAttachmentStore } from "./attachment-channel.js";
-import { resolveAuthenticatedClientContext } from "./resolver.js";
+import { resolveAuthenticatedClientContext } from "./attachment-storage/index.js";
 
 const attachment = {
   allowedActions: ["context.show"],

@@ -52,7 +52,7 @@
     "services/node/src/harness/claude/testing/session-fixture.ts": {
       "as unknown as": 2
     },
-    "services/node/src/harness/conversation/observation.test.ts": {
+    "services/node/src/harness/conversation/observation/observation.test.ts": {
       "as unknown as": 1
     },
     "services/node/src/harness/pi-managed/session-launch.test.ts": {
@@ -61,7 +61,7 @@
     "services/node/src/harness/pi-managed/session-service.test.ts": {
       "as unknown as": 8
     },
-    "services/node/src/harness/pi-rpc/runtime-probe.integration.test.ts": {
+    "services/node/src/harness/pi-rpc/runtime-probe/runtime-probe.integration.test.ts": {
       "as unknown as": 1
     },
     "services/node/src/harness/pi-rpc/session-service.test.ts": {
@@ -79,16 +79,16 @@
     "services/node/src/routine/runner/scheduler.test.ts": {
       "as unknown as": 1
     },
-    "services/node/src/runtime/connection-descriptor.test.ts": {
+    "services/node/src/runtime/instance-lock/connection-descriptor.test.ts": {
       "as unknown as": 1
     },
     "services/node/src/runtime/node-api/node-api.test.ts": {
       "as unknown as": 1
     },
-    "services/node/src/runtime/node-api/observation/attach.integration.test.ts": {
+    "services/node/src/runtime/node-api/observation/events-watch/attach.integration.test.ts": {
       "as unknown as": 1
     },
-    "services/node/src/runtime/node-api/observation/events-watch.test.ts": {
+    "services/node/src/runtime/node-api/observation/events-watch/events-watch.test.ts": {
       "as unknown as": 1
     },
     "services/node/src/runtime/process/resource/native-manager.integration.test.ts": {

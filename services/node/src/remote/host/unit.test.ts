@@ -11,9 +11,13 @@ import {
   NODE_UNIT_SUBGROUP,
 } from "../../runtime/process/resource/index.js";
 
-import { MANAGED_HEADER } from "./facts.js";
+import { MANAGED_HEADER } from "./assessment/index.js";
+import {
+  helperUnitNameFor,
+  UNIT_NAME_PATTERN,
+  unitNameFor,
+} from "./assessment/index.js";
 import { type ServiceDefinition, serviceDefinition } from "./plan.js";
-import { helperUnitNameFor, UNIT_NAME_PATTERN, unitNameFor } from "./quote.js";
 import {
   CRASH_LEDGER,
   isRenderable,

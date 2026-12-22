@@ -20,7 +20,7 @@ import { grantConnectionToProject } from "../../testing/connection-access.js";
 import {
   executeHoldRequest,
   type HoldRequestServices,
-} from "../application.js";
+} from "../request/index.js";
 
 export const actorId = "actor_local_user";
 let sequence = 0;

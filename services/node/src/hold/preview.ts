@@ -13,12 +13,12 @@ import { Schema } from "effect";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
 
-import { type HoldRequest, parseHoldResult } from "./contract.js";
 import {
   canonicalTargets,
   readHold,
   requireExistingTargets,
 } from "./record.js";
+import { type HoldRequest, parseHoldResult } from "./request/index.js";
 
 /** Session storage the composition root lends to holds; holds never import it. */
 export type HoldSessionFence = {

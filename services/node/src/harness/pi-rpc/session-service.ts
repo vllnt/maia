@@ -17,7 +17,10 @@ import type {
 } from "../pi-managed/index.js";
 
 import type { PiRpcFailure } from "./contract/index.js";
-import type { PiRpcConversation, PiRpcSettlement } from "./conversation.js";
+import type {
+  PiRpcConversation,
+  PiRpcSettlement,
+} from "./runtime-probe/index.js";
 
 const hash = (value: string): string =>
   createHash("sha256").update(value).digest("hex").slice(0, 48);

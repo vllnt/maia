@@ -1,7 +1,4 @@
-import type {
-  RemoteNodeRecord,
-  RemoteNodeRegisterPlan,
-} from "@maiaos/protocol";
+import type { RemoteNodeRecord } from "@maiaos/protocol";
 import {
   Clock,
   Deferred,
@@ -11,19 +8,14 @@ import {
   FiberSet,
   type FileSystem,
   type Layer,
-  type Option,
   type Scope,
 } from "effect";
-import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
-import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import type { RemoteCommand } from "../command/index.js";
 import {
-  type HostFacts,
   type InstallPlan,
   parseRootSpec,
   planInstall,
-  type PlanOutcome,
   type RootSpec,
 } from "../host/index.js";
 import {
@@ -36,23 +28,17 @@ import {
   uninstallRemoteNode,
 } from "../install/index.js";
 
-import type { InstallInput } from "./contract.js";
-import { previewKey } from "./contract.js";
-import { type GreetingTarget, greetRemoteNode } from "./greeting.js";
+import {
+  type InstallInput,
+  previewKey,
+  type PreviewOutcome,
+  type RemoteHostLayer,
+  type RemoteNodeJobs,
+  type RemotePlatform,
+} from "./contract.js";
+import { greetRemoteNode } from "./greeting.js";
+import { planDigest } from "./projection/index.js";
 import type { JobOutcome, RemoteNodeStore } from "./store.js";
-import { planDigest } from "./summary.js";
-
-/** How the Node reaches a host: `ssh` in production, a local shell in tests. */
-export type RemoteHostLayer = (
-  host: string,
-) => Layer.Layer<RemoteCommand, never, ChildProcessSpawner>;
-
-export type RemotePlatform = ChildProcessSpawner | FileSystem.FileSystem;
-
-export type PreviewOutcome = {
-  readonly facts: HostFacts;
-  readonly outcome: PlanOutcome;
-};
 
 type PreviewEntry = {
   readonly done: Deferred.Deferred<PreviewOutcome, RemoteInstallError>;
@@ -63,36 +49,6 @@ type PreviewEntry = {
 const PREVIEW_REUSE_MS = 60_000;
 const MAXIMUM_PREVIEW_JOBS = 16;
 const MAX_ERROR_LENGTH = 2048;
-
-/**
- * Long-running remote work the local Node owns: the probe behind a preview,
- * and the install or removal a confirmation starts. Each job runs in the
- * Node's scope, one per Node name, and records its end in the registry.
- */
-export type RemoteNodeJobs = {
-  readonly awaitJob: (name: string, waitMs: number) => Effect.Effect<void>;
-  /** The greeting of a running Node, over the bridge `--node` opens. */
-  readonly greet: (
-    target: GreetingTarget,
-  ) => Effect.Effect<RemoteNodeRegisterPlan, NodeRuntimeError>;
-  readonly preview: (
-    input: InstallInput,
-    waitMs: number,
-  ) => Effect.Effect<
-    Option.Option<Exit.Exit<PreviewOutcome, RemoteInstallError>>,
-    RemoteInstallError
-  >;
-  readonly startInstall: (input: {
-    readonly commandId: string;
-    readonly parameters: InstallInput;
-    readonly planDigest: string;
-  }) => Effect.Effect<void>;
-  readonly startRemove: (input: {
-    readonly commandId: string;
-    readonly node: RemoteNodeRecord;
-    readonly purge: boolean;
-  }) => Effect.Effect<void>;
-};
 
 const rootOf = (root: string): Effect.Effect<RootSpec, RemoteInstallError> => {
   const spec = parseRootSpec(root);

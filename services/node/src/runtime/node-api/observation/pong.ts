@@ -10,7 +10,7 @@ import {
   MAX_NODE_API_CONTROL_PAYLOAD_BYTES,
   type NodeApiObservationControlSocket,
   writeNodeApiObservationControl,
-} from "./write.js";
+} from "./events-watch/index.js";
 
 export const MAX_NODE_API_PENDING_PONGS = 8;
 type PongSocket = NodeApiObservationControlSocket & {

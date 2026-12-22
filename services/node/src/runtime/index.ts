@@ -1,22 +1,27 @@
-export { LocalConnectionDescriptor } from "./connection-descriptor.js";
 export {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   NodeRuntimeError,
   type NodeRuntimeErrorCode,
 } from "./errors/index.js";
+export { LocalConnectionDescriptor } from "./instance-lock/index.js";
 export {
   acquireProcessOwnedLock,
   InstanceLock,
   type InstanceLockResource,
   type InstanceMetadata,
   type ProcessOwnedLockResource,
-} from "./instance-lock.js";
+} from "./instance-lock/index.js";
 export {
   LocalCredential,
   type LocalCredentialResource,
   readLocalCredential,
-} from "./local-credential.js";
+} from "./instance-lock/index.js";
+export { issuePreviewProof } from "./instance-lock/index.js";
+export {
+  ProfilePaths,
+  type ResolvedProfilePaths,
+} from "./instance-lock/index.js";
 export { NodeApiServer, type NodeApiServerResource } from "./node-api/index.js";
 export {
   makeLocalNodeRequestExecutor,
@@ -31,5 +36,3 @@ export {
   recordTransition,
   type StartupPhase,
 } from "./observability.js";
-export { issuePreviewProof } from "./preview-proof.js";
-export { ProfilePaths, type ResolvedProfilePaths } from "./profile-paths.js";
