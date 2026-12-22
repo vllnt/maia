@@ -16,30 +16,30 @@ import {
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
-import { makeNodeUpdateDatabaseOperations } from "../node-update/index.js";
+import { makeNodeUpdateDatabaseOperations } from "../../node-update/index.js";
 import {
   assertNotPaused,
   pauseFilesOf,
   RemoteInstallError,
-} from "../remote/install/index.js";
+} from "../../remote/install/index.js";
 import {
   lockPathOf,
   runUpdate,
   type UpdateOperations,
   updaterFilesOf,
   withUpdateLock,
-} from "../remote/update/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+} from "../../remote/update/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   createSession,
   listSessions,
   sessionCreateRequestDigest,
-} from "../session/storage/index.js";
-import { readTurnQueue } from "../session/turn/storage/index.js";
+} from "../../session/storage/index.js";
+import { readTurnQueue } from "../../session/turn/storage/index.js";
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
-} from "../testing/database.js";
+} from "../../testing/database.js";
 
 import {
   executeNodeUpdateRequest,

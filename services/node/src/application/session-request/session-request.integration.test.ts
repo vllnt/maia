@@ -21,15 +21,14 @@ import type { Scope } from "effect/Scope";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { coordinatorResponder } from "../approval/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-import { NodeApiServer } from "../runtime/node-api/index.js";
-import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.js";
-import { digestSessionCredential } from "../session-credential/index.js";
-import { insertSessionLineage } from "../session-guard/index.js";
-import { seedTestAgent } from "../testing/agent.js";
-import { startCoordinatorMcp } from "../testing/coordinator-mcp.js";
-
+import { coordinatorResponder } from "../../approval/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { NodeApiServer } from "../../runtime/node-api/index.js";
+import { makeLocalNodeRequestExecutor } from "../../runtime/node-api/request/index.js";
+import { digestSessionCredential } from "../../session-credential/index.js";
+import { insertSessionLineage } from "../../session-guard/index.js";
+import { seedTestAgent } from "../../testing/agent.js";
+import { startCoordinatorMcp } from "../../testing/coordinator-mcp.js";
 import {
   BOARD_OPERATOR,
   claimantSessionOf,
@@ -39,15 +38,15 @@ import {
   launchedWorker,
   rootAuthorOf,
   workerWithTask,
-} from "./testing/board-session.js";
+} from "../testing/board-session.js";
 import {
   bearer,
   callOverHttp,
   operatorToken,
   seedListedSessions,
   serve,
-} from "./testing/session-http.js";
-import { sessionPrincipalFixture } from "./testing/session-principal.js";
+} from "../testing/session-http.js";
+import { sessionPrincipalFixture } from "../testing/session-principal.js";
 
 const fixedCrypto = SecureRandom.make((size) => new Uint8Array(size).fill(171));
 

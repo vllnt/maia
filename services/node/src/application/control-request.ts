@@ -32,7 +32,7 @@ export { goalSteer, sessionBackgroundServices } from "./feature-handlers.js";
 import {
   type ChildDriveRequest,
   isChildQueueRequest,
-} from "./session-request.js";
+} from "./session-request/index.js";
 
 export type {
   ControlServices,
