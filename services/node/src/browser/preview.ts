@@ -21,8 +21,8 @@ import {
 import type { ManagedProcessExit } from "../runtime/process/resource/contract/index.js";
 import { wrapStoreRead } from "../storage/journal/index.js";
 
-import { PREVIEW_HOST } from "./gate.js";
 import type { BrowserHostService } from "./host.js";
+import { PREVIEW_HOST } from "./network/index.js";
 
 /** A running dev server: how it ends, once it does. */
 export type PreviewServer = {

@@ -16,7 +16,7 @@ import { showTerminal } from "../storage/index.js";
 import {
   type LiveTerminalOutputPolicy,
   makeLiveTerminalOutput,
-} from "./output.js";
+} from "./output/index.js";
 import { type LiveTerminalWaitContext, waitLiveTerminal } from "./wait.js";
 
 const makeFixture = (policy?: LiveTerminalOutputPolicy) =>

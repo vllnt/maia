@@ -1,13 +1,3 @@
-export { keychainStoreFor } from "./keychain-runner.js";
-export {
-  makeGatewayEnvironmentSecretStore,
-  openReadOnlyProfileSecretStore,
-} from "./read-only.js";
-export {
-  loginKeychainPath,
-  secretStoreLayer,
-  triggerSecretsDirectory,
-} from "./select.js";
 export {
   gatewayKeyRef,
   githubKeyRef,
@@ -17,5 +7,15 @@ export {
   SecretStore,
   type SecretStoreService,
   triggerSecretRef,
-} from "./service.js";
-export { systemdCredsStoreFor } from "./systemd-creds-runner.js";
+} from "./credentials/index.js";
+export {
+  keychainStoreFor,
+  loginKeychainPath,
+  secretStoreLayer,
+  triggerSecretsDirectory,
+} from "./keychain/index.js";
+export {
+  makeGatewayEnvironmentSecretStore,
+  openReadOnlyProfileSecretStore,
+} from "./read-only.js";
+export { systemdCredsStoreFor } from "./systemd/index.js";

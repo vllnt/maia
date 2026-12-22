@@ -4,7 +4,7 @@ export {
   type AppendEventInput,
   guardJournal,
 } from "./append.js";
-export { loadCursorKey, makeCursorKeyLoader } from "./cursor-key.js";
+export { loadCursorKey, makeCursorKeyLoader } from "./cursor/index.js";
 export {
   decodeAggregateIdentity,
   type EventJournalSnapshot,

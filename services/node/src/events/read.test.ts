@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { makeMigratedTestDatabase } from "../testing/database.js";
 
 import { appendEvent } from "./append.js";
-import { filterDigest, mintCursor } from "./cursor.js";
+import { filterDigest, mintCursor } from "./cursor/index.js";
 import {
   type EventsReadContext,
   readEvents,

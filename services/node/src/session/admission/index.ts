@@ -1,17 +1,17 @@
+export { type HostPlacement, requireHostHeadroom } from "./gate.js";
+export { makeHeadroom, makeSessionHeadroom } from "./headroom.js";
 export {
   type ContributorRecord,
   contributorResources,
   HostHealthWindow,
   makeContributorWindow,
+  readHostStatus,
   type SessionUsage,
-} from "./contributors.js";
-export { type HostPlacement, requireHostHeadroom } from "./gate.js";
-export { makeHeadroom, makeSessionHeadroom } from "./headroom.js";
-export { readHostStatus } from "./health.js";
+} from "./health.js";
 export {
   HostCapacity,
   type HostCapacityFacts,
   HostCapacityUnavailable,
   hostFactsOf,
 } from "./host.js";
-export type { MemoryCrossing, MemoryLevel } from "./memory-pressure.js";
+export type { MemoryCrossing, MemoryLevel } from "./thresholds/index.js";
