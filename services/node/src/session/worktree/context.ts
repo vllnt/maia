@@ -16,7 +16,7 @@ import type { ProcessResourceManagerService } from "../../runtime/process/resour
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import type { SessionWorktreeRecord } from "../storage/index.js";
 
-import type { SessionGit } from "./git.js";
+import type { SessionGit } from "./git/index.js";
 import type { ContainedServer, SessionWorktreeSetupRunner } from "./setup.js";
 
 export type SessionWorktreeServiceInput = {

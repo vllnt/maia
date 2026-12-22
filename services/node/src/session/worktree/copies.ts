@@ -41,7 +41,7 @@ import {
   writeSkill,
 } from "./copies/index.js";
 import { pathKind, readRegularFile, writeNewFile } from "./files/index.js";
-import { isIgnoredPath, type SessionGit } from "./git.js";
+import { isIgnoredPath, type SessionGit } from "./git/index.js";
 import { sessionWorktreePolicy } from "./policy.js";
 
 /** The source bytes of one listed file, checked against the policy. */

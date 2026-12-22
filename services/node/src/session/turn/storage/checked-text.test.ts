@@ -127,7 +127,8 @@ describe("who builds checked turn text", () => {
 
   it("queues a confirmed command line from session.command.* alone", () => {
     expect(filesMatching(/\bconfirmedCommandText\(/u)).toEqual([
-      "session/command/requests.ts",
+      "session/command/confirm.ts",
+      "session/command/goal-mirror.ts",
     ]);
   });
 });

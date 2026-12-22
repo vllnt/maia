@@ -33,7 +33,7 @@ import {
   repositoryConfigList,
   type SessionGit,
   snapshotWorktree,
-} from "./git.js";
+} from "./git/index.js";
 import { sessionWorktreePolicy } from "./policy.js";
 import {
   type ProjectScriptRole,
