@@ -6,11 +6,6 @@ import { Effect, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 
 import {
-  RecordsApi,
-  type RecordsClient,
-  type RecordsService,
-} from "./service.js";
-import {
   advance,
   agentId,
   makeAgent,
@@ -19,7 +14,13 @@ import {
   recordsLayer,
   type RecordsNode,
   routineId,
-} from "./testing/records-node.js";
+} from "../testing/records-node.js";
+
+import {
+  RecordsApi,
+  type RecordsClient,
+  type RecordsService,
+} from "./service.js";
 
 const listAgents = { limit: 10, projectId: PROJECT };
 

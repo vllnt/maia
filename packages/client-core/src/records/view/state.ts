@@ -1,7 +1,7 @@
 import type {
   CollectionState,
   PresentationErrorReason,
-} from "../presentation/index.js";
+} from "../../presentation/index.js";
 
 import type { ReloadReason, Snapshot } from "./held.js";
 

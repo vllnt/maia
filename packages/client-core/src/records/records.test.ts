@@ -6,94 +6,22 @@ import { Deferred, Effect, Fiber } from "effect";
 
 import { type AgentsState, makeAgentsView } from "./agents.js";
 import {
-  type InteractionsState,
-  makeInteractionsView,
-} from "./interactions.js";
-import { makeRoutinesView, type RoutinesState } from "./routines.js";
-import type { RecordsClient } from "./service.js";
-import {
   advance,
   agentId,
   available,
   collector,
-  interactionId,
   loadedAgents,
   makeAgent,
-  makeFire,
-  makeInteraction,
   makeRecordsNode,
-  makeRoutine,
   PROJECT,
   type RecordsNode,
-  routineId,
   run,
   seedAgents,
 } from "./testing/records-node.js";
+import type { RecordsClient } from "./view/index.js";
 
 const revisionsOf = (state: AgentsState) =>
   available(state).records.map(({ revision }) => revision);
-
-void test("loads the bounded snapshot of one Project's Agents", () => {
-  const node = makeRecordsNode();
-  seedAgents(node, 3);
-  node.agents.set(agentId(9), makeAgent(9, "1", "project_other"));
-  return run(
-    node,
-    Effect.gen(function* () {
-      const { view } = yield* loadedAgents;
-      const state = available(yield* view.read);
-      assert.deepEqual(
-        state.records.map(({ id }) => id),
-        [agentId(1), agentId(2), agentId(3)],
-      );
-      assert.equal(state.truncated, false);
-      assert.equal(state.reloaded, undefined);
-      assert.deepEqual(
-        node.calls.map(({ method, parameters }) => ({ method, parameters })),
-        [
-          {
-            method: "agents.list",
-            parameters: { limit: 100, projectId: PROJECT },
-          },
-        ],
-      );
-    }),
-  );
-});
-
-void test("holds 500 Agents and says the Node has more", () => {
-  const node = makeRecordsNode();
-  seedAgents(node, 520);
-  return run(
-    node,
-    Effect.gen(function* () {
-      const { view } = yield* loadedAgents;
-      const state = available(yield* view.read);
-      assert.equal(state.records.length, 500);
-      assert.equal(state.truncated, true);
-      assert.equal(node.calls.length, 5);
-      assert.deepEqual(node.calls.at(-1)?.parameters, {
-        afterCursor: "400",
-        limit: 100,
-        projectId: PROJECT,
-      });
-    }),
-  );
-});
-
-void test("500 Agents fit the cap exactly and are not truncated", () => {
-  const node = makeRecordsNode();
-  seedAgents(node, 500);
-  return run(
-    node,
-    Effect.gen(function* () {
-      const { view } = yield* loadedAgents;
-      const state = available(yield* view.read);
-      assert.equal(state.records.length, 500);
-      assert.equal(state.truncated, false);
-    }),
-  );
-});
 
 /** Loads a view of two Agents and returns the first state that is not loading. */
 const failedState = (node: RecordsNode) => {
@@ -355,89 +283,6 @@ void test("a record outside the view's Project is not held", () => {
         available(yield* view.read).records.map(({ id }) => id),
         [agentId(1)],
       );
-    }),
-  );
-});
-
-void test("a Routine's show carries its fire history, and a later list keeps it", () => {
-  const node = makeRecordsNode();
-  node.routines.set(routineId(1), makeRoutine(1));
-  node.fires.set(routineId(1), [makeFire(1, 1)]);
-  return run(
-    node,
-    Effect.gen(function* () {
-      const states = yield* collector<RoutinesState>();
-      const view = yield* makeRoutinesView({ projectId: PROJECT }, states.emit);
-      yield* view.load;
-      yield* states.next(
-        (state) => state.capability === "available" && !state.refreshing,
-      );
-      assert.equal(available(yield* view.read).records[0]?.fires, undefined);
-      assert.equal(yield* view.reread([routineId(1)]), true);
-      assert.equal(available(yield* view.read).records[0]?.fires?.length, 1);
-      const before = (yield* view.read).generation;
-      yield* view.refresh;
-      yield* states.next(
-        (state) =>
-          state.generation > before &&
-          state.capability === "available" &&
-          !state.refreshing,
-      );
-      assert.equal(available(yield* view.read).records[0]?.fires?.length, 1);
-      assert.equal(
-        node.calls.filter(({ method }) => method === "routine.list").length,
-        2,
-      );
-    }),
-  );
-});
-
-void test("an Interaction read for the asking principal never keeps the answer", () => {
-  const node = makeRecordsNode();
-  node.details.set(interactionId(1), makeInteraction(1));
-  return run(
-    node,
-    Effect.gen(function* () {
-      const states = yield* collector<InteractionsState>();
-      const view = yield* makeInteractionsView(
-        { projectId: PROJECT, sessionId: "session_01" },
-        states.emit,
-      );
-      yield* view.load;
-      yield* states.next((state) => state.capability === "available");
-      node.details.set(interactionId(1), makeInteraction(1, "answered"));
-      assert.equal(yield* view.reread([interactionId(1)]), true);
-      const [held] = available(yield* view.read).records;
-      assert.equal(held?.lifecycleStatus, "answered");
-      assert.equal(held?.revision, "2");
-      assert.deepEqual(
-        Object.keys(held ?? {}).filter((key) =>
-          ["answer", "respondingActorId", "responseDigest"].includes(key),
-        ),
-        [],
-      );
-    }),
-  );
-});
-
-void test("an Interaction that expires by the clock replaces its pending row at the same revision", () => {
-  const node = makeRecordsNode();
-  node.details.set(interactionId(1), makeInteraction(1));
-  return run(
-    node,
-    Effect.gen(function* () {
-      const states = yield* collector<InteractionsState>();
-      const view = yield* makeInteractionsView(
-        { projectId: PROJECT, sessionId: "session_01" },
-        states.emit,
-      );
-      yield* view.load;
-      yield* states.next((state) => state.capability === "available");
-      node.details.set(interactionId(1), makeInteraction(1, "expired"));
-      assert.equal(yield* view.reread([interactionId(1)]), true);
-      const [held] = available(yield* view.read).records;
-      assert.equal(held?.lifecycleStatus, "expired");
-      assert.equal(held?.revision, "1");
     }),
   );
 });

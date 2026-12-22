@@ -7,7 +7,7 @@ import type {
   SessionBackgroundListResult,
 } from "@maiaos/protocol";
 
-import type { LocalNodeRequestOptions } from "../request/index.js";
+import type { LocalNodeRequestOptions } from "../../request/index.js";
 
 /**
  * The background jobs a Session's harness runs: their list, and stopping

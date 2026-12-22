@@ -9,7 +9,7 @@ import type {
   SessionSwitchPreviewResult,
 } from "@maiaos/protocol";
 
-import type { LocalNodeRequestOptions } from "../request/index.js";
+import type { LocalNodeRequestOptions } from "../../request/index.js";
 
 /**
  * A Session's fork and switch, each a preview a person confirms. A preview

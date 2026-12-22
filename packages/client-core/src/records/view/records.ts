@@ -4,7 +4,7 @@ import {
   type CollectionView,
   makeCollectionView,
   type NodeChanges,
-} from "../presentation/index.js";
+} from "../../presentation/index.js";
 
 import {
   applyRead,

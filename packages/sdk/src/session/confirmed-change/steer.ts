@@ -5,7 +5,7 @@ import type {
   TurnSteerPreviewResult,
 } from "@maiaos/protocol";
 
-import type { LocalNodeRequestOptions } from "../request/index.js";
+import type { LocalNodeRequestOptions } from "../../request/index.js";
 
 /**
  * Steering a Session's running turn with new input, as a preview a person
