@@ -5,9 +5,9 @@
 appId: dev.maia.mobile
 ---
 - launchApp
-# The pairing form (apps/web/src/preview-shell/frame-pages/boot.tsx) or,
+# The pairing form (apps/web/src/preview-shell/frame-pages/placeholders/boot.tsx) or,
 # already paired, Workspace Home's heading
-# (apps/web/src/preview-shell/workspace-home/group-list.tsx).
+# (apps/web/src/preview-shell/workspace-home/list/group-list.tsx).
 - extendedWaitUntil:
     visible: "Pairing code|Sessions"
     timeout: 60000

@@ -1,13 +1,5 @@
-export { MissingItem, UnavailableNote } from "./actions";
-export {
-  INSTALL_UNAVAILABLE,
-  JOIN_UNAVAILABLE,
-  PAIR_UNAVAILABLE,
-  REGISTER_UNAVAILABLE,
-  removeUnavailable,
-  type Unavailable,
-} from "./commands";
-export { MachineDetail, type MachineDetailProps } from "./detail";
+export type { FlowControls, FlowState, Review } from "./fleet-health";
+export { MachineDetail, type MachineDetailProps } from "./fleet-health";
 export {
   type DiskIncident,
   type FleetHealth,
@@ -23,9 +15,19 @@ export {
   useDismissDisk,
   useFleetHealth,
 } from "./fleet-health";
-export type { FlowControls, FlowState, Review } from "./flow";
-export { MachinesSection } from "./list";
-export { MeterBar, type MeterSegment } from "./meter";
+export { MachinesSection } from "./fleet-health";
+export { UsageLine } from "./fleet-health";
+export { MachinesWidget } from "./fleet-health";
+export { MissingItem, UnavailableNote } from "./model";
+export {
+  INSTALL_UNAVAILABLE,
+  JOIN_UNAVAILABLE,
+  PAIR_UNAVAILABLE,
+  REGISTER_UNAVAILABLE,
+  removeUnavailable,
+  type Unavailable,
+} from "./model";
+export { MeterBar, type MeterSegment } from "./model";
 export {
   type Health,
   type Machine,
@@ -35,6 +37,4 @@ export {
   type MachineUpdate,
   THIS_MACHINE_ID,
 } from "./model";
-export { UsageLine } from "./usage";
-export { machineHref, machineOf, MACHINES_HREF } from "./view";
-export { MachinesWidget } from "./widget";
+export { machineHref, machineOf, MACHINES_HREF } from "./model";

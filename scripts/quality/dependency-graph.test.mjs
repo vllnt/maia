@@ -7,12 +7,15 @@ import test from "node:test";
 import { repositoryRoot } from "../dev/environment.mjs";
 
 import {
+  allowsSplits,
   buildGraph,
   checkDependencyGraph,
   compareGraphs,
+  graphLedger,
   installedIn,
   isGraphSource,
   packageDirectory,
+  prunedGraph,
   readPaths,
   readSpecifiers,
 } from "./dependency-graph.mjs";
@@ -382,6 +385,389 @@ void test("a cycle that loses a member shrinks but cannot grow", () => {
   assert.match(
     compareGraphs(graphOf(three), graphOf(cycle)).join("\n"),
     /New static import cycle/u,
+  );
+});
+
+const fullPrune = "run node scripts/quality/dependency-graph.mjs --prune.";
+const d = "services/node/src/beta/d.ts";
+const partIndex = "services/node/src/alpha/a/index.ts";
+const part = "services/node/src/alpha/a/part.ts";
+const until = "2027-01-31";
+const today = "2026-12-22";
+const after = "2027-02-01";
+/**
+ * A recorded graph with the pure-split allowance and its recorded parts.
+ * @param {ReadonlyArray<ReadonlyArray<string>>} entries
+ * @param {Readonly<Record<string, string>>} [splitParts]
+ */
+const allowing = (entries, splitParts = {}) => ({
+  ...graphOf(entries),
+  pureSplitsJoinCyclesUntil: until,
+  splitParts,
+});
+/** `a` split into a subfolder named after it, behind that subfolder's index. */
+const split = [
+  [a, 'export * from "./a/index.js";'],
+  [partIndex, 'export * from "./part.js";'],
+  [part, 'import { x } from "../b.js"; export const a = x;'],
+  [b, loop("b", "a")],
+];
+const splitRecorded = { [part]: a, [partIndex]: a };
+const triangle = [
+  [a, loop("a", "b")],
+  [b, loop("b", "c")],
+  [c, loop("c", "a")],
+];
+
+void test("before the date a recorded pure split joins its cycle, and an unrecorded one asks for --prune", () => {
+  const recorded = allowing(cycle, splitRecorded);
+  assert.deepEqual(compareGraphs(graphOf(split), recorded, today), []);
+  assert.deepEqual(compareGraphs(graphOf(split), recorded, until), []);
+  const unrecorded = compareGraphs(graphOf(split), allowing(cycle), today);
+  assert.equal(unrecorded.length, 2);
+  assert.ok(unrecorded.every((finding) => finding.endsWith(fullPrune)));
+  assert.match(unrecorded.join("\n"), /is not recorded in splitParts/u);
+  assert.match(
+    compareGraphs(graphOf(split), graphOf(cycle), today).join("\n"),
+    /New withTypes import cycle/u,
+  );
+});
+
+void test("after the date a new pure split fails, and so does any split under a bad date", () => {
+  const expired = compareGraphs(graphOf(split), allowing(cycle), after);
+  assert.match(expired.join("\n"), /New static import cycle/u);
+  const malformed = { ...graphOf(cycle), pureSplitsJoinCyclesUntil: "soon" };
+  assert.match(
+    compareGraphs(graphOf(split), malformed, today).join("\n"),
+    /New static import cycle/u,
+  );
+});
+
+void test("after the date the parts recorded before it pass with a warning that counts them", () => {
+  const recorded = allowing(cycle, splitRecorded);
+  const ledger = graphLedger(
+    { diagnostics: [], graph: graphOf(split) },
+    recorded,
+    after,
+  );
+  assert.deepEqual(ledger.findings, []);
+  assert.match(
+    ledger.summary.join("\n"),
+    /^::warning::Dependency graph: 2 split part\(s\) joined a recorded cycle before 2027-01-31/mu,
+  );
+  assert.doesNotMatch(
+    graphLedger(
+      { diagnostics: [], graph: graphOf(split) },
+      recorded,
+      today,
+    ).summary.join("\n"),
+    /::warning::/u,
+  );
+});
+
+void test("a recorded part that no longer joins its cycle forces a prune", () => {
+  const findings = compareGraphs(
+    graphOf(cycle),
+    allowing(cycle, splitRecorded),
+    after,
+  );
+  assert.equal(findings.length, 2);
+  assert.ok(findings.every((finding) => finding.endsWith(fullPrune)));
+});
+
+void test("a split part that gains an edge still fails", () => {
+  const planted = [
+    [a, 'export * from "./a/part.js";'],
+    [
+      part,
+      'import { x } from "../b.js"; import { z } from "../c.js"; export const a = [x, z];',
+    ],
+    [b, loop("b", "c")],
+    [c, loop("c", "a")],
+  ];
+  const parts = { [part]: a };
+  [today, after].forEach((day) => {
+    assert.match(
+      compareGraphs(graphOf(planted), allowing(triangle, parts), day).join(
+        "\n",
+      ),
+      /New static import cycle/u,
+    );
+  });
+});
+
+void test("a new edge between existing members still fails beside a recorded split", () => {
+  const parts = { [part]: a };
+  const between = [
+    [a, 'export * from "./a/part.js";'],
+    [part, 'import { x } from "../b.js"; export const a = x;'],
+    [b, loop("b", "c")],
+    [
+      c,
+      'import { a } from "./a.js"; import { b } from "./b.js"; export const c = [a, b];',
+    ],
+  ];
+  [today, after].forEach((day) => {
+    assert.match(
+      compareGraphs(graphOf(between), allowing(triangle, parts), day).join(
+        "\n",
+      ),
+      /New static import cycle/u,
+    );
+  });
+});
+
+void test("a new member that is no part of the original still fails", () => {
+  const unrelated = [
+    [a, 'export * from "./a/part.js";'],
+    [part, 'import { x } from "../../beta/d.js"; export const a = x;'],
+    [d, 'import { x } from "../alpha/b.js"; export { x };'],
+    [b, loop("b", "a")],
+  ];
+  const parts = { [d]: a, [part]: a };
+  assert.match(
+    compareGraphs(graphOf(unrelated), allowing(cycle, parts), today).join("\n"),
+    /New static import cycle/u,
+  );
+  const unreached = [
+    [a, loop("a", "b")],
+    [b, 'import { x } from "./a/part.js"; export const b = x;'],
+    [part, 'import { a } from "../a.js"; export const x = a;'],
+  ];
+  assert.match(
+    compareGraphs(
+      graphOf(unreached),
+      allowing(cycle, { [part]: a }),
+      today,
+    ).join("\n"),
+    /New static import cycle/u,
+  );
+});
+
+void test("a new cycle still fails while the allowance runs", () => {
+  const extra = [
+    ...cycle,
+    [c, 'import { x } from "../beta/d.js"; export const c = x;'],
+    [d, 'import { c } from "../alpha/c.js"; export const x = c;'],
+  ];
+  assert.match(
+    compareGraphs(graphOf(extra), allowing(cycle), today).join("\n"),
+    /New static import cycle/u,
+  );
+});
+
+void test("a prune after a pure split records its parts and only the original members in the cycle", () => {
+  assert.deepEqual(
+    prunedGraph(graphOf(split), allowing(cycle), today),
+    allowing(cycle, splitRecorded),
+  );
+  assert.deepEqual(
+    prunedGraph(graphOf(split), allowing(cycle, splitRecorded), after),
+    allowing(cycle, splitRecorded),
+  );
+  assert.deepEqual(
+    prunedGraph(graphOf(cycle), allowing(cycle, splitRecorded), after),
+    allowing(cycle),
+  );
+});
+
+const rp = "packages/r/src";
+const ra = `${rp}/a.ts`;
+const rb = `${rp}/b.ts`;
+const rc = `${rp}/c.ts`;
+const raTsx = `${rp}/a.tsx`;
+const raPart = `${rp}/a/part.ts`;
+const rbPart = `${rp}/b/part.ts`;
+const raX = `${rp}/a/x.ts`;
+const raY = `${rp}/a/y.ts`;
+/** @param {ReadonlyArray<string>} targets */
+const statics = (...targets) => targets.map((target) => `static ${target}`);
+/**
+ * A graph whose every level holds the same components.
+ * @param {ReadonlyArray<Readonly<Record<string, ReadonlyArray<string>>>>} components
+ * @param {Readonly<Record<string, string>>} [splitParts] dated when given
+ */
+const levelsOf = (components, splitParts) => ({
+  cycles: {
+    static: components,
+    withLazy: components,
+    withTypes: components,
+  },
+  ...(splitParts === undefined
+    ? {}
+    : { pureSplitsJoinCyclesUntil: until, splitParts }),
+});
+const twoCycle = { [ra]: statics(rb), [rb]: statics(ra) };
+
+void test("a part that folds into a lone member with no edge is no recorded cycle", () => {
+  const current = levelsOf([{ [ra]: statics(raPart), [raPart]: statics(ra) }]);
+  const findings = compareGraphs(current, levelsOf([twoCycle], {}), today);
+  assert.match(findings.join("\n"), /New static import cycle/u);
+  assert.throws(() => {
+    assert.deepEqual(
+      prunedGraph(current, levelsOf([twoCycle], {}), today).cycles.static,
+      [{ [ra]: [] }],
+    );
+  });
+});
+
+void test("a part is reached only through its own original's subfolder", () => {
+  const current = levelsOf([
+    {
+      [ra]: statics(rbPart),
+      [raPart]: statics(rb),
+      [rb]: statics(ra, rbPart),
+      [rbPart]: statics(raPart),
+    },
+  ]);
+  assert.match(
+    compareGraphs(current, levelsOf([twoCycle], {}), today).join("\n"),
+    /New static import cycle/u,
+  );
+});
+
+void test("an edge into another original's part stays an edge to that part", () => {
+  const partToPart = levelsOf([
+    {
+      [ra]: statics(raPart),
+      [raPart]: statics(rbPart),
+      [rb]: statics(rbPart),
+      [rbPart]: statics(ra),
+    },
+  ]);
+  const originalToPart = levelsOf([
+    {
+      [ra]: statics(rbPart),
+      [rb]: statics(ra, rbPart),
+      [rbPart]: statics(rb),
+    },
+  ]);
+  [partToPart, originalToPart].forEach((current) => {
+    assert.match(
+      compareGraphs(current, levelsOf([twoCycle], {}), today).join("\n"),
+      /New static import cycle/u,
+    );
+  });
+});
+
+void test("two recorded cycles that merge still fail, and a prune keeps neither hidden", () => {
+  const merged = levelsOf([
+    {
+      [ra]: statics(raX),
+      [raX]: statics(raY),
+      [raY]: statics(raX, rb),
+      [rb]: statics(ra),
+    },
+  ]);
+  const both = levelsOf(
+    [twoCycle, { [raX]: statics(raY), [raY]: statics(raX) }],
+    {},
+  );
+  assert.match(
+    compareGraphs(merged, both, today).join("\n"),
+    /New static import cycle/u,
+  );
+});
+
+void test("a part two originals claim joins neither", () => {
+  const recorded = levelsOf(
+    [{ [ra]: statics(raTsx), [raTsx]: statics(ra) }],
+    {},
+  );
+  const current = levelsOf([
+    { [ra]: statics(raX), [raTsx]: statics(raX), [raX]: statics(ra, raTsx) },
+  ]);
+  assert.match(
+    compareGraphs(current, recorded, today).join("\n"),
+    /New static import cycle/u,
+  );
+});
+
+void test("a part whose original left the cycle, or that no original reaches, still fails", () => {
+  const orphan = levelsOf([{ [raPart]: statics(rb), [rb]: statics(raPart) }]);
+  assert.match(
+    compareGraphs(orphan, levelsOf([twoCycle], {}), today).join("\n"),
+    /New static import cycle/u,
+  );
+  const unreached = levelsOf([
+    twoCycle,
+    { [raX]: statics(raY), [raY]: statics(raX) },
+  ]);
+  assert.match(
+    compareGraphs(unreached, levelsOf([twoCycle], {}), today).join("\n"),
+    /New static import cycle/u,
+  );
+});
+
+void test("a prune after a split and a shrink records the parts and the smaller cycle", () => {
+  const before = levelsOf(
+    [{ [ra]: statics(rb), [rb]: statics(ra, rc), [rc]: statics(rb) }],
+    {},
+  );
+  const current = levelsOf([
+    { [ra]: statics(raPart), [raPart]: statics(rb), [rb]: statics(ra) },
+  ]);
+  assert.doesNotMatch(
+    compareGraphs(current, before, today).join("\n"),
+    /^New /mu,
+  );
+  assert.deepEqual(
+    prunedGraph(current, before, today),
+    levelsOf([twoCycle], { [raPart]: ra }),
+  );
+});
+
+void test("a prune keeps the recorded kind of an edge a part takes over", () => {
+  const recordedTypes = {
+    cycles: { static: [], withLazy: [], withTypes: [twoCycle] },
+    pureSplitsJoinCyclesUntil: until,
+    splitParts: {},
+  };
+  const current = {
+    cycles: {
+      static: [],
+      withLazy: [],
+      withTypes: [
+        {
+          [ra]: statics(raPart, rb),
+          [raPart]: [`type ${rb}`],
+          [rb]: statics(ra),
+        },
+      ],
+    },
+  };
+  assert.deepEqual(prunedGraph(current, recordedTypes, today), {
+    ...recordedTypes,
+    splitParts: { [raPart]: ra },
+  });
+});
+
+void test("an impossible or malformed date allows no split", () => {
+  ["2027-02-30", "2027-13-01", "2027-00-00", "2027-1-31", "soon"].forEach(
+    (date) => {
+      assert.equal(
+        allowsSplits(
+          { cycles: levelsOf([]).cycles, pureSplitsJoinCyclesUntil: date },
+          "2026-12-22",
+        ),
+        false,
+        date,
+      );
+    },
+  );
+  assert.equal(
+    allowsSplits(
+      { cycles: levelsOf([]).cycles, pureSplitsJoinCyclesUntil: "2028-02-29" },
+      "2026-12-22",
+    ),
+    true,
+  );
+  assert.equal(
+    allowsSplits(
+      { cycles: levelsOf([]).cycles, pureSplitsJoinCyclesUntil: until },
+      "2026-02-30",
+    ),
+    false,
   );
 });
 

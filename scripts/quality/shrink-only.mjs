@@ -6,6 +6,7 @@ import process from "node:process";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 import { runGit } from "./change-scope.mjs";
+import { isCalendarDate } from "./dependency-graph.mjs";
 import { comparisonBase } from "./known-test-failures.mjs";
 
 /**
@@ -39,7 +40,12 @@ import { comparisonBase } from "./known-test-failures.mjs";
  * A rule the base defines with no entries, because its code was clean,
  * is not new, so its first entry still fails.
  * @typedef {Readonly<{ sections: ReadonlyArray<string>; sources: string }>} RuleLedger
- * @typedef {Readonly<{ path: string; reseed?: Reseed; rules?: RuleLedger }>} Baseline
+ *
+ * `opens` names a top-level section that grows while the base document's
+ * `until` date is today or later (UTC); its entries are
+ * `<section> › <key> › <value>`, so a changed value is a new entry.
+ * @typedef {Readonly<{ section: string; until: string }>} Opening
+ * @typedef {Readonly<{ opens?: Opening; path: string; reseed?: Reseed; rules?: RuleLedger }>} Baseline
  */
 
 /** @type {ReadonlyArray<Baseline>} */
@@ -51,7 +57,11 @@ export const baselines = [
       sources: "scripts/eslint",
     },
   },
-  { path: "scripts/quality/dependency-graph-baseline.json" },
+  {
+    // Split parts may join a recorded cycle until the size sprint ends.
+    opens: { section: "splitParts", until: "pureSplitsJoinCyclesUntil" },
+    path: "scripts/quality/dependency-graph-baseline.json",
+  },
   { path: "scripts/quality/reachable-files-baseline.json" },
   // The tests CI leaves out of the web E2E job (apps/web/playwright.config.ts).
   { path: "apps/web/playwright.ci-exclusions.json" },
@@ -71,9 +81,15 @@ export const baselines = [
 
 /**
  * Fields that describe a file or a program rather than list what it
- * excuses: a schema version, an entry file and the tool version.
+ * excuses: a schema version, an entry file, the tool version and the date
+ * the dependency graph's pure-split allowance ends (a date, not an entry).
  */
-const ignored = new Set(["entry", "schemaVersion", "scriptc"]);
+const ignored = new Set([
+  "entry",
+  "pureSplitsJoinCyclesUntil",
+  "schemaVersion",
+  "scriptc",
+]);
 
 /** @param {string} place @param {string} part */
 const under = (place, part) => (place === "" ? part : `${place} › ${part}`);
@@ -81,29 +97,43 @@ const under = (place, part) => (place === "" ? part : `${place} › ${part}`);
 /**
  * Every entry of a baseline document and its count. A number counts as
  * itself; a string counts once, under its place in a list or, as an
- * object's value (a reason), as that object's key. A list item has no
- * index, so a reordered or split list keeps its entries.
+ * object's value (a reason), as that object's key; in a `valued` section
+ * the value is data and joins the entry. A list item has no index, so a
+ * reordered or split list keeps its entries.
  * @param {unknown} value @param {string} [place]
+ * @param {ReadonlySet<string>} [valued]
  * @returns {ReadonlyArray<readonly [string, number]>}
  */
-const flatten = (value, place = "") => {
+const flatten = (value, place = "", valued = new Set()) => {
   if (typeof value === "number") return [[place, value]];
   if (typeof value === "string") return [[under(place, value), 1]];
   if (Array.isArray(value))
-    return value.flatMap((item) => flatten(item, place));
+    return value.flatMap((item) => flatten(item, place, valued));
   if (typeof value !== "object" || value === null) return [];
   return Object.entries(value)
     .filter(([key]) => !ignored.has(key))
     .flatMap(([key, item]) =>
       typeof item === "string"
-        ? [/** @type {const} */ ([under(place, key), 1])]
-        : flatten(item, under(place, key)),
+        ? [
+            /** @type {const} */ ([
+              valued.has(place)
+                ? under(under(place, key), item)
+                : under(place, key),
+              1,
+            ]),
+          ]
+        : flatten(item, under(place, key), valued),
     );
 };
 
-/** @param {unknown} document @returns {ReadonlyMap<string, number>} */
-export const entriesOf = (document) =>
-  flatten(document).reduce(
+/**
+ * Every entry of a baseline document and its count; the `valued`
+ * top-level sections count each string value as part of its entry.
+ * @param {unknown} document @param {ReadonlySet<string>} [valued]
+ * @returns {ReadonlyMap<string, number>}
+ */
+export const entriesOf = (document, valued) =>
+  flatten(document, "", valued).reduce(
     (entries, [key, count]) =>
       entries.set(key, (entries.get(key) ?? 0) + count),
     /** @type {Map<string, number>} */ (new Map()),
@@ -142,16 +172,22 @@ const movedEntries = (entries, renames) =>
     return moves.set(at, (moves.get(at) ?? 0) + count);
   }, /** @type {Map<string, number>} */ (new Map()));
 
+/** The sections whose string values are data. @param {Baseline} baseline */
+const valuedOf = ({ opens }) =>
+  new Set(opens === undefined ? [] : [opens.section]);
+
+/** The fix every growth message names. */
+const fix =
+  "fix the code instead; a baseline never grows (docs/contributing/development.mdx#baselines-never-grow)";
+
 /**
  * Every way the working tree's document grew past the base's entries, as a
  * message that names the file, the entry and the fix.
  * @param {Baseline} baseline @param {ReadonlyMap<string, number>} old
  * @param {unknown} after @returns {ReadonlyArray<string>}
  */
-const growthPast = (baseline, old, after) => {
-  const fix =
-    "fix the code instead; a baseline never grows (docs/contributing/development.mdx#baselines-never-grow)";
-  return [...entriesOf(after)].flatMap(([entry, count]) => {
+const growthPast = (baseline, old, after) =>
+  [...entriesOf(after, valuedOf(baseline))].flatMap(([entry, count]) => {
     const allowed = old.get(entry) ?? 0;
     if (count <= allowed) return [];
     return [
@@ -160,17 +196,45 @@ const growthPast = (baseline, old, after) => {
         : `${baseline.path}: "${entry}" grew from ${String(allowed)} to ${String(count)}; ${fix}`,
     ];
   });
+
+/**
+ * How the tree's `opens` date moved past the base's: it may stay, move
+ * earlier or go, never move later. Where the base has no date, it may
+ * appear when `introducible`, which means the base's copy of this check does
+ * not name it yet, and never otherwise.
+ * @param {Baseline} baseline
+ * @param {Readonly<{ after: unknown; before: unknown; introducible: boolean }>} sides
+ * @returns {ReadonlyArray<string>}
+ */
+export const dateMoves = ({ opens, path }, { after, before, introducible }) => {
+  if (opens === undefined || !isRecord(after)) return [];
+  const later = after[opens.until];
+  if (later === undefined) return [];
+  const earlier = isRecord(before) ? before[opens.until] : undefined;
+  if (earlier === undefined)
+    return introducible
+      ? []
+      : [`${path}: "${opens.until}" is new since the base; ${fix}`];
+  return later === earlier ||
+    (isCalendarDate(later) && isCalendarDate(earlier) && later < earlier)
+    ? []
+    : [
+        `${path}: "${opens.until}" moved from ${String(earlier)} to ${String(later)}; ${fix}`,
+      ];
 };
 
 /**
  * Pure: every way a baseline grew since the base, as a message that
- * names the file, the entry and the fix.
+ * names the file, the entry and the fix. Without the base's check to
+ * read, an `opens` date the base lacks counts as new.
  * @param {Baseline} baseline @param {unknown} before the base's document
  * @param {unknown} after the working tree's document
  * @returns {ReadonlyArray<string>}
  */
-export const growthOf = (baseline, before, after) =>
-  growthPast(baseline, entriesOf(before), after);
+export const growthOf = (baseline, before, after) => [
+  ...dateMoves(baseline, { after, before, introducible: false }),
+  ...growthPast(baseline, entriesOf(before, valuedOf(baseline)), after),
+];
 
 /**
  * A development dependency's version in a package manifest's text.
@@ -199,6 +263,20 @@ const upgradedSince = (reseed, atBase, inTree) => {
   const before = pinnedVersion(based, reseed.dependency);
   const after = pinnedVersion(inTree(reseed.pin), reseed.dependency);
   return before !== undefined && after !== undefined && before !== after;
+};
+
+/**
+ * The sections a baseline lets grow on `today` (`YYYY-MM-DD`, UTC): its
+ * `opens` section while the base document's date holds.
+ * @param {Baseline} baseline @param {unknown} before the base's document
+ * @param {string} today @returns {ReadonlyArray<string>}
+ */
+export const openSections = ({ opens }, before, today) => {
+  if (opens === undefined || !isRecord(before)) return [];
+  const until = before[opens.until];
+  return isCalendarDate(until) && isCalendarDate(today) && today <= until
+    ? [opens.section]
+    : [];
 };
 
 /**
@@ -249,37 +327,77 @@ export const withoutNewRules = (before, after, { definedAtBase, sections }) => {
 };
 
 /**
+ * The top-level sections a comparison skips: those an upgrade re-seeded,
+ * and the section the base's date still opens.
+ * @param {Baseline} baseline
+ * @param {Readonly<{ base: Readonly<{ read: (path: string) => string | undefined; today: string }>; inTree: (path: string) => string | undefined; old: unknown }>} sides
+ * @returns {ReadonlyArray<string>}
+ */
+const skippedSections = (baseline, { base, inTree, old }) => {
+  const { reseed } = baseline;
+  const upgraded =
+    reseed !== undefined && upgradedSince(reseed, base.read, inTree);
+  return [
+    ...(upgraded ? reseed.sections : []),
+    ...openSections(baseline, old, base.today),
+  ];
+};
+
+/**
+ * Whether the base's copy of this check does not name the baseline's
+ * `opens` date yet, so the date may first appear.
+ * @param {Baseline} baseline @param {Readonly<{ names: (text: string) => boolean }>} base
+ */
+const introducibleAt = ({ opens }, base) =>
+  opens !== undefined && !base.names(`"${opens.until}"`);
+
+/**
+ * The tree's document as the comparison reads it: a rule ledger leaves out
+ * the new rules that seed their first counts.
+ * @param {Baseline} baseline
+ * @param {Readonly<{ base: Readonly<{ defines: (sources: string, rule: string) => boolean }>; now: unknown; old: unknown }>} sides
+ * @returns {unknown}
+ */
+const treeSide = ({ rules }, { base, now, old }) =>
+  rules === undefined
+    ? now
+    : withoutNewRules(old, now, {
+        definedAtBase: (rule) => base.defines(rules.sources, rule),
+        sections: rules.sections,
+      });
+
+/**
  * One baseline's growth between its two versions; a file missing from
  * either side gives none.
  * @param {Baseline} baseline
- * @param {Readonly<{ defines: (sources: string, rule: string) => boolean; read: (path: string) => string | undefined; renames: ReadonlyMap<string, string> }>} base
+ * @param {Readonly<{ defines: (sources: string, rule: string) => boolean; names: (text: string) => boolean; read: (path: string) => string | undefined; renames: ReadonlyMap<string, string>; today: string }>} base
  * @param {(path: string) => string | undefined} inTree
  * @returns {ReadonlyArray<string>}
  */
 const findingsOf = (baseline, base, inTree) => {
-  const { path, reseed, rules } = baseline;
-  const atBase = base.read;
-  const before = atBase(path);
+  const { path } = baseline;
+  const before = base.read(path);
   const after = inTree(path);
   if (before === undefined || after === undefined) return [];
-  const upgraded =
-    reseed !== undefined && upgradedSince(reseed, atBase, inTree);
-  const skipped = upgraded ? reseed.sections : [];
   const old = /** @type {unknown} */ (JSON.parse(before));
+  const skipped = skippedSections(baseline, { base, inTree, old });
+  const now = /** @type {unknown} */ (JSON.parse(after));
   // A renamed file's entries count at its new path, and no longer at the old.
-  return growthPast(
-    baseline,
-    movedEntries(entriesOf(without(old, skipped)), base.renames),
-    without(
-      rules === undefined
-        ? JSON.parse(after)
-        : withoutNewRules(old, JSON.parse(after), {
-            definedAtBase: (rule) => base.defines(rules.sources, rule),
-            sections: rules.sections,
-          }),
-      skipped,
+  return [
+    ...dateMoves(baseline, {
+      after: now,
+      before: old,
+      introducible: introducibleAt(baseline, base),
+    }),
+    ...growthPast(
+      baseline,
+      movedEntries(
+        entriesOf(without(old, skipped), valuedOf(baseline)),
+        base.renames,
+      ),
+      without(treeSide(baseline, { base, now, old }), skipped),
     ),
-  );
+  ];
 };
 
 /**
@@ -310,34 +428,37 @@ const renamesSince = (root, since) => {
 };
 
 /**
- * Whether the commit `since` names a rule (`maia-effect/x` as "x") in its
- * rule sources. A search that ran cleanly over sources the commit holds,
- * and found nothing, says no; a missing folder, a git failure or a signal
- * counts as yes, so a seed fails closed.
+ * Whether the commit `since` holds `text` under `path`. A clean search that
+ * found nothing says no; a missing path, a git failure or a signal counts as
+ * yes, so a seed or a returning date fails closed.
  * @param {string} root @param {string} since
- * @returns {(sources: string, rule: string) => boolean}
+ * @returns {(path: string, text: string) => boolean}
  */
-const definesAt = (root, since) => (sources, rule) => {
-  const held = runGit(root, ["cat-file", "-e", `${since}:${sources}`]);
+const holdsAt = (root, since) => (path, text) => {
+  const held = runGit(root, ["cat-file", "-e", `${since}:${path}`]);
   if (held.signal !== null || held.status !== 0) return true;
   const searched = runGit(root, [
     "grep",
     "--quiet",
     "--fixed-strings",
-    `"${rule.split("/").at(-1) ?? rule}"`,
+    text,
     since,
     "--",
-    sources,
+    path,
   ]);
   return searched.signal !== null || searched.status !== 1;
 };
 
 /**
  * Every finding for the working tree against the merge base of `base`.
- * @param {string} root @param {string} base
+ * @param {string} root @param {string} base @param {string} [today] `YYYY-MM-DD`, UTC
  * @returns {ReadonlyArray<string>}
  */
-export const checkShrinkOnly = (root, base) => {
+export const checkShrinkOnly = (
+  root,
+  base,
+  today = new Date().toISOString().slice(0, 10),
+) => {
   const mergeBase = runGit(root, ["merge-base", base, "HEAD"]);
   if (mergeBase.status !== 0)
     return [`Shrink-only baselines: no merge base with ${base}; fetch it`];
@@ -352,11 +473,19 @@ export const checkShrinkOnly = (root, base) => {
     existsSync(join(root, path))
       ? readFileSync(join(root, path), "utf8")
       : undefined;
-  const defines = definesAt(root, since);
-  const renames = renamesSince(root, since);
-  return baselines.flatMap((baseline) =>
-    findingsOf(baseline, { defines, read: atBase, renames }, inTree),
-  );
+  const holds = holdsAt(root, since);
+  const context = {
+    // Rule sources name a rule `maia-effect/x` as "x".
+    defines: (/** @type {string} */ sources, /** @type {string} */ rule) =>
+      holds(sources, `"${rule.split("/").at(-1) ?? rule}"`),
+    // The base's copy of this check names the dates it already opened.
+    names: (/** @type {string} */ text) =>
+      holds("scripts/quality/shrink-only.mjs", text),
+    read: atBase,
+    renames: renamesSince(root, since),
+    today,
+  };
+  return baselines.flatMap((baseline) => findingsOf(baseline, context, inTree));
 };
 
 if (isDirectRun(import.meta.url)) {
