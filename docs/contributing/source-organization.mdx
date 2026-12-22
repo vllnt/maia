@@ -317,11 +317,18 @@ a part of recorded member `<folder>/<stem>.ts` when it sits under
 or through other parts. The check and `--prune` fold each part into its
 original, so the cycle may gain no member or edge beyond the parts: an edge
 from a part to a member the original never imported, a new edge between
-members, a new member anywhere else and a new cycle all still fail, and a
-split adds no baseline entry. A part in the original's own folder is not
-recognized, because an existing sibling cannot be told from a new one. After
-the date, or when the field is missing or malformed, the parts count as new
-members and the check fails until those cycles are fixed.
+members, a new member anywhere else and a new cycle all still fail. Run
+`--prune` after a split: it records each part in the baseline's `splitParts`,
+and the check fails while a part that joined is not recorded. A part in the
+original's own folder is not recognized, because an existing sibling cannot
+be told from a new one.
+
+After the date, `main` keeps passing: the recorded parts still fold, and the
+check prints a CI warning that counts them, so each such cycle gets its own
+fix. A new split fails: its part is not recorded, so it counts as a new
+member, and the [shrink-only check](./development.mdx#baselines-never-grow)
+lets `splitParts` grow only while the date at the merge base holds. A
+missing or malformed date opens nothing.
 
 ### Package ownership
 

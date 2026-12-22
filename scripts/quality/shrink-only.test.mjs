@@ -12,7 +12,12 @@ import {
   runIsolatedGit,
 } from "../lib/process.mjs";
 
-import { baselines, checkShrinkOnly, growthOf } from "./shrink-only.mjs";
+import {
+  baselines,
+  checkShrinkOnly,
+  growthOf,
+  openSections,
+} from "./shrink-only.mjs";
 
 const fix =
   "fix the code instead; a baseline never grows (docs/contributing/development.mdx#baselines-never-grow)";
@@ -167,6 +172,18 @@ void test("the dependency graph's split allowance date is not an entry", () => {
       { cycles, pureSplitsJoinCyclesUntil: "2027-01-31" },
     ),
     [],
+  );
+});
+
+void test("split parts may grow only while the base's allowance date holds", () => {
+  const base = { pureSplitsJoinCyclesUntil: "2027-01-31", splitParts: {} };
+  assert.deepEqual(openSections(graph, base, "2027-01-31"), ["splitParts"]);
+  assert.deepEqual(openSections(graph, base, "2027-02-01"), []);
+  assert.deepEqual(openSections(graph, { splitParts: {} }, "2026-12-22"), []);
+  assert.deepEqual(openSections(reachable, base, "2026-12-22"), []);
+  assert.deepEqual(
+    growthOf(graph, base, { ...base, splitParts: { "a/x.ts": "a.ts" } }),
+    [`${graph.path}: "splitParts › a/x.ts" is new since the base; ${fix}`],
   );
 });
 

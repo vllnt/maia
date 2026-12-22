@@ -28,13 +28,15 @@ import { listSourcePaths } from "../eslint/source-organization/index.mjs";
  * that still sits in the cycle and reaches it through new members alone
  * counts as part of that member. The comparison and `--prune` fold each part
  * into its original, so the cycle may gain no member or edge besides the
- * parts. A missing, malformed or past date allows nothing.
+ * parts, and `--prune` records each part in `splitParts`. After the date, or
+ * under a missing or malformed one, recorded parts still fold and a warning
+ * counts them; any other part is a new member.
  * @typedef {"static" | "withLazy" | "withTypes"} Level
  * @typedef {"lazy" | "static" | "type"} Kind
  * @typedef {Readonly<{ kind: Kind; line?: number; specifier: string }>} Load A module specifier; an empty one with a line marks a dynamic import with a non-literal target.
  * @typedef {Readonly<{ kind: Kind; to: string }>} FileEdge
  * @typedef {Readonly<Record<string, ReadonlyArray<string>>>} Component A member file -> its sorted `<kind> <target>` edges inside the cycle.
- * @typedef {Readonly<{ cycles: Readonly<Record<Level, ReadonlyArray<Component>>>; pureSplitsJoinCyclesUntil?: string }>} Graph
+ * @typedef {Readonly<{ cycles: Readonly<Record<Level, ReadonlyArray<Component>>>; pureSplitsJoinCyclesUntil?: string; splitParts?: Readonly<Record<string, string>> }>} Graph
  * @typedef {Readonly<{ directory: string; exports: unknown; paths?: Readonly<Record<string, Array<string>>>; pathsBase?: string }>} Workspace
  * @typedef {Readonly<{ isExternal: (importer: string, name: string) => boolean; workspaces: ReadonlyMap<string, Workspace> }>} Environment
  * @typedef {Readonly<{ diagnostics: ReadonlyArray<string>; graph: Graph }>} Scan
@@ -549,15 +551,17 @@ const reachedThroughNew = (now, was, from) => {
   return visit(new Set(), from);
 };
 
+/** Whether a split part may fold into `original`. @typedef {(part: string, original: string) => boolean} Accepts */
+
 /**
  * Each new member of `now` that is a split part of one member of `was` and
  * no other, mapped to that member: the part sits under the member's
  * `partsFolder`, and the member, still in `now`, reaches it through new
- * members alone.
- * @param {Component} now @param {Component} was
+ * members alone, when `accepts` lets it fold.
+ * @param {Component} now @param {Component} was @param {Accepts} accepts
  * @returns {ReadonlyMap<string, string>}
  */
-const splitOrigins = (now, was) => {
+const splitOrigins = (now, was, accepts) => {
   const claims = Object.keys(was)
     .filter((original) => original in now)
     .flatMap((original) =>
@@ -567,17 +571,21 @@ const splitOrigins = (now, was) => {
     );
   const claimed = (/** @type {string} */ part) =>
     claims.filter(([candidate]) => candidate === part).length;
-  return new Map(claims.filter(([part]) => claimed(part) === 1));
+  return new Map(
+    claims.filter(
+      ([part, original]) => claimed(part) === 1 && accepts(part, original),
+    ),
+  );
 };
 
 /**
  * `now` with each split part folded into its original: the part's edges
  * become the original's, and edges between an original and its own parts
  * disappear.
- * @param {Component} now @param {Component} was @returns {Component}
+ * @param {Component} now @param {ReadonlyMap<string, string>} origins
+ * @returns {Component}
  */
-const foldSplits = (now, was) => {
-  const origins = splitOrigins(now, was);
+const foldSplits = (now, origins) => {
   const at = (/** @type {string} */ path) => origins.get(path) ?? path;
   /** @type {Map<string, Set<string>>} */
   const folded = new Map();
@@ -598,7 +606,7 @@ const foldSplits = (now, was) => {
 };
 
 /**
- * Whether the baseline lets split parts join their cycle on `today`
+ * Whether the baseline lets new split parts join their cycle on `today`
  * (`YYYY-MM-DD`): its `pureSplitsJoinCyclesUntil` is a date on or after it.
  * @param {Graph} baseline @param {string} today
  */
@@ -609,23 +617,40 @@ export const allowsSplits = ({ pureSplitsJoinCyclesUntil: until }, today) =>
   today <= until;
 
 /**
- * The view of `now` to judge against `was`: folded while splits may join.
- * @param {boolean} splits @returns {(now: Component, was: Component) => Component}
+ * The parts that may fold on `today`: any while the allowance holds, else
+ * the parts `splitParts` records with the same original.
+ * @param {Graph} baseline @param {string} today @returns {Accepts}
  */
-const viewer = (splits) => (splits ? foldSplits : (now) => now);
+const acceptsOn = (baseline, today) => {
+  if (allowsSplits(baseline, today)) return () => true;
+  const recorded = baseline.splitParts ?? {};
+  return (part, original) =>
+    Object.hasOwn(recorded, part) && recorded[part] === original;
+};
+
+/**
+ * The recorded cycle that covers `now` once its parts fold, with the folded
+ * view and the parts that folded; undefined when none covers it.
+ * @param {Component} now @param {ReadonlyArray<Component>} recorded
+ * @param {Accepts} accepts
+ */
+const judge = (now, recorded, accepts) =>
+  recorded
+    .map((was) => {
+      const origins = splitOrigins(now, was, accepts);
+      return { folded: foldSplits(now, origins), origins, was };
+    })
+    .find(({ folded, was }) => covers(was, folded));
 
 /**
  * Cycles that are new or larger, or that changed or no longer exist, against the
  * baseline.
  * @param {Level} level
- * @param {Readonly<{ baseline: Graph; current: Graph; view: (now: Component, was: Component) => Component }>} graphs
+ * @param {Readonly<{ accepts: Accepts; baseline: Graph; current: Graph }>} graphs
  */
-const compareLevel = (level, { baseline, current, view }) => [
+const compareLevel = (level, { accepts, baseline, current }) => [
   ...current.cycles[level]
-    .filter(
-      (now) =>
-        !baseline.cycles[level].some((was) => covers(was, view(now, was))),
-    )
+    .filter((now) => judge(now, baseline.cycles[level], accepts) === undefined)
     .map(
       (now) =>
         `New ${level} import cycle, or new edges inside one, of ${String(Object.keys(now).length)} file(s) starting at ${String(Object.keys(now)[0])}. ${hint}`,
@@ -634,7 +659,7 @@ const compareLevel = (level, { baseline, current, view }) => [
     .filter(
       (was) =>
         !current.cycles[level].some((now) =>
-          sameComponent(view(now, was), was),
+          sameComponent(foldSplits(now, splitOrigins(now, was, accepts)), was),
         ),
     )
     .map(
@@ -644,39 +669,81 @@ const compareLevel = (level, { baseline, current, view }) => [
 ];
 
 /**
- * Findings for the current graph against the baseline on `today`
- * (`YYYY-MM-DD`, UTC); without a date no split may join a cycle.
- * @param {Graph} current @param {Graph} baseline @param {string} [today]
- * @returns {Array<string>}
+ * Every split part that folded into a recorded cycle, at any level, mapped
+ * to its original, in path order.
+ * @param {Graph} current @param {Graph} baseline @param {Accepts} accepts
+ * @returns {ReadonlyMap<string, string>}
  */
-export const compareGraphs = (current, baseline, today = "") =>
-  levels.flatMap((level) =>
-    compareLevel(level, {
-      baseline,
-      current,
-      view: viewer(allowsSplits(baseline, today)),
-    }),
+const joinedParts = (current, baseline, accepts) =>
+  new Map(
+    levels
+      .flatMap((level) =>
+        current.cycles[level].flatMap((now) => [
+          ...(judge(now, baseline.cycles[level], accepts)?.origins ?? []),
+        ]),
+      )
+      .sort(([left], [right]) => compare(left, right)),
   );
 
 /**
- * The baseline `--prune` writes: while splits may join, each current cycle
- * folds its parts into the recorded cycle that covers it, so a split adds no
- * entry; the allowance date stays.
+ * Findings for `splitParts`: a part that joined but is not recorded, and a
+ * recorded part that no longer joins.
+ * @param {ReadonlyMap<string, string>} joined @param {Graph} baseline
+ */
+const recordFindings = (joined, { splitParts: recorded = {} }) => [
+  ...[...joined]
+    .filter(([part, original]) => recorded[part] !== original)
+    .map(
+      ([part, original]) =>
+        `${baselinePath}: ${part} joined the cycle of ${original} as a split part and is not recorded in splitParts; run --prune.`,
+    ),
+  ...Object.entries(recorded)
+    .filter(([part, original]) => joined.get(part) !== original)
+    .map(
+      ([part, original]) =>
+        `${baselinePath}: the split part ${part} recorded in splitParts no longer joins the cycle of ${original}; run --prune.`,
+    ),
+];
+
+/**
+ * Findings for the current graph against the baseline on `today`
+ * (`YYYY-MM-DD`, UTC); without a date, recorded parts alone may join.
+ * @param {Graph} current @param {Graph} baseline @param {string} [today]
+ * @returns {Array<string>}
+ */
+export const compareGraphs = (current, baseline, today = "") => {
+  const accepts = acceptsOn(baseline, today);
+  return [
+    ...levels.flatMap((level) =>
+      compareLevel(level, { accepts, baseline, current }),
+    ),
+    ...recordFindings(joinedParts(current, baseline, accepts), baseline),
+  ];
+};
+
+/**
+ * The baseline `--prune` writes: each current cycle folds the parts that may
+ * join into the recorded cycle that covers it, so a split adds no member
+ * entry, and `splitParts` records those parts; the date stays.
  * @param {Graph} current @param {Graph} baseline @param {string} today
  * @returns {Graph}
  */
 export const prunedGraph = (current, baseline, today) => {
-  const view = viewer(allowsSplits(baseline, today));
+  const accepts = acceptsOn(baseline, today);
   const at = (/** @type {Level} */ level) =>
-    current.cycles[level].map((now) => {
-      const was = baseline.cycles[level].find((recorded) =>
-        covers(recorded, view(now, recorded)),
-      );
-      return was === undefined ? now : view(now, was);
-    });
+    current.cycles[level].map(
+      (now) => judge(now, baseline.cycles[level], accepts)?.folded ?? now,
+    );
   const { pureSplitsJoinCyclesUntil: until } = baseline;
+  const splitParts = Object.fromEntries(
+    joinedParts(current, baseline, accepts),
+  );
+  const header =
+    until === undefined
+      ? { splitParts }
+      : { pureSplitsJoinCyclesUntil: until, splitParts };
   return {
-    ...(until === undefined ? {} : { pureSplitsJoinCyclesUntil: until }),
+    ...header,
     cycles: {
       static: at("static"),
       withLazy: at("withLazy"),
@@ -813,22 +880,43 @@ const describe = (graph, today) =>
     )
     .join(", ")}${
     allowsSplits(graph, today)
-      ? `; pure splits may join a recorded cycle until ${String(graph.pureSplitsJoinCyclesUntil)}`
+      ? `; pure splits may join a recorded cycle until ${String(graph.pureSplitsJoinCyclesUntil)} (${String(Object.keys(graph.splitParts ?? {}).length)} part(s) recorded)`
       : ""
   }`;
+
+/**
+ * A CI warning, once the allowance has ended, that counts the parts that
+ * joined a cycle before it; none while it holds or when no part joined.
+ * @param {Graph} baseline @param {string} today @returns {Array<string>}
+ */
+const splitWarnings = (baseline, today) => {
+  const count = Object.keys(baseline.splitParts ?? {}).length;
+  return allowsSplits(baseline, today) || count === 0
+    ? []
+    : [
+        `::warning::Dependency graph: ${String(count)} split part(s) joined a recorded cycle before ${baseline.pureSplitsJoinCyclesUntil ?? "the allowance ended"}; give each such cycle its own fix (splitParts in ${baselinePath}).`,
+      ];
+};
+
+/**
+ * The graph ledger of a scan against the baseline on `today`: findings fail
+ * the check, summary lines (a warning among them) do not.
+ * @param {Scan} scan @param {Graph} baseline @param {string} today
+ */
+export const graphLedger = ({ diagnostics, graph }, baseline, today) => ({
+  findings: [...diagnostics, ...compareGraphs(graph, baseline, today)],
+  summary: [
+    `Dependency graph baseline: ${describe(baseline, today)}.`,
+    ...splitWarnings(baseline, today),
+  ],
+});
 
 /**
  * The graph ledger, in the shape the other ledgers report.
  * @param {Readonly<{ root: string; today?: string }>} options
  */
-export const checkDependencyGraph = ({ root, today = utcToday() }) => {
-  const baseline = readGraphBaseline(root);
-  const { diagnostics, graph } = scanGraph(root);
-  return {
-    findings: [...diagnostics, ...compareGraphs(graph, baseline, today)],
-    summary: [`Dependency graph baseline: ${describe(baseline, today)}.`],
-  };
-};
+export const checkDependencyGraph = ({ root, today = utcToday() }) =>
+  graphLedger(scanGraph(root), readGraphBaseline(root), today);
 
 /** Rewrites the baseline from the tree when nothing is new. @param {string} root */
 export const pruneDependencyGraph = (root) => {

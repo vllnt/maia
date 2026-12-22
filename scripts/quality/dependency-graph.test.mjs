@@ -10,6 +10,7 @@ import {
   buildGraph,
   checkDependencyGraph,
   compareGraphs,
+  graphLedger,
   installedIn,
   isGraphSource,
   packageDirectory,
@@ -391,10 +392,16 @@ const partIndex = "services/node/src/alpha/a/index.ts";
 const part = "services/node/src/alpha/a/part.ts";
 const until = "2027-01-31";
 const today = "2026-12-22";
-/** @param {ReadonlyArray<ReadonlyArray<string>>} entries */
-const allowing = (entries) => ({
+const after = "2027-02-01";
+/**
+ * A recorded graph with the pure-split allowance and its recorded parts.
+ * @param {ReadonlyArray<ReadonlyArray<string>>} entries
+ * @param {Readonly<Record<string, string>>} [splitParts]
+ */
+const allowing = (entries, splitParts = {}) => ({
   ...graphOf(entries),
   pureSplitsJoinCyclesUntil: until,
+  splitParts,
 });
 /** `a` split into a subfolder named after it, behind that subfolder's index. */
 const split = [
@@ -403,23 +410,29 @@ const split = [
   [part, 'import { x } from "../b.js"; export const a = x;'],
   [b, loop("b", "a")],
 ];
+const splitRecorded = { [part]: a, [partIndex]: a };
 const triangle = [
   [a, loop("a", "b")],
   [b, loop("b", "c")],
   [c, loop("c", "a")],
 ];
 
-void test("a pure split of a cycle member joins its recorded cycle until the allowance ends", () => {
-  assert.deepEqual(compareGraphs(graphOf(split), allowing(cycle), today), []);
-  assert.deepEqual(compareGraphs(graphOf(split), allowing(cycle), until), []);
+void test("before the date a recorded pure split joins its cycle, and an unrecorded one asks for --prune", () => {
+  const recorded = allowing(cycle, splitRecorded);
+  assert.deepEqual(compareGraphs(graphOf(split), recorded, today), []);
+  assert.deepEqual(compareGraphs(graphOf(split), recorded, until), []);
+  const unrecorded = compareGraphs(graphOf(split), allowing(cycle), today);
+  assert.equal(unrecorded.length, 2);
+  assert.ok(unrecorded.every((finding) => finding.endsWith("run --prune.")));
+  assert.match(unrecorded.join("\n"), /is not recorded in splitParts/u);
   assert.match(
     compareGraphs(graphOf(split), graphOf(cycle), today).join("\n"),
     /New withTypes import cycle/u,
   );
 });
 
-void test("the pure-split allowance ends after its date and fails closed on a bad one", () => {
-  const expired = compareGraphs(graphOf(split), allowing(cycle), "2027-02-01");
+void test("after the date a new pure split fails, and so does any split under a bad date", () => {
+  const expired = compareGraphs(graphOf(split), allowing(cycle), after);
   assert.match(expired.join("\n"), /New static import cycle/u);
   const malformed = { ...graphOf(cycle), pureSplitsJoinCyclesUntil: "soon" };
   assert.match(
@@ -428,7 +441,39 @@ void test("the pure-split allowance ends after its date and fails closed on a ba
   );
 });
 
-void test("a split part that gains an edge, or a new edge between members, still fails", () => {
+void test("after the date the parts recorded before it pass with a warning that counts them", () => {
+  const recorded = allowing(cycle, splitRecorded);
+  const ledger = graphLedger(
+    { diagnostics: [], graph: graphOf(split) },
+    recorded,
+    after,
+  );
+  assert.deepEqual(ledger.findings, []);
+  assert.match(
+    ledger.summary.join("\n"),
+    /^::warning::Dependency graph: 2 split part\(s\) joined a recorded cycle before 2027-01-31/mu,
+  );
+  assert.doesNotMatch(
+    graphLedger(
+      { diagnostics: [], graph: graphOf(split) },
+      recorded,
+      today,
+    ).summary.join("\n"),
+    /::warning::/u,
+  );
+});
+
+void test("a recorded part that no longer joins its cycle forces a prune", () => {
+  const findings = compareGraphs(
+    graphOf(cycle),
+    allowing(cycle, splitRecorded),
+    after,
+  );
+  assert.equal(findings.length, 2);
+  assert.ok(findings.every((finding) => finding.endsWith("run --prune.")));
+});
+
+void test("a split part that gains an edge still fails", () => {
   const planted = [
     [a, 'export * from "./a/part.js";'],
     [
@@ -438,10 +483,19 @@ void test("a split part that gains an edge, or a new edge between members, still
     [b, loop("b", "c")],
     [c, loop("c", "a")],
   ];
-  assert.match(
-    compareGraphs(graphOf(planted), allowing(triangle), today).join("\n"),
-    /New static import cycle/u,
-  );
+  const parts = { [part]: a };
+  [today, after].forEach((day) => {
+    assert.match(
+      compareGraphs(graphOf(planted), allowing(triangle, parts), day).join(
+        "\n",
+      ),
+      /New static import cycle/u,
+    );
+  });
+});
+
+void test("a new edge between existing members still fails beside a recorded split", () => {
+  const parts = { [part]: a };
   const between = [
     [a, 'export * from "./a/part.js";'],
     [part, 'import { x } from "../b.js"; export const a = x;'],
@@ -451,10 +505,14 @@ void test("a split part that gains an edge, or a new edge between members, still
       'import { a } from "./a.js"; import { b } from "./b.js"; export const c = [a, b];',
     ],
   ];
-  assert.match(
-    compareGraphs(graphOf(between), allowing(triangle), today).join("\n"),
-    /New static import cycle/u,
-  );
+  [today, after].forEach((day) => {
+    assert.match(
+      compareGraphs(graphOf(between), allowing(triangle, parts), day).join(
+        "\n",
+      ),
+      /New static import cycle/u,
+    );
+  });
 });
 
 void test("a new member that is no part of the original still fails", () => {
@@ -464,8 +522,9 @@ void test("a new member that is no part of the original still fails", () => {
     [d, 'import { x } from "../alpha/b.js"; export { x };'],
     [b, loop("b", "a")],
   ];
+  const parts = { [d]: a, [part]: a };
   assert.match(
-    compareGraphs(graphOf(unrelated), allowing(cycle), today).join("\n"),
+    compareGraphs(graphOf(unrelated), allowing(cycle, parts), today).join("\n"),
     /New static import cycle/u,
   );
   const unreached = [
@@ -474,7 +533,11 @@ void test("a new member that is no part of the original still fails", () => {
     [part, 'import { a } from "../a.js"; export const x = a;'],
   ];
   assert.match(
-    compareGraphs(graphOf(unreached), allowing(cycle), today).join("\n"),
+    compareGraphs(
+      graphOf(unreached),
+      allowing(cycle, { [part]: a }),
+      today,
+    ).join("\n"),
     /New static import cycle/u,
   );
 });
@@ -491,9 +554,19 @@ void test("a new cycle still fails while the allowance runs", () => {
   );
 });
 
-void test("a prune after a pure split records the original members, so the baseline never grows", () => {
-  const pruned = prunedGraph(graphOf(split), allowing(cycle), today);
-  assert.deepEqual(pruned, allowing(cycle));
+void test("a prune after a pure split records its parts and only the original members in the cycle", () => {
+  assert.deepEqual(
+    prunedGraph(graphOf(split), allowing(cycle), today),
+    allowing(cycle, splitRecorded),
+  );
+  assert.deepEqual(
+    prunedGraph(graphOf(split), allowing(cycle, splitRecorded), after),
+    allowing(cycle, splitRecorded),
+  );
+  assert.deepEqual(
+    prunedGraph(graphOf(cycle), allowing(cycle, splitRecorded), after),
+    allowing(cycle),
+  );
 });
 
 void test("the current tree matches the committed baseline", () => {

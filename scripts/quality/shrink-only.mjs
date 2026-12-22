@@ -39,7 +39,13 @@ import { comparisonBase } from "./known-test-failures.mjs";
  * A rule the base defines with no entries, because its code was clean,
  * is not new, so its first entry still fails.
  * @typedef {Readonly<{ sections: ReadonlyArray<string>; sources: string }>} RuleLedger
- * @typedef {Readonly<{ path: string; reseed?: Reseed; rules?: RuleLedger }>} Baseline
+ *
+ * `opens` names a top-level section that may grow while the base
+ * document's `until` field is a `YYYY-MM-DD` date on or after today (UTC).
+ * The check reads the date at the base, so a change that moves it opens
+ * nothing until it lands.
+ * @typedef {Readonly<{ section: string; until: string }>} Opening
+ * @typedef {Readonly<{ opens?: Opening; path: string; reseed?: Reseed; rules?: RuleLedger }>} Baseline
  */
 
 /** @type {ReadonlyArray<Baseline>} */
@@ -51,7 +57,11 @@ export const baselines = [
       sources: "scripts/eslint",
     },
   },
-  { path: "scripts/quality/dependency-graph-baseline.json" },
+  {
+    // Split parts may join a recorded cycle until the size sprint ends.
+    opens: { section: "splitParts", until: "pureSplitsJoinCyclesUntil" },
+    path: "scripts/quality/dependency-graph-baseline.json",
+  },
   { path: "scripts/quality/reachable-files-baseline.json" },
   // The tests CI leaves out of the web E2E job (apps/web/playwright.config.ts).
   { path: "apps/web/playwright.ci-exclusions.json" },
@@ -207,6 +217,25 @@ const upgradedSince = (reseed, atBase, inTree) => {
   return before !== undefined && after !== undefined && before !== after;
 };
 
+const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
+
+/**
+ * The sections a baseline lets grow on `today` (`YYYY-MM-DD`, UTC): its
+ * `opens` section while the base document's date holds.
+ * @param {Baseline} baseline @param {unknown} before the base's document
+ * @param {string} today @returns {ReadonlyArray<string>}
+ */
+export const openSections = ({ opens }, before, today) => {
+  if (opens === undefined || !isRecord(before)) return [];
+  const until = before[opens.until];
+  return typeof until === "string" &&
+    datePattern.test(until) &&
+    datePattern.test(today) &&
+    today <= until
+    ? [opens.section]
+    : [];
+};
+
 /**
  * A document without the top-level sections an upgrade re-seeded.
  * @param {unknown} document @param {ReadonlyArray<string>} sections
@@ -258,7 +287,7 @@ export const withoutNewRules = (before, after, { definedAtBase, sections }) => {
  * One baseline's growth between its two versions; a file missing from
  * either side gives none.
  * @param {Baseline} baseline
- * @param {Readonly<{ defines: (sources: string, rule: string) => boolean; read: (path: string) => string | undefined; renames: ReadonlyMap<string, string> }>} base
+ * @param {Readonly<{ defines: (sources: string, rule: string) => boolean; read: (path: string) => string | undefined; renames: ReadonlyMap<string, string>; today: string }>} base
  * @param {(path: string) => string | undefined} inTree
  * @returns {ReadonlyArray<string>}
  */
@@ -270,8 +299,11 @@ const findingsOf = (baseline, base, inTree) => {
   if (before === undefined || after === undefined) return [];
   const upgraded =
     reseed !== undefined && upgradedSince(reseed, atBase, inTree);
-  const skipped = upgraded ? reseed.sections : [];
   const old = /** @type {unknown} */ (JSON.parse(before));
+  const skipped = [
+    ...(upgraded ? reseed.sections : []),
+    ...openSections(baseline, old, base.today),
+  ];
   // A renamed file's entries count at its new path, and no longer at the old.
   return growthPast(
     baseline,
@@ -340,10 +372,14 @@ const definesAt = (root, since) => (sources, rule) => {
 
 /**
  * Every finding for the working tree against the merge base of `base`.
- * @param {string} root @param {string} base
+ * @param {string} root @param {string} base @param {string} [today] `YYYY-MM-DD`, UTC
  * @returns {ReadonlyArray<string>}
  */
-export const checkShrinkOnly = (root, base) => {
+export const checkShrinkOnly = (
+  root,
+  base,
+  today = new Date().toISOString().slice(0, 10),
+) => {
   const mergeBase = runGit(root, ["merge-base", base, "HEAD"]);
   if (mergeBase.status !== 0)
     return [`Shrink-only baselines: no merge base with ${base}; fetch it`];
@@ -361,7 +397,7 @@ export const checkShrinkOnly = (root, base) => {
   const defines = definesAt(root, since);
   const renames = renamesSince(root, since);
   return baselines.flatMap((baseline) =>
-    findingsOf(baseline, { defines, read: atBase, renames }, inTree),
+    findingsOf(baseline, { defines, read: atBase, renames, today }, inTree),
   );
 };
 
