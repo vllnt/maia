@@ -25,7 +25,7 @@ import { performLiveTerminalNative } from "./native-control.js";
 import {
   type LiveTerminalMetadataReader,
   makeLiveTerminalOutput,
-} from "./output.js";
+} from "./output/index.js";
 import {
   type LiveTerminalRuntimeState,
   signalLiveTerminalFatal,

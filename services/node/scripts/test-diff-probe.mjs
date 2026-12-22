@@ -8,15 +8,13 @@ import {
 } from "@maiaos/protocol";
 
 import {
-  filterDigest,
-  mintCursor,
-  verifyCursor,
-} from "../dist/events/cursor.js";
-import {
   decodeEventId,
   encodeEventId,
+  filterDigest,
+  mintCursor,
   nextEventIdState,
-} from "../dist/events/event-id.js";
+  verifyCursor,
+} from "../dist/events/cursor/index.js";
 import {
   decodeProcessHostMessage,
   encodeProcessHostMessage,
@@ -65,8 +63,8 @@ const toJson = (value) => {
 const as = (input) => /** @type {TValue} */ (fromJson(input));
 
 /**
- * @typedef {import("../src/events/event-id.ts").EventIdState} EventIdState
- * @typedef {import("../src/events/cursor.ts").CursorFilter} CursorFilter
+ * @typedef {import("../src/events/cursor/index.ts").EventIdState} EventIdState
+ * @typedef {import("../src/events/cursor/index.ts").CursorFilter} CursorFilter
  * @typedef {import("@maiaos/protocol").EventCursorClaims} EventCursorClaims
  * @typedef {import("@maiaos/protocol").OrchestrationTaskGraph} TaskGraph
  * @typedef {import("@maiaos/protocol").OrchestrationRunCreateParameters} RunCreateParameters

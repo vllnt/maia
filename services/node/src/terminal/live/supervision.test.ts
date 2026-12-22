@@ -69,7 +69,10 @@ import {
   makeKeptTerminalRecords,
 } from "../kept/index.js";
 
-import { liveTerminalOutputPolicy, makeLiveTerminalOutput } from "./output.js";
+import {
+  liveTerminalOutputPolicy,
+  makeLiveTerminalOutput,
+} from "./output/index.js";
 import type { LiveTerminalRuntimeState } from "./runtime-state.js";
 import {
   releaseLiveTerminals,

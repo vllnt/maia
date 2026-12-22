@@ -21,7 +21,7 @@ import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import type {
   LiveTerminalOutputService,
   LiveTerminalOutputSnapshot,
-} from "./output.js";
+} from "./output/index.js";
 
 export type LiveTerminalWaitContext = {
   readonly database: Pick<NodeDatabaseResource, "showTerminal">;

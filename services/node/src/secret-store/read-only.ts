@@ -17,23 +17,23 @@ import {
 } from "../runtime/errors/index.js";
 
 import {
-  KeychainFailure,
-  type KeychainRun,
-  makeKeychainSecretStore,
-} from "./keychain.js";
-import {
   readSecretStoreMarker,
   type SecretStoreMarker,
   type SystemdCredsMarker,
-} from "./marker.js";
-import { gatewayKeyRef, type SecretStoreService } from "./service.js";
-import { makeSystemdCredsSecretStore } from "./systemd-creds.js";
+} from "./credentials/index.js";
+import { gatewayKeyRef, type SecretStoreService } from "./credentials/index.js";
 import {
   ToolFailure,
   type ToolProblem,
   type ToolReply,
   type ToolRun,
-} from "./tool-runner.js";
+} from "./credentials/index.js";
+import {
+  KeychainFailure,
+  type KeychainRun,
+  makeKeychainSecretStore,
+} from "./keychain/index.js";
+import { makeSystemdCredsSecretStore } from "./systemd/index.js";
 
 /** The Node runner's bounds: a deadline and an output cap. No output reaches an error. */
 const DEADLINE_MILLISECONDS = 10_000;

@@ -1,5 +1,8 @@
-export type { LiveTerminalMetadataReader } from "./output.js";
-export { liveTerminalOutputPolicy, makeLiveTerminalOutput } from "./output.js";
+export type { LiveTerminalMetadataReader } from "./output/index.js";
+export {
+  liveTerminalOutputPolicy,
+  makeLiveTerminalOutput,
+} from "./output/index.js";
 export {
   type LiveTerminalRuntimeService,
   makeLiveTerminalRuntime,

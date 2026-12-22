@@ -16,7 +16,7 @@ import {
 import { makeMigratedTestDatabase } from "../testing/database.js";
 
 import { appendEvent, guardJournal } from "./append.js";
-import { decodeEventId } from "./event-id.js";
+import { decodeEventId } from "./cursor/index.js";
 import { readEvents } from "./read.js";
 
 const at = "2026-10-30T10:00:00.250Z";
