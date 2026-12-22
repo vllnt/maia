@@ -14,4 +14,4 @@ export {
   type PageWriter,
   refusalText,
 } from "./model";
-export { type PageReader, PageReaderProvider, usePageReader } from "./slot";
+export { type PageReader, PageReaderProvider, usePageReader } from "./model";

@@ -4,7 +4,7 @@
  * (`pnpm --filter @maiaos/web flows:report <playwright-json>`).
  *
  * The list comes from the product, not from the tests: every Route kind in
- * `src/preview-shell/frame/routes.ts` and every `live` operation in
+ * `src/preview-shell/frame/routes/routes.ts` and every `live` operation in
  * `src/surface/placements.generated.json` sits in at least one flow, and the
  * `userFlow` ids are the owner's review page (F1 sign-in to F13 edge states).
  * `flows.test.ts` holds the rules: each flow has a runnable test tagged
@@ -16,7 +16,7 @@
  * Route, so they name no Route kind.
  */
 
-import type { Route } from "../src/preview-shell/frame/routes.ts";
+import type { Route } from "../src/preview-shell/frame/routes/routes.ts";
 
 export type RouteKind = Route["kind"];
 

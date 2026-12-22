@@ -9,6 +9,11 @@ export {
   themeOf,
   THEMES,
 } from "./appearance";
+export { SettingsFrame } from "./appearance";
+export { SettingsSidebar } from "./appearance";
+export { SectionPage } from "./appearance";
+export { SettingsSourceProvider, useSettingsData } from "./appearance";
+export { useDensity } from "./appearance";
 export type {
   FrameView,
   GroupId,
@@ -20,33 +25,6 @@ export type {
   SectionId,
   SettingsScreen,
 } from "./catalog";
-export {
-  APP_HREF,
-  DEFAULT_SECTION,
-  entryOf,
-  frameOf,
-  MOVED_IDS,
-  movedOf,
-  SCREENS,
-  SECTION_GROUPS,
-  SECTION_IDS,
-  sectionHref,
-  sectionOf,
-  SECTIONS,
-  SETTINGS_HREF,
-} from "./catalog";
-export { ConfirmDialog } from "./confirm-dialog";
-export {
-  countText,
-  formatExactInstant,
-  formatInstant,
-  nextFreeName,
-  percentText,
-  relativeText,
-  shortId,
-  spanText,
-} from "./format";
-export { SettingsFrame } from "./frame";
 export type {
   BrowserNode,
   ConnectionRecord,
@@ -74,9 +52,34 @@ export type {
   UsageWindow,
   WebhookEntry,
   WithParts,
-} from "./model";
-export { hasParts } from "./model";
-export { SettingsSidebar } from "./nav";
+} from "./catalog";
+export {
+  APP_HREF,
+  DEFAULT_SECTION,
+  entryOf,
+  frameOf,
+  MOVED_IDS,
+  movedOf,
+  SCREENS,
+  SECTION_GROUPS,
+  SECTION_IDS,
+  sectionHref,
+  sectionOf,
+  SECTIONS,
+  SETTINGS_HREF,
+} from "./catalog";
+export { ConfirmDialog } from "./catalog";
+export {
+  countText,
+  formatExactInstant,
+  formatInstant,
+  nextFreeName,
+  percentText,
+  relativeText,
+  shortId,
+  spanText,
+} from "./catalog";
+export { hasParts } from "./catalog";
 export {
   ActionButton,
   ActionRow,
@@ -110,7 +113,4 @@ export {
   TONE_BORDER,
   TONE_TEXT,
   WARNING_SURFACE,
-} from "./parts";
-export { SectionPage } from "./section-page";
-export { SettingsSourceProvider, useSettingsData } from "./source";
-export { useDensity } from "./use-density";
+} from "./catalog";
