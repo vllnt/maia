@@ -458,8 +458,7 @@ void test("the one transport exception is local networking, never arbitrary load
 const handler = readFileSync(join(SWIFT, "ExportSchemeHandler.swift"), "utf8");
 
 void test("the HTML preview's frame document goes out with apps/web's own frame policy", async () => {
-  const { FRAME_POLICY } =
-    await import("../../web/src/html-preview/protocol/policy.ts");
+  const { FRAME_POLICY } = await import("../../web/src/html-preview/policy.ts");
   assert.ok(
     handler.includes(`static let framePolicy =\n    "${FRAME_POLICY}"`),
     "ExportSchemeHandler.swift must send FRAME_POLICY as apps/web declares it",

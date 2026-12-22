@@ -2,10 +2,7 @@ import { Effect, Fiber, Layer, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
-import type { FrameEvent } from "../protocol";
-import { PreviewPage, type Target } from "../protocol";
-import { MESSAGE, type Posted } from "../protocol";
-
+import { PreviewPage, type Target } from "./page";
 import {
   followFrame,
   HANDOFF_DEADLINE,
@@ -13,6 +10,8 @@ import {
   READY_DEADLINE,
   requestHtml,
 } from "./programs";
+import { MESSAGE, type Posted } from "./protocol";
+import type { FrameEvent } from "./state";
 
 const APP = "https://app.example";
 

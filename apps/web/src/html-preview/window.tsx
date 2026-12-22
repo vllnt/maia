@@ -4,8 +4,7 @@ import { useEffect, useState } from "react";
 
 import { Effect, Fiber, Option } from "effect";
 
-import { browserPreviewPage } from "../protocol";
-
+import { browserPreviewPage } from "./page";
 import { requestHtml } from "./programs";
 import { SandboxedFrame } from "./sandbox";
 

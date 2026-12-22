@@ -18,8 +18,7 @@ import { Effect, Fiber } from "effect";
 import { ExternalLink } from "lucide-react";
 import { createPortal } from "react-dom";
 
-import { browserPreviewPage } from "../protocol";
-
+import { browserPreviewPage } from "./page";
 import { openInWindow } from "./programs";
 import { SandboxedFrame } from "./sandbox";
 import {

@@ -4,12 +4,11 @@ import { type ReactNode, useEffect, useReducer, useRef, useState } from "react";
 
 import { Effect, Fiber } from "effect";
 
-import { browserPreviewPage } from "../protocol";
-import { FRAME_PATH, FRAME_SANDBOX } from "../protocol";
-import { HEIGHT } from "../protocol";
-import { frameReducer, LOADING } from "../protocol";
-
+import { browserPreviewPage } from "./page";
+import { FRAME_PATH, FRAME_SANDBOX } from "./policy";
 import { followFrame } from "./programs";
+import { HEIGHT } from "./protocol";
+import { frameReducer, LOADING } from "./state";
 
 type FrameProps = {
   /** Fills the box around it instead of following the document's height. */

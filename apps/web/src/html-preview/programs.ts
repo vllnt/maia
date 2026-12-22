@@ -1,14 +1,14 @@
 import { Duration, Effect, Fiber, Option, Ref, Stream } from "effect";
 
-import type { FrameEvent } from "../protocol";
-import { type FrameElement, PreviewPage } from "../protocol";
+import { type FrameElement, PreviewPage } from "./page";
 import {
   type FrameMessage,
   frameMessageOf,
   isWindowReady,
   MESSAGE,
   windowHtmlOf,
-} from "../protocol";
+} from "./protocol";
+import type { FrameEvent } from "./state";
 
 /** How long a frame may stay silent before the preview calls it unavailable. */
 export const READY_DEADLINE = Duration.seconds(5);

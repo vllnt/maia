@@ -108,7 +108,7 @@ describe("the frame document", () => {
    */
   it("is the file the app serves at its path", async () => {
     await expect(FRAME_DOCUMENT).toMatchFileSnapshot(
-      `../../../public${FRAME_PATH}`,
+      `../../public${FRAME_PATH}`,
     );
   });
 

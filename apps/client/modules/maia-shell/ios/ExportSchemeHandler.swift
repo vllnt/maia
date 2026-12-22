@@ -39,7 +39,7 @@ final class ExportSchemeHandler: NSObject, WKURLSchemeHandler {
   }
 
   /// The HTML preview's frame document gets the policy apps/web sends with
-  /// it (`FRAME_POLICY` in `src/html-preview/protocol/policy.ts`).
+  /// it (`FRAME_POLICY` in `src/html-preview/policy.ts`).
   private static let framePath = "html-preview/frame.html"
   static let framePolicy =
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-scripts"
