@@ -38,9 +38,9 @@ paths = [
   '''^services/node/src/harness/claude/session\.test\.ts$''',
   '''^services/node/src/harness/codex/rejection/rejection\.test\.ts$''',
   '''^services/node/src/harness/gateway/launch\.test\.ts$''',
-  '''^services/node/src/secret-store/keychain\.integration\.test\.ts$''',
-  '''^services/node/src/secret-store/keychain\.test\.ts$''',
-  '''^services/node/src/secret-store/systemd-creds\.integration\.test\.ts$''',
+  '''^services/node/src/secret-store/keychain/keychain\.integration\.test\.ts$''',
+  '''^services/node/src/secret-store/keychain/keychain\.test\.ts$''',
+  '''^services/node/src/secret-store/systemd/creds\.integration\.test\.ts$''',
   '''^services/node/src/session/worktree/diff\.integration\.test\.ts$''',
 ]
 
@@ -63,6 +63,9 @@ paths = [
   '''^docs/providers/architecture\.md$''',
   '''^packages/client-core/src/single-session\.test\.ts$''',
   '''^packages/platform-services/src/desktop-voice\.test\.ts$''',
+  '''^services/node/src/secret-store/keychain\.integration\.test\.ts$''',
+  '''^services/node/src/secret-store/keychain\.test\.ts$''',
+  '''^services/node/src/secret-store/systemd-creds\.integration\.test\.ts$''',
 ]
 
 # A removed end-to-end spec whose mocked bridge held a made-up token, in two

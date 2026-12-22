@@ -6,7 +6,6 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 
-import { diskFloorOf } from "./disk-floor.js";
 import {
   HostCapacity,
   type HostCapacityFacts,
@@ -14,7 +13,7 @@ import {
   hostFactsOf,
   type HostResource,
 } from "./host.js";
-import { memoryLevelOf } from "./memory-pressure.js";
+import { diskFloorOf, memoryLevelOf } from "./thresholds/index.js";
 
 type Limit = {
   readonly maximum: boolean;
