@@ -1,2 +1,2 @@
 export { MovedSection } from "./links";
-export { LiveSectionView, SectionView } from "./section-view";
+export { LiveSectionView, SectionView } from "./providers";

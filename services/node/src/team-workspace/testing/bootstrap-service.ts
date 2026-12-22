@@ -14,7 +14,7 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import { makeTeamWorkspaceBootstrap } from "../application.js";
-import type { ConfirmationRecord } from "../binding.js";
+import type { ConfirmationRecord } from "../bootstrap/index.js";
 import type { TeamWorkspaceStore } from "../database-operations.js";
 
 import {

@@ -27,9 +27,10 @@ import {
 import {
   type ApplyRequest,
   applyRequestDigest,
+  BOOTSTRAP_AGGREGATE_ID,
+  BOOTSTRAP_EVENT_TYPE,
   type BootstrapBinding,
-} from "./binding.js";
-import { BOOTSTRAP_AGGREGATE_ID, BOOTSTRAP_EVENT_TYPE } from "./policy.js";
+} from "./bootstrap/index.js";
 
 export type Ownership = "owned" | "partial" | "unowned";
 

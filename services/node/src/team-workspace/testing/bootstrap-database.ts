@@ -13,7 +13,7 @@ import {
   type BootstrapBinding,
   bootstrapDigest,
   type ConfirmationRecord,
-} from "../binding.js";
+} from "../bootstrap/index.js";
 import { makeTeamWorkspaceDatabaseOperations } from "../database-operations.js";
 
 export const RECORDED_AT = "2026-10-23T09:00:00.000Z";

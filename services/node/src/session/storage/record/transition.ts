@@ -15,7 +15,7 @@ import {
   type StoredSession,
 } from "../projection/index.js";
 
-import { sessionRuntimeProfile } from "./runtime-profile.js";
+import { sessionRuntimeProfile } from "./fields/index.js";
 
 /**
  * A failure describes the failed state and a recovery reason the recovering
