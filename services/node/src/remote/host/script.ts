@@ -3,12 +3,17 @@ import { createHash } from "node:crypto";
 import { bridgeScript } from "@maiaos/sdk/node/effect";
 import { Effect, Random } from "effect";
 
-import { MANAGED_HEADER } from "./facts.js";
 import {
   type InstalledRelease,
   type InstallManifest,
+  isPlainAbsolutePath,
+  MANAGED_HEADER,
+  PATH_SEGMENT_PATTERN,
+  RELEASE_ID_PATTERN,
+  RUNTIME_ID_PATTERN,
+  shellQuote,
   writeInstallManifest,
-} from "./manifest.js";
+} from "./assessment/index.js";
 import {
   AGENT_DIRECTORY,
   BUNDLE_FILE,
@@ -28,13 +33,6 @@ import {
   type ServiceDefinition,
   type ServiceLocation,
 } from "./plan.js";
-import {
-  isPlainAbsolutePath,
-  PATH_SEGMENT_PATTERN,
-  RELEASE_ID_PATTERN,
-  RUNTIME_ID_PATTERN,
-  shellQuote,
-} from "./quote.js";
 import {
   CRASH_LEDGER,
   renderCliLauncher,

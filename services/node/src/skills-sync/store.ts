@@ -16,7 +16,7 @@ import {
   type PersistedCommandResult,
 } from "../storage/journal/index.js";
 
-import type { SetPin } from "./manifest.js";
+import type { SetPin } from "./session-skills/index.js";
 
 // A Workspace's pin lives in the journal: the `skills`/`sync.<workspace>`
 // stream holds its revision, and each confirmation's receipt holds the pin it

@@ -2,26 +2,30 @@ import { createHash } from "node:crypto";
 
 import { NODE_BUNDLE_FILES } from "../../bundle/index.js";
 
-import { assessHost, type Blocker, currentManifest } from "./assessment.js";
+import type { HostFacts } from "./assessment/index.js";
+import {
+  assessHost,
+  type Blocker,
+  currentManifest,
+} from "./assessment/index.js";
 import {
   pinnedDirectoriesFromPath,
   type PinnedExecutor,
   planExecutors,
   SYSTEM_PATH,
-} from "./executors.js";
-import type { HostFacts } from "./facts.js";
+} from "./assessment/index.js";
 import {
   type InstalledRelease,
   type InstallManifest,
   MANIFEST_SCHEMA,
   MAX_MANIFEST_RELEASES,
-} from "./manifest.js";
+} from "./assessment/index.js";
 import {
   helperUnitNameFor,
   MAIA_VERSION_PATTERN,
   PROFILE_PATTERN,
   unitNameFor,
-} from "./quote.js";
+} from "./assessment/index.js";
 
 export const PLAN_SCHEMA = "maia.remote-install-plan/v1";
 /** Where an install lives and the profile it serves when the caller names neither. */

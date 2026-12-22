@@ -3,8 +3,8 @@ import { Effect } from "effect";
 
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 
-import { operatorPageCaller, operatorRequired } from "./caller.js";
 import type { ProjectPageDatabaseOperations } from "./database-operations.js";
+import { operatorPageCaller, operatorRequired } from "./home/index.js";
 import type { ProjectPageRequest, ProjectPageResult } from "./stored/index.js";
 
 export type ProjectPageRequestServices = {

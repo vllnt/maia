@@ -14,12 +14,6 @@ import {
   releaseIdentity,
 } from "./confirm.js";
 import {
-  type HoldRequest,
-  type HoldResult,
-  parseHoldRequest,
-  parseHoldResult,
-} from "./contract.js";
-import {
   holdConflict,
   type HoldStoreContext,
   type PlaceConfirmRequest,
@@ -27,6 +21,12 @@ import {
   type ReleaseConfirmRequest,
 } from "./preview.js";
 import { HOLD_ROW_SELECT, holdFromRow, holdSequence } from "./record.js";
+import {
+  type HoldRequest,
+  type HoldResult,
+  parseHoldRequest,
+  parseHoldResult,
+} from "./request/index.js";
 
 type ListRequest = Extract<HoldRequest, { method: "hold.list" }>;
 

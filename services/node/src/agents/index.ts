@@ -8,6 +8,10 @@ export {
   makeAgentsDatabaseOperations,
 } from "./database-operations.js";
 export {
+  makeSkillsListService,
+  type SkillsListService,
+} from "./detection/index.js";
+export {
   appendAgentRevision,
   insertAgent,
   readAgent,
@@ -15,7 +19,3 @@ export {
   sessionAgentRefusal,
   sessionHarness,
 } from "./record/index.js";
-export {
-  makeSkillsListService,
-  type SkillsListService,
-} from "./skills-list.js";
