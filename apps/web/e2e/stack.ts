@@ -2,8 +2,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { type Front, startFront } from "../scripts/front.ts";
-import { webPorts } from "../scripts/ports.ts";
+import { type Front, startFront } from "../scripts/front/front.ts";
+import { webPorts } from "../scripts/front/ports.ts";
 
 import { CODEX_DRIVER_SOURCE } from "./codex-driver.ts";
 import type { ProjectKey } from "./fixture.ts";

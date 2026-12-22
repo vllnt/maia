@@ -2015,7 +2015,7 @@ no new disk, against 32 s and 1.7 GB of `node_modules` for a new worktree.
 HTTPS front and no Node, in the background on the block's first + 2 port, or `--port`, and prints
 one JSON object when the app answers: `url`, `port`, `publicUrl`, `logs`, `pid`, `state`. A second
 `start` changes nothing. `--node http://127.0.0.1:<port>` starts the app with its HTTPS front for
-that Node instead (`apps/web/scripts/development.ts`, the front on first + 5) and adds `front` and
+that Node instead (`apps/web/scripts/front/development.ts`, the front on first + 5) and adds `front` and
 `node` to the object; a browser signs in through the front. It takes no `--port` or `--public`.
 `--public https://<host>:<port>` names the TLS proxy in front (development only); the web app reads
 neither it nor its own dist directory `.next-dev`. `status`, `stop` (the recorded process group

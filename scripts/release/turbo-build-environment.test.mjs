@@ -55,7 +55,7 @@ const BUILD_FILES = {
   ],
   "@maiaos/web#build": [
     "apps/web/next.config.ts",
-    "apps/web/scripts/standalone.ts",
+    "apps/web/scripts/product-copy/standalone.ts",
   ],
   "@maiaos/web-ui#build": ["packages/web-ui/scripts/build-styles.mjs"],
 };

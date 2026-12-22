@@ -41,8 +41,8 @@ const testFile = /\.test\.[cm]?[jt]sx?$/u;
 // Tests whose lists of source paths are guardrails that pass in silence
 // once a path goes stale. Other tests name made-up paths as fixtures.
 const guardrailTests = new Set([
-  "apps/web/scripts/list-rows.test.ts",
-  "apps/web/scripts/one-ui.test.ts",
+  "apps/web/scripts/front/list-rows.test.ts",
+  "apps/web/scripts/front/one-ui.test.ts",
 ]);
 
 /**
