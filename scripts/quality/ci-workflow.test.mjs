@@ -1456,6 +1456,114 @@ void test("the quality job alone saves the Session browser, after the install it
   assert.deepEqual(stepOrder("quality", order), order);
 });
 
+const installWebBrowserAction = "./.github/actions/install-web-browser";
+
+/** The steps of the local action that installs the web browser. */
+const installWebBrowserSteps = () => {
+  const manifest = `${repositoryRoot}/.github/actions/install-web-browser/action.yml`;
+  const action = requireRecord(parse(readFileSync(manifest, "utf8")));
+  const runs = requireRecord(action.runs);
+  assert.equal(runs.using, "composite");
+  assert.ok(Array.isArray(runs.steps));
+  return runs.steps.map(requireRecord);
+};
+
+void test("the browser shards install the web browser through the bounded local action, before the build", () => {
+  // A slow apt mirror held one shard's install for 17 of its 20 minutes
+  // (run 51111954753).
+  const job = workflowJob("web-e2e");
+  const install = workflowStep(job, "Install the web browser");
+  assert.deepEqual(
+    [install.if, install.uses, install["timeout-minutes"], install.with],
+    [
+      "${{ matrix.part != 'primitives' }}",
+      installWebBrowserAction,
+      7,
+      undefined,
+    ],
+  );
+  const order = [
+    "Install dependencies",
+    "Install the web browser",
+    "Build the packages under test",
+    "Run the browser flows",
+  ];
+  assert.deepEqual(stepOrder("web-e2e", order), order);
+  assert.doesNotMatch(
+    String(workflowStep(job, "Build the packages under test").run),
+    /playwright install/u,
+  );
+});
+
+void test("only a push to main saves the web browser, from the quality job", () => {
+  // A push to main skips web-e2e once its merge group tested the tree.
+  const saves = workflowJobs.flatMap((name) =>
+    workflowSteps(workflowJob(name))
+      .filter(
+        ({ uses, with: inputs }) =>
+          uses === installWebBrowserAction && inputs !== undefined,
+      )
+      .map((step) => [
+        name,
+        step.name,
+        step.if,
+        step.with,
+        step["timeout-minutes"],
+      ]),
+  );
+  const push = "${{ github.event_name == 'push' }}";
+  assert.deepEqual(saves, [
+    ["quality", "Save the web browser", push, { save: true }, 7],
+  ]);
+  const order = [
+    "Save the Session browser",
+    "Save the web browser",
+    "Typecheck and build",
+  ];
+  assert.deepEqual(stepOrder("quality", order), order);
+});
+
+void test("the web browser action keys on the Playwright version and saves only a missed key", () => {
+  const [restore, install, save, ...more] = installWebBrowserSteps();
+  assert.deepEqual(more, []);
+  const cached = "~/.cache/ms-playwright\n~/.cache/web-browser-debs\n";
+  const key =
+    "web-browser-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/.pnpm/playwright-core@*/node_modules/playwright-core/package.json') }}";
+  assert.deepEqual(
+    [restore?.id, restore?.uses, restore?.with],
+    [
+      "cache",
+      restoreCacheAction,
+      { key, "lookup-only": "${{ inputs.save }}", path: cached },
+    ],
+  );
+  const missed = "steps.cache.outputs.cache-hit != 'true'";
+  assert.equal(install?.if, `\${{ inputs.save != 'true' || ${missed} }}`);
+  assert.deepEqual(
+    [save?.if, save?.uses, save?.with],
+    [
+      `\${{ inputs.save == 'true' && ${missed} }}`,
+      saveCacheAction,
+      { key: "${{ steps.cache.outputs.cache-primary-key }}", path: cached },
+    ],
+  );
+});
+
+void test("the web browser action bounds each install attempt and retries once", () => {
+  const run = String(installWebBrowserSteps()[1]?.run);
+  assert.match(run, /for attempt in 1 2; do/u);
+  // As root, Playwright runs apt-get itself, so the timeout reaches it.
+  assert.match(run, /sudo timeout 3m "\$node" "\$cli" install-deps chromium/u);
+  assert.match(
+    run,
+    /timeout 3m pnpm --filter @maiaos\/web exec playwright install chromium/u,
+  );
+  // The cached package files seed apt's archive and return for a save.
+  assert.match(run, /-exec cp -t \/var\/cache\/apt\/archives \{\} \+/u);
+  assert.match(run, /-exec cp -t "\$debs" \{\} \+/u);
+  assert.match(run, /exit 1\n$/u);
+});
+
 void test("scopes a push against the last passing commit and a merge group against its base, found once", () => {
   const scope = workflowJob("scope");
   const base = workflowStep(scope, "Find the base commit");
@@ -2138,7 +2246,7 @@ void test("the primitives part runs the differential suite on the Node and CLI i
     /-- "\$\(command -v node\)" scripts\/quality\/test-diff\.mjs --target node\n$/u,
   );
   assert.ok(
-    names.indexOf("Build and install the browser") <
+    names.indexOf("Build the packages under test") <
       names.indexOf("Run the differential suite against the Node build"),
   );
 });
