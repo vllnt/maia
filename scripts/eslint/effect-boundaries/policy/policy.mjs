@@ -136,7 +136,7 @@ const boundaryAdapters = [
       "services/node/src/harness/installed/resolver.ts",
       "services/node/src/harness/pi-managed/session-launch.ts",
       "services/node/src/harness/pi-rpc/contract/artifact.ts",
-      "services/node/src/harness/pi-rpc/probe.ts",
+      "services/node/src/harness/pi-rpc/runtime-probe/probe.ts",
       "services/node/src/harness/pi-rpc/session-open.ts",
       "services/node/src/integration-authorization/claude-code-executable.ts",
       "services/node/src/project-workspace/repository/inspector.ts",
