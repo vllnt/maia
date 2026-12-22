@@ -1,8 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { ACCESS_RECORDS } from "../../testing/settings-access";
-import { AUDIT_EVENTS } from "../../testing/settings-audit";
+import { ACCESS_RECORDS, AUDIT_EVENTS } from "../../testing/settings-access";
 
 import { AuditSection } from "./list";
 

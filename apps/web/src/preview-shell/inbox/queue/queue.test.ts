@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { waitingOf, withWaitingCounts } from "../..";
-import { inboxMockOf } from "../../testing/inbox";
-import { PERSONAL_DATA, PREVIEW_DATA } from "../../testing/workspace";
+import {
+  inboxMockOf,
+  PERSONAL_DATA,
+  PREVIEW_DATA,
+} from "../../testing/workspace";
 import { inboxBadgeOf } from "../model";
 
 import { inboxItemsOf, inboxPath, runningOf } from "./queue";

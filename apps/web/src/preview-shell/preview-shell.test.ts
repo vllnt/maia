@@ -165,7 +165,9 @@ describe("every route file", () => {
 
   it("tells a fixture from a module of the app", () => {
     expect(
-      isFixture(resolve(APP, "src/preview-shell/testing/workspace.ts")),
+      isFixture(
+        resolve(APP, "src/preview-shell/testing/workspace/workspace.ts"),
+      ),
     ).toBe(true);
     expect(isFixture(resolve(APP, "src/x/mock.ts"))).toBe(true);
     expect(isFixture(resolve(APP, "src/x/sample.ts"))).toBe(true);

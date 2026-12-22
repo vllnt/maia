@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { canSee } from "../../../mentions";
-import { SAMPLE_DIRECTORY } from "../../../testing/directory";
-import { PREVIEW_DATA } from "../../../testing/workspace";
+import { PREVIEW_DATA, SAMPLE_DIRECTORY } from "../../../testing/workspace";
 
 import { mentionSourceOf, presenceOf } from "./source";
 

@@ -2,7 +2,7 @@
  * One word per state, used by every screen that names one: the Sessions
  * panel, Workspace Home, the Inbox, notices, the launcher and the Agent
  * lists. A screen imports the word from here instead of writing its own,
- * and the copy lint (`scripts/product-copy.ts`) fails on each retired
+ * and the copy lint (`scripts/product-copy/product-copy.ts`) fails on each retired
  * synonym below, naming the word to use. The module imports nothing, so a
  * route that must not reach the SDK (the preview route) can still use it.
  */
