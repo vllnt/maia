@@ -1,7 +1,7 @@
 import { Effect, Logger } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 
 import { makeTurnSignalSink } from "./signal.js";
 

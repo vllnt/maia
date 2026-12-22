@@ -52,7 +52,7 @@
     "services/node/src/harness/claude/testing/session-fixture.ts": {
       "as unknown as": 2
     },
-    "services/node/src/harness/conversation/observation.test.ts": {
+    "services/node/src/harness/conversation/observation/observation.test.ts": {
       "as unknown as": 1
     },
     "services/node/src/harness/pi-managed/session-launch.test.ts": {
