@@ -1,7 +1,12 @@
-export { type PaneAction, type PaneActionId, paneActionsOf } from "./actions";
-export { DockArea, type DockAreaProps } from "./area";
+export { DockArea, type DockAreaProps } from "./browser";
 export { afterPaint } from "./browser";
-export { DOCK_LABEL, PANE_INFO } from "./catalog";
+export {
+  type DockApi,
+  DockHost,
+  type DragState,
+  type PaneTarget,
+  useDock,
+} from "./browser";
 export type {
   AgentView,
   BrowserView,
@@ -21,14 +26,9 @@ export type {
   RoutineView,
   TerminalLine,
   TerminalView,
-} from "./data";
-export {
-  type DockApi,
-  DockHost,
-  type DragState,
-  type PaneTarget,
-  useDock,
-} from "./host";
+} from "./layout";
+export { type PaneAction, type PaneActionId, paneActionsOf } from "./layout";
+export { DOCK_LABEL, PANE_INFO } from "./layout";
 export {
   defaultLayoutOf,
   type Dock,

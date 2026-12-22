@@ -6,8 +6,6 @@ import { cn } from "@vllnt/ui";
 
 import { ActionButton } from "../settings";
 
-import { NewRoutineSheet, type RoutineCreating } from "./create";
-import { META, RoutineList, RunHistory } from "./list";
 import type { RoutineEntry, RoutineStateFilter, RoutineTab } from "./model";
 import {
   emptyStateOf,
@@ -15,7 +13,9 @@ import {
   openingStateOf,
   stateCountsOf,
   stateFilterOf,
-} from "./rules";
+} from "./model";
+import { NewRoutineSheet, type RoutineCreating } from "./store";
+import { META, RoutineList, RunHistory } from "./store";
 import { useRoutineBoard } from "./store";
 
 import type { AgentRow } from "..";

@@ -1,4 +1,4 @@
 export { CustomizeHost } from "./host";
-export { CustomizePanel } from "./panel";
-export { useRailCustom } from "./rail-custom";
+export { useRailCustom } from "./host";
+export { CustomizePanel } from "./use-customize";
 export { openCustomise, stageChanges, useCustomize } from "./use-customize";
