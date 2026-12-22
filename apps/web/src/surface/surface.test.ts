@@ -9,7 +9,7 @@ import {
   type Placements,
   PLACEMENTS_FILE,
   surfaceMap,
-} from "../../scripts/surface-map";
+} from "../../scripts/product-copy/surface-map";
 
 import { SURFACE_BASELINE } from "./baseline";
 import { SURFACE_DESKTOP_ONLY } from "./desktop-only";

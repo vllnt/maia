@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { SAMPLE_DIRECTORY } from "../../testing/directory";
-import { rosterOf, SAMPLE_VIEWER_ID } from "../../testing/roster";
+import {
+  rosterOf,
+  SAMPLE_DIRECTORY,
+  SAMPLE_VIEWER_ID,
+} from "../../testing/workspace";
 
 import { canSee, viewerOf } from "./access";
 import type { Viewer } from "./model";

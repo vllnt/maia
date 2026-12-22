@@ -1,8 +1,8 @@
 import { MAX_AGENT_INSTRUCTION_BYTES } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
-import { agentsMockOf } from "../../testing/agents";
 import {
+  agentsMockOf,
   DEFAULT_AGENT_NAME,
   PREVIEW_DATA,
   workspaceDataOf,

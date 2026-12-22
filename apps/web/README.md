@@ -248,8 +248,8 @@ stay same-origin and the Node's session cookie (`Path=/panel/`) reaches them.
   checkouts' dev blocks (20000–29999) and the ports the OS hands to outgoing
   connections, so a restart never moves one. `pnpm start` runs one standalone
   server on 4381 for a quick look; do not run it beside the units.
-- **Development and end-to-end tests.** `scripts/front.ts` is a front in about
-  110 lines over the same forwarding code (`scripts/serve/forward.ts`), with a
+- **Development and end-to-end tests.** `scripts/front/front.ts` is a front in about
+  110 lines over the same forwarding code (`scripts/serve/forward/forward.ts`), with a
   throwaway self-signed certificate that the `openssl` program makes in a
   temporary folder for the run (nothing is committed). It forwards `/panel/`,
   WebSocket upgrades included, to the Node and everything else to Next.
@@ -266,15 +266,15 @@ A shell (the desktop app now, the mobile app later) hosts the same UI as local
 content: a static export of this app (D-378, D-381). The contract the shells
 build against:
 
-| What        | Contract                                                                                                                                                                                                                                                                                                                                       |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Command     | `pnpm turbo run build:export --filter=@maiaos/web`, which builds the packages it imports first. It sets `MAIA_WEB_OUTPUT=export`; `build` stays the standalone server, unchanged                                                                                                                                                               |
-| Output      | `apps/web/out/`. No base path; assets are absolute under `/_next/static/`. No trailing slash: a page is `<path>.html`                                                                                                                                                                                                                          |
-| Shell entry | `out/index.html` and `out/preview.html`, the same client route tree. `/` opens `/preview` on the client                                                                                                                                                                                                                                        |
-| Other pages | `out/preview/sign-in.html`, `out/sessions.html`, `out/updates.html` and the later pages, each `<path>.html`                                                                                                                                                                                                                                    |
-| Host rule   | A path that names a file serves it; then `<path>.html`; then `<path>/index.html`; then `out/index.html`                                                                                                                                                                                                                                        |
-| Node        | The page reaches the Node only through the host seam (`src/host`): over HTTP to the page's origin in a browser, through the shell's bridge in a shell                                                                                                                                                                                          |
-| Headers     | The export sends none. A shell owns its policy; a browser host sends the ones [Content policy](#content-policy) lists, and `FRAME_HEADERS` (`src/html-preview/policy.ts`) on `/html-preview/frame.html`. A host that sends only the app-wide rule gives that file `frame-ancestors 'none'`, so the preview shows as unavailable: it fails safe |
+| What        | Contract                                                                                                                                                                                                                                                                                                                                                |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Command     | `pnpm turbo run build:export --filter=@maiaos/web`, which builds the packages it imports first. It sets `MAIA_WEB_OUTPUT=export`; `build` stays the standalone server, unchanged                                                                                                                                                                        |
+| Output      | `apps/web/out/`. No base path; assets are absolute under `/_next/static/`. No trailing slash: a page is `<path>.html`                                                                                                                                                                                                                                   |
+| Shell entry | `out/index.html` and `out/preview.html`, the same client route tree. `/` opens `/preview` on the client                                                                                                                                                                                                                                                 |
+| Other pages | `out/preview/sign-in.html`, `out/sessions.html`, `out/updates.html` and the later pages, each `<path>.html`                                                                                                                                                                                                                                             |
+| Host rule   | A path that names a file serves it; then `<path>.html`; then `<path>/index.html`; then `out/index.html`                                                                                                                                                                                                                                                 |
+| Node        | The page reaches the Node only through the host seam (`src/host`): over HTTP to the page's origin in a browser, through the shell's bridge in a shell                                                                                                                                                                                                   |
+| Headers     | The export sends none. A shell owns its policy; a browser host sends the ones [Content policy](#content-policy) lists, and `FRAME_HEADERS` (`src/html-preview/protocol/policy.ts`) on `/html-preview/frame.html`. A host that sends only the app-wide rule gives that file `frame-ancestors 'none'`, so the preview shows as unavailable: it fails safe |
 
 **One client route tree.** Every `/preview` screen renders from one page:
 `app/preview/[[...path]]/page.tsx` renders the frame and `src/screens`, which
@@ -295,14 +295,14 @@ stay in the path.
   page when the address holds a fragment, such as a `#code=`, which it
   keeps with the query) or the screen the address names.
 - **A goal's drawer** over the page that opened it is client state
-  (`src/screens/goal-backdrop.ts`); a goal's address loaded directly shows its
+  (`src/screens/screen-of/goal-backdrop.ts`); a goal's address loaded directly shows its
   full page, as the intercepting route did.
 - **Settings' "There is no such section"**, each screen's document title and
   each screen's error boundary are client-side too.
 - **A missing chunk** never reads as a route: the tree is chosen from the
   document's address alone, never from a script's URL, and `/_next/` is never
   a screen.
-- `scripts/export-shape.test.ts` fails on any route that needs a server at run
+- `scripts/front/export-shape.test.ts` fails on any route that needs a server at run
   time (a route handler, an intercepting route or slot, a server read of the
   request, a server redirect, an on-demand 404, or a dynamic page without its
   static params), on an export config that keeps headers, and on a form the
@@ -557,7 +557,7 @@ The page runs in one place, a frame the app controls:
   `script-src 'self'` they would not run at all. The document is a file,
   `public/html-preview/frame.html`, so the standalone server and the static
   export serve it alike (an export holds no route handler). It is written
-  from `FRAME_DOCUMENT` (`src/html-preview/document.ts`), and
+  from `FRAME_DOCUMENT` (`src/html-preview/protocol/document.ts`), and
   `document.test.ts` fails when the two differ; `pnpm test -u` rewrites it.
 - **Its own policy.** `next.config.ts` sends that one path
   `default-src 'none'`, `connect-src 'none'`, inline scripts and styles only,
@@ -669,7 +669,7 @@ offered there.
 | `src/rows`          | The disabled row and icon button for what a later version builds                                                            |
 | `src/overlay`       | The tap target that shuts a sheet on a narrow screen                                                                        |
 | `src/testing`       | Fixtures and the fake page for unit tests (never shipped)                                                                   |
-| `scripts/`          | The dev front, the dev command, the port block and the standalone copy step                                                 |
+| `scripts/`          | The dev front, command and port block, the copy lint, surface map and standalone copy step                                  |
 | `scripts/serve/`    | The serving programs: front proxy, `maia-web-swap`, their shared forwarding, state, lock and tests                          |
 | `deploy/`           | The systemd user units of the colours and the front proxy                                                                   |
 | `e2e/`              | The Playwright specs, the seeded fixtures and their test Node (never shipped)                                               |
@@ -691,12 +691,12 @@ colour literal. Muted text is `#8A8A8A` on dark because
 The shell takes its slots from the protocol's static slot list
 (`UI_SPEC_CATALOG.slots`). `src/slots` places every slot and says whether
 it holds one feature or several; each place renders `<ShellSlot id=…>`
-with its props, and `src/screens/slot-registry.tsx` names the features
+with its props, and `src/screens/preview-app/slot-registry.tsx` names the features
 that fill each slot today: the screen (`navigation.page`), the Settings
 section (`settings.page`), the Session pane (`panel.session`), the Task
 drawer (`panel.task`), the launcher (`palette.command`) and the goal chip
 (`composer.chip`). The registry is a static table, so registering has no
-side effect. `src/screens/slot-registry.test.ts` fails when a protocol slot
+side effect. `src/screens/preview-app/slot-registry.test.ts` fails when a protocol slot
 has no placement, when the shell places, renders or fills a slot the list
 does not hold, or when two features claim a single-occupancy slot.
 

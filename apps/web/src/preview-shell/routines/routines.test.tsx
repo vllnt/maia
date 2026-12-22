@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { routinesMockOf } from "../testing/routines";
+import { routinesMockOf } from "../testing/settings-access";
 import { PREVIEW_DATA } from "../testing/workspace";
 
 import { RoutinesPage } from "./routines";

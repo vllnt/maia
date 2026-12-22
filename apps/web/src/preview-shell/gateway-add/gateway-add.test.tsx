@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ConnectionRecord } from "../settings";
 import { SectionView } from "../settings/sections";
-import { SETTINGS_DATA } from "../testing/settings";
+import { SETTINGS_DATA } from "../testing/settings-access";
 
 import { GatewayForm } from "./view";
 

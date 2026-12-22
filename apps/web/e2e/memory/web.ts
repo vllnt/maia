@@ -28,7 +28,7 @@ import {
   type Page,
 } from "@playwright/test";
 
-import { webPorts } from "../../scripts/ports.ts";
+import { webPorts } from "../../scripts/front/ports.ts";
 import { CODEX_DRIVER_SOURCE } from "../codex-driver.ts";
 import { startNext } from "../next-server.ts";
 import {

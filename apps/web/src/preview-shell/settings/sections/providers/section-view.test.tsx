@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { SETTINGS_DATA } from "../../../testing/settings";
+import { SETTINGS_DATA } from "../../../testing/settings-access";
 import { cliNameOf, type SectionId } from "../..";
 
 import { executorsOf, existingWords } from "./providers";

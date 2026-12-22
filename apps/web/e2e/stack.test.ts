@@ -3,7 +3,7 @@ import { connect, createServer } from "node:net";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { Front } from "../scripts/front.ts";
+import type { Front } from "../scripts/front/front.ts";
 import { listen, type Upstream } from "../scripts/testing/upstream.ts";
 
 import { openSeededStack, type StackNode, stopStack } from "./stack.ts";
