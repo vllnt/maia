@@ -259,13 +259,13 @@ describe("success the Node did not return", () => {
   it("catches the fakes it replaced", () => {
     expect(
       [
-        ["src/preview-shell/inbox/detail.tsx", "`rcpt-${id} (sample)`"],
+        ["src/preview-shell/inbox/queue/detail.tsx", "`rcpt-${id} (sample)`"],
         [
-          "src/preview-shell/agents/store.tsx",
+          "src/preview-shell/agents/model/store.tsx",
           " * panel. The edits replay over every new read of the Node, so the list never",
         ],
         [
-          "src/preview-shell/project-settings/model.ts",
+          "src/preview-shell/project-settings/model/model.ts",
           " * no protocol operation yet: the preview fakes it.",
         ],
         [
@@ -281,11 +281,11 @@ describe("success the Node did not return", () => {
           "            `Preview only: nothing was sent.`,",
         ],
         [
-          "src/preview-shell/goals/store.tsx",
+          "src/preview-shell/goals/items/store.tsx",
           "      if (!source.change(workspaceId, next)) local.change(next);",
         ],
         [
-          "src/preview-shell/goals/store.tsx",
+          "src/preview-shell/goals/items/store.tsx",
           "  /** Runs a change on the Node; `false` leaves it to the local board (a goal the Node does not hold). */",
         ],
       ].map(([file = "", text = ""]) => fakesIn(file, text).length),

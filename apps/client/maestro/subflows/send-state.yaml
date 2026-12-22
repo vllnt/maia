@@ -40,7 +40,7 @@ appId: dev.maia.mobile
       - waitForAnimationToEnd:
           timeout: 1
 # The top bar's bell, labelled "Inbox" or "Inbox, <n> unread"
-# (apps/web/src/preview-shell/topbar/notifications.ts). It stays when an
+# (apps/web/src/preview-shell/topbar/model/notifications.ts). It stays when an
 # error panel or a loading skeleton replaces only the centre, and goes with
 # a blank or unreadable page.
 - runFlow:
