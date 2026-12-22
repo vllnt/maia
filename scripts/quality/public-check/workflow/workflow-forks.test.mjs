@@ -185,7 +185,7 @@ void test("a runner chosen by visibility keeps a fork, which only a public repos
 
 void test("no workflow of this repository lets a fork's pull request start a job on our runners", () => {
   const directory = fileURLToPath(
-    new URL("../../../.github/workflows/", import.meta.url),
+    new URL("../../../../.github/workflows/", import.meta.url),
   );
   const files = readdirSync(directory).filter((file) => /\.ya?ml$/u.test(file));
   assert.ok(files.includes("ci.yml"));

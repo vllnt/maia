@@ -22,6 +22,7 @@ import {
   type LauncherTarget,
   projectPickItemsOf,
   pushRecent,
+  useLauncherOpen,
 } from "../launcher";
 import { useNavigate } from "../navigation";
 import { type NodeSwitchView, useNodeSwitch } from "../node-switch";
@@ -36,11 +37,14 @@ import {
   workspaceIdOf,
 } from "./use-frame";
 
-/** Whether the launcher is open, in which mode, and the recent picks. */
+/**
+ * Whether the launcher is open, in which mode, and the recent picks; one
+ * the live shell hands over opens as a person left it (`useLauncherOpen`).
+ */
 export const useLauncher = () => {
-  const [open, setOpen] = useState(false);
+  const { note, offer, open, setOpen } = useLauncherOpen();
   const returnFocus = useRef<HTMLElement>(null);
-  const [mode, setMode] = useState<LauncherMode>("all");
+  const [mode, setMode] = useState<LauncherMode>(offer?.mode ?? "all");
   const [recents, setRecents] = useState<readonly string[]>([]);
   return {
     mode,
@@ -48,6 +52,7 @@ export const useLauncher = () => {
     openLauncher: (next: LauncherMode = "all") => {
       if (!open && document.activeElement instanceof HTMLElement)
         returnFocus.current = document.activeElement;
+      note(next);
       setMode(next);
       setOpen(true);
     },

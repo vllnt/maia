@@ -2,7 +2,11 @@
 
 import { type ReactNode, useMemo } from "react";
 
-import { type PageConnection, rememberOnPage } from "../../connection";
+import {
+  LOCAL_SHELL_NODE,
+  type PageConnection,
+  rememberOnPage,
+} from "../../connection";
 import { type HostPage, PageHost, useConnectedPage } from "../../host";
 import { agentChange } from "../../preview-shell/agents";
 import { cliChange } from "../../preview-shell/cli-change";
@@ -12,6 +16,7 @@ import {
   terminalWrite,
 } from "../../preview-shell/dock";
 import { GatewayAddContext } from "../../preview-shell/gateway-add";
+import { LauncherHandoffProvider } from "../../preview-shell/launcher";
 import { ProjectAddProvider } from "../../preview-shell/new-project";
 import {
   type GithubReader,
@@ -255,6 +260,10 @@ export const ChangesOn = ({
   );
 };
 
+/** The Node a connected page reaches: this machine's, or another. */
+const reachedOf = (page: HostPage) =>
+  page.nodes?.current.key === LOCAL_SHELL_NODE.key ? "local" : "other";
+
 /**
  * Gives the views the changes they may ask the Node for, each a preview,
  * a confirmation and the Node's receipt (pause and resume a receipt
@@ -262,11 +271,18 @@ export const ChangesOn = ({
  * hold a slot, never a request of their own; the Terminal pane its read
  * and its confirmed writes the same way. Sits under the Agent and Routine lists, whose
  * stores show the Node's answers. The frame renders those views once the
- * Node answered, after the page connected.
+ * Node answered, after the page connected. The launcher a person opened
+ * before the first connection stays open in the tree it mounts.
  */
 export const LiveChanges = ({ children }: { readonly children: ReactNode }) => {
   const page = useConnectedPage();
   return (
-    <ChangesOn {...(page === undefined ? {} : { page })}>{children}</ChangesOn>
+    <LauncherHandoffProvider
+      {...(page === undefined ? {} : { reached: reachedOf(page) })}
+    >
+      <ChangesOn {...(page === undefined ? {} : { page })}>
+        {children}
+      </ChangesOn>
+    </LauncherHandoffProvider>
   );
 };
