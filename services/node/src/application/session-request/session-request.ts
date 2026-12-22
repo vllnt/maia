@@ -32,17 +32,15 @@ import {
 import { listProjectSessions, readOwnProject } from "./project.js";
 import { isPersonProposal, proposeForPerson } from "./proposals.js";
 import {
-  executeOwnPullRequests,
-  isOwnPullRequestRequest,
-} from "./pull-requests.js";
-import {
   executeBackground,
   executeOwnBoard,
   executeOwnBrowser,
   executeOwnMailbox,
+  executeOwnPullRequests,
   executePortLease,
   executeTriggers,
   isBackgroundRequest,
+  isOwnPullRequestRequest,
 } from "./resources.js";
 import {
   roleDenied,
