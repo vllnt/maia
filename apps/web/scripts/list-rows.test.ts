@@ -30,7 +30,7 @@ const read = (path: string) => readFileSync(join(WEB, path), "utf8");
 /** The list views that render the shared row. A list view joins it, never leaves it. */
 const SHARED = [
   "src/preview-shell/agents/table.tsx",
-  "src/preview-shell/dock/project/agents.tsx",
+  "src/preview-shell/dock/project/section/agents.tsx",
   "src/preview-shell/goals/items.tsx",
   "src/preview-shell/inbox/running.tsx",
   "src/preview-shell/inbox/view.tsx",
@@ -45,14 +45,14 @@ const SHARED = [
 const PENDING = [
   "src/preview-shell/agents/section.tsx",
   "src/preview-shell/conversation/commands/menu.tsx",
-  "src/preview-shell/dock/project/routines.tsx",
+  "src/preview-shell/dock/project/routines/routines.tsx",
   "src/preview-shell/goals/workspace-goals.tsx",
   "src/preview-shell/launcher/launcher.tsx",
-  "src/preview-shell/mentions/menu.tsx",
+  "src/preview-shell/mentions/model/menu.tsx",
   "src/preview-shell/project-github/rows.tsx",
   "src/preview-shell/rail/agent-row.tsx",
   "src/preview-shell/rail/projects.tsx",
-  "src/preview-shell/routines/list.tsx",
+  "src/preview-shell/routines/store/list.tsx",
   "src/preview-shell/settings/machines/fleet-health/list.tsx",
   "src/preview-shell/topbar/bell.tsx",
   "src/preview-shell/workspace-home/list/row.tsx",
@@ -74,8 +74,8 @@ const ROW_TOKENS = [
  */
 const TOKEN_PENDING = new Set([
   "src/preview-shell/agents/section.tsx",
-  "src/preview-shell/dock/project/routines.tsx",
-  "src/preview-shell/dock/project/section.tsx",
+  "src/preview-shell/dock/project/routines/routines.tsx",
+  "src/preview-shell/dock/project/section/section.tsx",
   "src/preview-shell/goals/workspace-goals.tsx",
 ]);
 

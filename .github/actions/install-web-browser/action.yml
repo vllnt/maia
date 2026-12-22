@@ -1,0 +1,56 @@
+name: Install the web browser
+description: >-
+  Installs the Chromium the web E2E flows run and the system packages
+  Playwright names for it, the fonts and Pango the hosted image lacks, from
+  a cache keyed by the Playwright version the lockfile installs. The cached
+  package files seed apt's archive, so apt downloads only a package they do
+  not match. Each part of an attempt gets 3 minutes and a failed attempt one
+  more: a slow apt mirror once held the install for 17 minutes of a
+  20-minute job (run 51111954753). The job installs dependencies first.
+inputs:
+  save:
+    description: >-
+      Only look the key up, and on a miss install and save it. A push to
+      main saves; pull requests and merge groups only restore.
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - id: cache
+      name: Restore the browser and its system packages
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: web-browser-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/.pnpm/playwright-core@*/node_modules/playwright-core/package.json') }}
+        lookup-only: ${{ inputs.save }}
+        path: |
+          ~/.cache/ms-playwright
+          ~/.cache/web-browser-debs
+    - name: Install the browser and its system packages
+      if: ${{ inputs.save != 'true' || steps.cache.outputs.cache-hit != 'true' }}
+      shell: bash
+      run: |
+        debs="$HOME/.cache/web-browser-debs"
+        mkdir -p "$debs"
+        sudo find "$debs" -maxdepth 1 -name '*.deb' -exec cp -t /var/cache/apt/archives {} +
+        # As root, Playwright runs apt-get itself rather than through sudo,
+        # so the timeout stops the whole package install.
+        node="$(command -v node)"
+        cli="$PWD/apps/web/node_modules/@playwright/test/cli.js"
+        for attempt in 1 2; do
+          if sudo timeout 3m "$node" "$cli" install-deps chromium &&
+            timeout 3m pnpm --filter @maiaos/web exec playwright install chromium; then
+            find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t "$debs" {} +
+            echo "Kept $(find "$debs" -maxdepth 1 -name '*.deb' | wc -l) package files for a cache save."
+            exit 0
+          fi
+          echo "::warning::Browser install attempt $attempt failed or ran past 3 minutes."
+        done
+        exit 1
+    - name: Save the browser and its system packages
+      if: ${{ inputs.save == 'true' && steps.cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: ${{ steps.cache.outputs.cache-primary-key }}
+        path: |
+          ~/.cache/ms-playwright
+          ~/.cache/web-browser-debs
