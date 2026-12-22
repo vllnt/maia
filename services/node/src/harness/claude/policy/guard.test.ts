@@ -13,16 +13,19 @@ import { afterAll, describe, expect, it } from "vitest";
 import {
   sessionCredentialFile,
   sessionCredentialRoot,
-} from "../../session-credential/index.js";
+} from "../../../session-credential/index.js";
 
-import { editTarget, guardToolUse, placeCall } from "./policy.js";
+import { editTarget, guardToolUse, placeCall } from "./guard.js";
 
 /** A folder on disk with a worktree, its Git metadata and links in and out of it. */
 const root = realpathSync(mkdtempSync(join(tmpdir(), "maia-policy-")));
+
 afterAll(() => {
   rmSync(root, { force: true, recursive: true });
 });
+
 const worktree = join(root, "repo");
+
 [
   "elsewhere",
   "repo/.git/refs",
@@ -30,6 +33,7 @@ const worktree = join(root, "repo");
   "repo/src",
   "repo/sub/deeper",
 ].forEach((folder) => mkdirSync(join(root, folder), { recursive: true }));
+
 (
   [
     ["repo/escape", join(root, "elsewhere")],
@@ -41,6 +45,7 @@ const worktree = join(root, "repo");
 ).forEach(([path, target]) => {
   symlinkSync(target, join(root, path));
 });
+
 /** Claude's Read input names its path `file_path`. */
 const read = (path: unknown) => Object.fromEntries([["file_path", path]]);
 
