@@ -1,6 +1,6 @@
 import console from "node:console";
 import { existsSync, readFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { join, posix } from "node:path";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
@@ -165,7 +165,7 @@ const pathsIn = (entry) =>
     .split(" › ")
     .flatMap((part) => part.split(" "))
     .map((word) => (word.endsWith(":") ? word.slice(0, -1) : word))
-    .filter((word) => /^[^.].*\.[A-Za-z0-9]+$/u.test(basename(word)));
+    .filter((word) => /^[^.].*\.[A-Za-z0-9]+$/u.test(posix.basename(word)));
 
 /** @param {ReadonlyMap<string, number>} entries @param {string} path */
 const countOn = (entries, path) =>
@@ -176,37 +176,55 @@ const countOn = (entries, path) =>
   );
 
 /**
- * Pure: each split part the tree's entries name, to its original. A part
- * is a path the base's entries never name, under the original's stem
- * folder (`a/b.ts` → `a/b/`, the name up to its first dot) or beside it
- * in the same folder. The original is a path the base's entries name whose
- * entries shrank or vanished and whose file `shrank` (deleted or smaller).
- * A part that two originals could claim has none, so it carries nothing.
- * @param {ReadonlyMap<string, number>} old the base's entries
- * @param {ReadonlyMap<string, number>} now the tree's entries
- * @param {(path: string) => boolean} shrank
+ * Whether `part` sits where a split of `original` puts its code: under its
+ * stem folder (`a/b.ts` → `a/b/`, the name up to its first dot) or beside
+ * it in the same folder. Baseline paths are POSIX paths on every host.
+ * @param {string} original @param {string} part
+ */
+const holds = (original, part) => {
+  const folder = posix.dirname(original);
+  const stem = posix.basename(original).split(".")[0] ?? "";
+  return (
+    posix.dirname(part) === folder ||
+    part.startsWith(`${posix.join(folder, stem)}/`)
+  );
+};
+
+/**
+ * Pure: each split part the tree's entries name, to its original. The
+ * originals are the paths the base's entries name, before any rename,
+ * whose entries shrank or vanished and whose file `shrank` (deleted or
+ * smaller). A part is a new file (`isNew`: absent at the base) that the
+ * base's entries never name, that `holds` places for one original and no other,
+ * and that git renamed from nothing or from that original: git sees the
+ * larger half of a split as a rename. A rename alone is no split, so an
+ * original needs one part git did not rename from it.
+ * @param {Readonly<{ now: ReadonlyMap<string, number>; old: ReadonlyMap<string, number> }>} entries
+ * @param {Readonly<{ isNew: (path: string) => boolean; renamedFrom: (path: string) => string | undefined; shrank: (path: string) => boolean }>} files
  * @returns {ReadonlyMap<string, string>}
  */
-export const splitsOf = (old, now, shrank) => {
+export const splitsOf = ({ now, old }, { isNew, renamedFrom, shrank }) => {
   const named = new Set([...old.keys()].flatMap(pathsIn));
   const originals = [...named].filter(
     (path) => countOn(now, path) < countOn(old, path) && shrank(path),
   );
-  const parts = new Set(
-    [...now.keys()].flatMap(pathsIn).filter((path) => !named.has(path)),
+  const claimed = [...new Set([...now.keys()].flatMap(pathsIn))].flatMap(
+    (part) => {
+      if (named.has(part) || !isNew(part)) return [];
+      const claims = originals.filter((path) => holds(path, part));
+      const source = renamedFrom(part);
+      return claims.length === 1 &&
+        (source === undefined || source === claims[0])
+        ? [/** @type {const} */ ([part, claims[0] ?? ""])]
+        : [];
+    },
   );
-  return new Map(
-    [...parts].flatMap((part) => {
-      const claims = originals.filter((path) => {
-        const stem = basename(path).split(".")[0] ?? "";
-        return (
-          dirname(part) === dirname(path) ||
-          part.startsWith(`${join(dirname(path), stem)}/`)
-        );
-      });
-      return claims.length === 1 ? [[part, claims[0] ?? ""]] : [];
-    }),
+  const split = new Set(
+    claimed
+      .filter(([part, path]) => renamedFrom(part) !== path)
+      .map(([, path]) => path),
   );
+  return new Map(claimed.filter(([, path]) => split.has(path)));
 };
 
 /**
@@ -379,39 +397,46 @@ const dateMoves = ({ path }, { after, before, known }) => {
 };
 
 /**
- * @typedef {Readonly<{ defines: (sources: string, rule: string) => boolean; landed: boolean; read: (path: string) => string | undefined; renames: ReadonlyMap<string, string>; today: string }>} Base
+ * @typedef {Readonly<{ defines: (sources: string, rule: string) => boolean; isNew: (path: string) => boolean; landed: boolean; read: (path: string) => string | undefined; renames: ReadonlyMap<string, string>; today: string }>} Base
  */
 
 /**
  * The split parts the base document lets carry entries, and a warning for
- * those a landed change carried after the date. Before the date (read at
- * the base, UTC, inclusive) every pure split carries. After it, or under a
- * missing or malformed date, none does, except on a landed change, where
- * they carry and warn so the default branch never fails on a date.
+ * those a landed change carried after the date. A missing or malformed
+ * date (read at the base) carries nothing. Until the date (UTC,
+ * inclusive) every pure split carries. After it none does, except on a
+ * landed change, where they carry and warn so the default branch never
+ * fails on a date.
  * @param {Baseline} baseline @param {unknown} old the base's document
  * @param {Readonly<{ base: Base; inTree: (path: string) => string | undefined; now: ReadonlyMap<string, number>; was: ReadonlyMap<string, number> }>} sides
  * @returns {Readonly<{ splits: ReadonlyMap<string, string>; warnings: ReadonlyArray<string> }>}
  */
 const carriesOf = (baseline, old, { base, inTree, now, was }) => {
-  if (!isRecord(old) || !Object.hasOwn(old, splitDate))
-    return { splits: new Map(), warnings: [] };
-  const splits = splitsOf(was, now, (path) => {
-    const before = base.read(path);
-    const after = inTree(path);
-    return (
-      before !== undefined &&
-      (after === undefined || after.length < before.length)
-    );
-  });
-  const until = old[splitDate];
-  const open =
-    isCalendarDate(until) && isCalendarDate(base.today) && base.today <= until;
+  const until = isRecord(old) ? old[splitDate] : undefined;
+  if (!isCalendarDate(until)) return { splits: new Map(), warnings: [] };
+  const open = isCalendarDate(base.today) && base.today <= until;
+  if (!open && !base.landed) return { splits: new Map(), warnings: [] };
+  const sources = new Map([...base.renames].map(([from, to]) => [to, from]));
+  const splits = splitsOf(
+    { now, old: was },
+    {
+      isNew: base.isNew,
+      renamedFrom: (path) => sources.get(path),
+      shrank: (path) => {
+        const before = base.read(path);
+        const after = inTree(path);
+        return (
+          before !== undefined &&
+          (after === undefined || after.length < before.length)
+        );
+      },
+    },
+  );
   if (open || splits.size === 0) return { splits, warnings: [] };
-  if (!base.landed) return { splits: new Map(), warnings: [] };
   return {
     splits,
     warnings: [
-      `::warning::Shrink-only baselines: ${String(splits.size)} split part(s) carry entries in ${baseline.path} after ${splitDate} (${String(until)}); fix their code (docs/contributing/development.mdx#baselines-never-grow)`,
+      `::warning::Shrink-only baselines: ${String(splits.size)} split part(s) carry entries in ${baseline.path} after ${splitDate} (${until}); fix their code (docs/contributing/development.mdx#baselines-never-grow)`,
     ],
   };
 };
@@ -454,10 +479,16 @@ const findingsOf = (baseline, base, inTree) => {
   const skipped = upgraded ? reseed.sections : [];
   const old = /** @type {unknown} */ (JSON.parse(before));
   const tree = /** @type {unknown} */ (JSON.parse(after));
-  // A renamed file's entries count at its new path, and no longer at the old.
-  const was = movedEntries(entriesOf(without(old, skipped)), base.renames);
+  const entries = entriesOf(without(old, skipped));
   const now = treeEntries(baseline, base, { old, skipped, tree });
-  const carries = carriesOf(baseline, old, { base, inTree, now, was });
+  const carries = carriesOf(baseline, old, { base, inTree, now, was: entries });
+  // A renamed file's entries count at its new path, and no longer at the
+  // old, unless the rename is the larger half of a split.
+  const originals = new Set(carries.splits.values());
+  const renames = new Map(
+    [...base.renames].filter(([from]) => !originals.has(from)),
+  );
+  const was = movedEntries(entries, renames);
   return [
     ...dateMoves(baseline, {
       after: tree,
@@ -494,6 +525,25 @@ const renamesSince = (root, since) => {
       fields[index * 3 + 2] ?? "",
     ]),
   );
+};
+
+/**
+ * Whether a path is absent from the commit `since`: `git ls-tree` ran
+ * cleanly and listed nothing. A git failure or a signal says no, so a
+ * split part fails closed.
+ * @param {string} root @param {string} since
+ * @returns {(path: string) => boolean}
+ */
+const absentAt = (root, since) => (path) => {
+  const listed = runGit(root, [
+    "ls-tree",
+    "-z",
+    "--name-only",
+    since,
+    "--",
+    path,
+  ]);
+  return listed.signal === null && listed.status === 0 && listed.stdout === "";
 };
 
 /**
@@ -547,15 +597,16 @@ export const checkShrinkOnly = (
     existsSync(join(root, path))
       ? readFileSync(join(root, path), "utf8")
       : undefined;
-  const defines = definesAt(root, since);
-  const renames = renamesSince(root, since);
-  return baselines.flatMap((baseline) =>
-    findingsOf(
-      baseline,
-      { defines, landed, read: atBase, renames, today },
-      inTree,
-    ),
-  );
+  /** @type {Base} */
+  const sides = {
+    defines: definesAt(root, since),
+    isNew: absentAt(root, since),
+    landed,
+    read: atBase,
+    renames: renamesSince(root, since),
+    today,
+  };
+  return baselines.flatMap((baseline) => findingsOf(baseline, sides, inTree));
 };
 
 /**
@@ -566,11 +617,15 @@ export const exitCodeOf = (lines) =>
   lines.some((line) => !line.startsWith("::warning::")) ? 1 : 0;
 
 /**
- * Whether a CI run checks a change already on the default branch: CI runs
- * on a push to the default branch and on no other push.
+ * Whether a run checks a change already on `main`: a GitHub Actions push
+ * to `main`. A local run, a pull request, a merge group or a push to
+ * another branch has not landed.
  * @param {Readonly<NodeJS.ProcessEnv>} environment
  */
-const landedRun = (environment) => environment.GITHUB_EVENT_NAME === "push";
+export const landedRun = (environment) =>
+  environment.GITHUB_ACTIONS === "true" &&
+  environment.GITHUB_EVENT_NAME === "push" &&
+  environment.GITHUB_REF === "refs/heads/main";
 
 if (isDirectRun(import.meta.url)) {
   const { base, required } = comparisonBase(process.env);

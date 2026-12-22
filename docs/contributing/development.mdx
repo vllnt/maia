@@ -196,24 +196,33 @@ as new.
 Until 31 January 2027 a pure split carries its entries too. It is temporary:
 `lint-policy-baseline.json` and `type-escapes-baseline.json` hold
 `"splitsCarryBaselineUntil": "2027-01-31"` (UTC, the last day included),
-and the check reads the date at the merge base. A new path in the baseline
-is a part of an original file when:
+and the check reads the date at the merge base. A path the base's entries
+never name is a part of an original file when:
 
+- it is a new file, absent at the merge base; if git sees it as renamed,
+  only from that original, since git reads the larger half of a split as
+  a rename (an existing file, or a file renamed in from elsewhere, is no
+  part);
 - it sits under the original's stem folder (`a/b.ts` gives `a/b/`, the name
   up to its first dot) or beside the original in the same folder;
 - the original's file is deleted or smaller, and its entries shrank or
   vanished, in the same change;
-- no other original could claim it, or it carries nothing.
+- no other original at the merge base, before renames, could claim it, or
+  it carries nothing.
 
-Each part's entries count as the original's, so per rule and per original
-file the original and its parts together stay within the original's count.
-A part above that count, a rule the original lacked, or a part outside
-those folders fails. A missing or malformed date (one that does not read
-back the same through `Date.UTC`) carries nothing. After the date a new
-carry fails in its pull request; a run on `main` (a push) still carries
-it and prints a `::warning::` with the count of parts, so `main` never fails
-on a date. The date may stay, move earlier or go, never move later; once the
-base's tooling knows the field, a base without it refuses it.
+A rename alone is no split: an original needs at least one part git did not
+rename from it. Each part's entries count as the original's, so per rule
+and per original file the original and its parts together stay within the
+original's count for that rule. A part above that count, a rule the
+original lacked, or a part outside those folders fails. A missing or
+malformed date (one that does not read back the same through `Date.UTC`)
+carries nothing, on any run. After the date a new carry fails in its pull
+request; a GitHub Actions push to `main` still carries it and prints a
+`::warning::` with the count of parts, so `main` never fails on a date.
+Parts already in the base's baseline are ordinary entries and keep
+passing. The date may stay, move earlier or go, never move later; once
+the base's tooling names the field, a base without it refuses it, and a
+failed search of that tooling counts as naming it.
 
 When the scriptc version
 in `scripts/quality/native/package.json` changed since the merge base, the native

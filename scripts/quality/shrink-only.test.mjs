@@ -17,6 +17,7 @@ import {
   checkShrinkOnly,
   exitCodeOf,
   growthOf,
+  landedRun,
 } from "./shrink-only.mjs";
 
 const fix =
@@ -753,8 +754,8 @@ void test("a rename fails closed when git cannot list it", () => {
   });
 });
 
-// A pure split: a legacy file's code moves into parts under its stem folder
-// or beside it, and its entries follow while the base's date holds.
+// A pure split: a legacy file's code moves into new files under its stem
+// folder or beside it, and its entries follow while the base's date holds.
 const original = "services/node/src/old/split.ts";
 const inStem = "services/node/src/old/split/first.ts";
 const beside = "services/node/src/old/second.ts";
@@ -764,65 +765,123 @@ const during = { today: "2027-01-15" };
 const after = { today: "2027-02-01" };
 const field = "splitsCarryBaselineUntil";
 const dated = { [field]: until };
-
-/**
- * The lint and type-escape documents giving each path its count, under one
- * rule and one escape, with the split date unless `top` replaces it.
- * @param {ReadonlyArray<readonly [string, number]>} counts
- * @param {Readonly<Record<string, unknown>>} [top]
- */
-const splitDocuments = (counts, top = dated) => ({
-  [escapes.path]: {
-    files: Object.fromEntries(
-      counts.map(([path, count]) => [path, { "as unknown as": count }]),
-    ),
-    schemaVersion: 1,
-    ...top,
-  },
-  [lintPolicy.path]: {
-    effectBoundaries: { "maia-effect/kept": Object.fromEntries(counts) },
-    schemaVersion: 1,
-    ...top,
-  },
+const lines = source.split("\n");
+/** @param {ReadonlyArray<string>} chosen */
+const text = (chosen) => `${chosen.join("\n")}\n`;
+/** The lint rule each escape kind stands for, so one count shows in both. */
+const ruleOf = /** @type {Readonly<Record<string, string>>} */ ({
+  "as any": "maia-effect/other",
+  "as unknown as": "maia-effect/kept",
 });
 
 /**
- * Runs `check` in a repository whose base holds `original` with three
- * entries, after `split` changed the tree and git committed the change.
- * @param {(root: string) => void} split
- * @param {(root: string, write: (path: string, document: unknown) => void) => void} check
- * @param {Readonly<{ base?: Readonly<Record<string, unknown>>; counts?: ReadonlyArray<readonly [string, number]> }>} [options]
+ * Each path's count per escape kind, each source file's text, and the
+ * top-level fields of a document.
+ * @typedef {Readonly<Record<string, Readonly<Record<string, number>>>>} Ledger
+ * @typedef {Readonly<Record<string, string>>} Texts
+ * @typedef {Readonly<Record<string, unknown>>} Top
  */
-const afterSplit = (split, check, { base, counts = [[original, 3]] } = {}) => {
-  inRepository(
-    {
-      ...splitDocuments(counts, base),
-      ...Object.fromEntries(counts.map(([path]) => [path, source])),
+
+/**
+ * Both documents from a ledger of each path's count per escape kind, with
+ * the split date unless `top` replaces it.
+ * @param {Ledger} ledger @param {Top} [top]
+ */
+const ledgerDocuments = (ledger, top = dated) => {
+  const kinds = [...new Set(Object.values(ledger).flatMap(Object.keys))];
+  return {
+    [escapes.path]: { files: ledger, schemaVersion: 1, ...top },
+    [lintPolicy.path]: {
+      effectBoundaries: Object.fromEntries(
+        kinds.map((kind) => [
+          ruleOf[kind] ?? kind,
+          Object.fromEntries(
+            Object.entries(ledger).flatMap(([path, counts]) =>
+              counts[kind] === undefined ? [] : [[path, counts[kind]]],
+            ),
+          ),
+        ]),
+      ),
+      schemaVersion: 1,
+      ...top,
     },
-    (root, write) => {
-      split(root);
-      runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
-      runIsolatedGit({
-        arguments: ["commit", "--quiet", "-m", "split"],
-        cwd: root,
-      });
-      check(root, write);
-    },
+  };
+};
+
+/**
+ * The documents giving each path its count of one escape.
+ * @param {ReadonlyArray<readonly [string, number]>} counts
+ * @param {Readonly<Record<string, unknown>>} [top]
+ */
+const splitDocuments = (counts, top) =>
+  ledgerDocuments(
+    Object.fromEntries(
+      counts.map(([path, count]) => [path, { "as unknown as": count }]),
+    ),
+    top,
   );
-};
 
-/** @param {string} root @param {string} path @param {string} text */
-const put = (root, path, text) => {
+/** @param {string} root @param {string} path @param {string} content */
+const put = (root, path, content) => {
   mkdirSync(dirname(join(root, path)), { recursive: true });
-  writeFileSync(join(root, path), text);
+  writeFileSync(join(root, path), content);
 };
 
-/** Deletes the original and writes its code into `parts`. @param {ReadonlyArray<string>} parts */
-const splitInto = (parts) => (/** @type {string} */ root) => {
-  rmSync(join(root, original));
-  parts.forEach((part) => {
-    put(root, part, source);
+/** @param {string} root @param {string} message */
+const commitAll = (root, message) => {
+  runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
+  runIsolatedGit({
+    arguments: ["commit", "--quiet", "--allow-empty", "-m", message],
+    cwd: root,
   });
+};
+
+const originalFiles = { [original]: source };
+const originalLedger = { [original]: { "as unknown as": 3 } };
+
+/**
+ * Runs `check` in a repository whose base commits the source `files` as
+ * they are and the documents of `ledger`, after `change` edited the tree
+ * and git committed it.
+ * @param {(root: string) => void} change
+ * @param {(root: string, write: (path: string, document: unknown) => void) => void} check
+ * @param {Readonly<{ files?: Texts; ledger?: Ledger; top?: Top }>} [options]
+ */
+const afterSplit = (
+  change,
+  check,
+  { files = originalFiles, ledger = originalLedger, top = dated } = {},
+) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-shrink-only-"));
+  /** @param {string} path @param {unknown} document */
+  const write = (path, document) => {
+    put(root, path, JSON.stringify(document));
+  };
+  try {
+    initializeFixtureRepository(root);
+    Object.entries(files).forEach(([path, content]) => {
+      put(root, path, content);
+    });
+    writeAll(write, ledgerDocuments(ledger, top));
+    commitAll(root, "base");
+    runIsolatedGit({ arguments: ["branch", "base"], cwd: root });
+    change(root);
+    commitAll(root, "change");
+    check(root, write);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+};
+
+/**
+ * Deletes the original and writes its first 12 lines to `first`, the
+ * other 8 to `second`: git sees the larger half as a rename.
+ * @param {string} first @param {string} second
+ */
+const splitInto = (first, second) => (/** @type {string} */ root) => {
+  rmSync(join(root, original));
+  put(root, first, text(lines.slice(0, 12)));
+  put(root, second, text(lines.slice(12)));
 };
 
 /**
@@ -846,12 +905,25 @@ const newAt = (...paths) => [
   ),
 ];
 
-void test("a pure split carries the original's counts to its parts", () => {
-  afterSplit(splitInto([inStem, beside]), (root, write) => {
-    writeSplit(write, [
-      [inStem, 2],
-      [beside, 1],
-    ]);
+/** The files git sees as renamed since the base. @param {string} root */
+const gitRenames = (root) =>
+  runIsolatedGit({
+    arguments: ["diff", "--find-renames", "--name-status", "base", "HEAD"],
+    cwd: root,
+  });
+
+const bothParts = /** @type {const} */ ([
+  [inStem, 2],
+  [beside, 1],
+]);
+
+void test("a real split carries the original's counts, though git sees a rename", () => {
+  afterSplit(splitInto(inStem, beside), (root, write) => {
+    assert.match(
+      gitRenames(root),
+      /^R\d+\tservices\/node\/src\/old\/split\.ts\tservices\/node\/src\/old\/split\/first\.ts$/mu,
+    );
+    writeSplit(write, bothParts);
     assert.deepEqual(checkShrinkOnly(root, "base", during), []);
     // The last day is inclusive.
     assert.deepEqual(checkShrinkOnly(root, "base", { today: until }), []);
@@ -859,8 +931,8 @@ void test("a pure split carries the original's counts to its parts", () => {
   // An original that keeps some of its code and its entries shrinks.
   afterSplit(
     (root) => {
-      put(root, original, "export const kept = 1;\n");
-      put(root, inStem, source);
+      put(root, original, text(lines.slice(0, 8)));
+      put(root, inStem, text(lines.slice(8)));
     },
     (root, write) => {
       writeSplit(write, [
@@ -873,7 +945,7 @@ void test("a pure split carries the original's counts to its parts", () => {
 });
 
 void test("a split part above the original's count fails, naming the parts", () => {
-  afterSplit(splitInto([inStem, beside]), (root, write) => {
+  afterSplit(splitInto(inStem, beside), (root, write) => {
     writeSplit(write, [
       [inStem, 2],
       [beside, 2],
@@ -886,7 +958,7 @@ void test("a split part above the original's count fails, naming the parts", () 
 });
 
 void test("a part outside the stem folder and the original's folder carries nothing", () => {
-  afterSplit(splitInto([inStem, outside]), (root, write) => {
+  afterSplit(splitInto(inStem, outside), (root, write) => {
     writeSplit(write, [
       [inStem, 2],
       [outside, 1],
@@ -896,21 +968,14 @@ void test("a part outside the stem folder and the original's folder carries noth
 });
 
 void test("a rule the original did not have fails in a part", () => {
-  afterSplit(splitInto([inStem, beside]), (root, write) => {
-    write(escapes.path, {
-      ...dated,
-      files: {
+  afterSplit(splitInto(inStem, beside), (root, write) => {
+    writeAll(
+      write,
+      ledgerDocuments({
         [beside]: { "as unknown as": 1 },
         [inStem]: { "as any": 1, "as unknown as": 2 },
-      },
-    });
-    write(lintPolicy.path, {
-      ...dated,
-      effectBoundaries: {
-        "maia-effect/kept": { [beside]: 1, [inStem]: 2 },
-        "maia-effect/other": { [inStem]: 1 },
-      },
-    });
+      }),
+    );
     assert.deepEqual(checkShrinkOnly(root, "base", during), [
       `${lintPolicy.path}: "effectBoundaries › maia-effect/other › ${original}" is new since the base with its split parts ${inStem}; ${fix}`,
       `${escapes.path}: "files › ${original} › as any" is new since the base with its split parts ${inStem}; ${fix}`,
@@ -918,101 +983,213 @@ void test("a rule the original did not have fails in a part", () => {
   });
 });
 
+void test("each rule holds on its own: no trading between rules", () => {
+  const ledger = { [original]: { "as any": 2, "as unknown as": 1 } };
+  afterSplit(
+    splitInto(inStem, beside),
+    (root, write) => {
+      // Trading one `as any` for a second `as unknown as` fails.
+      writeAll(
+        write,
+        ledgerDocuments({
+          [beside]: { "as unknown as": 2 },
+          [inStem]: { "as any": 1 },
+        }),
+      );
+      assert.deepEqual(checkShrinkOnly(root, "base", during), [
+        `${lintPolicy.path}: "effectBoundaries › maia-effect/kept › ${original}" grew from 1 to 2 with its split parts ${beside}; ${fix}`,
+        `${escapes.path}: "files › ${original} › as unknown as" grew from 1 to 2 with its split parts ${beside}; ${fix}`,
+      ]);
+      // One rule at its full count while another shrinks passes.
+      writeAll(
+        write,
+        ledgerDocuments({
+          [beside]: { "as any": 1 },
+          [inStem]: { "as any": 1 },
+        }),
+      );
+      assert.deepEqual(checkShrinkOnly(root, "base", during), []);
+    },
+    { ledger },
+  );
+});
+
+const sibling = "services/node/src/old/sibling.ts";
+const siblingLines = lines.map((line) => line.replace("line", "other"));
+const twoOriginals = {
+  files: { [original]: source, [sibling]: text(siblingLines) },
+  ledger: {
+    [original]: { "as unknown as": 3 },
+    [sibling]: { "as any": 2 },
+  },
+};
+
 void test("a part that two originals could claim carries nothing", () => {
-  const sibling = "services/node/src/old/sibling.ts";
   afterSplit(
     (root) => {
-      rmSync(join(root, original));
-      rmSync(join(root, sibling));
-      put(root, inStem, source);
-      put(root, beside, source);
+      splitInto(inStem, beside)(root);
+      put(root, sibling, text(siblingLines.slice(0, 10)));
     },
     (root, write) => {
       // `beside` sits beside both originals, `inStem` under one stem.
-      writeSplit(write, [
-        [inStem, 2],
-        [beside, 1],
+      writeAll(
+        write,
+        ledgerDocuments({
+          [beside]: { "as any": 1 },
+          [inStem]: { "as unknown as": 3 },
+          [sibling]: { "as any": 1 },
+        }),
+      );
+      assert.deepEqual(checkShrinkOnly(root, "base", during), [
+        `${lintPolicy.path}: "effectBoundaries › maia-effect/other › ${beside}" is new since the base; ${fix}`,
+        `${escapes.path}: "files › ${beside} › as any" is new since the base; ${fix}`,
       ]);
-      assert.deepEqual(checkShrinkOnly(root, "base", during), newAt(beside));
     },
-    {
-      counts: [
-        [original, 3],
-        [sibling, 2],
-      ],
+    twoOriginals,
+  );
+});
+
+/** Adds a file no baseline names. @param {string} root */
+const unchanged = (root) => {
+  put(root, "services/node/src/other/unrelated.ts", "export const x = 1;\n");
+};
+
+/** @param {string} root */
+const smaller = (root) => {
+  put(root, original, text(lines.slice(0, 12)));
+};
+
+void test("a part must be a new file: an existing clean file carries nothing", () => {
+  [
+    "services/node/src/old/existing.ts",
+    "services/node/src/old/split/existing.ts",
+  ].forEach((existing) => {
+    afterSplit(
+      (root) => {
+        smaller(root);
+        put(
+          root,
+          existing,
+          "export const clean = 1;\nexport const more = 2;\n",
+        );
+      },
+      (root, write) => {
+        writeSplit(write, [
+          [original, 2],
+          [existing, 1],
+        ]);
+        assert.deepEqual(
+          checkShrinkOnly(root, "base", during),
+          newAt(existing),
+        );
+      },
+      {
+        files: { [existing]: "export const clean = 1;\n", [original]: source },
+      },
+    );
+  });
+});
+
+void test("a part must be a new file: a clean file renamed in carries nothing", () => {
+  const clean = "services/node/src/other/clean.ts";
+  const moved = "services/node/src/old/clean.ts";
+  afterSplit(
+    (root) => {
+      smaller(root);
+      runIsolatedGit({ arguments: ["mv", clean, moved], cwd: root });
     },
+    (root, write) => {
+      assert.match(
+        gitRenames(root),
+        /^R100\tservices\/node\/src\/other\/clean\.ts\tservices\/node\/src\/old\/clean\.ts$/mu,
+      );
+      writeSplit(write, [
+        [original, 2],
+        [moved, 1],
+      ]);
+      assert.deepEqual(checkShrinkOnly(root, "base", during), newAt(moved));
+    },
+    { files: { [clean]: "export const clean = 1;\n", [original]: source } },
   );
 });
 
 void test("an original that did not shrink carries nothing", () => {
-  // Its file shrank but its entries stay: a new file beside it holds new
-  // code, not a part.
-  afterSplit(
-    (root) => {
-      put(root, original, "export const kept = 1;\n");
-      put(root, beside, source);
-    },
-    (root, write) => {
-      writeSplit(write, [
-        [original, 3],
-        [beside, 1],
-      ]);
-      assert.deepEqual(checkShrinkOnly(root, "base", during), newAt(beside));
-    },
-  );
-  // Its entries shrank but its file did not: a fix elsewhere, not a split.
-  afterSplit(
-    (root) => {
-      put(root, beside, source);
-    },
-    (root, write) => {
-      writeSplit(write, [
-        [original, 1],
-        [beside, 2],
-      ]);
-      assert.deepEqual(checkShrinkOnly(root, "base", during), newAt(beside));
-    },
-  );
+  /** @param {string} content @param {number} kept @param {number} moved */
+  const check = (content, kept, moved) => {
+    afterSplit(
+      (root) => {
+        put(root, original, content);
+        put(root, beside, text(lines.slice(12)));
+      },
+      (root, write) => {
+        writeSplit(write, [
+          [original, kept],
+          [beside, moved],
+        ]);
+        assert.deepEqual(checkShrinkOnly(root, "base", during), newAt(beside));
+      },
+    );
+  };
+  // Its file shrank but its entries stay.
+  check(text(lines.slice(0, 12)), 3, 1);
+  // Its entries shrank but its file stayed the same, or grew.
+  check(source, 1, 2);
+  check(`${source}\nexport const grown = true;\n`, 1, 2);
 });
 
-void test("a missing or malformed date at the base carries nothing", () => {
+/**
+ * Asserts that `change`, with the base's date `top`, carries nothing,
+ * landed or not: `beside` stays new.
+ * @param {(root: string) => void} change
+ * @param {ReadonlyArray<readonly [string, number]>} counts @param {Top} top
+ */
+const carriesNothing = (change, counts, top) => {
+  afterSplit(
+    change,
+    (root, write) => {
+      writeSplit(write, counts, top);
+      [false, true].forEach((landed) => {
+        assert.deepEqual(
+          checkShrinkOnly(root, "base", { ...during, landed }),
+          newAt(beside),
+          `${JSON.stringify(top)} landed ${String(landed)}`,
+        );
+      });
+    },
+    { top },
+  );
+};
+
+void test("a missing or malformed date at the base carries nothing, landed or not", () => {
   [
     {},
     { [field]: "2027-02-30" },
     { [field]: "2027-1-31" },
     { [field]: "" },
     { [field]: 20_270_131 },
-  ].forEach((base) => {
-    afterSplit(
-      splitInto([inStem, beside]),
-      (root, write) => {
-        writeSplit(
-          write,
-          [
-            [inStem, 2],
-            [beside, 1],
-          ],
-          base,
-        );
-        assert.deepEqual(
-          checkShrinkOnly(root, "base", during),
-          newAt(inStem, beside),
-          JSON.stringify(base),
-        );
+  ].forEach((top) => {
+    // The rename still carries the original's entries to `first.ts`.
+    carriesNothing(splitInto(inStem, beside), bothParts, top);
+    // A split that keeps the original, so git sees no rename.
+    carriesNothing(
+      (root) => {
+        put(root, original, text(lines.slice(0, 8)));
+        put(root, beside, text(lines.slice(8)));
       },
-      { base },
+      [
+        [original, 1],
+        [beside, 2],
+      ],
+      top,
     );
   });
 });
 
 void test("after the date a new carry fails, and a landed one only warns", () => {
-  afterSplit(splitInto([inStem, beside]), (root, write) => {
-    writeSplit(write, [
-      [inStem, 2],
-      [beside, 1],
-    ]);
+  afterSplit(splitInto(inStem, beside), (root, write) => {
+    writeSplit(write, bothParts);
     const failing = checkShrinkOnly(root, "base", after);
-    assert.deepEqual(failing, newAt(inStem, beside));
+    assert.deepEqual(failing, newAt(beside));
     assert.equal(exitCodeOf(failing), 1);
     const landed = checkShrinkOnly(root, "base", { ...after, landed: true });
     assert.deepEqual(landed, [
@@ -1029,6 +1206,58 @@ void test("after the date a new carry fails, and a landed one only warns", () =>
       exitCodeOf(checkShrinkOnly(root, "base", { ...after, landed: true })),
       1,
     );
+  });
+});
+
+const recorded = {
+  files: {
+    [beside]: text(lines.slice(12)),
+    [inStem]: text(lines.slice(0, 12)),
+  },
+  ledger: {
+    [beside]: { "as unknown as": 1 },
+    [inStem]: { "as unknown as": 2 },
+  },
+};
+
+void test("after the date a change beside recorded parts still passes", () => {
+  afterSplit(
+    unchanged,
+    (root) => {
+      assert.deepEqual(checkShrinkOnly(root, "base", after), []);
+    },
+    recorded,
+  );
+});
+
+void test("after the date a change to a recorded part still passes", () => {
+  afterSplit(
+    (root) => {
+      put(root, inStem, text(lines.slice(0, 11)));
+    },
+    (root, write) => {
+      writeSplit(write, [
+        [inStem, 1],
+        [beside, 1],
+      ]);
+      assert.deepEqual(checkShrinkOnly(root, "base", after), []);
+    },
+    recorded,
+  );
+});
+
+void test("a split fails closed when git cannot tell a part is new", () => {
+  afterSplit(splitInto(inStem, beside), (root, write) => {
+    writeSplit(write, bothParts);
+    ["exit 128", "kill -TERM $$"].forEach((statement) => {
+      assert.deepEqual(
+        withFailingGit(root, { command: "ls-tree", statement }, () =>
+          checkShrinkOnly(root, "base", during),
+        ),
+        newAt(beside),
+        statement,
+      );
+    });
   });
 });
 
@@ -1053,7 +1282,7 @@ const moves = [
 ];
 
 void test("the date may stay, move earlier or go, never move later", () => {
-  inRepository(splitDocuments([[original, 3]]), (root, write) => {
+  afterSplit(unchanged, (root, write) => {
     moves.forEach(([top, expected]) => {
       writeSplit(write, [[original, 3]], top);
       assert.deepEqual(
@@ -1065,32 +1294,69 @@ void test("the date may stay, move earlier or go, never move later", () => {
   });
 });
 
+const comesBack = [lintPolicy.path, escapes.path].map(
+  (path) => `${path}: "${field}" is new since the base; ${fix}`,
+);
+
 void test("a base without the date refuses it once its tooling knows the field", () => {
-  inRepository(
-    {
-      ...splitDocuments([[original, 3]], {}),
-      // The base's tooling names the field.
-      "scripts/quality/tooling.json": { [field]: "known" },
-    },
+  afterSplit(
+    unchanged,
     (root, write) => {
       writeSplit(write, [[original, 3]]);
-      assert.deepEqual(
-        checkShrinkOnly(root, "base", during),
-        [lintPolicy.path, escapes.path].map(
-          (path) => `${path}: "${field}" is new since the base; ${fix}`,
-        ),
-      );
+      assert.deepEqual(checkShrinkOnly(root, "base", during), comesBack);
+    },
+    {
+      // The base's tooling names the field.
+      files: {
+        "scripts/quality/tooling.mjs": `export const field = "${field}";\n`,
+      },
+      top: {},
     },
   );
-  // Its first introduction: the base's tooling does not know the field yet.
-  inRepository(
-    {
-      ...splitDocuments([[original, 3]], {}),
-      "scripts/quality/tooling.json": { baselines: [] },
-    },
+});
+
+void test("the date's first introduction passes, and fails closed when git cannot search", () => {
+  afterSplit(
+    unchanged,
     (root, write) => {
       writeSplit(write, [[original, 3]]);
       assert.deepEqual(checkShrinkOnly(root, "base", during), []);
+      ["cat-file", "grep"].forEach((command) => {
+        ["exit 128", "kill -TERM $$"].forEach((statement) => {
+          assert.deepEqual(
+            withFailingGit(root, { command, statement }, () =>
+              checkShrinkOnly(root, "base", during),
+            ),
+            comesBack,
+            `git ${command}: ${statement}`,
+          );
+        });
+      });
+    },
+    {
+      files: {
+        "scripts/quality/tooling.mjs": "export const baselines = [];\n",
+      },
+      top: {},
     },
   );
+});
+
+void test("only a CI push to main counts as landed", () => {
+  const push = {
+    ["GITHUB_ACTIONS"]: "true",
+    ["GITHUB_EVENT_NAME"]: "push",
+    ["GITHUB_REF"]: "refs/heads/main",
+  };
+  assert.equal(landedRun(push), true);
+  [
+    {},
+    { ["GITHUB_EVENT_NAME"]: "push" },
+    { ...push, ["GITHUB_ACTIONS"]: "false" },
+    { ...push, ["GITHUB_EVENT_NAME"]: "pull_request" },
+    { ...push, ["GITHUB_EVENT_NAME"]: "merge_group" },
+    { ...push, ["GITHUB_REF"]: "refs/heads/other" },
+  ].forEach((environment) => {
+    assert.equal(landedRun(environment), false, JSON.stringify(environment));
+  });
 });
