@@ -32,20 +32,20 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
-import { makeKeychainSecretStore } from "./keychain.js";
 import {
   createSecretStoreMarker,
   SECRET_STORE_MARKER_FILE,
   type SecretStoreMarker,
-} from "./marker.js";
+} from "./credentials/index.js";
+import { gatewayKeyRef, type SecretStoreService } from "./credentials/index.js";
+import { ToolFailure, type ToolRun } from "./credentials/index.js";
+import { makeKeychainSecretStore } from "./keychain/index.js";
 import {
   keychainReadRun,
   makeGatewayEnvironmentSecretStore,
   openReadOnlyProfileSecretStore,
 } from "./read-only.js";
-import { gatewayKeyRef, type SecretStoreService } from "./service.js";
-import { makeSystemdCredsSecretStore } from "./systemd-creds.js";
-import { ToolFailure, type ToolRun } from "./tool-runner.js";
+import { makeSystemdCredsSecretStore } from "./systemd/index.js";
 
 /** Credential-shaped values built from plainly fake parts. */
 const KEY = ["fake", "gateway", "key", "0123456789"].join("-");

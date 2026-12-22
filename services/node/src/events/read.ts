@@ -17,7 +17,7 @@ import {
   filterDigest,
   mintCursor,
   verifyCursor,
-} from "./cursor.js";
+} from "./cursor/index.js";
 
 /** How long a cursor stays good. A consumer idle for longer restarts from the oldest event. */
 const CURSOR_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;

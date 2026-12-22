@@ -277,7 +277,7 @@ every other rule still applies to it.
 - **Node API HTTP server** and **native process host:** the hardened loopback
   servers keep `node:http`; the process host spawns its helper and process
   trees.
-- **Session browser network gate** (`services/node/src/browser/proxy.ts`):
+- **Session browser network gate** (`services/node/src/browser/network/proxy.ts`):
   the browser's loopback forward proxy keeps `node:http` to answer `CONNECT`
   and splice the socket to the checked address; its policy runs in Effect in
   `gate.ts`.

@@ -20,7 +20,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { platformLayer } from "../testing/host.js";
 
-import { readArchive, unpackArchive } from "./archive.js";
+import { unpackArchive } from "./archive.js";
+import { GOOD, link, WITH_LINKS } from "./testing/archive-entries.js";
 import { paxRecord, type TarEntry, tarOf } from "./testing/tar.js";
 
 let root: string;
@@ -47,13 +48,6 @@ const failureOf = (
     ),
   );
 
-const GOOD: readonly TarEntry[] = [
-  { mode: 0o755, name: "package/", type: "5" },
-  { mode: 0o755, name: "package/dist/", type: "5" },
-  { data: "bundle", mode: 0o755, name: "package/dist/bin.mjs" },
-  { data: "{}", name: "package/package.json" },
-];
-
 const withRecords = (count: number) =>
   tarOf([
     {
@@ -74,20 +68,6 @@ const globalHeader = (data: string) =>
     { data, name: "pax_global_header", type: "g" },
     { data: "x", name: "package/file" },
   ]);
-
-/** The limits of a caller that turns the symbolic-link rule on. */
-const WITH_LINKS = {
-  maximumBytes: 1024 * 1024,
-  maximumEntries: 100,
-  maximumLinks: 4,
-} as const;
-
-const link = (name: string, linkname: string): TarEntry => ({
-  linkname,
-  mode: 0o777,
-  name,
-  type: "2",
-});
 
 const LEAVES =
   "leaves the package or names no file or folder the archive holds";
@@ -269,33 +249,6 @@ describe("unpackArchive", () => {
   it("refuses bytes that are not gzip and a truncated archive", async () => {
     expect(await failureOf(Buffer.from("not an archive"))).toContain("gzip");
     expect(await failureOf(gzipSync(Buffer.alloc(100)))).toContain("truncated");
-  });
-});
-
-describe("readArchive", () => {
-  it("keeps only paths below package/", async () => {
-    const entries = await Effect.runPromise(readArchive(tarOf(GOOD)));
-    expect(entries.map(({ path }) => path)).toEqual([
-      "",
-      "dist",
-      "dist/bin.mjs",
-      "package.json",
-    ]);
-  });
-
-  it("gives a link its target only when the link rule is on", async () => {
-    const archive = tarOf([
-      ...GOOD,
-      link("package/dist/up", "../package.json"),
-    ]);
-    const entries = await Effect.runPromise(readArchive(archive, WITH_LINKS));
-    expect(entries.map(({ link: target, path }) => [path, target])).toEqual([
-      ["", undefined],
-      ["dist", undefined],
-      ["dist/bin.mjs", undefined],
-      ["package.json", undefined],
-      ["dist/up", "../package.json"],
-    ]);
   });
 });
 

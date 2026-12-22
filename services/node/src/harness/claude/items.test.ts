@@ -18,7 +18,6 @@ import {
   ClaudeItemStream,
   claudeModelCall,
   claudeTurnUsage,
-  failedExitCode,
   sandboxRaceMessage,
   type SandboxRaceNote,
 } from "./items.js";
@@ -1044,25 +1043,6 @@ describe("failed Bash calls inside a turn Claude finished", () => {
     ]);
     expect(commands[1]?.item).not.toHaveProperty("exitCode");
     expect(commands[2]?.item).not.toHaveProperty("exitCode");
-  });
-});
-
-describe("the exit code of a failed command", () => {
-  it.each([
-    ["Exit code 0", 0],
-    ["Exit code 1\nboom", 1],
-    ["Exit code 255", 255],
-    ["Exit code 2\r\nboom", 2],
-    ["Exit code 256", undefined],
-    ["Exit code 1000", undefined],
-    ["Exit code 007", undefined],
-    ["Exit code -1", undefined],
-    ["Exit code 2abc", undefined],
-    ["boom\nExit code 2", undefined],
-  ])("reads %j as %s", (output, expected) => {
-    expect(failedExitCode(output)).toEqual(
-      expected === undefined ? {} : { exitCode: expected },
-    );
   });
 });
 

@@ -30,7 +30,10 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 
-import { type BrowserAutomation, openAutomationDriver } from "./automation.js";
+import {
+  type BrowserAutomation,
+  openAutomationDriver,
+} from "./automation/index.js";
 import {
   actionFailed,
   type BrowserActionInput,
@@ -38,22 +41,22 @@ import {
   errorMessage,
   type PageDriver,
   step,
-} from "./driver.js";
+} from "./automation/index.js";
+import type { BrowserMemory } from "./memory.js";
 import {
   type BrowserNetwork,
   type BrowserProxy,
   type BrowserProxyCredential,
   type BrowserRefusal,
   systemBrowserNetwork,
-} from "./gate.js";
-import type { BrowserMemory } from "./memory.js";
+} from "./network/index.js";
+import { openBrowserProxy, portOf } from "./network/index.js";
 import {
   BROWSER_VIEWPORT,
   type BrowserClosure,
   type BrowserLimits,
   DEFAULT_BROWSER_LIMITS,
 } from "./policy.js";
-import { openBrowserProxy, portOf } from "./proxy.js";
 
 /** The page a context shows; both values come from the page: untrusted data. */
 export type BrowserPageState = {

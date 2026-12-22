@@ -10,7 +10,7 @@ import {
   encodeEventId,
   type EventIdState,
   nextEventIdState,
-} from "./event-id.js";
+} from "./cursor/index.js";
 
 export type AppendEventInput = {
   readonly aggregateId: string;

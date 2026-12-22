@@ -16,7 +16,7 @@ import { idleHostCapacity } from "../../testing/host-capacity.js";
 
 import { makeHeadroom, makeSessionHeadroom } from "./headroom.js";
 import { HostCapacity, type HostCapacityFacts } from "./host.js";
-import type { MemoryCrossing } from "./memory-pressure.js";
+import type { MemoryCrossing } from "./thresholds/index.js";
 
 const strictest = Layer.succeed(CurrentNodeSettings, {
   ...defaultNodeSettings,

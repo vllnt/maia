@@ -49,7 +49,7 @@ import {
   readBrowserArtifact,
   storeBrowserArtifact,
 } from "./artifacts.js";
-import { detectBrowserAutomation, nodeSearchPath } from "./automation.js";
+import { detectBrowserAutomation, nodeSearchPath } from "./automation/index.js";
 import {
   type BrowserHostOptions,
   type BrowserHostService,
