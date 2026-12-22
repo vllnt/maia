@@ -1,12 +1,12 @@
-import type { Principal } from "../people";
+import type { Principal } from "../../people";
 import type {
   AccessRecords,
   Member,
   MemberState,
   Team,
-} from "../settings/access";
+} from "../../settings/access";
+import { rosterOf } from "../workspace";
 
-import { rosterOf } from "./roster";
 import { SETTINGS_DATA } from "./settings";
 
 /** The Workspace the preview signs in to; the people and Agents are the roster's. */

@@ -5,11 +5,10 @@
  * viewer); the mention index holds it to prove that `canSee` filters it out.
  */
 
-import type { Directory, ProjectAccess } from "../mentions";
+import type { Project } from "../..";
+import type { Directory, ProjectAccess } from "../../mentions";
 
 import { rosterOf } from "./roster";
-
-import type { Project } from "..";
 
 const LABS = "maia-labs";
 

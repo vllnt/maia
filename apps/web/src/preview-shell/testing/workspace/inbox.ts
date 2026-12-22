@@ -5,7 +5,7 @@
  * between the server and the browser.
  */
 
-import type { InboxItem } from "../inbox";
+import type { InboxItem } from "../../inbox";
 
 export const INBOX_NOW = "2026-11-25T23:30:00.000Z";
 

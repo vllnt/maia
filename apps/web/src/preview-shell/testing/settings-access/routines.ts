@@ -4,16 +4,14 @@
  * an outcome summary per run.
  */
 
+import type { PreviewData } from "../..";
 import type {
   RoutineBoard,
   RoutineEntry,
   RoutineRun,
   RoutineSchedule,
-} from "../routines";
-
-import { PREVIEW_DATA } from "./workspace";
-
-import type { PreviewData } from "..";
+} from "../../routines";
+import { PREVIEW_DATA } from "../workspace";
 
 /** The time the Routines views read as now. */
 export const ROUTINES_NOW = "2026-11-25T22:00:00.000Z";

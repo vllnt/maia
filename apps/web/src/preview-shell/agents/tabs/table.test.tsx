@@ -1,10 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { agentsMockOf } from "../../testing/agents";
-import { PREVIEW_DATA } from "../../testing/workspace";
-import { agentExecutorsOf } from "../model";
-import { AgentListProvider } from "../model";
+import { agentsMockOf, PREVIEW_DATA } from "../../testing/workspace";
+import { agentExecutorsOf, AgentListProvider } from "../model";
 
 import { WorkspaceAgents } from "./table";
 

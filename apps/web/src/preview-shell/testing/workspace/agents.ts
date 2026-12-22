@@ -4,12 +4,11 @@
  * Agent can run on; `createdBy` and `lastRunAt` are fake.
  */
 
-import type { AgentDetail, AgentEntry } from "../agents";
-import { agentExecutorsOf } from "../agents";
+import type { PickerExecutor, PreviewData } from "../..";
+import type { AgentDetail, AgentEntry } from "../../agents";
+import { agentExecutorsOf } from "../../agents";
 
 import { PREVIEW_DATA } from "./workspace";
-
-import type { PickerExecutor, PreviewData } from "..";
 
 /** The time the Agents views read as now, so ages match between server and browser. */
 export const AGENTS_NOW = "2026-11-25T22:00:00.000Z";

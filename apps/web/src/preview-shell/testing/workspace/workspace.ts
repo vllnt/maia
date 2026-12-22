@@ -1,7 +1,5 @@
 import { EXECUTOR_IDS } from "@maiaos/protocol/executor";
 
-import type { PanelTools } from "../dock";
-
 import type {
   AgentRow,
   AnswerOption,
@@ -13,7 +11,8 @@ import type {
   PreviewData,
   SessionRow,
   SessionStatus,
-} from "..";
+} from "../..";
+import type { PanelTools } from "../../dock";
 
 /*
  * Mock data for the preview: four Projects building a small product, the

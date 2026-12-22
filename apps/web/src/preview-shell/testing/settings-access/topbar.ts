@@ -1,4 +1,4 @@
-import type { TopBarData } from "../topbar";
+import type { TopBarData } from "../../topbar";
 
 /*
  * Mock data for the top bar: a person, a Node and three executor meters.

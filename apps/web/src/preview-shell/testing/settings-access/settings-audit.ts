@@ -1,4 +1,4 @@
-import type { AuditEvent, AuditResult } from "../settings/audit";
+import type { AuditEvent, AuditResult } from "../../settings/audit";
 
 import { SETTINGS_DATA } from "./settings";
 

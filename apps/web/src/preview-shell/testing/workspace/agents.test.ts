@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { agentExecutorsOf } from "../agents";
+import { agentExecutorsOf } from "../../agents";
 
 import { agentsMockOf } from "./agents";
 import { PREVIEW_DATA } from "./workspace";

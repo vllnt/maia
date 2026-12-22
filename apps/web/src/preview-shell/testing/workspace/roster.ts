@@ -4,11 +4,10 @@
  * shell mock, so a mention or an assignee links to a real Agent row.
  */
 
-import type { Principal, Roster } from "../people";
+import type { AgentRow } from "../..";
+import type { Principal, Roster } from "../../people";
 
 import { PREVIEW_DATA } from "./workspace";
-
-import type { AgentRow } from "..";
 
 /** The person the preview signs in as in "Maia Labs": a member, not an owner. */
 export const SAMPLE_VIEWER_ID = "person-alex";

@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { SAMPLE_DIRECTORY } from "../../testing/directory";
-import { rosterOf, SAMPLE_VIEWER_ID } from "../../testing/roster";
-import { PREVIEW_DATA } from "../../testing/workspace";
+import {
+  PREVIEW_DATA,
+  rosterOf,
+  SAMPLE_DIRECTORY,
+  SAMPLE_VIEWER_ID,
+} from "../../testing/workspace";
 import type { MentionTarget, Viewer } from "../model";
 import { viewerOf } from "../model";
 

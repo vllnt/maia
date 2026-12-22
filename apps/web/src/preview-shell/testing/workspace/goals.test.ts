@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { MAX_GOAL_TITLE_LENGTH } from "../goals";
+import { MAX_GOAL_TITLE_LENGTH } from "../../goals";
 
 import { goalBoardMockOf } from "./goals";
 import { rosterOf } from "./roster";

@@ -1,4 +1,4 @@
-import type { SettingsPart, WithParts } from "../settings";
+import type { SettingsPart, WithParts } from "../../settings";
 
 /**
  * The Settings page from mock data: neutral names, one fixed clock, and every

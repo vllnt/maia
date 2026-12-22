@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { PREVIEW_DATA } from "../workspace";
+
 import { routinesMockOf } from "./routines";
-import { PREVIEW_DATA } from "./workspace";
 
 describe("routinesMockOf", () => {
   const board = routinesMockOf();

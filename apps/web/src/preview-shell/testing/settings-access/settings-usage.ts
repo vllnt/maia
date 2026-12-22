@@ -1,4 +1,4 @@
-import type { UsageData, UsageRow } from "../settings/workspace-usage";
+import type { UsageData, UsageRow } from "../../settings/workspace-usage";
 
 import { MEMBERS, PROJECTS } from "./settings-access";
 
