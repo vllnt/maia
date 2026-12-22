@@ -175,7 +175,7 @@ import type {
   LocalControlCommandContext,
   LocalControlRequest,
 } from "./control-services.js";
-import { executeNodeUpdateRequest } from "./node-update-request.js";
+import { executeNodeUpdateRequest } from "./node-update-request/index.js";
 import { sendResume, type SessionWake } from "./send-resume/index.js";
 import {
   sessionToolReads,
