@@ -31,13 +31,13 @@ import {
   type CoordinatorCall,
   WORKER_CALLS,
 } from "./calls.js";
+import { makeSessionToolList, type SessionToolList } from "./catalog/index.js";
 import {
   isRoutedTool,
   routeToolCall,
   type ToolAnswer,
   type ToolReach,
 } from "./routing.js";
-import { makeSessionToolList, type SessionToolList } from "./session-tools.js";
 
 /** How `maia mcp` reaches the other Nodes as the coordinator (D-175); the Node it serves is the local one. */
 export type ToolFleet = Omit<Fleet<ToolReach>, "local"> & {

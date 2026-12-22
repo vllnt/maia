@@ -21,7 +21,7 @@ import {
   commandIdentifier,
 } from "../../local-node/index.js";
 
-import type { SessionMarks } from "./client.js";
+import type { SessionMarks } from "./record/index.js";
 
 type TriageOperations = Pick<
   SessionMarks,
