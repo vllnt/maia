@@ -1,12 +1,12 @@
-export { GithubPane } from "./github";
 export {
   AutomationPane,
   type AutomationPaneProps,
   HomePane,
   type HomePaneProps,
   SESSION_LIST_INLINE,
-} from "./home";
+} from "./routines";
 export { FoldToggle } from "./routines";
+export { SettingsPane } from "./routines";
+export { UsagePane } from "./routines";
+export { GithubPane } from "./section";
 export { HomeSection } from "./section";
-export { SettingsPane } from "./settings";
-export { UsagePane } from "./usage";

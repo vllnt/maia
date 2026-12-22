@@ -2,8 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { CustomizeHost } from "./host";
-import { CustomizePanel } from "./panel";
-import { WidgetSlot } from "./widget-slot";
+import { WidgetSlot } from "./host";
+import { CustomizePanel } from "./use-customize";
 
 describe("the customise views before a person changed anything", () => {
   it("add nothing to the frame: no style sheet, no preview bar, no panel, no widget", () => {
