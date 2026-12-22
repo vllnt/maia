@@ -1,33 +1,24 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { HoldTarget } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { listObservationRecords } from "../events/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
-  claimQueuedSessionActivation,
   completeSessionActivation,
-  createSession,
   listSessionEvents,
   resumeSession,
-  startSession,
-  stopSessionForHold,
 } from "../session/storage/index.js";
 import {
   lastTurnFailedSql,
   listHoldFenceSessions,
-  sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
-  sessionStartRequestDigest,
   showSession,
 } from "../session/storage/record/index.js";
 import {
   claimNextQueuedTurn,
   markTurnRunning,
-  sendTurn,
   showTurn,
-  turnSendRequestDigest,
 } from "../session/turn/storage/index.js";
 import {
   makeSessionTestDatabase,
@@ -36,172 +27,30 @@ import {
 } from "../testing/database.js";
 
 import { findActiveHold } from "./admission.js";
-import type { HoldResult } from "./contract.js";
-import type { HoldStoreContext } from "./preview.js";
 import { executeHoldStoreRequest } from "./store.js";
-
-const actorId = "actor_local_user";
-const project: HoldTarget = { id: "project_01", kind: "project" };
-const provider = {
-  model: "openai-codex/gpt-5.5",
-  poolId: "pool_default",
-  providerId: "openai-codex",
-};
-let clock = 0;
-/** One strictly increasing second per call keeps every write ordered. */
-const tick = (): string =>
-  new Date(
-    Date.parse("2026-08-10T09:00:00.000Z") + ++clock * 1000,
-  ).toISOString();
-/** The second before `instant`. */
-const earlier = (instant: string): string =>
-  new Date(Date.parse(instant) - 1000).toISOString();
-
-const context = (database: DatabaseSync, now = tick()): HoldStoreContext => ({
+import {
   actorId,
-  database,
-  fence: { list: listHoldFenceSessions, stop: stopSessionForHold },
-  now,
-});
-
-const run = (
-  database: DatabaseSync,
-  request: Parameters<typeof executeHoldStoreRequest>[1],
-  now?: string,
-): HoldResult => executeHoldStoreRequest(context(database, now), request);
-
-const preview = (
-  database: DatabaseSync,
-  input: {
-    readonly commandId: string;
-    readonly running: "keep" | "stop";
-    readonly targets: readonly HoldTarget[];
-  },
-) => {
-  const result = run(database, {
-    method: "hold.place.preview",
-    parameters: { ...input, reason: "Incident drill" },
-  });
-  if (result.method !== "hold.place.preview") throw new Error("preview");
-  return result;
-};
-
-const confirm = (
-  database: DatabaseSync,
-  value: ReturnType<typeof preview>,
-  now?: string,
-) => {
-  const result = run(
-    database,
-    {
-      method: "hold.place.confirm",
-      parameters: {
-        commandId: value.commandId,
-        inputDigest: value.inputDigest,
-        proof: value.proof,
-        reason: value.reason,
-        running: value.running,
-        targets: value.targets,
-      },
-    },
-    now,
-  );
-  if (result.method !== "hold.place.confirm") throw new Error("confirm");
-  return result;
-};
-
-const place = (database: DatabaseSync, input: Parameters<typeof preview>[1]) =>
-  confirm(database, preview(database, input));
-
-const release = (database: DatabaseSync, holdId: string, commandId: string) => {
-  const previewed = run(database, {
-    method: "hold.release.preview",
-    parameters: { commandId, expectedRevision: "1", holdId },
-  });
-  if (previewed.method !== "hold.release.preview") throw new Error("preview");
-  return run(database, {
-    method: "hold.release.confirm",
-    parameters: {
-      commandId,
-      expectedRevision: "1",
-      holdId,
-      inputDigest: previewed.inputDigest,
-      proof: previewed.proof,
-    },
-  });
-};
-
-const createIdleSession = (
-  database: DatabaseSync,
-  commandId: string,
-  workspaceId = "workspace_01",
-) => {
-  const parameters = { commandId, expectedRevision: "0", workspaceId } as const;
-  return createSession(
-    database,
-    {
-      actorId,
-      parameters,
-      requestDigest: sessionCreateRequestDigest(parameters),
-    },
-    tick(),
-  ).session.id;
-};
-
-const start = (
-  database: DatabaseSync,
-  sessionId: string,
-  commandId: string,
-) => {
-  const parameters = { commandId, expectedRevision: "1", sessionId } as const;
-  return startSession(
-    database,
-    {
-      actorId,
-      parameters,
-      provider,
-      requestDigest: sessionStartRequestDigest(parameters),
-    },
-    tick(),
-  );
-};
-
-const makeReadySession = (database: DatabaseSync, suffix: string): string => {
-  const sessionId = createIdleSession(database, `command_create_${suffix}`);
-  start(database, sessionId, `command_start_${suffix}`);
-  claimQueuedSessionActivation(database, sessionId, tick());
-  completeSessionActivation(
-    database,
-    {
-      executableVersion: "0.147.0",
-      runtimeSessionId: `runtime_session_${suffix}`,
-      runtimeThreadId: `runtime_thread_${suffix}`,
-      sessionId,
-    },
-    tick(),
-  );
-  return sessionId;
-};
-
-const send = (database: DatabaseSync, sessionId: string, commandId: string) => {
-  const parameters = {
-    commandId,
-    expectedRevision: showSession(database, sessionId).session.revision,
-    input: { text: `Prompt ${commandId}`, type: "text" },
-    sessionId,
-  } as const;
-  return sendTurn(
-    database,
-    { actorId, parameters, requestDigest: turnSendRequestDigest(parameters) },
-    tick(),
-  ).turn;
-};
+  confirm,
+  context,
+  createIdleSession,
+  earlier,
+  makeReadySession,
+  place,
+  preview,
+  project,
+  release,
+  resetClock,
+  run,
+  send,
+  start,
+  tick,
+} from "./testing/store.js";
 
 describe("emergency hold store", () => {
   let database: DatabaseSync;
 
   beforeEach(() => {
-    clock = 0;
+    resetClock();
     database = makeSessionTestDatabase();
     seedSessionTestPrimaryCheckout(database, {
       path: "/workspace/project",

@@ -22,7 +22,7 @@ import {
 } from "../maia-skills/index.js";
 import { insideDirectory } from "../runtime/process/resource/index.js";
 
-import { fileDigestOf } from "./manifest.js";
+import { fileDigestOf } from "./session-skills/index.js";
 
 type Shown = NonNullable<SkillsSyncShowResult["maiaSkills"]>[number];
 type Copy = Shown["harnesses"][number];

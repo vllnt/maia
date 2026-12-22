@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { supportedFacts } from "../testing/facts.js";
 
-import { currentManifest } from "./assessment.js";
-import type { HostFacts } from "./facts.js";
-import { type InstallManifest, writeInstallManifest } from "./manifest.js";
+import type { HostFacts } from "./assessment/index.js";
+import { currentManifest } from "./assessment/index.js";
+import {
+  type InstallManifest,
+  writeInstallManifest,
+} from "./assessment/index.js";
 import {
   type InstallPlan,
   packageDigest,
