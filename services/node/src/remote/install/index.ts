@@ -2,7 +2,9 @@ export {
   hashFile,
   readAgentPackage,
   readReleaseArtifacts,
-} from "./artifacts.js";
+  type ReleaseDefault,
+  releaseManifestOf,
+} from "./artifacts/index.js";
 export {
   BusyRestartRequest,
   DEFAULT_DRAIN,
@@ -12,20 +14,13 @@ export {
   NodeDrain,
   reconnecting,
   withIdleWait,
-} from "./drain.js";
+} from "./drain/index.js";
 export {
-  REMOTE_INSTALL_ERROR_CODES,
-  RemoteInstallError,
-  type RemoteInstallErrorCode,
-} from "./error.js";
-export {
-  activateRelease,
-  installRemoteNode,
-  type InstallReport,
-  pruneReleases,
-  uploadRelease,
-  verifyRelease,
-} from "./install.js";
+  awaitNodeReady,
+  NodeHealth,
+  type ReadyReport,
+} from "./health/index.js";
+export { installRemoteNode, type InstallReport } from "./install.js";
 export {
   checkNodeReady,
   type CrashRollback,
@@ -35,7 +30,7 @@ export {
   type RollbackReport,
   uninstallRemoteNode,
   type UninstallReport,
-} from "./lifecycle.js";
+} from "./lifecycle/index.js";
 export {
   assertNotPaused,
   DOORBELL_FILE,
@@ -48,18 +43,19 @@ export {
   UPDATER_FILES,
   updaterDirectoryOf,
   updaterFolderOf,
-} from "./pause.js";
-export { type ReleaseDefault, releaseManifestOf } from "./release-default.js";
+} from "./pause/index.js";
+export { activateRelease, pruneReleases } from "./release.js";
+export { uploadRelease, verifyRelease } from "./staging.js";
 export {
-  awaitNodeReady,
-  NodeHealth,
   probeHost,
   readServiceState,
   readUnitState,
-  type ReadyReport,
+  REMOTE_INSTALL_ERROR_CODES,
+  RemoteInstallError,
+  type RemoteInstallErrorCode,
   type ServiceState,
   startUnit,
   unitStartCommand,
   uploadFile,
   withInstallLock,
-} from "./steps.js";
+} from "./step/index.js";
