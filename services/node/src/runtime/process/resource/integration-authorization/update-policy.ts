@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { makeNodeRuntimeError } from "../../../errors/index.js";
 
-import type { VendorIntegration } from "./contract.js";
+import type { VendorIntegration } from "./records/index.js";
 
 /** What Node does when a newer vendor build exists, as the active authorization holds it. */
 export type UpdatePolicyState = {
