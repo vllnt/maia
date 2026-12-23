@@ -1,9 +1,13 @@
+export { isClosingLayer } from "./history";
+export {
+  RenderedPathProvider,
+  useHydrated,
+  useShellPath,
+} from "./rendered-path";
 export {
   carryingAddress,
-  isClosingLayer,
   isShellHref,
   isShellPath,
-  RenderedPathProvider,
   ShellLink,
   ShellRedirect,
   shellSegmentsOf,
@@ -11,11 +15,9 @@ export {
   useAddressChange,
   useBackCloses,
   useHistorySteps,
-  useHydrated,
   useNavigate,
   useReplace,
   useReturnTo,
   useSearchParameter,
-  useShellPath,
   useShellSegments,
 } from "./router";

@@ -14,8 +14,17 @@ export {
   OwnerFace,
   principalIn,
 } from "./items";
+export type { GoalKeyAct } from "./keys";
+export {
+  focusFirstAction,
+  goalPressOf,
+  Refusal,
+  useGoalKeyboard,
+  useGoalKeys,
+} from "./keys";
 export type { GoalLinks } from "./links";
 export { previewGoalLinksOf } from "./links";
+export { QuickAdd } from "./quick-add";
 export type {
   Filed,
   FiledTasks,
@@ -37,15 +46,4 @@ export {
   useGoalItems,
   useGoalProjects,
 } from "./store";
-export type { GoalKeyAct } from "./toolbar";
-export {
-  focusFirstAction,
-  GoalFilters,
-  goalPressOf,
-  LayoutToggle,
-  PrioritySelect,
-  QuickAdd,
-  Refusal,
-  useGoalKeyboard,
-  useGoalKeys,
-} from "./toolbar";
+export { GoalFilters, LayoutToggle, PrioritySelect } from "./toolbar";
