@@ -3,12 +3,12 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { afterEach, describe, test } from "vitest";
 
-import { makeSessionTestDatabase } from "../../../testing/database.js";
+import { makeSessionTestDatabase } from "../../../../testing/database.js";
 
 import {
   readControllerRequestRow,
   reconcileControllerPolicyInTransaction,
-} from "./controller-policy.js";
+} from "./policy.js";
 
 const recordedAt = "2026-08-12T01:00:00.000Z";
 const expiresAt = "2026-08-12T01:30:00.000Z";

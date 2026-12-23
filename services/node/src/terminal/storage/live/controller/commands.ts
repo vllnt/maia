@@ -2,9 +2,9 @@ export {
   acquireLiveTerminalController,
   assertLiveTerminalControllerLease,
   releaseLiveTerminalController,
-} from "./controller-lease.js";
-export { reconcileLiveTerminalControllerPolicy } from "./controller-policy.js";
+} from "./lease.js";
+export { reconcileLiveTerminalControllerPolicy } from "./policy.js";
 export {
   requestLiveTerminalController,
   showLiveTerminalControllerRequest,
-} from "./controller-request.js";
+} from "./request.js";

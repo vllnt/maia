@@ -1,6 +1,8 @@
 export {
+  acquireLiveTerminalController,
   type ActivatedMutationMethod,
   activatedMutationMethodSchema,
+  assertLiveTerminalControllerLease,
   commandForResult,
   createFailureCleanupLifecycleEvent,
   lifecycleEvent,
@@ -9,27 +11,24 @@ export {
   LOCAL_USER_ACTOR_ID,
   makeReceipt,
   newId,
-  updateAcknowledgedMutation,
-} from "./command-shared.js";
-export {
-  acquireLiveTerminalController,
-  assertLiveTerminalControllerLease,
   reconcileLiveTerminalControllerPolicy,
   releaseLiveTerminalController,
   requestLiveTerminalController,
   showLiveTerminalControllerRequest,
-} from "./controller-commands.js";
+  updateAcknowledgedMutation,
+} from "./controller/index.js";
 export {
   type LiveTerminalLaunchContext,
   readLiveTerminalLaunchContext,
-} from "./launch-context.js";
+} from "./launch-context/index.js";
 export {
+  liveTerminalRetentionInternals,
   transitionControllerLease,
   transitionControllerRequest,
   transitionLiveTerminalCreateFailureCleanup,
   transitionLiveTerminalRecovery,
   transitionLiveTerminalSession,
-} from "./lifecycle.js";
+} from "./lifecycle/index.js";
 export {
   claimLiveTerminalMutationDispatch,
   type LiveTerminalMutationIdentity,
@@ -39,7 +38,7 @@ export {
   type PrepareLiveTerminalRestartInput,
   readLiveTerminalMutation,
   recordLiveTerminalRestartSourceCleanup,
-} from "./mutations.js";
+} from "./mutations/index.js";
 export {
   insertLiveTerminalObserverEvent,
   liveTerminalExitProjection,
@@ -51,4 +50,3 @@ export {
   readLiveTerminalAdoptionPoint,
   recoverLiveTerminalAuthorityAfterNodeRestart,
 } from "./recovery.js";
-export { liveTerminalRetentionInternals } from "./retention.js";
