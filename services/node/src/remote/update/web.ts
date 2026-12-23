@@ -1,44 +1,41 @@
-import { basename, dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 
-import {
-  Duration,
-  Effect,
-  FileSystem,
-  Option,
-  Schema,
-  type Scope,
-} from "effect";
+import { Effect, FileSystem, Option, type Scope } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
-import { ReleaseSource, runProcess, sha256Hex } from "../../release/index.js";
+import { type ReleaseSource, runProcess } from "../../release/index.js";
 import { localEnvironment } from "../command/index.js";
-import { RemoteInstallError } from "../install/index.js";
+import type { RemoteInstallError } from "../install/index.js";
 
 import { type ArchiveLimits, unpackArchive } from "./archive.js";
 import type { UpdaterWeb } from "./config.js";
 import { requireTrustedPath, type TrustedPath } from "./lock.js";
 import type { WebState } from "./state.js";
-
-/** The digest file the Node package of a release carries beside its manifest. */
-const DIGEST_FILE = "maia-web.release.digest.json";
-/** The file that marks a release folder as a web release; the swap program reads it. */
-const RELEASE_FILE = "maia-web.release.json";
-const STAGING_PREFIX = ".staging-";
-/** The releases folder: its owner writes it, and the web app's units read it. */
-const RELEASES_MODE = 0o755;
-const MAX_DIGEST_BYTES = 4096;
-/** The longest sentence a failure keeps: the protocol's bound for a reason, so a client always reads it whole. */
-const MAX_TEXT_LENGTH = 256;
-/** The exit status of the swap program when another swap holds its lock. */
-const BUSY_EXIT = 75;
-/** The swap program ends by itself within 120 seconds; the updater kills it 30 seconds later. */
-const SWAP_DEADLINE = Duration.seconds(150);
-/** A release version a folder can carry as its one path segment. */
-const RELEASE_NAME = /^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$/u;
-
-/** Failed steps for one release after which the updater stops trying it. */
-export const MAX_WEB_ATTEMPTS = 3;
+import {
+  bounded,
+  BUSY_EXIT,
+  type Digest,
+  failure,
+  fetchArchive,
+  hasFolder,
+  type Live,
+  liveOf,
+  MAX_WEB_ATTEMPTS,
+  readDigest,
+  reasonOf,
+  RELEASE_NAME,
+  RELEASES_MODE,
+  STAGING_PREFIX,
+  SWAP_DEADLINE,
+  tidy,
+  type WebReport,
+} from "./web/index.js";
+export {
+  MAX_WEB_ATTEMPTS,
+  type WebOutcome,
+  type WebReport,
+} from "./web/index.js";
 
 /**
  * The limits for unpacking the web archive, about twice what the web release
@@ -52,17 +49,6 @@ export const WEB_ARCHIVE_LIMITS = {
   maximumEntries: 6144,
   maximumLinks: 64,
 } as const satisfies ArchiveLimits;
-
-/**
- * What one web step did. `none` means the release ships no web app, `busy`
- * that another swap is running, `current` that the release was live already.
- */
-export type WebOutcome = "busy" | "current" | "failed" | "none" | "swapped";
-
-export type WebReport = {
-  readonly detail?: string;
-  readonly outcome: WebOutcome;
-};
 
 /**
  * The report of a step and the web record the state keeps after it. A step
@@ -98,84 +84,6 @@ export type WebInput<TContext> = WebRequest & {
     Scope.Scope | TContext
   >;
 };
-
-const failure = (message: string) =>
-  new RemoteInstallError({ code: "blocked", message });
-
-const bounded = (text: string): string =>
-  text
-    .replaceAll(/\p{Cc}/gu, " ")
-    .trim()
-    .slice(0, MAX_TEXT_LENGTH);
-
-const assetOf = (version: string): string => `maia-web-${version}.tgz`;
-
-const digestSchema = Schema.Struct({
-  asset: Schema.String,
-  bytes: Schema.Number.check(
-    Schema.isInt(),
-    Schema.isBetween({ maximum: Number.MAX_SAFE_INTEGER, minimum: 1 }),
-  ),
-  sha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)),
-  version: Schema.String,
-});
-
-const decodeDigest = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(digestSchema),
-  { onExcessProperty: "error" },
-);
-
-type Digest = typeof digestSchema.Type;
-
-/**
- * The digest of the web archive of `version`, or nothing when the release
- * ships none. A file with more or fewer than the four keys, or one that names
- * another version or asset, fails.
- */
-const readDigest = (manifest: string, version: string) =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const file = join(dirname(manifest), DIGEST_FILE);
-    if (!(yield* fileSystem.exists(file))) return;
-    const info = yield* fileSystem.stat(file);
-    if (info.type !== "File" || Number(info.size) > MAX_DIGEST_BYTES) {
-      return yield* Effect.fail(
-        failure("The web digest file of the release is not a small file."),
-      );
-    }
-    const digest: Digest = yield* fileSystem.readFileString(file).pipe(
-      Effect.flatMap(decodeDigest),
-      Effect.mapError(() =>
-        failure("The web digest file of the release is not valid."),
-      ),
-    );
-    if (digest.version !== version || digest.asset !== assetOf(version)) {
-      return yield* Effect.fail(
-        failure("The web digest file of the release names another release."),
-      );
-    }
-    return digest;
-  }).pipe(
-    Effect.catchTag("PlatformError", () =>
-      Effect.fail(
-        failure("The web digest file of the release cannot be read."),
-      ),
-    ),
-  );
-
-/** The archive, checked against the digest before the step writes anything. */
-const fetchArchive = (digest: Digest, version: string) =>
-  ReleaseSource.use((source) => source.fetchAsset(version, digest.asset)).pipe(
-    Effect.mapError((error) => failure(error.message)),
-    Effect.filterOrFail(
-      (bytes) =>
-        bytes.byteLength === digest.bytes && sha256Hex(bytes) === digest.sha256,
-      () =>
-        failure(
-          `${digest.asset} does not match the digest in the Node package; nothing was written.`,
-        ),
-    ),
-  );
 
 /**
  * Fails unless the path is a real file or folder owned by this user that no
@@ -245,27 +153,6 @@ const installRelease = (
     ),
   );
 
-/** What the swap program reported live: the release and the one before it, empty when none. */
-type Live = { readonly previous: string; readonly version: string };
-
-const liveOf = (stdout: string): Live => {
-  const fields = new Map(
-    stdout.split("\n").flatMap((line): [string, string][] => {
-      const at = line.indexOf("=");
-      return at < 1 ? [] : [[line.slice(0, at), line.slice(at + 1)]];
-    }),
-  );
-  return {
-    previous: fields.get("previous") ?? "",
-    version: fields.get("version") ?? "",
-  };
-};
-
-const reasonOf = (stderr: string): string => {
-  const line = stderr.split("\n").find((text) => text.trim() !== "");
-  return line === undefined ? "" : `: ${bounded(line)}`;
-};
-
 /**
  * Runs the swap program with no shell, the local environment and a deadline.
  * Gives what it reported live, or none when another swap holds its lock; any
@@ -297,87 +184,6 @@ const askSwap = (web: UpdaterWeb, arguments_: readonly string[]) =>
             ),
           );
     }),
-  );
-
-/**
- * Whether the folder belongs to this step: not a link, and either a staging
- * folder a dead run left, or a folder of a web release. The check keeps a
- * releases path set to the wrong folder from costing anything but the web
- * releases and staging folders in it.
- */
-const isOurs = (path: string, name: string) =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const isLink = yield* fileSystem.readLink(path).pipe(
-      Effect.as(true),
-      Effect.orElseSucceed(() => false),
-    );
-    if (isLink || (yield* fileSystem.stat(path)).type !== "Directory") {
-      return false;
-    }
-    return name.startsWith(STAGING_PREFIX)
-      ? true
-      : RELEASE_NAME.test(name) &&
-          (yield* fileSystem.exists(join(path, RELEASE_FILE)));
-  }).pipe(Effect.orElseSucceed(() => false));
-
-/**
- * Removes a folder of `releases`. A release folder first takes a staging
- * name, so a removal cut short leaves a staging folder, which the next tidy
- * removes, and never part of a release under the release's name.
- */
-const removeFolder = (releases: string, name: string) =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = join(releases, name);
-    if (name.startsWith(STAGING_PREFIX)) {
-      return yield* fileSystem.remove(path, { force: true, recursive: true });
-    }
-    const doomed = yield* fileSystem.makeTempDirectory({
-      directory: releases,
-      prefix: STAGING_PREFIX,
-    });
-    yield* fileSystem.rename(path, doomed);
-    yield* fileSystem.remove(doomed, { force: true, recursive: true });
-  });
-
-/**
- * Removes the release folders directly under `releases` but the live one and
- * the one before it, and the staging folders. The swap program reports the
- * one before by its real path; a path outside the releases folder keeps
- * nothing. A removal never follows a link, and a failure leaves the folder
- * for the next swap: the swap itself succeeded.
- */
-const tidy = (releases: string, version: string, previous: string) =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const folders = [releases, yield* fileSystem.realPath(releases)];
-    const keep = new Set(
-      folders.includes(dirname(previous))
-        ? [version, basename(previous)]
-        : [version],
-    );
-    const names = yield* fileSystem.readDirectory(releases);
-    yield* Effect.forEach(
-      names.filter((name) => !keep.has(name)),
-      (name) =>
-        Effect.gen(function* () {
-          if (yield* isOurs(join(releases, name), name)) {
-            yield* removeFolder(releases, name);
-          }
-        }),
-      { discard: true },
-    );
-  }).pipe(Effect.ignore);
-
-const hasFolder = (folder: string) =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    return yield* fileSystem.exists(folder);
-  }).pipe(
-    Effect.mapError(() =>
-      failure("The releases folder of the web app cannot be read."),
-    ),
   );
 
 const busy = (previous: WebState): WebResult => ({
