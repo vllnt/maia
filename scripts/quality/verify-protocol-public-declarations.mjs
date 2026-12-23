@@ -97,11 +97,11 @@ const maximumGraphBytes = 2_497_985 + 8 * 1024;
  * import headers of five scope entries and five scope contract files to it,
  * measured 2,539,693 B. The project-page split by responsibility adds the
  * import headers of one scope entry and one scope contract file to it,
- * measured 2,541,105 B.
+ * measured 2,540,689 B.
  */
 export const maximumGraphBytesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
-    Object.freeze({ ["."]: 2_541_105 })
+    Object.freeze({ ["."]: 2_540_689 })
   );
 /**
  * Declaration files that each package export may reach, measured after source

@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
 
-import { PROJECT_PAGE_ERROR_CODES } from "./contract.js";
+import { PAGE_BINDABLE_READS, PROJECT_PAGE_ERROR_CODES } from "./contract.js";
 import { PROJECT_PAGE_FEATURE_OPERATIONS } from "./feature.js";
-import { PAGE_BINDABLE_READS, projectPageJsonSchema } from "./model/index.js";
+import { projectPageJsonSchema } from "./model/index.js";
 
 describe("project page policy", () => {
   it("binds only reads a paired reader may call, none operator-only", () => {

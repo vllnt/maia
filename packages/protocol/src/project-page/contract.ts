@@ -5,6 +5,23 @@ import {
   namedRuntimeSchema,
 } from "../runtime-schema/index.js";
 
+import {
+  MAX_PROJECT_PAGE_AUTHOR_NAME_LENGTH as maximumAuthorNameLength,
+  MAX_PROJECT_PAGE_BINDING_ROWS as maximumBindingRows,
+  MAX_PROJECT_PAGE_BLOCKS as maximumBlocks,
+  MAX_PROJECT_PAGE_EDITORS as maximumEditors,
+  MAX_PROJECT_PAGE_MARKDOWN_BYTES as maximumMarkdownBytes,
+  MAX_PROJECT_PAGE_PARENT_CHAIN as maximumParentChain,
+  MAX_PROJECT_PAGES as maximumPages,
+  MAX_PROJECT_PAGES_TOTAL as maximumPagesTotal,
+  PAGE_BINDABLE_READS as bindableReads,
+  PROJECT_PAGE_AGGREGATE_TYPE as aggregateType,
+  PROJECT_PAGE_BLOCK_TYPES as blockTypes,
+  PROJECT_PAGE_HOME_SLUG as homeSlug,
+  PROJECT_PAGE_LIVE_VIEWS as liveViews,
+  PROJECT_PAGE_ORDER_AGGREGATE_TYPE as orderAggregateType,
+  PROJECT_PAGE_SCHEMA_VERSION as schemaVersion,
+} from "./model/effect-schema.js";
 import type {
   ProjectPage,
   ProjectPageActor,
@@ -267,3 +284,51 @@ export const PROJECT_PAGE_REVISION_OPERATIONS: readonly [
   "project.page.patch",
   "project.page.restore",
 ] = revisionOperations;
+
+export const MAX_PROJECT_PAGES: number = maximumPages;
+export const MAX_PROJECT_PAGES_TOTAL: number = maximumPagesTotal;
+export const MAX_PROJECT_PAGE_BLOCKS: number = maximumBlocks;
+/** The longest author name a read returns. */
+export const MAX_PROJECT_PAGE_AUTHOR_NAME_LENGTH: number =
+  maximumAuthorNameLength;
+/** The rows one `live` block's bound read returns at most. */
+export const MAX_PROJECT_PAGE_BINDING_ROWS: number = maximumBindingRows;
+export const MAX_PROJECT_PAGE_EDITORS: number = maximumEditors;
+export const MAX_PROJECT_PAGE_MARKDOWN_BYTES: number = maximumMarkdownBytes;
+/** The Sessions an actor's parent chain names, nearest parent first. */
+export const MAX_PROJECT_PAGE_PARENT_CHAIN: number = maximumParentChain;
+export const PAGE_BINDABLE_READS: readonly [
+  "board.task.list",
+  "goal.list",
+  "goal.show",
+  "inbox.list",
+  "pr.status",
+  "routine.list",
+  "session.list",
+] = bindableReads;
+export const PROJECT_PAGE_AGGREGATE_TYPE: "project_page" = aggregateType;
+export const PROJECT_PAGE_ORDER_AGGREGATE_TYPE: "project_page_order" =
+  orderAggregateType;
+export const PROJECT_PAGE_BLOCK_TYPES: readonly [
+  "callout",
+  "chart",
+  "kv",
+  "links",
+  "live",
+  "markdown",
+  "metric",
+  "status",
+  "table",
+] = blockTypes;
+export const PROJECT_PAGE_HOME_SLUG: "home" = homeSlug;
+export const PROJECT_PAGE_LIVE_VIEWS: readonly [
+  "board",
+  "goal",
+  "inbox",
+  "pull-requests",
+  "routines",
+  "sessions",
+  "status",
+  "table",
+] = liveViews;
+export const PROJECT_PAGE_SCHEMA_VERSION: "maia.page/v1" = schemaVersion;

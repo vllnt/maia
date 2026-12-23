@@ -10,11 +10,13 @@ import {
 } from "../testing/project-page-fixture.js";
 
 import {
-  MAX_PROJECT_PAGE_BLOCKS,
-  MAX_PROJECT_PAGE_MARKDOWN_BYTES,
   projectPageBlockDefinitionSchema,
   projectPageSchema,
 } from "./contract.js";
+import {
+  MAX_PROJECT_PAGE_BLOCKS,
+  MAX_PROJECT_PAGE_MARKDOWN_BYTES,
+} from "./effect-schema.js";
 
 /** A Page holding one two-column table with these rows. */
 const table = (rows: unknown): boolean =>
