@@ -1319,6 +1319,35 @@ stop`, a start that replaces another, the Node's shutdown, the agent's
   the older turn, and no other Session appears. A host that cannot run
   the sandbox blocks the story with the reason. The clock (`fork`) runs
   from the source's create to the verifier's verdict.
+- `edit-and-check`: on a default Node, a coding Session (`--base`)
+  asks a stand-in agent to edit a file and run a check. The stand-in
+  (`apps/web/e2e/codex-driver.ts`) takes a scripted plan as its
+  message, `Edit: <JSON plan>`, a format private to the test stand-in:
+  `path` names a file inside the Session's folder, `content` its new
+  text and `check` a command as an argument list. It writes the file in
+  the folder the Node opened the thread in, runs the check there, and
+  reports a file change, then the command with its real exit code and
+  output, then `Edited <path>; <check> exited <code>`, as Codex
+  reports its own items. A plan it cannot read, or a path outside the
+  folder, gets `Edited: error: ...` and changes nothing. The story asks
+  for `stand-in-edit.txt` with one line and the check
+  `test -s stand-in-edit.txt`. The verifier
+  (`stories/verifiers/edit-and-check.mjs`) reads the run's record
+  (`MAIA_BENCH_EXPECTED`), each of its fields required first, and the
+  Node, not the stand-in's words alone: `maia session show` answers for
+  the recorded Session, whose newest turn is the recorded one,
+  completed; the Session's diff (`maia session diff`) is that Session's,
+  of its worktree's branch and base, holds the file, added, and the
+  file's own section of the patch adds each line of its content; and
+  its history, in that turn and in order, holds a succeeded file
+  change, the check, which the Node marks failed on a non-zero exit
+  code and which never failed in the turn, and, last, the answer naming
+  the file and exit code 0. A canary run installs the published CLI and
+  Node but runs this checkout's stand-in, so it proves the published
+  Node's handling of an agent's edit and check, not a real agent's. A
+  host that cannot run the sandbox blocks the story with the reason.
+  The clock (`edit-and-check`) runs from the Session's create to the
+  verifier's verdict.
 - `release-channels`: before the Node first starts, the published
   `maia-node` reads the `canary` and `latest` dist-tags of every public
   package, installs the canary at once and then the canary before it
@@ -2553,6 +2582,21 @@ Workspace whose tasks run past one page, that kept a blank task, lost
 one of the story's, holds one no longer ready or was not recorded; and
 a dry run that started a Session. Removing any one of the verifier's 22
 checks fails a case.
+`cases/edit-and-check.mjs` holds the edit-and-check verifier's cases,
+on the record and replies in
+`scripts/fixtures/bench-stories/edit-and-check.json`, recorded on the
+published 0.1.0-canary.463 with this checkout's stand-in. The verifier
+passes on them and fails, for its own reason, on a stand-in that skips
+the edit (an empty diff), a file deleted rather than added, a patch
+without the content or without the file, the content added only in a
+later file's section, no file change in the turn or one that failed or
+belongs to another turn, no check, one that failed or a second run of
+it that failed, a check before the file change, an answer that names
+another exit code or a message after the answer, a turn still running
+or not the newest, another Session's `session show` or diff, a diff of
+another branch or base, and a record with no Session, turn, file,
+content or check. A run on .463 whose stand-in skipped the write
+but still reported the file change failed the verifier the same way.
 `preview-stop.test.mjs` runs the preview-stop verifier on what the
 published 0.1.0-canary.440 did (run 50137116339), recorded in
 `scripts/fixtures/bench-stories/preview-stop.json`: the run's record and
@@ -2797,7 +2841,8 @@ pnpm canary:verify [--from <dist-tag or version>] [--stories a,b] [--runs <n>] [
 ```
 
 By default it runs `audit-trail`, `backup-and-restore`, `board-task-text`, `client-gone`,
-`codex-version`, `confirm-before-change`, `first-run`, `fork`,
+`codex-version`, `confirm-before-change`, `edit-and-check`,
+`first-run`, `fork`,
 `gateway-account`, `node-reach`, `node-settings`,
 `parallel-sessions`, `preview-stop`, `provider-connect`, `reach-loopback-only`,
 `release-channels`,
