@@ -7,7 +7,7 @@ import type {
   PiRpcCommandInput,
   PiRpcPolicyRevisionSnapshot,
   PiRpcReplayResult,
-} from "./contract.js";
+} from "./records/index.js";
 import {
   countPiRpcUnsettledPermits,
   type PiRpcAuthorizationRow,
@@ -16,15 +16,18 @@ import {
   readLatestPiRpcAuthorization,
   readPiRpcAuthorizationRevision,
   readPiRpcPlanRow,
-} from "./database.js";
-import { compactPiRpcTerminalPermits } from "./permit-compaction-store.js";
+} from "./records/index.js";
+import { compactPiRpcTerminalPermits } from "./records/index.js";
 import {
   requirePiRpcIdentifier,
   requirePiRpcRevision,
   requirePiRpcTimestampMs,
-} from "./policy.js";
-import { projectPiRpcAuthorization, projectPiRpcPlan } from "./projection.js";
-import { withPiRpcReplay } from "./replay-store.js";
+} from "./records/index.js";
+import {
+  projectPiRpcAuthorization,
+  projectPiRpcPlan,
+} from "./records/index.js";
+import { withPiRpcReplay } from "./records/index.js";
 
 type ApplyResult = {
   readonly authorization: PiRpcAuthorizationProjection;

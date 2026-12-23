@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Option, Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../../../runtime/errors/index.js";
 
 import type {
   PiRpcAuthorizationState,
