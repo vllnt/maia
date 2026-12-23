@@ -10,28 +10,27 @@ import {
 } from "@maiaos/protocol";
 import { Option } from "effect";
 
-import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
-import { reconcileBoardOf } from "../github/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { reconcileBoardOf } from "../../github/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   commitCommandInCurrentTransaction,
   findPersistedCommand,
   getAggregateRevision,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/index.js";
+} from "../../storage/journal/index.js";
 import {
   type StoreConnection,
   storeConnection,
-} from "../storage/transaction/index.js";
-
+} from "../../storage/transaction/index.js";
 import {
   type GoalMutationRequest,
   type GoalResult,
   type GoalStoreContext,
   SESSION_GOAL_AGGREGATE,
-} from "./contract.js";
-import { isPerson } from "./paused.js";
+} from "../records/index.js";
+import { isPerson } from "../records/index.js";
 import {
   ENDED_GOAL_STATES,
   goalDigest,
@@ -41,7 +40,7 @@ import {
   readGoalRecord,
   requireGoalSession,
   requireSession,
-} from "./records.js";
+} from "../records/index.js";
 
 /** What a goal change reads and writes as: the pause's preview proofs aside. */
 type GoalWriteContext = Omit<GoalStoreContext, "previewProofs">;

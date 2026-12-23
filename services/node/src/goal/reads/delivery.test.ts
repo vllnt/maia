@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import type { GoalRecord } from "../records/index.js";
+import { absent } from "../testing/store-fixture.js";
+
 import { goalDeliveryFor } from "./delivery.js";
-import type { GoalRecord } from "./records.js";
-import { absent } from "./testing/store-fixture.js";
 
 const record = (
   revision: string,

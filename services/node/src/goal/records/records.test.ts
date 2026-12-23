@@ -9,7 +9,6 @@ import { Effect, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { goalPreviewOf, requireGoalSession } from "./records.js";
 import {
   absent,
   clearGoal,
@@ -20,7 +19,9 @@ import {
   setGoal,
   transitionGoal,
   updateGoal,
-} from "./testing/store-fixture.js";
+} from "../testing/store-fixture.js";
+
+import { goalPreviewOf, requireGoalSession } from "./records.js";
 
 const START = Date.parse("2026-12-05T10:00:00.000Z");
 const PARENT = "actor_session_parent";

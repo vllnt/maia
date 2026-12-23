@@ -7,28 +7,28 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { canonicalJson, hash } from "../canonical-json/index.js";
-import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { canonicalJson, hash } from "../../canonical-json/index.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   PREVIEW_TTL_MS,
   previewProofBinding,
-} from "../session/preview-proof/index.js";
+} from "../../session/preview-proof/index.js";
 import {
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/index.js";
-
+} from "../../storage/journal/index.js";
 import {
   type GoalPauseRequest,
   type GoalResult,
   type GoalStoreContext,
   SESSION_GOAL_AGGREGATE,
-} from "./contract.js";
+} from "../records/index.js";
+import { isPerson, SESSION_TREE_SQL } from "../records/index.js";
+import { readGoalRecord, requireSession } from "../records/index.js";
+
 import { goalOfReceipt, requireMove } from "./mutations.js";
-import { isPerson, SESSION_TREE_SQL } from "./paused.js";
-import { readGoalRecord, requireSession } from "./records.js";
 
 type Input<TMethod extends GoalPauseRequest["method"]> = Extract<
   GoalPauseRequest,

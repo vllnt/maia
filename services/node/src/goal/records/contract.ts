@@ -5,7 +5,7 @@ import type {
   LocalNodeSuccessResult,
 } from "@maiaos/protocol";
 
-import type { PreviewProofs } from "../session/preview-proof/index.js";
+import type { PreviewProofs } from "../../session/preview-proof/index.js";
 
 const GOAL_METHODS = [
   "goal.clear",

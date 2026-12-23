@@ -16,16 +16,16 @@ import {
   interactionTestPlatform,
   interactionTestProfile,
   runInteractionTestCliWith,
-} from "../testing/built-interaction.js";
+} from "../../testing/built-interaction.js";
 import {
   setUpAsPerson,
   startFakeExecutorNode,
-} from "../testing/fake-executor-node.js";
+} from "../../testing/fake-executor-node.js";
 import {
   FAKE_EXECUTOR_HOLD_MARKER,
   fakeExecutorRuntimes,
   type FakeLaunchCredentials,
-} from "../testing/fake-executors.js";
+} from "../../testing/fake-executors.js";
 
 // D-364, D-376: the built `maia` against a started Node. A person pauses a
 // goal with `maia session pause` (preview, then the piped preview confirmed);

@@ -19,7 +19,7 @@ import { Effect, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import type { GoalResult } from "./contract.js";
+import type { GoalResult } from "../records/index.js";
 import {
   absent,
   clearGoal,
@@ -29,7 +29,7 @@ import {
   setGoal,
   showGoal,
   updateGoal,
-} from "./testing/store-fixture.js";
+} from "../testing/store-fixture.js";
 
 const START = Date.parse("2026-11-22T10:00:00.000Z");
 const FIRST = "Ship the slice.";

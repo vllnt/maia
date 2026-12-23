@@ -1,6 +1,6 @@
 import type { SessionGoal } from "@maiaos/protocol";
 
-import type { GoalRecord } from "./records.js";
+import type { GoalRecord } from "../records/index.js";
 
 /** The block a turn leads with and the goal revision it carries. */
 export type GoalDelivery = {
