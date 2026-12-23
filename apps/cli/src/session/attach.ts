@@ -26,7 +26,7 @@ import {
 import type {
   AttachSessionInput,
   SessionAttachStream,
-} from "./attach-client.js";
+} from "./attach/index.js";
 // The renderer stays out of the output index, which every command loads: it
 // reaches the SDK reducer, whose protocol schemas would then load at startup.
 import {

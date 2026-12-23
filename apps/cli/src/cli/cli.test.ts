@@ -1014,7 +1014,7 @@ void test("MAIA_PROFILE, MAIA_NODE and MAIA_NO_INPUT stand in for their flags; a
 
 /**
  * The table Desktop's `MAIA_PROFILE` test runs too
- * (`apps/desktop/src-tauri/src/profile_setting.rs`): a setting and the profile
+ * (`apps/desktop/src-tauri/src/profile/profile_setting.rs`): a setting and the profile
  * both clients serve for it, `NO_PROFILE` when neither serves one. An unbound
  * CLI profile means the SDK's `default`.
  */

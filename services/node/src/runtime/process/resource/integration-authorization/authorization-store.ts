@@ -12,7 +12,7 @@ import {
   type PlanRow,
   type ReplayResult,
   type VendorIntegration,
-} from "./contract.js";
+} from "./records/index.js";
 import {
   activeAuthorization,
   countUnsettledPermits,
@@ -20,8 +20,8 @@ import {
   maxPermitLifecycleTimestampMs,
   nextAuthorizationRevision,
   readPlan,
-} from "./database.js";
-import { compactTerminalPermits } from "./permit-compaction-store.js";
+} from "./records/index.js";
+import { compactTerminalPermits } from "./records/index.js";
 import {
   integrationLabel,
   parseNodeClockRecordedAtMs,
@@ -29,9 +29,9 @@ import {
   requireBoundedRevision,
   requireMonotonicTimestamp,
   requireVendorIntegration,
-} from "./policy.js";
-import { projectAuthorization } from "./projection.js";
-import { withReplay } from "./replay-store.js";
+} from "./records/index.js";
+import { projectAuthorization } from "./records/index.js";
+import { withReplay } from "./records/index.js";
 import { carryUpdatePolicy } from "./update-policy.js";
 
 type IntegrationScope<TIntegration extends VendorIntegration> = {

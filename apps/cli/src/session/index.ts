@@ -4,18 +4,18 @@ export {
   type AttachSessionInput,
   makeAttachClient,
   type SessionAttachStream,
-} from "./attach-client.js";
+} from "./attach/index.js";
+export { makeSessionClient } from "./client.js";
 export {
   type CreateSessionInput,
   type ListSessionsInput,
-  makeSessionClient,
   type ResumeSessionInput,
   type StartSessionInput,
-} from "./client.js";
+} from "./client/index.js";
 export {
   type ArchiveSessionInput,
   type DiffSessionInput,
-} from "./coding-client.js";
+} from "./coding/index.js";
 export { runSessionArchive, runSessionDiff } from "./coding-commands.js";
 export {
   runSessionCreate,
