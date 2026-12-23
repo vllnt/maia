@@ -9,7 +9,7 @@ import { Deferred, Effect, Schedule, Semaphore } from "effect";
 import { constVoid } from "effect/Function";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { makeApprovalService } from "../../approval/index.js";
+import { makeApprovalService } from "../../../approval/index.js";
 import {
   claimNextQueuedTurn,
   listSessionEvents,
@@ -18,19 +18,18 @@ import {
   sendTurn,
   setTurnSignal,
   turnSendRequestDigest,
-} from "../../session/index.js";
-import { makeSessionTestDatabase } from "../../testing/database.js";
+} from "../../../session/index.js";
+import { makeSessionTestDatabase } from "../../../testing/database.js";
 import {
   insertSession,
   openPortLeaseDatabase,
-} from "../../testing/port-lease-database.js";
-import { makeReadySession } from "../../testing/ready-session.js";
+} from "../../../testing/port-lease-database.js";
+import { makeReadySession } from "../../../testing/ready-session.js";
 import {
   BackgroundJobs,
   type ConversationWake,
   makeTurnSignalSink,
-} from "../conversation/index.js";
-
+} from "../../conversation/index.js";
 import {
   backgroundTasksChanged,
   compactBoundary,
@@ -41,7 +40,8 @@ import {
   taskNotification,
   taskStarted,
   toolResultFrame,
-} from "./testing/sdk-frames.js";
+} from "../testing/sdk-frames.js";
+
 import {
   answeredQuestionInput,
   type ClaudeApprovals,
