@@ -55,7 +55,8 @@ import {
 
 import { tabIdOf } from "./browser";
 import { useDock } from "./host";
-import { DockTabs, panelIdOf } from "./tabs";
+import { panelIdOf } from "./tab";
+import { DockTabs } from "./tabs";
 
 const ICON_BUTTON =
   "h-11 w-11 shrink-0 text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))] hover:text-[oklch(var(--shell-text-primary))] md:h-[var(--shell-header-btn)] md:w-[var(--shell-header-btn)]";
