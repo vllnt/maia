@@ -1,12 +1,12 @@
 import { dirname, isAbsolute, resolve } from "node:path";
 
-import { PI_RPC_SESSION_PACKAGE_VERSION } from "../../../../harness/pi-rpc/contract/index.js";
+import { PI_RPC_SESSION_PACKAGE_VERSION } from "../../../../../harness/pi-rpc/contract/index.js";
 import {
   normalizeProcessLaunch,
   type PiRpcLaunchAuthorization,
   type ProcessLaunchAuthorization,
   type ProcessResourceLaunchRequest,
-} from "../contract/index.js";
+} from "../../contract/index.js";
 
 export const isPiRpcOwner = (
   owner: ProcessResourceLaunchRequest["owner"],

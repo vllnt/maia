@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { RegisteredProcessResourceLaunchRequest } from "../contract/index.js";
+import type { RegisteredProcessResourceLaunchRequest } from "../../contract/index.js";
 
 import { spawnGatedProcess } from "./gate.js";
 

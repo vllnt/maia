@@ -10,7 +10,7 @@ import {
 } from "@maiaos/protocol";
 import { Effect, Scope } from "effect";
 
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   admittedTerminalProgram,
   admittedTerminalShell,
@@ -21,17 +21,16 @@ import {
   TERMINAL_PATH,
   TERMINAL_PROGRAMS,
   terminalShellArguments,
-} from "../../runtime/process/resource/contract/index.js";
-import type { KeptTerminalRecord } from "../kept/index.js";
+} from "../../../runtime/process/resource/contract/index.js";
+import type { KeptTerminalRecord } from "../../kept/index.js";
 import {
   liveTerminalCommandRequestDigest,
   type PreparedLiveTerminalCreate,
-} from "../storage/commands/index.js";
+} from "../../storage/commands/index.js";
 import type {
   LiveTerminalLaunchContext,
   LiveTerminalMutationRecord,
-} from "../storage/live/index.js";
-
+} from "../../storage/live/index.js";
 import {
   asRuntimeFailure,
   type LiveTerminalRuntimeState,
@@ -40,11 +39,11 @@ import {
   recordLiveTerminalAcknowledgementLost,
   recordLiveTerminalInterrupted,
   recordLiveTerminalUnknown,
-} from "./runtime-state.js";
+} from "../runtime-state/index.js";
 import {
   cleanupUnacknowledgedTerminal,
   superviseLiveTerminalProcess,
-} from "./supervision.js";
+} from "../supervision/index.js";
 
 type TerminalAccount = {
   readonly homedir: string;

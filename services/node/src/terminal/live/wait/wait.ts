@@ -14,14 +14,13 @@ import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
-import * as StreamText from "../../session/stream/index.js";
-import type { NodeDatabaseResource } from "../../storage/database/index.js";
-
+} from "../../../runtime/errors/index.js";
+import * as StreamText from "../../../session/stream/index.js";
+import type { NodeDatabaseResource } from "../../../storage/database/index.js";
 import type {
   LiveTerminalOutputService,
   LiveTerminalOutputSnapshot,
-} from "./output/index.js";
+} from "../output/index.js";
 
 export type LiveTerminalWaitContext = {
   readonly database: Pick<NodeDatabaseResource, "showTerminal">;

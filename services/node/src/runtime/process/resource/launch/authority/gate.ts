@@ -6,9 +6,9 @@ import { Effect } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../errors/index.js";
-import type { RegisteredProcessResourceLaunchRequest } from "../contract/index.js";
-import type { LaunchLeaderIdentity } from "../tree/index.js";
+} from "../../../../errors/index.js";
+import type { RegisteredProcessResourceLaunchRequest } from "../../contract/index.js";
+import type { LaunchLeaderIdentity } from "../../tree/index.js";
 
 export type GatedProcess = {
   readonly acknowledgement: Readable;
