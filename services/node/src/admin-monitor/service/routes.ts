@@ -6,9 +6,12 @@ import { Effect, SynchronizedRef } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
+import {
+  ADMIN_MONITOR_ASSETS,
+  type AdminMonitorAsset,
+} from "../assets/index.js";
 
-import { ADMIN_MONITOR_ASSETS, type AdminMonitorAsset } from "./assets.js";
 import {
   type AdminMonitorRouteContext,
   methodNotAllowed,
