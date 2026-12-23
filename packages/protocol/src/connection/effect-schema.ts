@@ -3,23 +3,23 @@ import * as Schema from "effect/Schema";
 import {
   connectionAccessRequestEffectSchema,
   connectionAccessResultEffectSchema,
-} from "./access-effect-schema.js";
+} from "./access/effect-schema.js";
 import {
   connectionExecutorsRequestEffectSchema,
   connectionExecutorsResultEffectSchema,
-} from "./executors-effect-schema.js";
-import { connectionRequestEffectSchema as vendorAccountRequests } from "./request-effect-schema.js";
+} from "./executors/effect-schema.js";
+import { connectionRequestEffectSchema as vendorAccountRequests } from "./request/effect-schema.js";
 import { connectionResultEffectSchema as vendorAccountResults } from "./result-effect-schema.js";
 import {
   connectionSystemRequestEffectSchema,
   connectionSystemResultEffectSchema,
 } from "./system-effect-schema.js";
 
-export { connectionModelIdEffectSchema } from "./gateway-effect-schema.js";
+export { connectionModelIdEffectSchema } from "./gateway/effect-schema.js";
 export {
   connectionAbsolutePathEffectSchema,
   connectionExecutorEffectSchema,
-} from "./request-effect-schema.js";
+} from "./request/effect-schema.js";
 export {
   digestEffectSchema as connectionDigestEffectSchema,
   proofEffectSchema as connectionProofEffectSchema,

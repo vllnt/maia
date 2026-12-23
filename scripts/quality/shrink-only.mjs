@@ -45,7 +45,10 @@ import { comparisonBase } from "./known-test-failures.mjs";
  * `until` date is today or later (UTC); its entries are
  * `<section> › <key> › <value>`, so a changed value is a new entry.
  * @typedef {Readonly<{ section: string; until: string }>} Opening
- * @typedef {Readonly<{ opens?: Opening; path: string; reseed?: Reseed; rules?: RuleLedger }>} Baseline
+ *
+ * `keysAt` names the folder the file's top-level keys count from, so a file
+ * renamed under it carries its entries to its new key.
+ * @typedef {Readonly<{ keysAt?: string; opens?: Opening; path: string; reseed?: Reseed; rules?: RuleLedger }>} Baseline
  */
 
 /** @type {ReadonlyArray<Baseline>} */
@@ -64,7 +67,7 @@ export const baselines = [
   },
   { path: "scripts/quality/reachable-files-baseline.json" },
   // The tests CI leaves out of the web E2E job (apps/web/playwright.config.ts).
-  { path: "apps/web/playwright.ci-exclusions.json" },
+  { keysAt: "apps/web/e2e", path: "apps/web/playwright.ci-exclusions.json" },
   { path: "scripts/quality/type-escapes-baseline.json" },
   {
     path: "scripts/quality/native-gate-baselines.json",
@@ -171,6 +174,27 @@ const movedEntries = (entries, renames) =>
     const at = moved(key, renames);
     return moves.set(at, (moves.get(at) ?? 0) + count);
   }, /** @type {Map<string, number>} */ (new Map()));
+
+/**
+ * The renames, plus those of the files under the baseline's `keysAt`
+ * folder, each old and new path cut to that folder.
+ * @param {Baseline} baseline @param {ReadonlyMap<string, string>} renames
+ * @returns {ReadonlyMap<string, string>}
+ */
+const renamesFor = ({ keysAt }, renames) => {
+  if (keysAt === undefined) return renames;
+  const prefix = `${keysAt}/`;
+  const relative = [...renames]
+    .filter(([old, now]) => old.startsWith(prefix) && now.startsWith(prefix))
+    .map(
+      ([old, now]) =>
+        /** @type {const} */ ([
+          old.slice(prefix.length),
+          now.slice(prefix.length),
+        ]),
+    );
+  return new Map([...renames, ...relative]);
+};
 
 /** The sections whose string values are data. @param {Baseline} baseline */
 const valuedOf = ({ opens }) =>
@@ -393,7 +417,7 @@ const findingsOf = (baseline, base, inTree) => {
       baseline,
       movedEntries(
         entriesOf(without(old, skipped), valuedOf(baseline)),
-        base.renames,
+        renamesFor(baseline, base.renames),
       ),
       without(treeSide(baseline, { base, now, old }), skipped),
     ),

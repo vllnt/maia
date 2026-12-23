@@ -2,7 +2,7 @@ import { PANEL_SESSION_STORAGE_KEY } from "@maiaos/sdk/browser/effect";
 import type { Page } from "@playwright/test";
 
 import { relayToNode } from "./relay.js";
-import { seedNode } from "./seed.js";
+import { seedNode } from "./seed/seed.js";
 import { serveBuild, type Site, type SiteOptions } from "./site.js";
 import { startTestNode, type TestNode } from "./test-node.js";
 

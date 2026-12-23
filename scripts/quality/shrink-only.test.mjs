@@ -35,6 +35,7 @@ const graph = covered("dependency-graph-baseline.json");
 const reachable = covered("reachable-files-baseline.json");
 const native = covered("native-gate-baselines.json");
 const escapes = covered("type-escapes-baseline.json");
+const exclusions = covered("playwright.ci-exclusions.json");
 
 /**
  * One format: the base's document, one with an entry added, one with an
@@ -946,5 +947,85 @@ void test("a rename fails closed when git cannot list it", () => {
         statement,
       );
     });
+  });
+});
+
+const specFrom = "apps/web/e2e/shell/old.spec.ts";
+const specTo = "apps/web/e2e/shell/group/old.spec.ts";
+const keyFrom = "shell/old.spec.ts";
+const keyTo = "shell/group/old.spec.ts";
+
+/**
+ * The exclusions file with one spec's entry; its keys are relative to the
+ * e2e folder.
+ * @param {string} key
+ * @returns {Readonly<Record<string, unknown>>}
+ */
+const excluding = (key) => ({
+  [key]: {
+    "a test that fails": {
+      cause: "product",
+      owner: "web app",
+      projects: ["desktop"],
+      why: "a reason",
+    },
+  },
+});
+
+/** The findings for a spec key that is new since the base. @param {string} key */
+const newKey = (key) =>
+  ["cause", "owner", "projects › desktop", "why"].map(
+    (part) =>
+      `${exclusions.path}: "${key} › a test that fails › ${part}" is new since the base; ${fix}`,
+  );
+
+/**
+ * Runs `check` in a repository whose base holds the spec at `old` and its
+ * exclusion; the tree has the spec moved to `moved` and committed.
+ * @param {string} old @param {string} moved
+ * @param {(root: string, write: (path: string, document: unknown) => void) => void} check
+ */
+const afterSpecMove = (old, moved, check) => {
+  const files = { [exclusions.path]: excluding(keyFrom), [old]: source };
+  inRepository(files, (root, write) => {
+    mkdirSync(dirname(join(root, moved)), { recursive: true });
+    runIsolatedGit({ arguments: ["mv", old, moved], cwd: root });
+    runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
+    runIsolatedGit({
+      arguments: ["commit", "--quiet", "-m", "move"],
+      cwd: root,
+    });
+    check(root, write);
+  });
+};
+
+void test("an exclusion keyed from the e2e folder follows its spec's rename", () => {
+  afterSpecMove(specFrom, specTo, (root, write) => {
+    write(exclusions.path, excluding(keyTo));
+    assert.deepEqual(checkShrinkOnly(root, "base"), []);
+  });
+});
+
+void test("a renamed spec keeps no exclusion at its old key", () => {
+  afterSpecMove(specFrom, specTo, (root, write) => {
+    write(exclusions.path, excluding(keyFrom));
+    assert.deepEqual(checkShrinkOnly(root, "base"), newKey(keyFrom));
+  });
+});
+
+void test("a renamed spec's exclusion carries only itself: a new key beside it fails", () => {
+  afterSpecMove(specFrom, specTo, (root, write) => {
+    const added = "shell/group/added.spec.ts";
+    write(exclusions.path, { ...excluding(keyTo), ...excluding(added) });
+    assert.deepEqual(checkShrinkOnly(root, "base"), newKey(added));
+  });
+});
+
+void test("a rename outside the e2e folder carries no exclusion", () => {
+  const outside = "apps/other/shell/old.spec.ts";
+  const moved = "apps/other/shell/group/old.spec.ts";
+  afterSpecMove(outside, moved, (root, write) => {
+    write(exclusions.path, excluding(keyTo));
+    assert.deepEqual(checkShrinkOnly(root, "base"), newKey(keyTo));
   });
 });

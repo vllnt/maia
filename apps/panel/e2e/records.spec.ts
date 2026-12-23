@@ -6,7 +6,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { type Harness, startHarness, watchPage } from "./test-node/harness.js";
 import { refuseMethod } from "./test-node/relay.js";
-import { SEEDED } from "./test-node/seed.js";
+import { SEEDED } from "./test-node/seed/seed.js";
 
 const SHOTS = join(
   dirname(fileURLToPath(import.meta.url)),

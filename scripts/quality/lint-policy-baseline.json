@@ -17,7 +17,7 @@
     "packages/agent/src/managed-worker/main.ts: inline ESLint configuration comments are forbidden",
     "packages/agent/tsconfig.json: turns off exactOptionalPropertyTypes, which the shared TypeScript preset turns on",
     "packages/client-core/tsconfig.json: turns off exactOptionalPropertyTypes, which the shared TypeScript preset turns on",
-    "packages/protocol/src/interaction/request-effect-schema.ts: inline ESLint configuration comments are forbidden",
+    "packages/protocol/src/interaction/request/effect-schema.ts: inline ESLint configuration comments are forbidden",
     "packages/protocol/tsconfig.json: turns off exactOptionalPropertyTypes, which the shared TypeScript preset turns on",
     "packages/sdk/tsconfig.json: turns off exactOptionalPropertyTypes, which the shared TypeScript preset turns on",
     "packages/web-ui/tsconfig.json: turns off exactOptionalPropertyTypes, which the shared TypeScript preset turns on",
