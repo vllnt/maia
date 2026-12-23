@@ -6,9 +6,9 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { describe, expect, vi } from "vitest";
 
-import { type NodeCliIo, runNodeCli } from "../command-line/index.js";
-import { acquireProcessOwnedLock, ProfilePaths } from "../runtime/index.js";
-import { LATEST_SCHEMA_VERSION } from "../storage/schema/index.js";
+import { type NodeCliIo, runNodeCli } from "../../command-line/index.js";
+import { acquireProcessOwnedLock, ProfilePaths } from "../../runtime/index.js";
+import { LATEST_SCHEMA_VERSION } from "../../storage/schema/index.js";
 import {
   editedChecksum,
   futureMigration,
@@ -16,7 +16,7 @@ import {
   migratedTo,
   scopedConnection,
   writeDatabase,
-} from "../testing/database-files.js";
+} from "../../testing/database-files.js";
 import {
   CANARY_2,
   crashingServices,
@@ -31,10 +31,10 @@ import {
   seeded,
   selectionOf,
   setVerdict,
-} from "../testing/release-fixture.js";
+} from "../../testing/release-fixture.js";
+import { runProcess } from "../base/index.js";
+import { encodeSelection, POINTER_FORMAT } from "../base/index.js";
 
-import { runProcess } from "./child-process.js";
-import { encodeSelection, POINTER_FORMAT } from "./layout.js";
 import {
   decodeStateCheckOutput,
   type UseConfirmation,

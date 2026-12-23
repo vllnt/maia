@@ -4,13 +4,21 @@ import { layer } from "@effect/vitest";
 import { Effect, FileSystem } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { faultyFileSystem } from "../testing/faulty-file-system.js";
+import { faultyFileSystem } from "../../testing/faulty-file-system.js";
 import {
   CANARY_2,
   NIGHTLY_1,
   NIGHTLY_2,
   platformLayer,
-} from "../testing/release-fixture.js";
+} from "../../testing/release-fixture.js";
+import { encodeSelection, layoutOf, PROGRAMS } from "../base/index.js";
+import { INSTALL_RECORD_FILE } from "../store/index.js";
+import {
+  listUpdates,
+  UPDATE_FORMAT,
+  type UpdateRecord,
+  writeUpdate,
+} from "../store/index.js";
 
 import {
   executorEnvironmentOf,
@@ -18,14 +26,6 @@ import {
   managedInstallsOf,
   updatesSelectingThisNode,
 } from "./guard.js";
-import { encodeSelection, layoutOf, PROGRAMS } from "./layout.js";
-import { INSTALL_RECORD_FILE } from "./store.js";
-import {
-  listUpdates,
-  UPDATE_FORMAT,
-  type UpdateRecord,
-  writeUpdate,
-} from "./update-record.js";
 
 const PROFILE = "default";
 

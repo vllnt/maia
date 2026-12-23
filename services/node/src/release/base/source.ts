@@ -7,9 +7,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
-
-import { quoted, refuse } from "./layout.js";
+} from "../../runtime/errors/index.js";
 import {
   decodeDistributionTags,
   decodeRelease,
@@ -30,7 +28,9 @@ import {
   type Transport,
   trustedDownload,
   unreachable,
-} from "./source/index.js";
+} from "../source/index.js";
+
+import { quoted, refuse } from "./layout.js";
 
 /** Where releases come from: npm names the version, a GitHub release holds its files. */
 export class ReleaseSource extends Context.Service<

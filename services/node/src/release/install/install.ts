@@ -3,13 +3,12 @@ import { dirname, isAbsolute, join } from "node:path";
 import { Effect, FileSystem, Option, Schema } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 
-import { NODE_BUNDLE_FILES } from "../bundle/index.js";
+import { NODE_BUNDLE_FILES } from "../../bundle/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
-
-import { runProcess } from "./child-process.js";
+} from "../../runtime/errors/index.js";
+import { runProcess } from "../base/index.js";
 import {
   bundleIn,
   channelOfVersion,
@@ -21,9 +20,9 @@ import {
   refuse,
   type ReleaseLayout,
   versionDirectory,
-} from "./layout.js";
-import { requireNoLivePnpm, runPnpmInstall } from "./pnpm.js";
-import { prunedAfter, type PruneReport } from "./prune.js";
+} from "../base/index.js";
+import { ReleaseSource } from "../base/index.js";
+import { prunedAfter, type PruneReport } from "../store/index.js";
 import {
   decodeInstallRecord,
   decodeJournal,
@@ -37,8 +36,7 @@ import {
   type ReleaseTarball,
   sha256Hex,
   tarballsOfRecord,
-} from "./records.js";
-import { ReleaseSource } from "./source.js";
+} from "../store/index.js";
 import {
   ensureHome,
   failedTo,
@@ -55,7 +53,9 @@ import {
   syncTree,
   type UpdateLister,
   withInstallLock,
-} from "./store.js";
+} from "../store/index.js";
+
+import { requireNoLivePnpm, runPnpmInstall } from "./pnpm.js";
 
 const SUPPORTED_PLATFORMS = ["darwin-arm64", "linux-x64"];
 
