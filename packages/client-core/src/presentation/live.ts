@@ -1,7 +1,7 @@
 import type { NodeChange } from "@maiaos/sdk";
 import { Context, Duration, Effect, Layer, Schedule, Stream } from "effect";
 
-import { PresentationError } from "./service.js";
+import { PresentationError } from "./service/index.js";
 import type { SessionListState, SessionListView } from "./session-view.js";
 
 export type NodeChangesService = {

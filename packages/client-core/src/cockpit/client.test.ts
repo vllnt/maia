@@ -133,7 +133,7 @@ void test("a remote bridge that is opening or unreachable keeps its reason, boun
  */
 const secondCopy = (await import(
   new URL(
-    "request/client-error.js?second-copy",
+    "request/client-error/client-error.js?second-copy",
     import.meta.resolve("@maiaos/sdk"),
   ).href
 )) as Pick<typeof Sdk, "MaiaClientError">;

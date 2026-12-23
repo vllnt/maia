@@ -25,7 +25,7 @@ import {
 import type { LocalNodeRequestOptions } from "../request/index.js";
 import { MaiaClientError } from "../request/index.js";
 
-import type { VoiceManagedTurnClient } from "./managed-turn.js";
+import type { VoiceManagedTurnClient } from "./managed-turn/index.js";
 import type {
   InvalidVoicePiRelayResponse,
   VoicePiRelayClient,

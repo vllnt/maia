@@ -9,8 +9,8 @@ import { Effect, Schema } from "effect";
 import { createLocalNodeClient } from "../client/index.js";
 import { MaiaClientError, type MaiaTransport } from "../request/index.js";
 
-import { ANSWER_DEADLINE } from "./lifecycle.js";
-import { bridgeClientError, shellBridgePolicy } from "./transport.js";
+import { ANSWER_DEADLINE } from "./lifecycle/index.js";
+import { bridgeClientError, shellBridgePolicy } from "./transport/index.js";
 
 /**
  * The shell's pairing command, as the host's `invoke` offers it. The shell

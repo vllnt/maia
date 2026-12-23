@@ -2,8 +2,8 @@ export {
   MAX_SHELL_BADGE_COUNT,
   setShellBadge,
   type ShellBadgeInvoke,
-} from "./badge.js";
-export { pickShellFolder, type ShellFolderInvoke } from "./folder.js";
+} from "./badge/index.js";
+export { pickShellFolder, type ShellFolderInvoke } from "./folder/index.js";
 export {
   readShellCapabilities,
   readShellNodeLifecycle,
@@ -14,7 +14,7 @@ export {
   type ShellNodeLifecycle,
   type ShellNodeLifecycleReason,
   startShellNode,
-} from "./lifecycle.js";
+} from "./lifecycle/index.js";
 export {
   bindShellMenu,
   type ShellMenuBridge,
@@ -22,7 +22,7 @@ export {
   type ShellMenuCommand,
   type ShellMenuInvoke,
   type ShellMenus,
-} from "./menu.js";
+} from "./menu/index.js";
 export {
   listShellNodes,
   pairShellNode,
@@ -40,14 +40,14 @@ export {
   createShellStreamRelay,
   type ShellChannelOpener,
   type ShellStreamInvoke,
-} from "./relay.js";
+} from "./relay/index.js";
 export {
   createShellTransport,
   shellBridgePolicy,
   type ShellInvoke,
   type ShellNodeTarget,
   type ShellTransportOptions,
-} from "./transport.js";
+} from "./transport/index.js";
 export {
   applyShellUpdate,
   readShellUpdateStatus,

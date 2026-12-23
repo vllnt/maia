@@ -18,7 +18,7 @@ import {
   PresentationError,
   type PresentationService,
   type ProjectListRequest,
-} from "./service.js";
+} from "./service/index.js";
 
 const page = (input: ProjectListRequest): PresentationProjectListResult => ({
   authority: "operator-local",
