@@ -1290,6 +1290,27 @@ mod tests {
         }
     }
 
+    /// `owner_process_fixture` as the test binary names it: the module path
+    /// without the crate name, so a move of this file keeps the name true.
+    fn owner_fixture() -> String {
+        let (_, path) = module_path!().split_once("::").unwrap();
+        format!("{path}::owner_process_fixture")
+    }
+
+    #[test]
+    fn the_owner_fixture_is_a_test_the_binary_lists() {
+        let name = owner_fixture();
+        let listed = Command::new(env::current_exe().unwrap())
+            .args(["--list", "--ignored", "--exact", &name])
+            .output()
+            .unwrap();
+        let text = String::from_utf8(listed.stdout).unwrap();
+        assert!(
+            text.lines().any(|line| line == format!("{name}: test")),
+            "no ignored test is named {name}: {text:?}"
+        );
+    }
+
     #[test]
     fn parent_termination_closes_the_owned_pipe() {
         for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGKILL] {
@@ -1299,11 +1320,7 @@ mod tests {
             ));
             let mut owner = OwnedChild(
                 Command::new(env::current_exe().unwrap())
-                    .args([
-                        "--exact",
-                        "node_lifecycle::tests::owner_process_fixture",
-                        "--ignored",
-                    ])
+                    .args(["--exact", &owner_fixture(), "--ignored"])
                     .env("MAIA_LIFECYCLE_PIPE_FIXTURE", &script.path)
                     .stdout(Stdio::null())
                     .stderr(Stdio::inherit())
@@ -1989,11 +2006,7 @@ mod tests {
             let _ = std::fs::remove_file(&marker);
             let mut owner = OwnedChild(
                 Command::new(env::current_exe().unwrap())
-                    .args([
-                        "--exact",
-                        "node_lifecycle::tests::owner_process_fixture",
-                        "--ignored",
-                    ])
+                    .args(["--exact", &owner_fixture(), "--ignored"])
                     .env("MAIA_LIFECYCLE_PIPE_FIXTURE", &executable)
                     .stdout(Stdio::null())
                     .stderr(Stdio::inherit())
