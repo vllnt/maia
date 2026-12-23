@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import { type AgentEditor, blockedOf } from "./agent-editor";
 import { ComposerSkills, opensSkills } from "./composer-strip";
-import { MISSING } from "./gaps";
 import {
   InstructionsSection,
   type InstructionsSectionProps,
@@ -16,6 +15,7 @@ import type {
   PinView,
   SkillStatus,
 } from "./model";
+import { MISSING } from "./model";
 import { SkillsSection, type SkillsSectionProps } from "./section";
 
 const controls = (state: FlowState): FlowControls => ({
