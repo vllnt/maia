@@ -2,8 +2,7 @@ import { Effect } from "effect";
 
 import { MaiaClientError, type MaiaTransport } from "../request/index.js";
 
-import { exchange } from "./exchange.js";
-import type { BrowserTransportOptions } from "./options.js";
+import { type BrowserTransportOptions, exchange } from "./exchange/index.js";
 
 /** The error a caller sees for a rejection: an aborted signal reads as cancellation. */
 const clientError = (error: unknown, signal?: AbortSignal): MaiaClientError => {

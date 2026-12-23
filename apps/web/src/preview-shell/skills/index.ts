@@ -1,11 +1,11 @@
 export { type AgentEditor, blockedOf } from "./agent-editor";
 export { ComposerSkills, opensSkills } from "./composer-strip";
-export { MISSING } from "./gaps";
 export {
   InstructionsSection,
   type InstructionsSectionProps,
 } from "./instructions";
 export { type HeldText, type ProjectFiles, type Read } from "./levels";
+export { MISSING } from "./model";
 export {
   type Badge,
   type ExecutorColumn,
