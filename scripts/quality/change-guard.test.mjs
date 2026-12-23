@@ -6,7 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath, URL } from "node:url";
 
-import { maximumStagedFileBytes } from "../hooks/staged-guard.mjs";
+import { maximumStagedFileBytes } from "../hooks/staged-files/staged-guard.mjs";
 import {
   initializeFixtureRepository,
   runIsolatedGit,

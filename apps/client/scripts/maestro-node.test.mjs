@@ -98,7 +98,7 @@ const harnessOf = (seed, flow) =>
  */
 const writeTree = (root, harness) => {
   const scripts = join(root, "apps", "client", "scripts");
-  const e2e = join(root, "apps", "web", "e2e");
+  const e2e = join(root, "apps", "web", "e2e", "relay-tap");
   const bin = join(root, "services", "node", "dist", "bin");
   [scripts, e2e, bin].forEach((folder) => {
     mkdirSync(folder, { recursive: true });

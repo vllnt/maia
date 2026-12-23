@@ -46,7 +46,7 @@ const imageAtDigest = (image, character) =>
 /** @param {string} root */
 const runPolicyInBoundedChild = (root) => {
   const hookUrl = pathToFileURL(
-    join(repositoryRoot, "scripts", "hooks", "pre-commit.mjs"),
+    join(repositoryRoot, "scripts", "hooks", "staged-files", "pre-commit.mjs"),
   ).href;
   const program = [
     `import { checkStagedLintPolicy } from ${JSON.stringify(hookUrl)};`,

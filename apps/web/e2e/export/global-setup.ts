@@ -6,7 +6,7 @@
  */
 import { fileURLToPath } from "node:url";
 
-import { startSharedStack } from "../stack.ts";
+import { startSharedStack } from "../stack/stack.ts";
 
 import { startStaticHost } from "./static-host.ts";
 

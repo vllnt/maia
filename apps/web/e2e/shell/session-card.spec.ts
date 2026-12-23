@@ -5,10 +5,10 @@ import {
   type CodeHostCall,
   fakePullRequests,
   layNodeStatus,
-} from "../faked.ts";
-import { nodeClientOf } from "../node.ts";
+} from "../codex/faked.ts";
+import { nodeClientOf } from "../stack/node.ts";
 
-import { expectLayoutHolds } from "./layout.ts";
+import { expectLayoutHolds } from "./layout/layout.ts";
 import {
   expectQuiet,
   inProject,
@@ -19,7 +19,7 @@ import {
   stackOf,
   type Theme,
   watchPage,
-} from "./shell.ts";
+} from "./layout/shell.ts";
 
 /**
  * A Session's card over its rows: a worktree Session on the seeded Node,

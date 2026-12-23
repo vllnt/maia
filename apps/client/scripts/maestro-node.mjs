@@ -15,7 +15,9 @@ if (!existsSync(NODE_BIN)) throw new Error("Build @maiaos/node first.");
  * @typedef {{ BOOT_MAESTRO_ENV: NodeJS.ProcessEnv; SEEDED_MAESTRO_ENV: { readonly MAIA_EXPECT_REPLY: string; readonly MAIA_SEND_TEXT: string; readonly MAIA_SESSION_TITLE: string }; parseSeededMaestroCommand: (argv: readonly string[], script: string) => Target; spawnSeededCommand: (target: Target, environment: NodeJS.ProcessEnv, onChild: (child: ChildProcess) => void) => Promise<number>; startSeededMobileNode: (title: string) => Promise<SeededNode>; verifySeededRelay: (stats: unknown, expectedTurns: number) => { ok: boolean; summary: string } }} RelayHarness
  */
 const harness = /** @type {RelayHarness} */ (
-  await import(pathToFileURL(join(ROOT, "apps/web/e2e/relay-tap.ts")).href)
+  await import(
+    pathToFileURL(join(ROOT, "apps/web/e2e/relay-tap/relay-tap.ts")).href
+  )
 );
 const target = harness.parseSeededMaestroCommand(
   process.argv.slice(2),

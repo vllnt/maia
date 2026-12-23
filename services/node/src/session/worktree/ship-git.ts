@@ -14,6 +14,12 @@ import {
   type ShipSnapshot,
   type ShipWorktreeAccess,
 } from "./ship-git/index.js";
+export {
+  type ShipSnapshot,
+  type ShipWorktree,
+  type ShipWorktreeAccess,
+} from "./ship-git/index.js";
+export { readShipSnapshot } from "./ship-git/index.js";
 
 const branchMoved = () =>
   makeNodeRuntimeError(
@@ -181,10 +187,3 @@ export const makeSessionShipGit = (
   push: (push) => pushShip(access, push),
   read: (sessionId) => readShipSnapshot(access, sessionId),
 });
-
-export type {
-  ShipSnapshot,
-  ShipWorktree,
-  ShipWorktreeAccess,
-} from "./ship-git/index.js";
-export { readShipSnapshot } from "./ship-git/index.js";

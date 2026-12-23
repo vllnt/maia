@@ -14,10 +14,10 @@ import { writeFile } from "node:fs/promises";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { CODEX_DRIVER_SOURCE } from "../codex-driver.ts";
-import { startNode, type TestNode } from "../node.ts";
-import { idOf, seedNode } from "../seed.ts";
-import { runTurn } from "../seed-sessions.ts";
+import { CODEX_DRIVER_SOURCE } from "../codex/codex-driver.ts";
+import { idOf, seedNode } from "../seed/seed.ts";
+import { runTurn } from "../seed/seed-sessions.ts";
+import { startNode, type TestNode } from "../stack/node.ts";
 
 import {
   argvOf,

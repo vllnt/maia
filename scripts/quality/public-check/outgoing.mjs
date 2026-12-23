@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
-import { findSecrets } from "../../hooks/staged-guard.mjs";
+import { findSecrets } from "../../hooks/staged-files/staged-guard.mjs";
 import { runRepositoryGit } from "../../lib/process.mjs";
 import { runGenericity } from "../genericity.mjs";
 import { planningMaterialFindings } from "../planning-material.mjs";

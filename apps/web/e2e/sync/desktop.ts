@@ -11,7 +11,7 @@ import { copyFile, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { TestNode } from "../node.ts";
+import type { TestNode } from "../stack/node.ts";
 
 import { askProbe, recordOf, stampsOf } from "./probe.ts";
 import { type Usage, usageOf, webKitPids } from "./usage.ts";
