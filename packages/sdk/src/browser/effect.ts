@@ -22,16 +22,19 @@ export {
   successorClientOf,
   SuccessorNotRunning,
 } from "../session-creation/effect.js";
+export type {
+  BrowserStreamOptions,
+  BrowserWebSocket,
+} from "./exchange/index.js";
 export {
   createBrowserNodeChangeSource,
   createBrowserStreamRelay,
 } from "./observation.js";
-export type { BrowserStreamOptions, BrowserWebSocket } from "./options.js";
-export { signInWithPaste } from "./paste.js";
 export {
   clearSession,
   codeOfPaste,
   endSession,
+  makeSignInStatus,
   PANEL_SESSION_STORAGE_KEY,
   readSession,
   redeemCode,
@@ -40,11 +43,9 @@ export {
   type SessionStorage,
   type SignIn,
   type SignInPlatform,
-  startSession,
-} from "./session.js";
-export { signOut } from "./sign-out.js";
-export {
-  makeSignInStatus,
   type SignInState,
   type SignInStatus,
-} from "./status.js";
+  signInWithPaste,
+  signOut,
+  startSession,
+} from "./session/index.js";

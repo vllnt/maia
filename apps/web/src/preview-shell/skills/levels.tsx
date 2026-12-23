@@ -21,7 +21,7 @@ import {
 } from "../settings";
 import { TONE_TEXT } from "../settings";
 
-import { MISSING } from "./gaps";
+import { MISSING } from "./model";
 import { type InstructionStack, type Layer, type Level, LEVELS } from "./model";
 import { MissingRow, MissingText } from "./parts";
 

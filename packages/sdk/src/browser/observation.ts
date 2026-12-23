@@ -17,12 +17,13 @@ import { MaiaClientError } from "../request/index.js";
 import type { StreamRelay, StreamRelayEvent } from "../stream/index.js";
 
 import {
+  type BrowserStreamOptions,
+  type BrowserWebSocket,
   clientLayer,
   failure,
   sessionHeaders,
   withDeadline,
-} from "./exchange.js";
-import type { BrowserStreamOptions, BrowserWebSocket } from "./options.js";
+} from "./exchange/index.js";
 
 /** A ticket is 32 bytes in canonical base64url, the Node's one-use secret. */
 const ticketSchema = Schema.Struct({
