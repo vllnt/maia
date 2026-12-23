@@ -9,14 +9,14 @@ import { Deferred, Effect, Exit, Fiber, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { makeSessionTestDatabase } from "../../testing/database.js";
-import { seedRunningLiveTerminal } from "../../testing/live-terminal.js";
-import { showTerminal } from "../storage/index.js";
-
+import { makeSessionTestDatabase } from "../../../testing/database.js";
+import { seedRunningLiveTerminal } from "../../../testing/live-terminal.js";
+import { showTerminal } from "../../storage/index.js";
 import {
   type LiveTerminalOutputPolicy,
   makeLiveTerminalOutput,
-} from "./output/index.js";
+} from "../output/index.js";
+
 import { type LiveTerminalWaitContext, waitLiveTerminal } from "./wait.js";
 
 const makeFixture = (policy?: LiveTerminalOutputPolicy) =>
