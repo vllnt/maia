@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { readKey } from "../../../../browser-store";
 
+import type { PickerOffer } from "./offer";
 import {
   decodeChoice,
   encodeChoice,
@@ -12,7 +13,6 @@ import {
   favoritesOf,
   rememberFavorites,
 } from "./remember";
-import type { PickerOffer } from "./rules";
 
 const OFFER: PickerOffer = {
   executors: [

@@ -1,6 +1,6 @@
 import { FIELD_CHORDS } from "../../../frame";
 
-import type { PickerChange, PickerSection } from "./rules";
+import type { PickerChange, PickerSection } from "./offer";
 
 export type PickerColumn = "effort" | "model";
 

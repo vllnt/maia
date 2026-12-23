@@ -6,7 +6,8 @@ import { TOUCH_TARGET } from "../../../../rows";
 import { ExecutorIcon } from "../../../executor-icon";
 import { TONE_TEXT } from "../../../settings";
 
-import { chipLabelOf, metaOf, type PickerSummary } from "./rules";
+import { chipLabelOf, metaOf } from "./choice";
+import type { PickerSummary } from "./offer";
 
 const ROW = `inline-flex h-7 min-w-0 max-w-full shrink items-center max-md:group-data-[compact]/composer:justify-center gap-x-1.5 rounded-[var(--radius-control)] px-2 text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-secondary))] sm:max-w-[16rem] ${TOUCH_TARGET}`;
 
