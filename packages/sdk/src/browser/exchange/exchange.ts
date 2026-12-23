@@ -12,7 +12,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 
-import { MaiaClientError, type MaiaTransport } from "../request/index.js";
+import { MaiaClientError, type MaiaTransport } from "../../request/index.js";
 
 import type { BrowserTransportOptions } from "./options.js";
 

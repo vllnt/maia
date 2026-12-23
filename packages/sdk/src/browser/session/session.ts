@@ -3,7 +3,11 @@ import { Effect, Option, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
-import { clientLayer, sessionHeaders, withDeadline } from "./exchange.js";
+import {
+  clientLayer,
+  sessionHeaders,
+  withDeadline,
+} from "../exchange/index.js";
 
 /** The part of the browser's `Storage` that keeps the session value. */
 export type SessionStorage = {
