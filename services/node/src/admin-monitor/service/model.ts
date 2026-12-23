@@ -6,8 +6,7 @@ import type { MonitorBootstrapCreateResult } from "@maiaos/protocol";
 import type { Effect } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
-
-import type { AdminMonitorSnapshotReader } from "./projection.js";
+import type { AdminMonitorSnapshotReader } from "../application-projection/index.js";
 
 export const MAX_HEADER_BYTES = 8 * 1024;
 export const MAX_HEADER_COUNT = 32;

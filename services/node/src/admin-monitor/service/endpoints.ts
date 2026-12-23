@@ -6,6 +6,11 @@ import {
   makeNodeRuntimeError,
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import {
+  ADMIN_MONITOR_MAX_REQUEST_BYTES,
+  decodeAdminMonitorSnapshotRequest,
+  encodeAdminMonitorSnapshot,
+} from "../application-projection/index.js";
 
 import {
   type AdminMonitorRouteContext,
@@ -22,11 +27,6 @@ import {
   validateSameOriginPost,
 } from "./http.js";
 import type { Listener } from "./model.js";
-import {
-  ADMIN_MONITOR_MAX_REQUEST_BYTES,
-  decodeAdminMonitorSnapshotRequest,
-  encodeAdminMonitorSnapshot,
-} from "./projection.js";
 
 const validateSnapshotHeaders = (request: IncomingMessage): void => {
   const contentType = headerValues(request, "content-type");

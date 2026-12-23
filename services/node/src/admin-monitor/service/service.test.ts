@@ -5,13 +5,13 @@ import { Script } from "node:vm";
 import { Deferred, Effect, Exit, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { ADMIN_MONITOR_ASSETS } from "../assets/index.js";
-
 import {
   ADMIN_MONITOR_MAX_RESPONSE_BYTES,
   decodeAdminMonitorSnapshotRequest,
   encodeAdminMonitorSnapshot,
-} from "./projection.js";
+} from "../application-projection/index.js";
+import { ADMIN_MONITOR_ASSETS } from "../assets/index.js";
+
 import { makeAdminMonitorService } from "./service.js";
 
 const bootstrapParts = (url: string): { origin: string; token: string } => {
