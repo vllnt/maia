@@ -4,20 +4,20 @@ import {
   makeNodeRuntimeError,
   makeProcessExitError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
 import {
   type ConversationActivity,
   ConversationActivityTracker,
-} from "../conversation/index.js";
-
-import { codexRejection } from "./rejection/index.js";
-import { isCodexMcpStartup } from "./session-mcp.js";
+} from "../../conversation/index.js";
+import { codexRejection } from "../rejection/index.js";
 import type {
   CodexJsonLineTransport,
   CodexJsonRouteRegistration,
   CodexTransportFailure,
   CodexTransportFailureEffect,
-} from "./transport/index.js";
+} from "../transport/index.js";
+
+import { isCodexMcpStartup } from "./session-mcp.js";
 
 export type CodexRpcRecord =
   | {

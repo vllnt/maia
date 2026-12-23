@@ -6,33 +6,46 @@ import {
   SESSION_PERMISSION_MODES,
 } from "@maiaos/protocol";
 
-import { mcpServerKey } from "../../mcp-servers/index.js";
-import { leasedPortsEnvironment } from "../../port-lease/index.js";
-import type { ExecutorSessionActivationInput } from "../conversation/index.js";
-import { codexGatewayArguments, type GatewayLaunch } from "../gateway/index.js";
+import { mcpServerKey } from "../../../mcp-servers/index.js";
+import { leasedPortsEnvironment } from "../../../port-lease/index.js";
+import type { ExecutorSessionActivationInput } from "../../conversation/index.js";
+import {
+  codexGatewayArguments,
+  type GatewayLaunch,
+} from "../../gateway/index.js";
 import {
   executorSessionMemoryBytes,
   hostAuthorityEnvironment,
-} from "../host-authority/index.js";
+} from "../../host-authority/index.js";
 import {
   WORKER_MCP_SERVER,
   WORKER_MCP_TOOLS,
   type WorkerMcpLaunch,
-} from "../worker-mcp/index.js";
+} from "../../worker-mcp/index.js";
+import type { CodexSessionLaunch } from "../transport/index.js";
 
+import {
+  codexSessionEnvironment,
+  codexSessionHomeDirectory,
+  codexSessionTemporaryDirectory,
+} from "./environment.js";
+import { tomlPath } from "./sandbox.js";
 import {
   CODEX_WORKER_ENABLED_FEATURES,
   CODEX_WORKER_SKILL_INSTRUCTIONS,
   codexInstructions,
-  codexSessionEnvironment,
-  codexSessionHomeDirectory,
-  codexSessionTemporaryDirectory,
   codexWorkerArguments,
   type CodexWorkerProfile,
   instructionArguments,
-  tomlPath,
-} from "./session-launch/index.js";
-import type { CodexSessionLaunch } from "./transport/index.js";
+} from "./worker.js";
+export {
+  CODEX_WORKER_GIT_CONFIG,
+  codexSessionCacheDirectory,
+  codexSessionEnvironment,
+  codexSessionGitConfigFile,
+  codexSessionHomeDirectory,
+  codexSessionTemporaryDirectory,
+} from "./environment.js";
 export {
   codexProgramReads,
   codexReadOnlyProfileArguments,
@@ -43,7 +56,7 @@ export {
   GIT_COMMON_READ_ENTRIES,
   type GitReadGrant,
   MACOS_OPENSSL_CONFIG,
-} from "./session-launch/index.js";
+} from "./sandbox.js";
 export {
   CODEX_WORKER_DISABLED_FEATURES,
   CODEX_WORKER_ENABLED_FEATURES,
@@ -53,15 +66,7 @@ export {
   codexSyncedSkillsInstructions,
   codexWorkerArguments,
   type CodexWorkerProfile,
-} from "./session-launch/index.js";
-export {
-  CODEX_WORKER_GIT_CONFIG,
-  codexSessionCacheDirectory,
-  codexSessionEnvironment,
-  codexSessionGitConfigFile,
-  codexSessionHomeDirectory,
-  codexSessionTemporaryDirectory,
-} from "./session-launch/index.js";
+} from "./worker.js";
 
 type LaunchInput = {
   readonly activation: ExecutorSessionActivationInput;

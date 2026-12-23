@@ -10,15 +10,15 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   type ProcessResourceManagerService,
   processResourcePolicy,
-} from "../../runtime/process/resource/contract/index.js";
-import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
-
-import { makeCodexProbe } from "./probe.js";
+} from "../../../runtime/process/resource/contract/index.js";
+import { makeTestProcessResourceManager } from "../../../runtime/process/resource/index.js";
 import {
   codexInitializeRequest,
   codexProbePolicy,
   isCodexProbePlatformSupported,
-} from "./transport/index.js";
+} from "../transport/index.js";
+
+import { makeCodexProbe } from "./probe.js";
 
 const DRIVER_SOURCE = `
 import { spawn } from "node:child_process";

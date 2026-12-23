@@ -1,14 +1,14 @@
 import type { Connection } from "@maiaos/protocol";
 import { Effect, type Scope } from "effect";
 
-import type { NodeRuntimeError } from "../../runtime/errors/index.js";
-import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
-import { executorSessionMemoryBytes } from "../host-authority/index.js";
+import type { NodeRuntimeError } from "../../../runtime/errors/index.js";
+import type { ProcessResourceManagerService } from "../../../runtime/process/resource/contract/index.js";
+import { executorSessionMemoryBytes } from "../../host-authority/index.js";
+import { codexSessionEnvironment } from "../session-launch/index.js";
+import { requireSupportedCodexVersion } from "../session-protocol/index.js";
+import { acquireCodexSessionProcess } from "../transport/index.js";
 
 import { CodexSessionChannel } from "./session-channel.js";
-import { codexSessionEnvironment } from "./session-launch.js";
-import { requireSupportedCodexVersion } from "./session-protocol.js";
-import { acquireCodexSessionProcess } from "./transport/index.js";
 
 export type CodexReadChannelInput = {
   readonly commandId: string;

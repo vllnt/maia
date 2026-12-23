@@ -4,23 +4,25 @@ import { Effect, Schema } from "effect";
 import {
   type AttachedFile,
   attachmentText,
-} from "../../attachment-text/index.js";
+} from "../../../attachment-text/index.js";
 import {
   compareVersions,
   isBoundedVersion,
-} from "../../connection/version/index.js";
+} from "../../../connection/version/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
-
+} from "../../../runtime/errors/index.js";
 import {
   codexErrorNotification,
   codexErrorSchema,
   decodeWith,
   errorSchema,
-} from "./failure/index.js";
-export { codexErrorNotification, codexFailureDetail } from "./failure/index.js";
+} from "../failure/index.js";
+export {
+  codexErrorNotification,
+  codexFailureDetail,
+} from "../failure/index.js";
 
 /** The oldest app-server release whose thread/turn protocol Maia qualified. */
 export const MINIMUM_CODEX_SESSION_VERSION = [0, 153, 0] as const;
