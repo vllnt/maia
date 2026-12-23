@@ -73,7 +73,7 @@ import { liveTerminalLaunchInternals } from "./launch.js";
 import { performLiveTerminalNative } from "./native-control.js";
 
 const recordedAt = "2026-08-12T07:30:00.000Z";
-const repositoryRoot = resolve(import.meta.dirname, "../../../../..");
+const repositoryRoot = resolve(import.meta.dirname, "../../../../../..");
 const nullValue: null = JSON.parse("null");
 const cleanExit: ManagedProcessExit = {
   code: 0,
