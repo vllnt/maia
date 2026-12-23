@@ -1,13 +1,16 @@
 "use client";
 
-import { type KeyboardEvent, useId, useRef, useState } from "react";
+import { type KeyboardEvent, useId, useRef } from "react";
 
 import type { AnswerOption } from "../../..";
 import { type Answer, answerOf, orderedOptions, rowOfKey } from "../answer";
 
+import { useAnswerDraft } from "./draft";
 import { CardFoot, FreeRow, OptionRow, QuestionHead } from "./rows";
 
 export type AnswerCardProps = {
+  /** The request the card answers: under a conversation, its pick outlives the card's remount. */
+  readonly draftKey?: string;
   readonly onAnswer: (answer: Answer) => void;
   /** The answers on offer, as the Session asked them. */
   readonly options: readonly AnswerOption[];
@@ -24,6 +27,7 @@ export type AnswerCardProps = {
  * panel share it.
  */
 export const AnswerCard = ({
+  draftKey,
   onAnswer,
   options,
   question,
@@ -31,8 +35,7 @@ export const AnswerCard = ({
 }: AnswerCardProps) => {
   const name = useId();
   const free = useRef<HTMLInputElement>(null);
-  const [row, setRow] = useState<number>();
-  const [typed, setTyped] = useState("");
+  const { row, setRow, setTyped, typed } = useAnswerDraft(draftKey);
   const list = orderedOptions(options, recommended);
   const answer = answerOf(list, row, typed);
   const select = (next: number) => {
