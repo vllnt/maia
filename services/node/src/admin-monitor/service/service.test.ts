@@ -5,7 +5,8 @@ import { Script } from "node:vm";
 import { Deferred, Effect, Exit, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { ADMIN_MONITOR_ASSETS } from "./assets.js";
+import { ADMIN_MONITOR_ASSETS } from "../assets/index.js";
+
 import {
   ADMIN_MONITOR_MAX_RESPONSE_BYTES,
   decodeAdminMonitorSnapshotRequest,

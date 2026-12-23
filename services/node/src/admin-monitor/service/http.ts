@@ -5,9 +5,9 @@ import { Effect, SynchronizedRef } from "effect";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
+import { ADMIN_MONITOR_CONTENT_SECURITY_POLICY } from "../assets/index.js";
 
-import { ADMIN_MONITOR_CONTENT_SECURITY_POLICY } from "./assets.js";
 import {
   digest,
   type Listener,

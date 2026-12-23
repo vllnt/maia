@@ -16,7 +16,7 @@ import {
   summary,
   TASK_PAGE_LIMIT,
 } from "./application-projection/index.js";
-import type { AdminMonitorSnapshotReader } from "./projection.js";
+import type { AdminMonitorSnapshotReader } from "./service/index.js";
 export { type AdminMonitorApplicationReads } from "./application-projection/index.js";
 
 const projection = (data: Data) => ({

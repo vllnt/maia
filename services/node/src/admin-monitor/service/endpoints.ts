@@ -5,7 +5,7 @@ import { Effect, Option, SynchronizedRef } from "effect";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
 
 import {
   type AdminMonitorRouteContext,
