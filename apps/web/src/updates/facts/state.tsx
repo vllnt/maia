@@ -1,6 +1,6 @@
 import { Badge } from "@vllnt/ui";
 
-import { displayState, type UpdaterRecord } from "../updater";
+import { displayState, type UpdaterRecord } from "../../updater";
 
 import { Section } from "./section";
 

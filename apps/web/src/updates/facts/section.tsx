@@ -8,7 +8,7 @@ import {
   Heading,
 } from "@vllnt/ui";
 
-import type { Fact, Unavailable } from "../updater";
+import type { Fact, Unavailable } from "../../updater";
 
 /** The look of a group's name: small, muted, upper case, as the sidebar's. */
 export const GROUP_TITLE =

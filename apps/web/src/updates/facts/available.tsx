@@ -1,6 +1,6 @@
 import { DataList } from "@vllnt/ui";
 
-import type { AvailableDisplay } from "../updater";
+import type { AvailableDisplay } from "../../updater";
 
 import { FactItems, PlaceUnavailable, Section } from "./section";
 
