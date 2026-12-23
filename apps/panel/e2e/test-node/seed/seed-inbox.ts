@@ -9,8 +9,9 @@ import type {
 } from "@maiaos/sdk";
 import type { Page } from "@playwright/test";
 
+import { type Override, overrideMethod } from "../relay.js";
+
 import type { AreaSeed } from "./areas.js";
-import { type Override, overrideMethod } from "./relay.js";
 import { SESSION_ID, type SessionPlace } from "./seed-sessions.js";
 
 /**

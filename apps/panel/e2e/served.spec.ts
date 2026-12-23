@@ -20,7 +20,7 @@ import {
 } from "@playwright/test";
 
 import { collectErrors } from "./test-node/harness.js";
-import { SEEDED } from "./test-node/seed.js";
+import { SEEDED } from "./test-node/seed/seed.js";
 import { type ServedNode, startServedNode } from "./test-node/served.js";
 
 const SHOTS = join(

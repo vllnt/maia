@@ -1,8 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { idOf, type Seeded } from "../seed/seed.ts";
+import { idOf, type Seeded } from "../../seed/seed.ts";
 
-import { expectLayoutHolds } from "./layout/layout.ts";
+import { expectLayoutHolds } from "./layout.ts";
 import {
   expectNoSeriousViolations,
   expectQuiet,
@@ -18,7 +18,7 @@ import {
   urlOf,
   watchPage,
   whenHydrated,
-} from "./layout/shell.ts";
+} from "./shell.ts";
 
 /**
  * Every page of the shell with the seed's data, at each viewport of the run:

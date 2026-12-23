@@ -115,7 +115,7 @@ export const screens: readonly ScreenEntry[] = [
   update those tests in the same pull request, with the app lead's leave.
 
 **Do not edit `host/`, `shell/`, `records/`, `testing/` or the e2e harness files
-(`apps/panel/e2e/test-node/{harness,relay,site,test-node,seed}.ts`). Ask the
+(`apps/panel/e2e/test-node/{harness,relay,site,test-node,seed/seed}.ts`). Ask the
 app lead.** A screen needs no change there: if it does, the core is missing a
 hook, and the lead adds it for every area.
 
@@ -236,7 +236,7 @@ repo's naming rule applies to property names in `.ts` files.
 The browser proof runs on the panel's test Node (see the
 [panel README](../../apps/panel/README.md)): `overrideMethod(page, method,
 handler)` answers one method in place of the Node, and
-`e2e/test-node/seed-<area>.ts` seeds an area's records.
+`e2e/test-node/seed/seed-<area>.ts` seeds an area's records.
 
 ## Routines screens
 

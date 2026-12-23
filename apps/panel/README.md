@@ -162,7 +162,7 @@ screen shows `No Sessions in this Project yet.`
 
 A screen's spec builds on two conventions, so a new area edits no shared file:
 
-- `e2e/test-node/seed-<area>.ts` exports `seed: AreaSeed`
+- `e2e/test-node/seed/seed-<area>.ts` exports `seed: AreaSeed`
   (`(context) => Promise<void>`, in `areas.ts`). The harness runs each such file
   after the base seed, in name order, with the SDK `client`, the seeded
   `projectId` and the test Node's temporary `root`, and lists the areas that

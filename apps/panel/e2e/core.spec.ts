@@ -3,7 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { type Harness, startHarness, watchPage } from "./test-node/harness.js";
 import { overrideMethod } from "./test-node/relay.js";
-import { SEEDED } from "./test-node/seed.js";
+import { SEEDED } from "./test-node/seed/seed.js";
 
 /**
  * The harness conventions every screen's spec builds on: a feature area's

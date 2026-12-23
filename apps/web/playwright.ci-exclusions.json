@@ -1,5 +1,5 @@
 {
-  "shell/about.spec.ts": {
+  "shell/app/about.spec.ts": {
     "About in a Nightly app names its channel, the app's version and build, and the Node's": {
       "cause": "seeded-order",
       "owner": "web E2E stack",
@@ -7,7 +7,7 @@
       "why": "times out waiting for the seeded Node state an earlier spec changed"
     }
   },
-  "shell/background-jobs.spec.ts": {
+  "shell/app/background-jobs.spec.ts": {
     "a working Session's background jobs › the row counts the running jobs, and the Session tab lists them and stops one after a confirmation": {
       "cause": "seeded-order",
       "owner": "web E2E stack",
@@ -15,7 +15,7 @@
       "why": "the right panel has no Session tab after earlier specs; passes at phone width"
     }
   },
-  "shell/dock.spec.ts": {
+  "shell/layout/dock.spec.ts": {
     "the dock on a Session of the Web Project › \"+\" in the right panel shows Changes": {
       "cause": "product",
       "owner": "web app",
@@ -65,7 +65,7 @@
       "why": "the srcdoc console error; at phone width the Linked pull requests tab is missing"
     }
   },
-  "shell/find-in-session.spec.ts": {
+  "shell/find-in-session/find-in-session.spec.ts": {
     "finds and highlights older history from the Session header": {
       "cause": "product",
       "owner": "web app",
@@ -73,7 +73,7 @@
       "why": "the highlighted older history is not scrolled into the viewport"
     }
   },
-  "shell/fork.spec.ts": {
+  "shell/session-commands/fork.spec.ts": {
     "Fork, retry or edit at any turn › edits a prompt and sends the edited text in a fork": {
       "cause": "product",
       "owner": "web app",
@@ -87,7 +87,7 @@
       "why": "the fork shows no reply with the conversation up to the chosen turn"
     }
   },
-  "shell/github-projects.spec.ts": {
+  "shell/project/github-projects.spec.ts": {
     "Add a Project from GitHub › New Project searches GitHub; the repository on this machine adds its folder with the keyboard": {
       "cause": "product",
       "owner": "web app",
@@ -101,7 +101,7 @@
       "why": "text is cut off without its full value at phone width"
     }
   },
-  "shell/history.spec.ts": {
+  "shell/session-list/history.spec.ts": {
     "Back and Forward on the seeded Node › a Session's back arrow goes back to its Project: Back and Forward never reopen the Session": {
       "cause": "seeded-order",
       "owner": "web E2E stack",
@@ -127,7 +127,7 @@
       "why": "the right panel is missing after earlier specs changed the seeded Node"
     }
   },
-  "shell/new-project.spec.ts": {
+  "shell/project/new-project.spec.ts": {
     "New Project from the sidebar › a folder the Node refuses says why, and the form stays to fix it": {
       "cause": "product",
       "owner": "web app",
@@ -135,7 +135,7 @@
       "why": "the sidebar New Project button is too narrow at phone width"
     }
   },
-  "shell/overflow.spec.ts": {
+  "shell/layout/overflow.spec.ts": {
     "every page keeps its layout at this viewport › load-agents: nothing overflows, nothing fails": {
       "cause": "product",
       "owner": "web app",
@@ -149,7 +149,7 @@
       "why": "elements overflow their box or text is cut off"
     }
   },
-  "shell/project-links.spec.ts": {
+  "shell/project/project-links.spec.ts": {
     "a Project's links in its Settings › a folder links on the Node's machine through a preview, a confirm and a receipt, then unlinks": {
       "cause": "seeded-order",
       "owner": "web E2E stack",
@@ -157,7 +157,7 @@
       "why": "times out on the seeded Project after earlier specs"
     }
   },
-  "shell/project.spec.ts": {
+  "shell/project/project.spec.ts": {
     "a Project on the seeded Node › Home lists every seeded Session of the Project once": {
       "cause": "seeded-order",
       "owner": "web E2E stack",
@@ -207,7 +207,7 @@
       "why": "text is cut off without its full value at phone width"
     }
   },
-  "shell/session-card.spec.ts": {
+  "shell/session-list/session-card.spec.ts": {
     "A Session's card › a long press on a touch screen shows the card, not the row menu": {
       "cause": "product",
       "owner": "web app",
@@ -215,7 +215,7 @@
       "why": "the card is not fully in the viewport after a long press at phone width"
     }
   },
-  "shell/session-list-marks.spec.ts": {
+  "shell/session-list/session-list-marks.spec.ts": {
     "A listed Session's goal and sub-agents › Home marks the parent's goal and counts its working child, in the dark theme": {
       "cause": "product",
       "owner": "web app",
@@ -229,7 +229,7 @@
       "why": "text is cut off without its full value at phone width"
     }
   },
-  "shell/settings.spec.ts": {
+  "shell/app/settings.spec.ts": {
     "Settings on the seeded Node › Usage renders its heading, nothing overflows, nothing fails": {
       "cause": "seeded-order",
       "owner": "web E2E stack",

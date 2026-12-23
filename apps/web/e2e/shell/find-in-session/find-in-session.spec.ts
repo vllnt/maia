@@ -1,13 +1,13 @@
 import { expect, test } from "@playwright/test";
 
-import { expectLayoutHolds } from "./layout/layout.ts";
+import { expectLayoutHolds } from "../layout/layout.ts";
 import {
   composer,
   expectQuiet,
   openIn,
   projectUrl,
   watchPage,
-} from "./layout/shell.ts";
+} from "../layout/shell.ts";
 
 test(
   "finds and highlights older history from the Session header",

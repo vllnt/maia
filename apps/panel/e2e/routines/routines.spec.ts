@@ -5,13 +5,14 @@ import AxeBuilder from "@axe-core/playwright";
 import { MAX_AGENT_PAGE_SIZE } from "@maiaos/sdk";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
-import { type Harness, startHarness, watchPage } from "./test-node/harness.js";
-import { overrideMethod } from "./test-node/relay.js";
-import { SEEDED } from "./test-node/seed.js";
-import { ROUTINES_SEEDED } from "./test-node/seed-routines.js";
+import { type Harness, startHarness, watchPage } from "../test-node/harness.js";
+import { overrideMethod } from "../test-node/relay.js";
+import { SEEDED } from "../test-node/seed/seed.js";
+import { ROUTINES_SEEDED } from "../test-node/seed/seed-routines.js";
 
 const SHOTS = join(
   dirname(fileURLToPath(import.meta.url)),
+  "..",
   "..",
   ".artifacts",
   "app-r",

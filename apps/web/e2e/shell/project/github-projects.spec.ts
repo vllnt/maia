@@ -1,9 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { fakeGithubRepositories } from "../codex/faked.ts";
-import { createCheckout } from "../seed/seed.ts";
-
-import { expectLayoutHolds } from "./layout/layout.ts";
+import { fakeGithubRepositories } from "../../codex/faked.ts";
+import { createCheckout } from "../../seed/seed.ts";
+import { expectLayoutHolds } from "../layout/layout.ts";
 import {
   expectQuiet,
   inProject,
@@ -14,7 +13,7 @@ import {
   stackOf,
   urlOf,
   watchPage,
-} from "./layout/shell.ts";
+} from "../layout/shell.ts";
 
 /**
  * The GitHub repositories of the New Project sheet

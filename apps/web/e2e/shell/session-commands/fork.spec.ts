@@ -1,9 +1,8 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
-import { requestedOperation } from "../codex/faked.ts";
-import { nodeClientOf, stopSession } from "../stack/node.ts";
-
-import { expectLayoutHolds } from "./layout/layout.ts";
+import { requestedOperation } from "../../codex/faked.ts";
+import { nodeClientOf, stopSession } from "../../stack/node.ts";
+import { expectLayoutHolds } from "../layout/layout.ts";
 import {
   composer,
   expectQuiet,
@@ -13,7 +12,7 @@ import {
   projectUrl,
   stackOf,
   watchPage,
-} from "./layout/shell.ts";
+} from "../layout/shell.ts";
 
 /**
  * Fork on the seeded Node, as the CLI does it: the person forks from the

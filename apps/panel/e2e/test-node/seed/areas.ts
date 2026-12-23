@@ -17,7 +17,7 @@ export type SeedContext = {
 /** A feature area's seed: what its specs need on the test Node beyond the base seed. */
 export type AreaSeed = (context: SeedContext) => Promise<void>;
 
-const HERE = fileURLToPath(new URL(".", import.meta.url));
+const HERE = fileURLToPath(new URL("..", import.meta.url));
 const AREA_SEED = /^seed-([a-z][a-z0-9-]*)\.ts$/u;
 
 const isAreaSeed = (value: unknown): value is AreaSeed =>
