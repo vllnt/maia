@@ -29,6 +29,7 @@ export {
 } from "./contract/index.js";
 export {
   type CodexLaunchAuthorization,
+  type InvocationAttachmentLaunchAuthorization,
   type ManagedPiLaunchAuthorization,
   type PiRpcLaunchArtifactIdentity,
   type PiRpcLaunchAuthorization,

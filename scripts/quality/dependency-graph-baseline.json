@@ -28,10 +28,6 @@
     "services/node/src/runtime/node-api/observation/observation/model.ts": "services/node/src/runtime/node-api/observation/observation.ts",
     "services/node/src/runtime/node-api/observation/observation/resume.ts": "services/node/src/runtime/node-api/observation/observation.ts",
     "services/node/src/runtime/node-api/observation/observation/session.ts": "services/node/src/runtime/node-api/observation/observation.ts",
-    "services/node/src/runtime/process/resource/contract/contract/index.ts": "services/node/src/runtime/process/resource/contract/contract.ts",
-    "services/node/src/runtime/process/resource/contract/contract/launch.ts": "services/node/src/runtime/process/resource/contract/contract.ts",
-    "services/node/src/runtime/process/resource/tree/process-identity/index.ts": "services/node/src/runtime/process/resource/tree/process-identity.ts",
-    "services/node/src/runtime/process/resource/tree/process-identity/procfs-read.ts": "services/node/src/runtime/process/resource/tree/process-identity.ts",
     "services/node/src/session/storage/activation-record/index.ts": "services/node/src/session/storage/activation-record.ts",
     "services/node/src/session/storage/activation-record/mapping.ts": "services/node/src/session/storage/activation-record.ts",
     "services/node/src/session/storage/activation-record/schema.ts": "services/node/src/session/storage/activation-record.ts",
@@ -1454,76 +1450,6 @@
         "services/node/src/voice/storage.ts": [
           "static services/node/src/session/storage/record/index.ts",
           "static services/node/src/session/turn/storage/index.ts"
-        ]
-      },
-      {
-        "services/node/src/runtime/process/resource/contract/contract.ts": [
-          "type services/node/src/runtime/process/resource/launch/index.ts"
-        ],
-        "services/node/src/runtime/process/resource/contract/exit.ts": [
-          "type services/node/src/runtime/process/resource/contract/contract.ts"
-        ],
-        "services/node/src/runtime/process/resource/contract/index.ts": [
-          "static services/node/src/runtime/process/resource/contract/exit.ts",
-          "static services/node/src/runtime/process/resource/contract/internal-spawn.ts",
-          "static services/node/src/runtime/process/resource/contract/policy.ts",
-          "type services/node/src/runtime/process/resource/contract/contract.ts"
-        ],
-        "services/node/src/runtime/process/resource/contract/internal-spawn.ts": [
-          "type services/node/src/runtime/process/resource/contract/contract.ts"
-        ],
-        "services/node/src/runtime/process/resource/contract/policy.ts": [
-          "type services/node/src/runtime/process/resource/contract/contract.ts"
-        ],
-        "services/node/src/runtime/process/resource/launch/authority.ts": [
-          "type services/node/src/runtime/process/resource/contract/index.ts"
-        ],
-        "services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts": [
-          "type services/node/src/runtime/process/resource/contract/index.ts"
-        ],
-        "services/node/src/runtime/process/resource/launch/gate.ts": [
-          "type services/node/src/runtime/process/resource/contract/index.ts",
-          "type services/node/src/runtime/process/resource/tree/index.ts"
-        ],
-        "services/node/src/runtime/process/resource/launch/index.ts": [
-          "static services/node/src/runtime/process/resource/launch/authority.ts",
-          "static services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts",
-          "static services/node/src/runtime/process/resource/launch/invocation-attachment-lease.ts",
-          "static services/node/src/runtime/process/resource/launch/invocation-attachment.ts",
-          "static services/node/src/runtime/process/resource/launch/managed-pi-authority.ts",
-          "static services/node/src/runtime/process/resource/launch/pi-rpc-authority.ts",
-          "static services/node/src/runtime/process/resource/launch/vendor.ts",
-          "type services/node/src/runtime/process/resource/launch/gate.ts"
-        ],
-        "services/node/src/runtime/process/resource/launch/invocation-attachment-lease.ts": [
-          "type services/node/src/runtime/process/resource/launch/invocation-attachment.ts"
-        ],
-        "services/node/src/runtime/process/resource/launch/invocation-attachment.ts": [
-          "type services/node/src/runtime/process/resource/contract/index.ts"
-        ],
-        "services/node/src/runtime/process/resource/launch/managed-pi-authority.ts": [
-          "static services/node/src/runtime/process/resource/contract/index.ts"
-        ],
-        "services/node/src/runtime/process/resource/launch/pi-rpc-authority.ts": [
-          "static services/node/src/runtime/process/resource/contract/index.ts"
-        ],
-        "services/node/src/runtime/process/resource/launch/vendor.ts": [
-          "type services/node/src/runtime/process/resource/contract/index.ts"
-        ],
-        "services/node/src/runtime/process/resource/tree/containment.ts": [
-          "type services/node/src/runtime/process/resource/contract/index.ts"
-        ],
-        "services/node/src/runtime/process/resource/tree/index.ts": [
-          "static services/node/src/runtime/process/resource/tree/containment.ts",
-          "static services/node/src/runtime/process/resource/tree/telemetry.ts",
-          "type services/node/src/runtime/process/resource/tree/process-identity.ts"
-        ],
-        "services/node/src/runtime/process/resource/tree/process-identity.ts": [
-          "static services/node/src/runtime/process/resource/contract/index.ts",
-          "static services/node/src/runtime/process/resource/tree/telemetry.ts"
-        ],
-        "services/node/src/runtime/process/resource/tree/telemetry.ts": [
-          "type services/node/src/runtime/process/resource/contract/index.ts"
         ]
       }
     ]

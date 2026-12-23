@@ -17,7 +17,7 @@ import { Effect, FileSystem, Schema } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../errors/index.js";
+} from "../../../../errors/index.js";
 
 /** The one `skills` release the Node runs (D-193); a reviewed change moves it. */
 export const SKILLS_PACKAGE_VERSION = "1.7.0";

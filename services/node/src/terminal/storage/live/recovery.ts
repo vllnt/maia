@@ -23,9 +23,9 @@ import {
   transitionControllerLease,
   transitionControllerRequest,
   transitionLiveTerminalRecovery,
-} from "./lifecycle.js";
-import { validateLiveTerminalRecordedAt } from "./mutations.js";
-import { liveTerminalRetentionInternals } from "./retention.js";
+} from "./lifecycle/index.js";
+import { liveTerminalRetentionInternals } from "./lifecycle/index.js";
+import { validateLiveTerminalRecordedAt } from "./mutations/index.js";
 
 const unfinishedMutationRowSchema = Schema.Struct({
   commandId: Schema.String,

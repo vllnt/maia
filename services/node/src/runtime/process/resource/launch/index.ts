@@ -1,3 +1,23 @@
+export { type InvocationAttachmentLaunchAuthorization } from "../contract/index.js";
+export {
+  embeddedManagedPiWorkerDefines,
+  insideDirectory,
+  inspectManagedPiWorkerArtifact,
+  inspectSkillsFiles,
+  managedPiWorkerArtifactAccessError,
+  type ManagedPiWorkerReleaseIdentity,
+  readEmbeddedManagedPiWorkerReleaseIdentity,
+  releaseIdentityOf,
+  type ResolvedManagedPiWorkerArtifact,
+  type ResolvedSkillsPackage,
+  SKILLS_PACKAGE_VERSION,
+  type SkillsPackageFiles,
+  skillsPackageFolders,
+  verifyResolvedManagedPiWorkerArtifact,
+  verifySkillsPackage,
+  writablePackageFolder,
+  writablePackagesRefusal,
+} from "./artifacts/index.js";
 export { verifyProcessLaunchAuthority } from "./authority.js";
 export {
   type DarwinVouchedAdapter,
@@ -14,25 +34,12 @@ export {
 export { type GatedProcess } from "./gate.js";
 export {
   consumeInvocationAttachmentNativeLease,
-  type InvocationAttachmentLaunchAuthorization,
   type InvocationAttachmentNativeLease,
   invocationAttachmentProcessOwnerId,
   issueInvocationAttachmentLaunchAuthorization,
   requireInvocationAttachmentLaunchAuthorization,
 } from "./invocation-attachment.js";
 export { openInvocationAttachmentNativeLease } from "./invocation-attachment-lease.js";
-export {
-  embeddedManagedPiWorkerDefines,
-  inspectManagedPiWorkerArtifact,
-  managedPiWorkerArtifactAccessError,
-  type ManagedPiWorkerReleaseIdentity,
-  readEmbeddedManagedPiWorkerReleaseIdentity,
-  releaseIdentityOf,
-  type ResolvedManagedPiWorkerArtifact,
-  verifyResolvedManagedPiWorkerArtifact,
-  writablePackageFolder,
-  writablePackagesRefusal,
-} from "./managed-pi-artifact.js";
 export {
   managedPiAuthorizationForRequest,
   sameRequest,
@@ -43,15 +50,6 @@ export {
   PRIVATE_GROUP_SHELL_FUNCTION,
   USER_WRITES_ONLY_SHELL_FUNCTION,
 } from "./private-group.js";
-export {
-  insideDirectory,
-  inspectSkillsFiles,
-  type ResolvedSkillsPackage,
-  SKILLS_PACKAGE_VERSION,
-  type SkillsPackageFiles,
-  skillsPackageFolders,
-  verifySkillsPackage,
-} from "./skills-package.js";
 export {
   suppliedVendorLaunchAuthorizations,
   vendorIntegrationForOwner,
