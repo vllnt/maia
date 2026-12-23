@@ -3,13 +3,13 @@ import test from "node:test";
 
 import { Effect } from "effect";
 
-import type { CliIo } from "../index.js";
-import { makeTestCli } from "../testing/cli.js";
+import type { CliIo } from "../../index.js";
+import { makeTestCli } from "../../testing/cli.js";
 import {
   absentNodeConnector,
   NO_REMOTE_NODES,
   scriptedDependencies,
-} from "../testing/scripted-node.js";
+} from "../../testing/scripted-node.js";
 
 const at = "2026-10-02T12:00:00.000Z";
 const worktree = {

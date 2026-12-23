@@ -12,15 +12,15 @@ import {
 } from "@maiaos/sdk";
 import { Effect } from "effect";
 
-import type { CliIo } from "../index.js";
-import { makeTestCli } from "../testing/cli.js";
+import type { CliIo } from "../../../index.js";
+import { makeTestCli } from "../../../testing/cli.js";
 import {
   absentNodeConnector,
   scriptedDependencies,
-} from "../testing/scripted-node.js";
+} from "../../../testing/scripted-node.js";
+import { REMEMBERED, runInRepository } from "../../testing/defaults.js";
 
-import { defaultsHint } from "./create-tasks.js";
-import { REMEMBERED, runInRepository } from "./testing/defaults.js";
+import { defaultsHint } from "./tasks.js";
 
 const item = (index: number, line: number, task: string) => ({
   commands: {

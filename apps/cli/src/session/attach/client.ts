@@ -9,7 +9,7 @@ import {
   type CliNodeEffect,
   type CliNodeOperations,
   newCliIdentifier,
-} from "../local-node/index.js";
+} from "../../local-node/index.js";
 
 export type AttachSessionInput = {
   readonly after?: { readonly epoch: string; readonly sequence: number };

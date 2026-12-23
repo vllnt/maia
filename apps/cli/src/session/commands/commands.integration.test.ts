@@ -10,13 +10,13 @@ import {
   type CliDependencyResolver,
   type CliIo,
   makeCli,
-} from "../index.js";
-import { testEnvironment } from "../testing/cli.js";
-import { registeredNode } from "../testing/remote-node.js";
+} from "../../index.js";
+import { testEnvironment } from "../../testing/cli.js";
+import { registeredNode } from "../../testing/remote-node.js";
 import {
   exactReference,
   scriptedSessionNavigation,
-} from "../testing/scripted-node.js";
+} from "../../testing/scripted-node.js";
 
 type Placement = SessionPlacementShowResult;
 
