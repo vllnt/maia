@@ -5,7 +5,7 @@ import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
 import { isDirectRun } from "../../../scripts/dev/environment.mjs";
-import { findSecrets } from "../../../scripts/hooks/staged-guard.mjs";
+import { findSecrets } from "../../../scripts/hooks/staged-files/staged-guard.mjs";
 
 /**
  * Fails when a harness replay fixture holds a value a recording must not keep

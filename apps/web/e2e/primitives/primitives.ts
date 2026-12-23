@@ -3,9 +3,14 @@ import { randomUUID } from "node:crypto";
 import { EXECUTOR_IDS } from "@maiaos/sdk";
 import { expect, test } from "@playwright/test";
 
-import { CODEX_DRIVER_SOURCE } from "../codex-driver.ts";
-import { runCli, runCliAtTerminal, startNode, type TestNode } from "../node.ts";
-import { type BareProject, seedBare } from "../seed.ts";
+import { CODEX_DRIVER_SOURCE } from "../codex/codex-driver.ts";
+import { type BareProject, seedBare } from "../seed/seed.ts";
+import {
+  runCli,
+  runCliAtTerminal,
+  startNode,
+  type TestNode,
+} from "../stack/node.ts";
 
 /**
  * TEST INFRASTRUCTURE for the collaboration primitives' journeys. Each

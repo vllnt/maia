@@ -26,8 +26,8 @@ import { join } from "node:path";
 import process from "node:process";
 
 import { development } from "../../../desktop/scripts/development.mjs";
-import { startNode, type TestNode } from "../node.ts";
-import { seedBare } from "../seed.ts";
+import { seedBare } from "../seed/seed.ts";
+import { startNode, type TestNode } from "../stack/node.ts";
 
 import {
   buildDesktop,

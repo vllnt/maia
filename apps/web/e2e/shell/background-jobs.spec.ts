@@ -1,10 +1,10 @@
 import { EXECUTOR_IDS, MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
 import { expect, type Page, type Route, test } from "@playwright/test";
 
-import { answer, laySession, operationOf } from "../faked.ts";
-import { nodeClientOf } from "../node.ts";
+import { answer, laySession, operationOf } from "../codex/faked.ts";
+import { nodeClientOf } from "../stack/node.ts";
 
-import { expectLayoutHolds } from "./layout.ts";
+import { expectLayoutHolds } from "./layout/layout.ts";
 import {
   openIn,
   projectUrl,
@@ -12,7 +12,7 @@ import {
   showPanel,
   stackOf,
   watchPage,
-} from "./shell.ts";
+} from "./layout/shell.ts";
 
 /**
  * A working Session's background jobs, on a Session of the seeded Node.

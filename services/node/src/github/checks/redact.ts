@@ -8,7 +8,7 @@ import {
 
 /**
  * The credential formats the pre-commit guard refuses
- * (`scripts/hooks/staged-guard.mjs`), each matched anywhere in a log; a
+ * (`scripts/hooks/staged-files/staged-guard.mjs`), each matched anywhere in a log; a
  * parity test keeps both lists alike. GitHub's own `***` mask passes
  * unchanged.
  */

@@ -20,7 +20,7 @@ import {
 } from "@maiaos/protocol";
 import { connectNodeApi, subscribeNodeApiObservations } from "@maiaos/sdk/node";
 
-import { startNode } from "../node.ts";
+import { startNode } from "../stack/node.ts";
 
 import { loadNow } from "./proc.ts";
 

@@ -5,7 +5,7 @@ import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
-import { skipHint } from "./hook.mjs";
+import { skipHint } from "./hook/hook.mjs";
 
 /**
  * The entry point of every `.githooks/` wrapper. It honors
@@ -50,15 +50,15 @@ const setupProblem = ({ nodeVersion, root }) => {
 /** @type {Readonly<Record<string, () => Promise<HookRunner>>>} */
 const hookModules = {
   ["commit-msg"]: async () => {
-    const hook = await import("./commit-message.mjs");
+    const hook = await import("./hook/commit-message.mjs");
     return hook.runCommitMessage;
   },
   ["pre-commit"]: async () => {
-    const hook = await import("./pre-commit.mjs");
+    const hook = await import("./staged-files/pre-commit.mjs");
     return hook.runPreCommit;
   },
   ["pre-push"]: async () => {
-    const hook = await import("./pre-push.mjs");
+    const hook = await import("./staged-files/pre-push.mjs");
     return hook.runPrePush;
   },
 };

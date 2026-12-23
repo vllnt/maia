@@ -17,7 +17,7 @@ const escaped = (text: string) =>
  * The tests CI leaves out in the projects they fail in, each with its cause
  * and owner: a failing test stays on this list until it passes, and local
  * runs still run it. The list never grows
- * (development.mdx#baselines-never-grow), and `e2e/ci-exclusions.test.ts`
+ * (development.mdx#baselines-never-grow), and `e2e/flows/ci-exclusions.test.ts`
  * fails on an entry whose test no spec has. Playwright matches `grepInvert`
  * against the project, the file and each title of the path followed by its
  * own tags, joined by spaces.
@@ -48,8 +48,8 @@ const CI_EXCLUDED = Object.entries(
  */
 const MOBILE_SKIP = [
   "export/**",
-  "shell/changes.spec.ts",
-  "shell/printed-link.spec.ts",
+  "shell/picker/changes.spec.ts",
+  "shell/printed-link/printed-link.spec.ts",
 ];
 
 /**
@@ -61,10 +61,10 @@ const MOBILE_SKIP = [
  */
 const TABLETS_SKIP = [
   ...MOBILE_SKIP,
-  "shell/latency.spec.ts",
-  "shell/launcher.spec.ts",
-  "shell/nodes.spec.ts",
-  "shell/session-search.spec.ts",
+  "shell/html-preview-pages/latency.spec.ts",
+  "shell/html-preview-pages/launcher.spec.ts",
+  "shell/model-picker/nodes.spec.ts",
+  "shell/session-commands/session-search.spec.ts",
 ];
 
 /**
@@ -77,8 +77,8 @@ const TABLETS_SKIP = [
 export default defineConfig({
   expect: { timeout: 15_000 },
   fullyParallel: false,
-  // One seeded stack for the shell specs (`e2e/stack.ts`); the older specs start their own.
-  globalSetup: "./e2e/global-setup.ts",
+  // One seeded stack for the shell specs (`e2e/stack/stack.ts`); the older specs start their own.
+  globalSetup: "./e2e/stack/global-setup.ts",
   grepInvert: process.env.CI === "true" ? CI_EXCLUDED : undefined,
   outputDir: "../../.artifacts/playwright/web",
   projects: [
@@ -130,14 +130,17 @@ export default defineConfig({
     {
       grep: /scroll-anchor\.spec\.ts|@phone-actions/u,
       name: "mobile-webkit",
-      testMatch: ["shell/scroll-anchor.spec.ts", "shell/fork.spec.ts"],
+      testMatch: [
+        "shell/resume-on-send/scroll-anchor.spec.ts",
+        "shell/fork.spec.ts",
+      ],
       use: {
         ...devices["iPhone 13"],
         viewport: { height: 844, width: 390 },
       },
     },
   ],
-  // The JSON report feeds `pnpm --filter @maiaos/web flows:report` (e2e/flows.ts).
+  // The JSON report feeds `pnpm --filter @maiaos/web flows:report` (e2e/flows/flows.ts).
   reporter: [
     ["line"],
     ["json", { outputFile: "../../.artifacts/playwright/web-report.json" }],
@@ -146,7 +149,7 @@ export default defineConfig({
   // The export's specs need its static host: `playwright.export.config.ts` runs them.
   // The primitives' journeys use no browser: `playwright.primitives.config.ts` runs them.
   testIgnore: ["export/**", "primitives/**"],
-  // The specs: `e2e/flows.test.ts` is a vitest check over them, not a spec.
+  // The specs: `e2e/flows/flows.test.ts` is a vitest check over them, not a spec.
   testMatch: "**/*.spec.ts",
   timeout: 60_000,
   use: {

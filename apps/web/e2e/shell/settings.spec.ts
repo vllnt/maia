@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { expectLayoutHolds } from "./layout.ts";
+import { expectLayoutHolds } from "./layout/layout.ts";
 import {
   expectNoHorizontalOverflow,
   expectQuiet,
@@ -11,7 +11,7 @@ import {
   sidebar,
   urlOf,
   watchPage,
-} from "./shell.ts";
+} from "./layout/shell.ts";
 
 /** Every Settings section (`settings/catalog.ts`), by id and heading. */
 const SECTIONS = [

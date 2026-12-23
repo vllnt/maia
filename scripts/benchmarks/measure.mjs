@@ -93,7 +93,7 @@ import { runVerifier, verifying } from "./verified-story.mjs";
  * Measures a story's KPI unattended and prints one `maia.bench.kpi/v1`
  * result (`kpi-result.mjs`). Each Node it starts has its own throwaway root
  * (`measure-node.mjs`). Apart from `install`, a KPI runs this checkout's
- * build against the stand-in agent of `apps/web/e2e/codex-driver.ts`, which
+ * build against the stand-in agent of `apps/web/e2e/codex/codex-driver.ts`, which
  * leaves the model's time out: the number measures Maia's own time. With
  * `--from <dist-tag or version>`, it runs the published packages instead,
  * installed from the registry into a sandbox, with the same stand-in.

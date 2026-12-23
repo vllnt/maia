@@ -29,15 +29,15 @@ import {
 } from "@playwright/test";
 
 import { webPorts } from "../../scripts/front/ports.ts";
-import { CODEX_DRIVER_SOURCE } from "../codex-driver.ts";
-import { startNext } from "../next-server.ts";
+import { CODEX_DRIVER_SOURCE } from "../codex/codex-driver.ts";
+import { startNext } from "../stack/next-server.ts";
 import {
   freshCode,
   signInUrl,
   type Stack,
   startStack,
   stopStack,
-} from "../stack.ts";
+} from "../stack/stack.ts";
 
 import {
   descendantsOf,
