@@ -1,12 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { makeNodeRuntimeError } from "../../../errors/index.js";
-
-import type {
-  PlanRow,
-  VendorIntegration,
-  VendorOwnerKind,
-} from "./contract.js";
+import { makeNodeRuntimeError } from "../../../../errors/index.js";
 import {
   asObject,
   assertExactKeys,
@@ -17,7 +11,13 @@ import {
   PLAN_KEYS,
   PLAN_TARGET_KEYS,
   readString,
-} from "./plan-integrity/index.js";
+} from "../plan-integrity/index.js";
+
+import type {
+  PlanRow,
+  VendorIntegration,
+  VendorOwnerKind,
+} from "./contract.js";
 import {
   isVendorIntegration,
   MAX_IDENTIFIER_BYTES,
