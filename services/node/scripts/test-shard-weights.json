@@ -153,7 +153,7 @@
   "src/runtime/process/resource/integration-authorization-manager.integration.test.ts": 2.3,
   "src/runtime/process/resource/integration-authorization-manager.test.ts": 9.2,
   "src/runtime/process/resource/integration-authorization/integration-authorization.test.ts": 4.4,
-  "src/runtime/process/resource/launch/managed-pi-artifact.test.ts": 4.9,
+  "src/runtime/process/resource/launch/artifacts/managed-pi-artifact.test.ts": 4.9,
   "src/runtime/process/resource/native-host/artifact/release-identity.test.ts": 2.5,
   "src/runtime/process/resource/native-host/landlock-abi.test.ts": 2.2,
   "src/runtime/process/resource/native-manager.test.ts": 2.1,

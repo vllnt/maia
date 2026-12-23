@@ -26,7 +26,7 @@ import {
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../../../errors/index.js";
+} from "../../../../errors/index.js";
 
 const MANAGED_PI_WORKER_PACKAGE = "@maiaos/agent";
 const MANAGED_PI_WORKER_ENTRY = "dist/managed-worker/main.js";
