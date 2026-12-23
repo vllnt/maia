@@ -95,11 +95,13 @@ const maximumGraphBytes = 2_497_985 + 8 * 1024;
  * add the import headers of ten scope entries and seven scope contract files
  * to it, measured 2,534,655 B. The board split by responsibility adds the
  * import headers of five scope entries and five scope contract files to it,
- * measured 2,539,693 B.
+ * measured 2,539,693 B. The project-page split by responsibility adds the
+ * import headers of one scope entry and one scope contract file to it,
+ * measured 2,541,105 B.
  */
 export const maximumGraphBytesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
-    Object.freeze({ ["."]: 2_539_693 })
+    Object.freeze({ ["."]: 2_541_105 })
   );
 /**
  * Declaration files that each package export may reach, measured after source
@@ -265,18 +267,20 @@ export const maximumGraphBytesByExport =
  * parent contract) add seventeen more to both, measured (341 and 300).
  * The board scopes (an entry each for five scopes, and a contract file each,
  * carved from the board contract) add ten more to both, measured (351 and 310).
+ * The project-page scope (an entry and a contract file, carved from the page
+ * contract) adds two more to both, measured (353 and 312).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 351,
+      ["."]: 353,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 19,
       ["./executor"]: 2,
       ["./extension"]: 5,
-      ["./feature-registry"]: 310,
+      ["./feature-registry"]: 312,
       ["./invocation-context-candidate"]: 10,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 10,
