@@ -5,8 +5,8 @@ import process from "node:process";
 import { clearInterval, setInterval } from "node:timers";
 
 import { underRun } from "../lab.mjs";
-import { planLab } from "../record.mjs";
-import { runStress } from "../stress.mjs";
+import { planLab } from "../nodes/record.mjs";
+import { runStress } from "../scenarios/stress.mjs";
 
 import { fakeNodes, quietSystem, roots } from "./fake-nodes.mjs";
 

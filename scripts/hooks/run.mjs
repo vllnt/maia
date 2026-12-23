@@ -40,7 +40,7 @@ const setupProblem = ({ nodeVersion, root }) => {
   }
   const linked = linkedDependencies(root);
   if (linked !== "") {
-    return `node_modules links to ${linked}, another checkout's dependencies, which pnpm here would rewrite or remove; give this worktree its own: node scripts/dev/worktree.mjs adopt replaces the link with pnpm install --offline --frozen-lockfile.`;
+    return `node_modules links to ${linked}, another checkout's dependencies, which pnpm here would rewrite or remove; give this worktree its own: node scripts/dev/worktree/worktree.mjs adopt replaces the link with pnpm install --offline --frozen-lockfile.`;
   }
   return existsSync(resolve(root, "node_modules", ".modules.yaml"))
     ? ""

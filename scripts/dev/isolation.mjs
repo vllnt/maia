@@ -16,7 +16,7 @@ import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import process from "node:process";
 
-import { writeNodePortRange } from "./node-config.mjs";
+import { writeNodePortRange } from "./run/node-config.mjs";
 import {
   checkoutPortSlot,
   gitDirectories,
@@ -25,7 +25,7 @@ import {
   isPortSlot,
   portBlock,
   withLock,
-} from "./ports.mjs";
+} from "./worktree/ports.mjs";
 
 /**
  * A linked worktree's Maia isolation: its own Node profile and its own

@@ -8,7 +8,7 @@ import process from "node:process";
 import { clearTimeout, setTimeout } from "node:timers";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { readUsage } from "../metrics/terminal/usage.mjs";
+import { readUsage } from "../metrics/terminal/tools/usage.mjs";
 
 import { load1 } from "./kpi-result.mjs";
 import {

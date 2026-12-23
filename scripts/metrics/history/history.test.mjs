@@ -369,7 +369,7 @@ void test("a change a metric reads makes the baseline stale, whichever package o
     "packages/sdk/e.ts",
     "package.json",
     "pnpm-lock.yaml",
-    "scripts/metrics/collect/size.mjs",
+    "scripts/metrics/collect/suites/size.mjs",
     "scripts/quality/lint-policy-baseline.json",
     ".github/workflows/ci.yml",
     "tools/new-package/f.ts",

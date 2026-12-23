@@ -8,7 +8,7 @@ import { parseArgs } from "node:util";
 import { isDirectRun } from "../../dev/environment.mjs";
 import { trailerValues } from "../../lib/commit-message.mjs";
 
-import { gateReport } from "./gate.mjs";
+import { gateReport } from "./report/gate.mjs";
 import {
   canaryCommitOf,
   canaryFailures,
@@ -17,8 +17,8 @@ import {
   newestCanaryReport,
   readJson,
   readReport,
-} from "./report.mjs";
-import { needsGraph, targetReport } from "./target.mjs";
+} from "./report/report.mjs";
+import { needsGraph, targetReport } from "./report/target.mjs";
 
 const usage = `Usage:
   node scripts/metrics/dx/dx.mjs collect --runs <file|-> --window <from>..<to> --sha <commit> --label <name> [--date YYYY-MM-DD] [--gate-seconds <n> ... --change-set <text> | --loop-times <git log file|->] [--ship-result <file>] [--canary-timing <file>] [--phase-exit]

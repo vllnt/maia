@@ -89,7 +89,7 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/lib/**",
         "$TURBO_ROOT$/scripts/release/notices/**",
-        "$TURBO_ROOT$/scripts/release/version.mjs"
+        "$TURBO_ROOT$/scripts/release/publish/version.mjs"
       ],
       "outputs": ["dist/**"]
     },
@@ -106,7 +106,7 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/lib/**",
         "$TURBO_ROOT$/scripts/release/notices/**",
-        "$TURBO_ROOT$/scripts/release/version.mjs"
+        "$TURBO_ROOT$/scripts/release/publish/version.mjs"
       ],
       "outputs": ["dist/**"]
     },
@@ -244,7 +244,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/dev/isolation.mjs",
-        "$TURBO_ROOT$/scripts/dev/ports.mjs"
+        "$TURBO_ROOT$/scripts/dev/worktree/ports.mjs"
       ]
     },
     "@maiaos/web#typecheck": {
@@ -252,7 +252,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/dev/isolation.mjs",
-        "$TURBO_ROOT$/scripts/dev/ports.mjs"
+        "$TURBO_ROOT$/scripts/dev/worktree/ports.mjs"
       ]
     },
     "@maiaos/desktop#typecheck": {

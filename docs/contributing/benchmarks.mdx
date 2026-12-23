@@ -641,11 +641,11 @@ How it runs:
   (`io`). A process that exits inside a window leaves its usage out. A
   thread that exits inside a window can still read up to one tick low
   (10 ms), which the planned Desktop terminal rows must account for.
-- **Workloads:** `scripts/metrics/terminal/workload.mjs` writes the same
+- **Workloads:** `scripts/metrics/terminal/scenarios/workload.mjs` writes the same
   bytes for every tool and needs no network. Each waits on a FIFO, so the
   window starts when the runner opens it, not when a slower tool gets to it.
 - **Tools:** each multiplexer is a JSON file of command templates that one
-  driver runs: `scripts/metrics/terminal/reference-terminal-multiplexer.json`
+  driver runs: `scripts/metrics/terminal/tools/reference-terminal-multiplexer.json`
   and `screen.json` are complete examples. The reference's file names no
   program: its `executables` holds `{reference}`, which
   `MAIA_TERMINAL_REFERENCE` fills with the program's name or path, and a run

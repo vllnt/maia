@@ -15,7 +15,7 @@ export type WebPorts = {
 };
 
 /**
- * The web app's ports from the checkout's port block (scripts/dev/ports.mjs),
+ * The web app's ports from the checkout's port block (scripts/dev/worktree/ports.mjs),
  * so parallel worktrees never share one: a pair for `dev`, and the Next
  * server of the end-to-end run, whose front takes a free port (e2e/stack.ts).
  */
