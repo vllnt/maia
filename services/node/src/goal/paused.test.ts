@@ -189,7 +189,9 @@ describe("the one admission rule of a pause", () => {
 
   it("leaves no other way to steer: a native steer runs as the person, and no Session role reaches a steer or a pause", () => {
     const steers = owners(/nativeSteerCommand\(\{/u);
-    expect(steers).toEqual(["session/turn/application/requests.ts"]);
+    expect(steers).toEqual([
+      "session/turn/application/requests/steer-confirm.ts",
+    ]);
     expect(readFileSync(join(SOURCE_ROOT, steers[0] ?? ""), "utf8")).toMatch(
       /nativeSteerCommand\(\{\s*actorId: LOCAL_USER_ACTOR_ID,/u,
     );
