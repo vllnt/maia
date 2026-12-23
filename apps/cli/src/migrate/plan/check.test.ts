@@ -177,7 +177,7 @@ void test("the digest binds a refused item by its code and needs, not by the Nod
 
 /** A fresh Node's time to inspect one new Project's folder; it checks one item at a time. */
 const INSPECTION_MS = 350;
-/** The deadline of a `migration.plan.check` request (`packages/sdk/src/node/deadlines.ts`). */
+/** The deadline of a `migration.plan.check` request (`packages/sdk/src/node/deadlines/deadlines.ts`). */
 const REQUEST_DEADLINE_MS = 5000;
 
 /** The items of a check request. */

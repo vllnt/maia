@@ -8,7 +8,7 @@ import type {
 } from "../../provider/index.js";
 import type { PiManagedSessionActivationInput } from "../pi-managed/index.js";
 
-import { writePiRpcAuthFile } from "./auth-file.js";
+import { writePiRpcAuthFile } from "./auth-file/index.js";
 import { type PiRpcFailure, piRpcFailure } from "./contract/index.js";
 import type { PiRpcCleanupOutcome } from "./runtime-probe/index.js";
 
