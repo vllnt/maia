@@ -25,7 +25,7 @@ import {
   MAX_BOARD_TASK_TITLE_LENGTH,
   MAX_BOARD_THREAD_MESSAGES,
   MIN_BOARD_LEASE_SECONDS,
-} from "./contract.js";
+} from "../index.js";
 
 const at = "2026-11-23T10:00:00.000Z";
 const later = "2026-11-23T10:05:00.000Z";

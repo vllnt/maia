@@ -3,8 +3,8 @@ import * as Schema from "effect/Schema";
 import {
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
-} from "../envelope/effect-schema.js";
-import type { RunLedgerTaskSummary } from "../run-ledger/index.js";
+} from "../../envelope/effect-schema.js";
+import type { RunLedgerTaskSummary } from "../../run-ledger/index.js";
 
 export const BOARD_SCHEMA_VERSION = "maia.board/v1";
 

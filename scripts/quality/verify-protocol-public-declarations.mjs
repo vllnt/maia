@@ -91,10 +91,12 @@ const maximumGraphBytes = 2_497_985 + 8 * 1024;
  * 2,519,476 B (2,517,918 B before the split). The scope entries for the moved
  * policy, format and contract files add their import headers to it too,
  * measured 2,525,406 B.
+ * The board split by responsibility adds the import headers of five scope
+ * entries and five scope contract files to it, measured 2,530,444 B.
  */
 export const maximumGraphBytesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
-    Object.freeze({ ["."]: 2_525_406 })
+    Object.freeze({ ["."]: 2_530_444 })
   );
 /**
  * Declaration files that each package export may reach, measured after source
@@ -255,18 +257,20 @@ export const maximumGraphBytesByExport =
  * folders into their own scopes adds eleven entries to both, measured (324
  * and 283). The voice orchestrator, the voice Pi relay and the invocation
  * context candidate reach those entries too, measured (10, 8 and 10).
+ * The board scopes (an entry each for five scopes, and a contract file each,
+ * carved from the board contract) add ten more to both, measured (334 and 293).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 324,
+      ["."]: 334,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 19,
       ["./executor"]: 2,
       ["./extension"]: 5,
-      ["./feature-registry"]: 283,
+      ["./feature-registry"]: 293,
       ["./invocation-context-candidate"]: 10,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 10,
