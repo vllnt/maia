@@ -11,7 +11,7 @@ import {
   Schema,
 } from "effect";
 
-import { RemoteInstallError } from "../install/index.js";
+import { RemoteInstallError } from "../../install/index.js";
 
 const LOCK_MODE = 0o600;
 const LOCK_DIRECTORY_MODE = 0o700;

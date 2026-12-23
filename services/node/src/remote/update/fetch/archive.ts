@@ -2,8 +2,7 @@ import { dirname, join, resolve, sep } from "node:path";
 
 import { Effect, FileSystem } from "effect";
 
-import type { RemoteInstallError } from "../install/index.js";
-
+import type { RemoteInstallError } from "../../install/index.js";
 import {
   type ArchiveEntry,
   type ArchiveLimits,
@@ -11,9 +10,9 @@ import {
   linkTarget,
   readArchive,
   refuse,
-} from "./tar/index.js";
-export { type ArchiveLimits } from "./tar/index.js";
-export { readArchive } from "./tar/index.js";
+} from "../tar/index.js";
+export { type ArchiveLimits } from "../tar/index.js";
+export { readArchive } from "../tar/index.js";
 
 /** The staging directory as given and as the disk resolves it, which differ when a link leads to it. */
 type Root = { readonly path: string; readonly real: string };

@@ -12,15 +12,15 @@ import {
   updaterDirectoryOf,
 } from "../install/index.js";
 
-import { lockPathOf, withUpdateLock } from "./lock.js";
+import { movesBackOrUnclear, staleBecause } from "./run/index.js";
+import { lockPathOf, withUpdateLock } from "./state/index.js";
 import {
   policyPathOf,
   type PolicyReading,
   readPolicy,
   type UpdatePolicy,
   writePolicy,
-} from "./policy.js";
-import { movesBackOrUnclear, staleBecause } from "./run.js";
+} from "./state/index.js";
 import {
   identityOfKey,
   type NodeIdentity,
@@ -30,7 +30,7 @@ import {
   withNode,
   writePrivateFile,
   writeState,
-} from "./state.js";
+} from "./state/index.js";
 
 const REASON_LIMIT = 256;
 const REPAIR_LIMIT = 2048;

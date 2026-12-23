@@ -15,15 +15,19 @@ import {
   ChildProcessSpawner,
 } from "effect/process/ChildProcessSpawner";
 
-import { NODE_BUNDLE_FILES } from "../../bundle/index.js";
-import { LOCAL_HOST } from "../command/index.js";
-import { withoutTerminalControls } from "../host/index.js";
+import { NODE_BUNDLE_FILES } from "../../../bundle/index.js";
+import { LOCAL_HOST } from "../../command/index.js";
+import { withoutTerminalControls } from "../../host/index.js";
 import {
   REMOTE_INSTALL_ERROR_CODES,
   RemoteInstallError,
-} from "../install/index.js";
+} from "../../install/index.js";
+import {
+  nodeProfile,
+  nodeRootText,
+  type UpdaterNode,
+} from "../config/index.js";
 
-import { nodeProfile, nodeRootText, type UpdaterNode } from "./config.js";
 import type { InstalledProcess, StagedInstall } from "./run.js";
 
 /**

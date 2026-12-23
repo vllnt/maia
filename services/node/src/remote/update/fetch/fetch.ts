@@ -4,9 +4,12 @@ import { Clock, Effect, type FileSystem, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
-import { publicBytesFetcher, RELEASE_MANIFEST } from "../../release/index.js";
-import { withTrustAdvice } from "../../settings/index.js";
-import { RemoteInstallError } from "../install/index.js";
+import {
+  publicBytesFetcher,
+  RELEASE_MANIFEST,
+} from "../../../release/index.js";
+import { withTrustAdvice } from "../../../settings/index.js";
+import { RemoteInstallError } from "../../install/index.js";
 
 import { unpackArchive } from "./archive.js";
 import {

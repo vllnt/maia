@@ -1,9 +1,8 @@
 import { Clock, Duration, Effect, type FileSystem, type Scope } from "effect";
 
-import { channelOfVersion, compareVersions } from "../../release/index.js";
-import { releaseVersionOf } from "../host/index.js";
-import { type CrashRollback, RemoteInstallError } from "../install/index.js";
-
+import { channelOfVersion, compareVersions } from "../../../release/index.js";
+import { releaseVersionOf } from "../../host/index.js";
+import { type CrashRollback, RemoteInstallError } from "../../install/index.js";
 import {
   DEFAULT_BUSY_RESTART_MINUTES,
   DEFAULT_CRASH_LIMIT,
@@ -12,8 +11,8 @@ import {
   DEFAULT_SOAK_MINUTES,
   type UpdaterConfig,
   type UpdaterNode,
-} from "./config.js";
-import { policyPathOf, readPolicy, type UpdatePolicy } from "./policy.js";
+} from "../config/index.js";
+import { policyPathOf, readPolicy, type UpdatePolicy } from "../state/index.js";
 import {
   type NodeState,
   noWeb,
@@ -29,7 +28,8 @@ import {
   withoutWatch,
   withRolledBack,
   writeState,
-} from "./state.js";
+} from "../state/index.js";
+
 import type { WebReport, WebRequest, WebResult } from "./web.js";
 
 const MINUTE_MS = 60_000;
