@@ -34,7 +34,7 @@ const SHARED = [
   "src/preview-shell/goals/items/items.tsx",
   "src/preview-shell/inbox/queue/running.tsx",
   "src/preview-shell/inbox/queue/view.tsx",
-  "src/preview-shell/sessions-panel/sessions-groups/session-row-item.tsx",
+  "src/preview-shell/sessions-panel/sessions-groups/session-row-item/row.tsx",
 ];
 
 /**

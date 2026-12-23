@@ -5,6 +5,13 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 
+import {
+  encodeSelection,
+  quoted,
+  refuse,
+  type ReleaseLayout,
+  type Selection,
+} from "./base/index.js";
 import { requireRoom } from "./disk/index.js";
 import {
   installLocked,
@@ -12,31 +19,7 @@ import {
   requireSupportedPlatform,
   resolveHome,
   resolveRequest,
-} from "./install.js";
-import {
-  encodeSelection,
-  quoted,
-  refuse,
-  type ReleaseLayout,
-  type Selection,
-} from "./layout.js";
-import { prunedAfter, type PruneReport } from "./prune.js";
-import {
-  canonicalPath,
-  homeFacts,
-  readStatus,
-  type ReleaseStatus,
-  withInstallLock,
-} from "./store.js";
-import {
-  type Actor,
-  listUpdates,
-  newUpdateId,
-  sweepUpdates,
-  UPDATE_FORMAT,
-  type UpdateRecord,
-  writeUpdate,
-} from "./update-record.js";
+} from "./install/index.js";
 import {
   commit,
   locateDatabase,
@@ -46,7 +29,24 @@ import {
   requireBoundProfile,
   type UsePlan,
   withProfileLock,
-} from "./use.js";
+} from "./install/index.js";
+import { prunedAfter, type PruneReport } from "./store/index.js";
+import {
+  canonicalPath,
+  homeFacts,
+  readStatus,
+  type ReleaseStatus,
+  withInstallLock,
+} from "./store/index.js";
+import {
+  type Actor,
+  listUpdates,
+  newUpdateId,
+  sweepUpdates,
+  UPDATE_FORMAT,
+  type UpdateRecord,
+  writeUpdate,
+} from "./store/index.js";
 
 const CONFIRMATION_MINUTES = 10;
 const MIB = 1024 * 1024;
