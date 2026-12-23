@@ -13,7 +13,7 @@ import { Effect, type Scope } from "effect";
 import {
   asNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../errors/index.js";
+} from "../../../../errors/index.js";
 
 import type { InvocationAttachmentNativeLease } from "./invocation-attachment.js";
 

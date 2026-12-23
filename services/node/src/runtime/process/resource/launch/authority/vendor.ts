@@ -4,12 +4,12 @@ import type {
   ProcessLaunchAuthorization,
   ProcessOwnerKind,
   VendorLaunchAuthorization,
-} from "../contract/index.js";
+} from "../../contract/index.js";
 import {
   VENDOR_INTEGRATIONS,
   type VendorIntegration,
   vendorIntegrationDescriptor,
-} from "../integration-authorization/index.js";
+} from "../../integration-authorization/index.js";
 
 /**
  * Vendor CLIs (Codex, Claude Code) launch under a human-approved integration

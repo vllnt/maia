@@ -5,7 +5,7 @@ import {
   normalizeProcessLaunch,
   type ProcessLaunchAuthorization,
   type ProcessResourceLaunchRequest,
-} from "../contract/index.js";
+} from "../../contract/index.js";
 
 const orderEntries = (
   [leftKey]: readonly [string, unknown],
