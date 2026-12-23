@@ -10,10 +10,10 @@ import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
 
 import {
   INVOCATION_CONTEXT_ACTOR_LOCAL_USER,
+  INVOCATION_CONTEXT_SCHEMA_VERSION,
   MAX_INVOCATION_CONTEXT_ALLOWED_ACTIONS,
   MAX_INVOCATION_CONTEXT_PROJECTION_BYTES,
-} from "./policy.js";
-import { INVOCATION_CONTEXT_SCHEMA_VERSION } from "./version.js";
+} from "./policy/index.js";
 
 const utf8 = new TextEncoder();
 

@@ -10,7 +10,10 @@ import {
   eventKindEffectSchema,
   eventSequenceEffectSchema,
 } from "./envelope-effect-schema.js";
-import { MAX_EVENTS_READ_KINDS, MAX_EVENTS_READ_LIMIT } from "./format.js";
+import {
+  MAX_EVENTS_READ_KINDS,
+  MAX_EVENTS_READ_LIMIT,
+} from "./format/index.js";
 
 /** Where to start: a cursor, an event ID or a sequence. Absent means the oldest event kept. */
 const eventsSinceEffectSchema = Schema.Union([

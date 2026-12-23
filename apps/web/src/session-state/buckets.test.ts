@@ -52,7 +52,7 @@ const ATTENTION_BUCKETS: readonly (readonly [
 const protocolStatuses = (): readonly string[] => {
   const source = readFileSync(
     new URL(
-      "../../../../packages/protocol/src/event/session-activity-effect-schema.ts",
+      "../../../../packages/protocol/src/event/session-activity/effect-schema.ts",
       import.meta.url,
     ),
     "utf8",

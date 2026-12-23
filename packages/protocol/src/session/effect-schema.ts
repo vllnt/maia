@@ -66,7 +66,7 @@ import {
   sessionExecutorKindEffectSchema,
   sessionObserveParametersEffectSchema,
   sessionObserveResultEffectSchema,
-} from "./observation-effect-schema.js";
+} from "./observation/effect-schema.js";
 import {
   DEFAULT_SESSION_SPAWN_CAPS,
   MAX_SESSION_SETTLED_IDLE_SECONDS,
@@ -78,12 +78,13 @@ import {
   SESSION_CHILD_TARGET_TYPE,
   SESSION_EFFORT_LEVELS,
   SESSION_PERMISSION_MODES,
+  SESSION_SCHEMA_VERSION,
   SESSION_SPAWN_CAP_BOUNDS,
   SESSION_SPAWN_CAPS_TARGET,
   sessionAcceptsModel,
   sessionEffortLevels,
   sessionPermissionModes,
-} from "./policy.js";
+} from "./policy/index.js";
 import {
   sessionEventWithPayloadEffectSchema,
   sessionTurnEventEffectSchema,
@@ -91,7 +92,6 @@ import {
   sessionUsageLimitSetParametersEffectSchema,
   sessionUsageLimitSetResultEffectSchema,
 } from "./turn-event-effect-schema.js";
-import { SESSION_SCHEMA_VERSION } from "./version.js";
 import {
   gitRevisionEffectSchema,
   sessionArchiveEffectSchema,
@@ -1642,7 +1642,7 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
 export {
   agentPermissionRequestEffectSchema,
   agentPermissionResultEffectSchema,
-} from "./agent-permission-effect-schema.js";
+} from "./agent-permission/effect-schema.js";
 export {
   sessionLabelsEffectSchema,
   sessionTitleEffectSchema,
@@ -1662,7 +1662,7 @@ export {
   sessionExecutorKindEffectSchema,
   sessionObservationEffectSchema,
   sessionObserveResultEffectSchema,
-} from "./observation-effect-schema.js";
+} from "./observation/effect-schema.js";
 export {
   sessionArchiveParametersEffectSchema,
   sessionDiffParametersEffectSchema,

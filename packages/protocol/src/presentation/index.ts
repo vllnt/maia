@@ -1,7 +1,7 @@
 export {
   PRESENTATION_CATALOG_DIGEST,
   PRESENTATION_CATALOG_VERSION,
-} from "./catalog.js";
+} from "./catalog/index.js";
 export type {
   PresentationCatalogParameters,
   PresentationCatalogResult,

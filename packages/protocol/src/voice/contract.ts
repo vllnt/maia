@@ -15,7 +15,7 @@ import {
 import {
   VOICE_ORCHESTRATOR_TOOL_DESCRIPTION,
   VOICE_ORCHESTRATOR_TOOL_NAME,
-} from "./policy.js";
+} from "./policy/index.js";
 
 export const voiceOrchestratorToolParametersSchema = makeEffectRuntimeSchema(
   voiceOrchestratorToolParametersEffectSchema,
