@@ -90,11 +90,11 @@ const maximumGraphBytes = 2_497_985 + 8 * 1024;
  * responsibility add their three entries and import headers to it, measured
  * 2,519,476 B (2,517,918 B before the split). The scope entries for the moved
  * policy, format and contract files add their import headers to it too,
- * measured 2,525,441 B.
+ * measured 2,525,406 B.
  */
 export const maximumGraphBytesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
-    Object.freeze({ ["."]: 2_525_441 })
+    Object.freeze({ ["."]: 2_525_406 })
   );
 /**
  * Declaration files that each package export may reach, measured after source

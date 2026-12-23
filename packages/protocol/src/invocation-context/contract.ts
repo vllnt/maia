@@ -20,4 +20,3 @@ export type InvocationContextShowResult = InferRuntimeSchema<
 export type InvocationContextResult = InvocationContextShowResult;
 
 export * from "./policy/index.js";
-export * from "./policy/index.js";
