@@ -7,16 +7,15 @@ import {
   type SessionRole,
 } from "@maiaos/protocol";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-
-import { CHILD_SESSIONS_SQL } from "./paused.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { CHILD_SESSIONS_SQL } from "../records/index.js";
 import {
   budgetOf,
   decodeGoalDod,
   decodeGoalRow,
   GOAL_COLUMNS,
   goalPreviewOf,
-} from "./records.js";
+} from "../records/index.js";
 
 /**
  * Who lists: a person reads every goal of the Project; a Session reads its

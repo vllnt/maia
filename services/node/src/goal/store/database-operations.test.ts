@@ -8,16 +8,14 @@ import { Effect, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { makePreviewProofs } from "../session/preview-proof/index.js";
+import { makePreviewProofs } from "../../session/preview-proof/index.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../storage/schema/index.js";
-import { sessionTestRecordedAt } from "../testing/database.js";
-
-import { makeGoalDatabaseOperations } from "./database-operations.js";
-import { goalDeliveryFor } from "./delivery.js";
+} from "../../storage/schema/index.js";
+import { sessionTestRecordedAt } from "../../testing/database.js";
+import { goalDeliveryFor } from "../reads/index.js";
 import {
   absent,
   clearGoal,
@@ -28,7 +26,9 @@ import {
   setGoal,
   showGoal,
   updateGoal,
-} from "./testing/store-fixture.js";
+} from "../testing/store-fixture.js";
+
+import { makeGoalDatabaseOperations } from "./database-operations.js";
 
 const openFile = (path: string) => {
   const database = new DatabaseSync(path);

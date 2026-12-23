@@ -7,8 +7,10 @@ import {
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
-} from "../runtime/errors/index.js";
-
+} from "../../runtime/errors/index.js";
+import { confirmPause, previewPause } from "../mutations/index.js";
+import { listGoals } from "../reads/index.js";
+import { showGoal } from "../reads/index.js";
 import {
   type GoalMutationRequest,
   type GoalRequest,
@@ -16,10 +18,7 @@ import {
   type GoalStoreContext,
   isGoalMutationRequest,
   isGoalRequest,
-} from "./contract.js";
-import { listGoals } from "./list.js";
-import { confirmPause, previewPause } from "./pause.js";
-import { showGoal } from "./reads.js";
+} from "../records/index.js";
 
 /** A goal request the kernel does not run: a read or a pause. */
 type GoalStoreRequest = Exclude<GoalRequest, GoalMutationRequest>;

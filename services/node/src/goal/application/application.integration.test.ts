@@ -13,17 +13,17 @@ import {
   interactionCliResult,
   interactionTestPlatform,
   runInteractionTestCliWith,
-} from "../testing/built-interaction.js";
+} from "../../testing/built-interaction.js";
 import {
   setUpAsPerson,
   startFakeExecutorNode,
-} from "../testing/fake-executor-node.js";
+} from "../../testing/fake-executor-node.js";
 import {
   FAKE_EXECUTOR_HOLD_MARKER,
   FAKE_EXECUTOR_STEER_MARKER,
   fakeExecutorRuntimes,
   type FakeLaunchCredentials,
-} from "../testing/fake-executors.js";
+} from "../../testing/fake-executors.js";
 
 // The built `maia` against a started Node, once per vendor executor. A parent
 // agent creates its child with a goal and a definition of done whose line

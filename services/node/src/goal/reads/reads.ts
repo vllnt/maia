@@ -1,7 +1,11 @@
 import { Option } from "effect";
 
-import type { GoalResult, GoalStoreContext } from "./contract.js";
-import { readGoalHistory, readGoalRecord, requireSession } from "./records.js";
+import type { GoalResult, GoalStoreContext } from "../records/index.js";
+import {
+  readGoalHistory,
+  readGoalRecord,
+  requireSession,
+} from "../records/index.js";
 
 /**
  * A Session's goal and its record revision; a cleared goal shows no goal and

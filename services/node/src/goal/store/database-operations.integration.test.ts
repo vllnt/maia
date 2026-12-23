@@ -9,30 +9,33 @@ import { Deferred, Effect, Exit, Fiber, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { kernelCall, type KernelOperation } from "../kernel/index.js";
-import type { NodeRuntimeError } from "../runtime/errors/index.js";
-import { admitRequest, statusCode } from "../runtime/node-api/request/index.js";
-import { makePreviewProofs } from "../session/preview-proof/index.js";
-import { onBeforeCommit } from "../storage/transaction/index.js";
+import { kernelCall, type KernelOperation } from "../../kernel/index.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  admitRequest,
+  statusCode,
+} from "../../runtime/node-api/request/index.js";
+import { makePreviewProofs } from "../../session/preview-proof/index.js";
+import { onBeforeCommit } from "../../storage/transaction/index.js";
 import {
   makeMigratedTestDatabaseFile,
   makeSessionTestDatabase,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
-} from "../testing/database.js";
-
-import type { GoalCaller, GoalRequest, GoalResult } from "./contract.js";
-import {
-  type GoalDatabaseOperations,
-  type GoalKernelOperation,
-  makeGoalDatabaseOperations,
-} from "./database-operations.js";
+} from "../../testing/database.js";
+import type { GoalCaller, GoalRequest, GoalResult } from "../records/index.js";
 import {
   insertSession,
   markGoal,
   OPERATOR,
   updateGoal,
-} from "./testing/store-fixture.js";
+} from "../testing/store-fixture.js";
+
+import {
+  type GoalDatabaseOperations,
+  type GoalKernelOperation,
+  makeGoalDatabaseOperations,
+} from "./database-operations.js";
 
 /**
  * `goal.mark` through the kernel: the command lookup, the compare-and-set of

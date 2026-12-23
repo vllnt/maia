@@ -11,8 +11,8 @@ import {
 } from "@maiaos/protocol";
 import { Option, Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-import type { StoreConnection } from "../storage/transaction/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import type { StoreConnection } from "../../storage/transaction/index.js";
 
 const rowSchema = Schema.Struct({
   budgetLimit: Schema.NullOr(Schema.Number),
