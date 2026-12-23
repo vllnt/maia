@@ -1,4 +1,4 @@
-import type { ConversationRef } from "../lookup";
+import type { ConversationRef } from "../../lookup";
 
 /**
  * Where the focus lands when a conversation opens. A New Session draft
