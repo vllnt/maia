@@ -14,21 +14,20 @@ import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
 import {
   gatewayKeyRef,
   githubKeyRef,
   namedSecretRef,
   type SecretRef,
   triggerSecretRef,
-} from "../../secret-store/index.js";
+} from "../../../secret-store/index.js";
 import {
   commitCommandWithReceiptMutation,
   getAggregateRevision,
   MAX_JSON_BYTES,
-} from "../journal/index.js";
-
-import { readDatabaseFile } from "./inspect.js";
+} from "../../journal/index.js";
+import { readDatabaseFile } from "../file/index.js";
 
 /**
  * A confirmed restore waits in a folder beside the database: the checked copy

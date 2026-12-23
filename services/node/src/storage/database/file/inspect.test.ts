@@ -21,12 +21,12 @@ import {
   visitDatabase,
   withSidecars,
   writeOrphanedWal,
-} from "../../testing/database-files.js";
+} from "../../../testing/database-files.js";
 import {
   LATEST_SCHEMA_VERSION,
   readPragmaNumber,
   type StorageCompatibility,
-} from "../schema/index.js";
+} from "../../schema/index.js";
 
 import { inspectDatabaseFile } from "./inspect.js";
 

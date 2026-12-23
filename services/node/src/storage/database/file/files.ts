@@ -14,14 +14,14 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Effect } from "effect";
 
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
-import type { ResolvedProfilePaths } from "../../runtime/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import type { ResolvedProfilePaths } from "../../../runtime/index.js";
 import {
   finishScrub,
   isScrubPending,
   sqlitePolicy,
   verifyIntegrity,
-} from "../schema/index.js";
+} from "../../schema/index.js";
 
 const MAX_BACKUP_COUNT = 8;
 const MAX_BACKUP_DIRECTORY_ENTRIES = 64;
