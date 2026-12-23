@@ -1,4 +1,5 @@
 export type { ConversationViewProps } from "./model";
+export type { ConversationProps, LiveProps } from "./props";
 export {
   busyOf,
   composerListOf,
