@@ -40,6 +40,7 @@ export const RequestCard = ({
     />
   ) : request.questions === undefined ? (
     <AnswerCard
+      draftKey={request.id}
       onAnswer={(answer) => {
         onReply({ answer, kind: "answer" });
       }}

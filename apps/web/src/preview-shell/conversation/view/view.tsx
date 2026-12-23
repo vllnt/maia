@@ -29,7 +29,7 @@ import type { HistoryFindReader, ReadAttachedFile } from "../../frame";
 import type { Principal } from "../../people";
 import { HereNowStrip } from "../../presence";
 import { SecretAsks } from "../../secrets";
-import type { Answer } from "../answer";
+import { type Answer, AnswerDraftsProvider } from "../answer";
 import type { ComposerAttach } from "../attachments";
 import {
   type ChipJump,
@@ -816,32 +816,35 @@ export const ConversationView = (props: ConversationViewProps) => {
       />
       <FindBar find={find} />
       <ReadNotice onReload={onReload} read={subject.read} />
-      {find.messages.length === 0 ? (
-        <EmptyConversation {...props} />
-      ) : (
-        <Transcript
-          cards={subject.kind === "project"}
-          commandNames={runnableNamesOf(harness?.list)}
-          files={files}
-          findHit={find.hit}
-          findQuery={find.query}
-          hrefOf={hrefOf}
-          key={find.older ? "history-window" : "live-history"}
-          mentions={mentions}
-          messages={find.messages}
-          onAnswer={onAnswer}
-          onArchive={onArchiveSession}
-          onFork={onFork}
-          onJumpLatest={find.older ? find.close : undefined}
-          onOpenFile={onOpenFile}
-          onOpenSession={onOpenSession}
-          onRetry={onRetry}
-          onStop={onStopSession}
-          readFile={readFile}
-          running={subject.running}
-          turn={subject.turn}
-        />
-      )}
+      {/* The question card moves from the empty conversation into the transcript; its pick stays. */}
+      <AnswerDraftsProvider>
+        {find.messages.length === 0 ? (
+          <EmptyConversation {...props} />
+        ) : (
+          <Transcript
+            cards={subject.kind === "project"}
+            commandNames={runnableNamesOf(harness?.list)}
+            files={files}
+            findHit={find.hit}
+            findQuery={find.query}
+            hrefOf={hrefOf}
+            key={find.older ? "history-window" : "live-history"}
+            mentions={mentions}
+            messages={find.messages}
+            onAnswer={onAnswer}
+            onArchive={onArchiveSession}
+            onFork={onFork}
+            onJumpLatest={find.older ? find.close : undefined}
+            onOpenFile={onOpenFile}
+            onOpenSession={onOpenSession}
+            onRetry={onRetry}
+            onStop={onStopSession}
+            readFile={readFile}
+            running={subject.running}
+            turn={subject.turn}
+          />
+        )}
+      </AnswerDraftsProvider>
       <Foot
         {...props}
         onJump={() => {

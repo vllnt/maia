@@ -2006,8 +2006,8 @@ const stopsAtTheFileBound = (files) => {
   return stopped;
 };
 
-void test("scans 8000 files and fail-closes at one file more", () => {
-  assert.equal(MAXIMUM_SCAN_FILES, 8000);
+void test("scans 12000 files and fail-closes at one file more", () => {
+  assert.equal(MAXIMUM_SCAN_FILES, 12_000);
   assert.equal(stopsAtTheFileBound(MAXIMUM_SCAN_FILES), false);
   assert.equal(stopsAtTheFileBound(MAXIMUM_SCAN_FILES + 1), true);
 });
