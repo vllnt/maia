@@ -46,7 +46,7 @@ const PENDING = [
   "src/preview-shell/agents/tabs/section.tsx",
   "src/preview-shell/conversation/commands/menu.tsx",
   "src/preview-shell/dock/project/routines/routines.tsx",
-  "src/preview-shell/goals/detail/workspace-goals.tsx",
+  "src/preview-shell/goals/detail/lanes.tsx",
   "src/preview-shell/launcher/launcher.tsx",
   "src/preview-shell/mentions/model/menu.tsx",
   "src/preview-shell/project-github/rows.tsx",
@@ -76,7 +76,7 @@ const TOKEN_PENDING = new Set([
   "src/preview-shell/agents/tabs/section.tsx",
   "src/preview-shell/dock/project/routines/routines.tsx",
   "src/preview-shell/dock/project/section/section.tsx",
-  "src/preview-shell/goals/detail/workspace-goals.tsx",
+  "src/preview-shell/goals/detail/lanes.tsx",
 ]);
 
 const FIX =
