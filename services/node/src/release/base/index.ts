@@ -27,9 +27,9 @@ export {
   RELEASE_MANIFEST,
   versionDirectory,
 } from "./layout.js";
-export type { ReleaseSource } from "./source.js";
 export {
   publicBytesFetcher,
   releaseHttpClientLayer,
+  ReleaseSource,
   releaseSourceLayer,
 } from "./source.js";
