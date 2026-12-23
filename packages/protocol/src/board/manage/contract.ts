@@ -16,29 +16,30 @@ import {
   boardTaskPromoteResultEffectSchema,
 } from "./effect-schema.js";
 
-export const boardTaskAssignParametersSchema = makeEffectRuntimeSchema(
+const make = makeEffectRuntimeSchema;
+const named = namedRuntimeSchema;
+
+export const boardTaskAssignParametersSchema = make(
   boardTaskAssignParametersEffectSchema,
 );
 export type BoardTaskAssignParameters = InferRuntimeSchema<
   typeof boardTaskAssignParametersSchema
 >;
 export type BoardTaskAssignResult = BoardTaskChange<"board.task.assign">;
-export const boardTaskAssignResultSchema =
-  namedRuntimeSchema<BoardTaskAssignResult>()(
-    makeEffectRuntimeSchema(boardTaskAssignResultEffectSchema),
-  );
-export const boardTaskPromoteParametersSchema = makeEffectRuntimeSchema(
+export const boardTaskAssignResultSchema = named<BoardTaskAssignResult>()(
+  make(boardTaskAssignResultEffectSchema),
+);
+export const boardTaskPromoteParametersSchema = make(
   boardTaskPromoteParametersEffectSchema,
 );
 export type BoardTaskPromoteParameters = InferRuntimeSchema<
   typeof boardTaskPromoteParametersSchema
 >;
 export type BoardTaskPromoteResult = BoardTaskChange<"board.task.promote">;
-export const boardTaskPromoteResultSchema =
-  namedRuntimeSchema<BoardTaskPromoteResult>()(
-    makeEffectRuntimeSchema(boardTaskPromoteResultEffectSchema),
-  );
-export const boardTaskNeedsReplaceParametersSchema = makeEffectRuntimeSchema(
+export const boardTaskPromoteResultSchema = named<BoardTaskPromoteResult>()(
+  make(boardTaskPromoteResultEffectSchema),
+);
+export const boardTaskNeedsReplaceParametersSchema = make(
   boardTaskNeedsReplaceParametersEffectSchema,
 );
 export type BoardTaskNeedsReplaceParameters = InferRuntimeSchema<
@@ -47,22 +48,22 @@ export type BoardTaskNeedsReplaceParameters = InferRuntimeSchema<
 export type BoardTaskNeedsReplaceResult =
   BoardTaskChange<"board.task.needs.replace">;
 export const boardTaskNeedsReplaceResultSchema =
-  namedRuntimeSchema<BoardTaskNeedsReplaceResult>()(
-    makeEffectRuntimeSchema(boardTaskNeedsReplaceResultEffectSchema),
+  named<BoardTaskNeedsReplaceResult>()(
+    make(boardTaskNeedsReplaceResultEffectSchema),
   );
-export const boardTaskDelegatePreviewParametersSchema = makeEffectRuntimeSchema(
+export const boardTaskDelegatePreviewParametersSchema = make(
   boardTaskDelegatePreviewParametersEffectSchema,
 );
 export type BoardTaskDelegatePreviewParameters = InferRuntimeSchema<
   typeof boardTaskDelegatePreviewParametersSchema
 >;
-export const boardTaskDelegateConfirmParametersSchema = makeEffectRuntimeSchema(
+export const boardTaskDelegateConfirmParametersSchema = make(
   boardTaskDelegateConfirmParametersEffectSchema,
 );
 export type BoardTaskDelegateConfirmParameters = InferRuntimeSchema<
   typeof boardTaskDelegateConfirmParametersSchema
 >;
-export const boardTaskDelegatePreviewResultSchema = makeEffectRuntimeSchema(
+export const boardTaskDelegatePreviewResultSchema = make(
   boardTaskDelegatePreviewResultEffectSchema,
 );
 export type BoardTaskDelegatePreviewResult = InferRuntimeSchema<
@@ -73,6 +74,6 @@ export type BoardTaskDelegateConfirmResult =
     readonly sessionId: string;
   };
 export const boardTaskDelegateConfirmResultSchema =
-  namedRuntimeSchema<BoardTaskDelegateConfirmResult>()(
-    makeEffectRuntimeSchema(boardTaskDelegateConfirmResultEffectSchema),
+  named<BoardTaskDelegateConfirmResult>()(
+    make(boardTaskDelegateConfirmResultEffectSchema),
   );

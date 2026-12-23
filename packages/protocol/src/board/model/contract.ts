@@ -20,28 +20,23 @@ import {
   MAX_BOARD_PATH_LENGTH as maximumPathLength,
 } from "./effect-schema.js";
 
-export const boardSchema = makeEffectRuntimeSchema(boardEffectSchema);
+const make = makeEffectRuntimeSchema;
+
+export const boardSchema = make(boardEffectSchema);
 export type Board = InferRuntimeSchema<typeof boardSchema>;
-export const boardPathSchema = makeEffectRuntimeSchema(boardPathEffectSchema);
+export const boardPathSchema = make(boardPathEffectSchema);
 export type BoardPath = InferRuntimeSchema<typeof boardPathSchema>;
-export const boardThreadSchema = makeEffectRuntimeSchema(
-  boardThreadEffectSchema,
-);
+export const boardThreadSchema = make(boardThreadEffectSchema);
 export type BoardThread = InferRuntimeSchema<typeof boardThreadSchema>;
-export const boardMessageSchema = makeEffectRuntimeSchema(
-  boardMessageEffectSchema,
-);
+export const boardMessageSchema = make(boardMessageEffectSchema);
 export type BoardMessage = InferRuntimeSchema<typeof boardMessageSchema>;
-export const boardTaskStateSchema = makeEffectRuntimeSchema(
-  boardTaskStateEffectSchema,
-);
+export const boardTaskStateSchema = make(boardTaskStateEffectSchema);
 export type BoardTaskState = InferRuntimeSchema<typeof boardTaskStateSchema>;
-export const boardActorSchema = makeEffectRuntimeSchema(boardActorEffectSchema);
+export const boardActorSchema = make(boardActorEffectSchema);
 export type BoardActor = InferRuntimeSchema<typeof boardActorSchema>;
-export const boardLimitsSchema = makeEffectRuntimeSchema(
-  boardLimitsEffectSchema,
-);
+export const boardLimitsSchema = make(boardLimitsEffectSchema);
 export type BoardLimits = InferRuntimeSchema<typeof boardLimitsSchema>;
+
 // Keep public declarations independent of the private Effect schema module.
 export const BOARD_SCHEMA_VERSION: "maia.board/v1" = schemaVersion;
 export const BOARD_TASK_STATE_OF_LEDGER_STATE: Readonly<

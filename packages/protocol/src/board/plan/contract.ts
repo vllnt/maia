@@ -12,19 +12,17 @@ import {
   MAX_BOARD_PLAN_TEXT_BYTES as maximumPlanTextBytes,
 } from "./effect-schema.js";
 
-export const boardPlanTaskSchema = makeEffectRuntimeSchema(
-  boardPlanTaskEffectSchema,
-);
+const make = makeEffectRuntimeSchema;
+
+export const boardPlanTaskSchema = make(boardPlanTaskEffectSchema);
 export type BoardPlanTask = InferRuntimeSchema<typeof boardPlanTaskSchema>;
-export const boardTaskPlanParametersSchema = makeEffectRuntimeSchema(
+export const boardTaskPlanParametersSchema = make(
   boardTaskPlanParametersEffectSchema,
 );
 export type BoardTaskPlanParameters = InferRuntimeSchema<
   typeof boardTaskPlanParametersSchema
 >;
-export const boardTaskPlanResultSchema = makeEffectRuntimeSchema(
-  boardTaskPlanResultEffectSchema,
-);
+export const boardTaskPlanResultSchema = make(boardTaskPlanResultEffectSchema);
 export type BoardTaskPlanResult = InferRuntimeSchema<
   typeof boardTaskPlanResultSchema
 >;

@@ -15,55 +15,53 @@ import {
   MAX_BOARD_THREAD_PAGE_SIZE as maximumThreadPageSize,
 } from "./effect-schema.js";
 
-export const boardThreadSummarySchema = makeEffectRuntimeSchema(
-  boardThreadSummaryEffectSchema,
-);
+const make = makeEffectRuntimeSchema;
+
+export const boardThreadSummarySchema = make(boardThreadSummaryEffectSchema);
 export type BoardThreadSummary = InferRuntimeSchema<
   typeof boardThreadSummarySchema
 >;
-export const boardMessagePostParametersSchema = makeEffectRuntimeSchema(
+export const boardMessagePostParametersSchema = make(
   boardMessagePostParametersEffectSchema,
 );
 export type BoardMessagePostParameters = InferRuntimeSchema<
   typeof boardMessagePostParametersSchema
 >;
-export const boardMessageReplyParametersSchema = makeEffectRuntimeSchema(
+export const boardMessageReplyParametersSchema = make(
   boardMessageReplyParametersEffectSchema,
 );
 export type BoardMessageReplyParameters = InferRuntimeSchema<
   typeof boardMessageReplyParametersSchema
 >;
-export const boardPathReadParametersSchema = makeEffectRuntimeSchema(
+export const boardPathReadParametersSchema = make(
   boardPathReadParametersEffectSchema,
 );
 export type BoardPathReadParameters = InferRuntimeSchema<
   typeof boardPathReadParametersSchema
 >;
-export const boardThreadShowParametersSchema = makeEffectRuntimeSchema(
+export const boardThreadShowParametersSchema = make(
   boardThreadShowParametersEffectSchema,
 );
 export type BoardThreadShowParameters = InferRuntimeSchema<
   typeof boardThreadShowParametersSchema
 >;
-export const boardMessagePostResultSchema = makeEffectRuntimeSchema(
+export const boardMessagePostResultSchema = make(
   boardMessagePostResultEffectSchema,
 );
 export type BoardMessagePostResult = InferRuntimeSchema<
   typeof boardMessagePostResultSchema
 >;
-export const boardMessageReplyResultSchema = makeEffectRuntimeSchema(
+export const boardMessageReplyResultSchema = make(
   boardMessageReplyResultEffectSchema,
 );
 export type BoardMessageReplyResult = InferRuntimeSchema<
   typeof boardMessageReplyResultSchema
 >;
-export const boardPathReadResultSchema = makeEffectRuntimeSchema(
-  boardPathReadResultEffectSchema,
-);
+export const boardPathReadResultSchema = make(boardPathReadResultEffectSchema);
 export type BoardPathReadResult = InferRuntimeSchema<
   typeof boardPathReadResultSchema
 >;
-export const boardThreadShowResultSchema = makeEffectRuntimeSchema(
+export const boardThreadShowResultSchema = make(
   boardThreadShowResultEffectSchema,
 );
 export type BoardThreadShowResult = InferRuntimeSchema<
