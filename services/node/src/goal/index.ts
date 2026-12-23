@@ -3,26 +3,26 @@ export {
   type GoalRequestServices,
   type GoalSteer,
   steerChangedGoal,
-} from "./application.js";
-export type { GoalBudgetSpend } from "./budget.js";
+} from "./application/index.js";
+export type { GoalBudgetSpend } from "./mutations/index.js";
+export { createGoalCommandId, setGoalInCreate } from "./mutations/index.js";
+export type { GoalListReader } from "./reads/index.js";
+export { type GoalDelivery, goalDeliveryFor } from "./reads/index.js";
 export {
   type GoalMutationRequest,
+  goalPreviewOf,
+  type GoalRecord,
   type GoalRequest,
   type GoalResult,
   isGoalRequest,
+  isPerson,
+  type ListedGoal,
+  PERSON_ACTOR_ID,
+  requirePersonWhilePaused,
   SESSION_GOAL_AGGREGATE,
-} from "./contract.js";
+  SESSION_TREE_SQL,
+} from "./records/index.js";
 export {
   type GoalDatabaseOperations,
   makeGoalDatabaseOperations,
-} from "./database-operations.js";
-export { type GoalDelivery, goalDeliveryFor } from "./delivery.js";
-export type { GoalListReader } from "./list.js";
-export { createGoalCommandId, setGoalInCreate } from "./mutations.js";
-export {
-  isPerson,
-  PERSON_ACTOR_ID,
-  requirePersonWhilePaused,
-  SESSION_TREE_SQL,
-} from "./paused.js";
-export { goalPreviewOf, type GoalRecord, type ListedGoal } from "./records.js";
+} from "./store/index.js";
