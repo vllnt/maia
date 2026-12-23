@@ -290,12 +290,12 @@ export const reviewedLocationPaths = new Map([
   // command requires: it refuses a documentation range.
   ["apps/cli/src/reach/commands.ts", "private address"],
   // Rust unit tests live in the source file they test.
-  ["apps/desktop/src-tauri/src/node_bridge.rs", "user-home path"],
-  ["apps/desktop/src-tauri/src/node_lifecycle.rs", "user-home path"],
-  ["apps/desktop/src-tauri/src/node_remote.rs", "user-home path"],
-  ["apps/desktop/src-tauri/src/node_setup.rs", "user-home path"],
-  ["apps/desktop/src-tauri/src/release_channel.rs", "user-home path"],
-  ["apps/desktop/src-tauri/src/single_instance.rs", "user-home path"],
+  ["apps/desktop/src-tauri/src/node/node_bridge.rs", "user-home path"],
+  ["apps/desktop/src-tauri/src/node/node_lifecycle.rs", "user-home path"],
+  ["apps/desktop/src-tauri/src/node/node_remote.rs", "user-home path"],
+  ["apps/desktop/src-tauri/src/node/node_setup.rs", "user-home path"],
+  ["apps/desktop/src-tauri/src/profile/release_channel.rs", "user-home path"],
+  ["apps/desktop/src-tauri/src/shell/single_instance.rs", "user-home path"],
   // An input placeholder that shows the shape of a project path.
   ["apps/web/src/preview-shell/onboarding/projects.tsx", "user-home path"],
   // The range table of the private-network listener check.

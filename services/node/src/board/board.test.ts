@@ -9,8 +9,8 @@ import {
 } from "../command-receipt/storage/index.js";
 import { getPersistedCommand } from "../storage/journal/index.js";
 
-import type { BoardCaller } from "./contract.js";
-import type { BoardStore } from "./store.js";
+import type { BoardCaller } from "./contract/index.js";
+import type { BoardStore } from "./store/index.js";
 import {
   AT,
   boardDatabase,

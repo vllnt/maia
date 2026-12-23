@@ -18,14 +18,14 @@ import {
   type VendorIntegration,
   vendorIntegrationDescriptor,
   type VendorOwnerKind,
-} from "./contract.js";
+} from "./records/index.js";
 import {
   activeAuthorization,
   countUnsettledPermits,
   readAuthorizationRevision,
   readPermit,
-} from "./database.js";
-import { compactTerminalPermits } from "./permit-compaction-store.js";
+} from "./records/index.js";
+import { compactTerminalPermits } from "./records/index.js";
 import {
   integrationLabel,
   MAX_UNSETTLED_PER_AUTHORIZATION,
@@ -38,9 +38,9 @@ import {
   requireBoundedIdentifier,
   requireBoundedRevision,
   requireMonotonicTimestamp,
-} from "./policy.js";
-import { projectPermit } from "./projection.js";
-import { withReplay } from "./replay-store.js";
+} from "./records/index.js";
+import { projectPermit } from "./records/index.js";
+import { withReplay } from "./records/index.js";
 
 const decodePermitRow = storedRowDecoder(permitRowSchema, {
   key: "sequence",

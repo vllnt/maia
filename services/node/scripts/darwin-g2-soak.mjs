@@ -36,7 +36,7 @@ import {
   makeNodeRuntimeError,
 } from "../dist/runtime/errors/errors.js";
 import { makePosixNativeProcessHostBootstrap } from "../dist/runtime/process/resource/native-host/posix-bootstrap.js";
-import { PROCESS_HOST_PROTOCOL_VERSION } from "../dist/runtime/process/resource/native-host/protocol/contract.js";
+import { PROCESS_HOST_PROTOCOL_VERSION } from "../dist/runtime/process/resource/native-host/protocol/index.js";
 import { ProcessResourceManager } from "../dist/runtime/process/resource/service.js";
 
 import { buildDarwinProcessHostFixture } from "./build-process-host.mjs";
