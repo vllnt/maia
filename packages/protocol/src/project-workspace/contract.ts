@@ -1,20 +1,11 @@
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
-import {
-  type InferRuntimeSchema,
-  namedRuntimeSchema,
-} from "../runtime-schema/index.js";
+import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
-import {
-  codeHostAccessEffectSchema,
-  codeHostIssueEffectSchema,
-  codeHostPullRequestEffectSchema,
-  workspaceCodeHostAccessShowParametersEffectSchema,
-  workspaceCodeHostAccessShowResultEffectSchema,
-  workspaceCodeHostIssuesListParametersEffectSchema,
-  workspaceCodeHostIssuesListResultEffectSchema,
-  workspaceCodeHostPullRequestsListParametersEffectSchema,
-  workspaceCodeHostPullRequestsListResultEffectSchema,
-} from "./code-host-effect-schema.js";
+import type {
+  WorkspaceCodeHostAccessShowResult,
+  WorkspaceCodeHostIssuesListResult,
+  WorkspaceCodeHostPullRequestsListResult,
+} from "./code-host/index.js";
 import {
   projectDiscoverParametersEffectSchema,
   projectDiscoverResultEffectSchema,
@@ -78,32 +69,20 @@ import {
   workspaceSystemPromptInputEffectSchema,
   workspaceSystemPromptMemberEffectSchema,
 } from "./effect-schema.js";
-import {
-  workspaceBranchesListParametersEffectSchema,
-  workspaceBranchesListResultEffectSchema,
-  workspaceCodeHostShowParametersEffectSchema,
-  workspaceCodeHostShowResultEffectSchema,
-} from "./git-effect-schema.js";
-import {
-  projectKnowledgeAddChunkParametersEffectSchema,
-  projectKnowledgeAddChunkResultEffectSchema,
-  projectKnowledgeAddCommitParametersEffectSchema,
-  projectKnowledgeAddCommitResultEffectSchema,
-  projectKnowledgeAddConfirmParametersEffectSchema,
-  projectKnowledgeAddConfirmResultEffectSchema,
-  projectKnowledgeAddPreviewParametersEffectSchema,
-  projectKnowledgeAddPreviewResultEffectSchema,
-  projectKnowledgeChangedEffectSchema,
-  projectKnowledgeFileEffectSchema,
-  projectKnowledgeListParametersEffectSchema,
-  projectKnowledgeListResultEffectSchema,
-  projectKnowledgeRemoveConfirmParametersEffectSchema,
-  projectKnowledgeRemoveConfirmResultEffectSchema,
-  projectKnowledgeRemovePreviewParametersEffectSchema,
-  projectKnowledgeRemovePreviewResultEffectSchema,
-  projectKnowledgeSearchParametersEffectSchema,
-  projectKnowledgeSearchResultEffectSchema,
-} from "./knowledge-effect-schema.js";
+import type {
+  WorkspaceBranchesListResult,
+  WorkspaceCodeHostShowResult,
+} from "./git/index.js";
+import type {
+  ProjectKnowledgeAddChunkResult,
+  ProjectKnowledgeAddCommitResult,
+  ProjectKnowledgeAddConfirmResult,
+  ProjectKnowledgeAddPreviewResult,
+  ProjectKnowledgeListResult,
+  ProjectKnowledgeRemoveConfirmResult,
+  ProjectKnowledgeRemovePreviewResult,
+  ProjectKnowledgeSearchResult,
+} from "./knowledge/index.js";
 
 export const projectCreatePreviewParametersSchema = makeEffectRuntimeSchema(
   projectCreatePreviewParametersEffectSchema,
@@ -499,133 +478,6 @@ export const projectInstructionsChangedSchema = makeEffectRuntimeSchema(
 export type ProjectInstructionsChanged = InferRuntimeSchema<
   typeof projectInstructionsChangedSchema
 >;
-export const projectKnowledgeFileSchema = makeEffectRuntimeSchema(
-  projectKnowledgeFileEffectSchema,
-);
-export type ProjectKnowledgeFile = InferRuntimeSchema<
-  typeof projectKnowledgeFileSchema
->;
-export const projectKnowledgeListParametersSchema = makeEffectRuntimeSchema(
-  projectKnowledgeListParametersEffectSchema,
-);
-export type ProjectKnowledgeListParameters = InferRuntimeSchema<
-  typeof projectKnowledgeListParametersSchema
->;
-export const projectKnowledgeListResultSchema = makeEffectRuntimeSchema(
-  projectKnowledgeListResultEffectSchema,
-);
-export type ProjectKnowledgeListResult = InferRuntimeSchema<
-  typeof projectKnowledgeListResultSchema
->;
-export const projectKnowledgeAddPreviewParametersSchema =
-  makeEffectRuntimeSchema(projectKnowledgeAddPreviewParametersEffectSchema);
-export type ProjectKnowledgeAddPreviewParameters = InferRuntimeSchema<
-  typeof projectKnowledgeAddPreviewParametersSchema
->;
-export const projectKnowledgeAddPreviewResultSchema = makeEffectRuntimeSchema(
-  projectKnowledgeAddPreviewResultEffectSchema,
-);
-export type ProjectKnowledgeAddPreviewResult = InferRuntimeSchema<
-  typeof projectKnowledgeAddPreviewResultSchema
->;
-export const projectKnowledgeAddConfirmParametersSchema =
-  makeEffectRuntimeSchema(projectKnowledgeAddConfirmParametersEffectSchema);
-export type ProjectKnowledgeAddConfirmParameters = InferRuntimeSchema<
-  typeof projectKnowledgeAddConfirmParametersSchema
->;
-export const projectKnowledgeAddConfirmResultSchema = makeEffectRuntimeSchema(
-  projectKnowledgeAddConfirmResultEffectSchema,
-);
-export type ProjectKnowledgeAddConfirmResult = InferRuntimeSchema<
-  typeof projectKnowledgeAddConfirmResultSchema
->;
-export const projectKnowledgeAddChunkParametersSchema = makeEffectRuntimeSchema(
-  projectKnowledgeAddChunkParametersEffectSchema,
-);
-export type ProjectKnowledgeAddChunkParameters = InferRuntimeSchema<
-  typeof projectKnowledgeAddChunkParametersSchema
->;
-export const projectKnowledgeAddChunkResultSchema = makeEffectRuntimeSchema(
-  projectKnowledgeAddChunkResultEffectSchema,
-);
-export type ProjectKnowledgeAddChunkResult = InferRuntimeSchema<
-  typeof projectKnowledgeAddChunkResultSchema
->;
-export const projectKnowledgeAddCommitParametersSchema =
-  makeEffectRuntimeSchema(projectKnowledgeAddCommitParametersEffectSchema);
-export type ProjectKnowledgeAddCommitParameters = InferRuntimeSchema<
-  typeof projectKnowledgeAddCommitParametersSchema
->;
-export const projectKnowledgeAddCommitResultSchema = makeEffectRuntimeSchema(
-  projectKnowledgeAddCommitResultEffectSchema,
-);
-export type ProjectKnowledgeAddCommitResult = InferRuntimeSchema<
-  typeof projectKnowledgeAddCommitResultSchema
->;
-export const projectKnowledgeRemovePreviewParametersSchema =
-  makeEffectRuntimeSchema(projectKnowledgeRemovePreviewParametersEffectSchema);
-export type ProjectKnowledgeRemovePreviewParameters = InferRuntimeSchema<
-  typeof projectKnowledgeRemovePreviewParametersSchema
->;
-export const projectKnowledgeRemovePreviewResultSchema =
-  makeEffectRuntimeSchema(projectKnowledgeRemovePreviewResultEffectSchema);
-export type ProjectKnowledgeRemovePreviewResult = InferRuntimeSchema<
-  typeof projectKnowledgeRemovePreviewResultSchema
->;
-export const projectKnowledgeRemoveConfirmParametersSchema =
-  makeEffectRuntimeSchema(projectKnowledgeRemoveConfirmParametersEffectSchema);
-export type ProjectKnowledgeRemoveConfirmParameters = InferRuntimeSchema<
-  typeof projectKnowledgeRemoveConfirmParametersSchema
->;
-export const projectKnowledgeRemoveConfirmResultSchema =
-  makeEffectRuntimeSchema(projectKnowledgeRemoveConfirmResultEffectSchema);
-export type ProjectKnowledgeRemoveConfirmResult = InferRuntimeSchema<
-  typeof projectKnowledgeRemoveConfirmResultSchema
->;
-export const projectKnowledgeSearchParametersSchema = makeEffectRuntimeSchema(
-  projectKnowledgeSearchParametersEffectSchema,
-);
-export type ProjectKnowledgeSearchParameters = InferRuntimeSchema<
-  typeof projectKnowledgeSearchParametersSchema
->;
-export const projectKnowledgeSearchResultSchema = makeEffectRuntimeSchema(
-  projectKnowledgeSearchResultEffectSchema,
-);
-export type ProjectKnowledgeSearchResult = InferRuntimeSchema<
-  typeof projectKnowledgeSearchResultSchema
->;
-export const projectKnowledgeChangedSchema = makeEffectRuntimeSchema(
-  projectKnowledgeChangedEffectSchema,
-);
-export type ProjectKnowledgeChanged = InferRuntimeSchema<
-  typeof projectKnowledgeChangedSchema
->;
-
-export const workspaceBranchesListResultSchema = makeEffectRuntimeSchema(
-  workspaceBranchesListResultEffectSchema,
-);
-export const workspaceBranchesListParametersSchema = makeEffectRuntimeSchema(
-  workspaceBranchesListParametersEffectSchema,
-);
-export type WorkspaceBranchesListParameters = InferRuntimeSchema<
-  typeof workspaceBranchesListParametersSchema
->;
-export type WorkspaceBranchesListResult = InferRuntimeSchema<
-  typeof workspaceBranchesListResultSchema
->;
-
-export const workspaceCodeHostShowResultSchema = makeEffectRuntimeSchema(
-  workspaceCodeHostShowResultEffectSchema,
-);
-export const workspaceCodeHostShowParametersSchema = makeEffectRuntimeSchema(
-  workspaceCodeHostShowParametersEffectSchema,
-);
-export type WorkspaceCodeHostShowParameters = InferRuntimeSchema<
-  typeof workspaceCodeHostShowParametersSchema
->;
-export type WorkspaceCodeHostShowResult = InferRuntimeSchema<
-  typeof workspaceCodeHostShowResultSchema
->;
 
 export const projectDiscoverParametersSchema = makeEffectRuntimeSchema(
   projectDiscoverParametersEffectSchema,
@@ -639,80 +491,6 @@ export const projectDiscoverResultSchema = makeEffectRuntimeSchema(
 export type ProjectDiscoverResult = InferRuntimeSchema<
   typeof projectDiscoverResultSchema
 >;
-
-export const codeHostAccessSchema = makeEffectRuntimeSchema(
-  codeHostAccessEffectSchema,
-);
-/** Whether Maia may read a Workspace's repository on its code host, and if not, why. */
-export type CodeHostAccess = InferRuntimeSchema<typeof codeHostAccessSchema>;
-export const codeHostPullRequestSchema = makeEffectRuntimeSchema(
-  codeHostPullRequestEffectSchema,
-);
-export type CodeHostPullRequest = InferRuntimeSchema<
-  typeof codeHostPullRequestSchema
->;
-export const codeHostIssueSchema = makeEffectRuntimeSchema(
-  codeHostIssueEffectSchema,
-);
-export type CodeHostIssue = InferRuntimeSchema<typeof codeHostIssueSchema>;
-
-/** How fresh a cached code host answer is. */
-type CodeHostFreshness = {
-  readonly observedAt: string;
-  readonly refreshError?: "rate_limited" | "unavailable" | undefined;
-  readonly refreshing: boolean;
-  readonly workspaceId: string;
-};
-type CodeHostList<TMethod extends string, TItem> = CodeHostFreshness & {
-  readonly access: CodeHostAccess;
-  readonly items: readonly TItem[];
-  readonly method: TMethod;
-  readonly nextCursor?: string | undefined;
-};
-
-export const workspaceCodeHostAccessShowParametersSchema =
-  makeEffectRuntimeSchema(workspaceCodeHostAccessShowParametersEffectSchema);
-export type WorkspaceCodeHostAccessShowParameters = InferRuntimeSchema<
-  typeof workspaceCodeHostAccessShowParametersSchema
->;
-export type WorkspaceCodeHostAccessShowResult = CodeHostFreshness & {
-  readonly access: CodeHostAccess;
-  readonly method: "workspace.code-host.access.show";
-};
-export const workspaceCodeHostAccessShowResultSchema =
-  namedRuntimeSchema<WorkspaceCodeHostAccessShowResult>()(
-    makeEffectRuntimeSchema(workspaceCodeHostAccessShowResultEffectSchema),
-  );
-export const workspaceCodeHostPullRequestsListParametersSchema =
-  makeEffectRuntimeSchema(
-    workspaceCodeHostPullRequestsListParametersEffectSchema,
-  );
-export type WorkspaceCodeHostPullRequestsListParameters = InferRuntimeSchema<
-  typeof workspaceCodeHostPullRequestsListParametersSchema
->;
-export type WorkspaceCodeHostPullRequestsListResult = CodeHostList<
-  "workspace.code-host.pull-requests.list",
-  CodeHostPullRequest
->;
-export const workspaceCodeHostPullRequestsListResultSchema =
-  namedRuntimeSchema<WorkspaceCodeHostPullRequestsListResult>()(
-    makeEffectRuntimeSchema(
-      workspaceCodeHostPullRequestsListResultEffectSchema,
-    ),
-  );
-export const workspaceCodeHostIssuesListParametersSchema =
-  makeEffectRuntimeSchema(workspaceCodeHostIssuesListParametersEffectSchema);
-export type WorkspaceCodeHostIssuesListParameters = InferRuntimeSchema<
-  typeof workspaceCodeHostIssuesListParametersSchema
->;
-export type WorkspaceCodeHostIssuesListResult = CodeHostList<
-  "workspace.code-host.issues.list",
-  CodeHostIssue
->;
-export const workspaceCodeHostIssuesListResultSchema =
-  namedRuntimeSchema<WorkspaceCodeHostIssuesListResult>()(
-    makeEffectRuntimeSchema(workspaceCodeHostIssuesListResultEffectSchema),
-  );
 
 export type WorkspaceContextOperationResult =
   | WorkspaceContextShowResult
@@ -772,15 +550,13 @@ export {
   MAX_PROJECT_KNOWLEDGE_SNIPPET_BYTES,
   MAX_WORKSPACE_MEMBERSHIPS,
   MIN_PROJECT_KNOWLEDGE_TERM_CHARACTERS,
+  PROJECT_CONTEXT_NOTE_SCHEMA_VERSION,
   PROJECT_INSTRUCTIONS_AGGREGATE_TYPE,
   PROJECT_KNOWLEDGE_CONTEXT_BYTES,
-} from "./policy.js";
-export {
-  PROJECT_CONTEXT_NOTE_SCHEMA_VERSION,
   PROJECT_SCHEMA_VERSION,
   REPOSITORY_SCHEMA_VERSION,
   WORKSPACE_CHECKOUT_SCHEMA_VERSION,
   WORKSPACE_CONTEXT_SCHEMA_VERSION,
   WORKSPACE_SCHEMA_VERSION,
   WORKSPACE_SYSTEM_PROMPT_INPUT_SCHEMA_VERSION,
-} from "./version.js";
+} from "./policy/index.js";

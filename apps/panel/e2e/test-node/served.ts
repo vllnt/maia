@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { seedNode } from "./seed.js";
+import { seedNode } from "./seed/seed.js";
 import { startTestNode, type TestNode } from "./test-node.js";
 
 const run = promisify(execFile);

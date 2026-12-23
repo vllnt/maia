@@ -118,7 +118,7 @@ const MAPS: readonly (readonly [
     INTERACTION_STATUS_TONE,
     () =>
       literalsAfter(
-        "interaction/request-effect-schema.ts",
+        "interaction/request/effect-schema.ts",
         "interactionLifecycleStatusEffectSchema =",
       ),
   ],
@@ -138,7 +138,7 @@ const MAPS: readonly (readonly [
     CONNECTION_STATE_TONE,
     () =>
       literalsAfter(
-        "connection/request-effect-schema.ts",
+        "connection/request/effect-schema.ts",
         "connectionStateEffectSchema =",
       ),
   ],

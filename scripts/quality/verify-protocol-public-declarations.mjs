@@ -91,12 +91,15 @@ const maximumGraphBytes = 2_497_985 + 8 * 1024;
  * 2,519,476 B (2,517,918 B before the split). The scope entries for the moved
  * policy, format and contract files add their import headers to it too,
  * measured 2,525,406 B.
- * The board split by responsibility adds the import headers of five scope
- * entries and five scope contract files to it, measured 2,530,444 B.
+ * The interaction, project-workspace and connection splits by responsibility
+ * add the import headers of ten scope entries and seven scope contract files
+ * to it, measured 2,534,655 B. The board split by responsibility adds the
+ * import headers of five scope entries and five scope contract files to it,
+ * measured 2,539,693 B.
  */
 export const maximumGraphBytesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
-    Object.freeze({ ["."]: 2_530_444 })
+    Object.freeze({ ["."]: 2_539_693 })
   );
 /**
  * Declaration files that each package export may reach, measured after source
@@ -257,20 +260,23 @@ export const maximumGraphBytesByExport =
  * folders into their own scopes adds eleven entries to both, measured (324
  * and 283). The voice orchestrator, the voice Pi relay and the invocation
  * context candidate reach those entries too, measured (10, 8 and 10).
+ * The interaction, project-workspace and connection scopes (an entry each
+ * for ten scopes, and a contract file each for seven of them, carved from the
+ * parent contract) add seventeen more to both, measured (341 and 300).
  * The board scopes (an entry each for five scopes, and a contract file each,
- * carved from the board contract) add ten more to both, measured (334 and 293).
+ * carved from the board contract) add ten more to both, measured (351 and 310).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 334,
+      ["."]: 351,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 19,
       ["./executor"]: 2,
       ["./extension"]: 5,
-      ["./feature-registry"]: 293,
+      ["./feature-registry"]: 310,
       ["./invocation-context-candidate"]: 10,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 10,

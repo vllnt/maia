@@ -28,6 +28,7 @@ export default defineConfig({
   ],
   reporter: [["line"]],
   testDir: "./e2e",
+  testMatch: "**/*.spec.ts",
   timeout: 60_000,
   use: { colorScheme: "light", trace: "retain-on-failure" },
   workers: 1,

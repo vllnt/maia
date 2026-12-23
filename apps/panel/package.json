@@ -27,7 +27,7 @@
   "scripts": {
     "build": "vite build",
     "lint": "eslint . --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content",
-    "test": "vitest run --maxWorkers=1 src",
+    "test": "vitest run --maxWorkers=1 src e2e/test-node",
     "test:e2e": "pnpm build && playwright test --workers=1",
     "typecheck": "tsc --project tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo"
   },
