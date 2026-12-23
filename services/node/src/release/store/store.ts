@@ -10,17 +10,16 @@ import {
   Random,
 } from "effect";
 
-import { keyValues, LOCAL_RESTORE_POINT } from "../remote/host/index.js";
+import { keyValues, LOCAL_RESTORE_POINT } from "../../remote/host/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
-import { acquireProcessOwnedLock } from "../runtime/index.js";
+} from "../../runtime/errors/index.js";
+import { acquireProcessOwnedLock } from "../../runtime/index.js";
 import {
   isUnreadableFile,
   readSoleRegularFile,
-} from "../session/worktree/files/index.js";
-
+} from "../../session/worktree/files/index.js";
 import {
   compareVersions,
   decodeSelection,
@@ -32,7 +31,8 @@ import {
   type ReleaseLayout,
   type Selection,
   versionDirectory,
-} from "./layout.js";
+} from "../base/index.js";
+
 import { type HomeFacts, REMOVING_PREFIX } from "./prune.js";
 import { decodeInstallRecord, type InstallRecord } from "./records.js";
 

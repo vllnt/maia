@@ -5,7 +5,7 @@ import { Effect, FileSystem } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import { describe, expect } from "vitest";
 
-import { platformLayer } from "../testing/release-fixture.js";
+import { platformLayer } from "../../testing/release-fixture.js";
 
 import { runProcess } from "./child-process.js";
 import {

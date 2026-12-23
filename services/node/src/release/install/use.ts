@@ -4,15 +4,14 @@ import { Config, DateTime, Effect, FileSystem, Option, Schema } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
-import { scriptNonce } from "../remote/host/index.js";
+import { scriptNonce } from "../../remote/host/index.js";
 import {
   acquireProcessOwnedLock,
   makeNodeRuntimeError,
   type NodeRuntimeError,
   ProfilePaths,
-} from "../runtime/index.js";
-
-import { runProcess } from "./child-process.js";
+} from "../../runtime/index.js";
+import { runProcess } from "../base/index.js";
 import {
   bundleIn,
   channelOfVersion,
@@ -26,16 +25,16 @@ import {
   type ReleaseProgram,
   type Selection,
   versionDirectory,
-} from "./layout.js";
-import { type PruneReport, pruneVersions } from "./prune.js";
-import { type InstallRecord, sha256Hex } from "./records.js";
+} from "../base/index.js";
 import {
   markRestorePoint,
   type PlannedRestore,
   planRestore,
   restoreBackup,
   type RunScript,
-} from "./restore/index.js";
+} from "../restore/index.js";
+import { type PruneReport, pruneVersions } from "../store/index.js";
+import { type InstallRecord, sha256Hex } from "../store/index.js";
 import {
   ensureDirectory,
   ensureHome,
@@ -46,8 +45,8 @@ import {
   replaceAtomically,
   sweepTemporaries,
   withInstallLock,
-} from "./store.js";
-import { listUpdates, retireUpdates } from "./update-record.js";
+} from "../store/index.js";
+import { listUpdates, retireUpdates } from "../store/index.js";
 
 const PLAN_SCHEMA = "maia.release-plan/v2";
 const STATE_CHECK_DEADLINE = "30 seconds";
