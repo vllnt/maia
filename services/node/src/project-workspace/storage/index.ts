@@ -1,36 +1,34 @@
-export { executeContainerStoreRequest } from "./container-store.js";
-export {
-  attachWorkspaceMembership,
-  insertInitialWorkspaceContext,
-  readWorkspaceContext,
-  selectWorkspace,
-  showActiveWorkspaceContext,
-  workspaceMembershipResultFromCommand,
-  workspaceSelectResultFromCommand,
-} from "./context.js";
 export {
   makeProjectWorkspaceDatabaseOperations,
   type ProjectWorkspaceDatabaseOperations,
 } from "./database-operations.js";
+export { executeProjectMetadataStoreRequest } from "./metadata/index.js";
 export {
   listProjectContext,
   projectContextRecordResultFromCommand,
   recordProjectContext,
   showProjectContext,
 } from "./project-context.js";
-export { executeProjectMetadataStoreRequest } from "./project-metadata-store.js";
 export {
   listRecordedRepositories,
   readoptRenumberedVolumes,
 } from "./readopt.js";
-export { projectWorkspaceRequestDigest } from "./request-digest.js";
 export {
+  attachWorkspaceMembership,
   attachWorkspaceRepository,
+  executeContainerStoreRequest,
+  insertInitialWorkspaceContext,
   listProjects,
   listWorkspaces,
   projectRegisterResultFromCommand,
+  projectWorkspaceRequestDigest,
+  readWorkspaceContext,
   registerProject,
+  selectWorkspace,
+  showActiveWorkspaceContext,
   showProject,
   showWorkspace,
   workspaceAttachResultFromCommand,
-} from "./store.js";
+  workspaceMembershipResultFromCommand,
+  workspaceSelectResultFromCommand,
+} from "./store/index.js";

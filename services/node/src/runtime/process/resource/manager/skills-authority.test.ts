@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 import type {
   ProcessResourceLaunchRequest,
   SkillsLaunchAuthorization,
-} from "./contract/index.js";
-import type { ResolvedSkillsPackage } from "./launch/index.js";
+} from "../contract/index.js";
+import type { ResolvedSkillsPackage } from "../launch/index.js";
+
 import { skillsAuthorizationForRequest } from "./skills-authority.js";
 
 const artifact: ResolvedSkillsPackage = {

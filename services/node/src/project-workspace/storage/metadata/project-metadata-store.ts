@@ -8,24 +8,23 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { commandReceiptFromPersisted } from "../../../command-receipt/storage/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   advanceSignedSqliteInteger,
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../../storage/journal/index.js";
-import { inImmediateTransaction } from "../../storage/transaction/index.js";
+} from "../../../storage/journal/index.js";
+import { inImmediateTransaction } from "../../../storage/transaction/index.js";
 import {
   parseProjectMetadataRequest,
   parseProjectMetadataResult,
   type ProjectMetadataRequest,
   type ProjectMetadataResult,
-} from "../contract/index.js";
-
-import { readContainer } from "./container-store.js";
-import { insertProjectRow, showProject } from "./store.js";
+} from "../../contract/index.js";
+import { readContainer } from "../store/index.js";
+import { insertProjectRow, showProject } from "../store/index.js";
 
 type Context = {
   readonly actorId: string;
