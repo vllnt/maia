@@ -8,35 +8,6 @@ export {
   showCodexIntegrationAuthorization,
   showIntegrationAuthorization,
 } from "./authorization-store.js";
-export type {
-  AuthorizationProjection,
-  ClaudeCodeIntegrationPlanRecord,
-  ClaudeCodeOwnerKind,
-  CodexIntegrationPlanRecord,
-  CodexIntegrationPlanTarget,
-  CodexOwnerKind,
-  CodexPolicyRevisionSnapshot,
-  IntegrationPlanRecord,
-  IntegrationPlanTarget,
-  IntegrationPolicyRevisionSnapshot,
-  OwnerKindOf,
-  PermitProjection,
-  PermitTerminalReason,
-  VendorIntegration,
-  VendorOwnerKind,
-} from "./contract.js";
-export {
-  ANTIGRAVITY_OWNER_KINDS,
-  CLAUDE_CODE_INTEGRATION,
-  CLAUDE_CODE_OWNER_KINDS,
-  CODEX_INTEGRATION,
-  CODEX_OWNER_KINDS,
-  GROK_CLI_OWNER_KINDS,
-  MAIA_AGENT_OWNER_KINDS,
-  PI_OWNER_KINDS,
-  VENDOR_INTEGRATIONS,
-  vendorIntegrationDescriptor,
-} from "./contract.js";
 export {
   dispatchCodexIntegrationPermit,
   dispatchIntegrationPermit,
@@ -56,7 +27,36 @@ export {
   readCodexPlan,
   readIntegrationPlan,
 } from "./plan-store.js";
-export { integrationAuthorizationStoragePolicy } from "./policy.js";
+export type {
+  AuthorizationProjection,
+  ClaudeCodeIntegrationPlanRecord,
+  ClaudeCodeOwnerKind,
+  CodexIntegrationPlanRecord,
+  CodexIntegrationPlanTarget,
+  CodexOwnerKind,
+  CodexPolicyRevisionSnapshot,
+  IntegrationPlanRecord,
+  IntegrationPlanTarget,
+  IntegrationPolicyRevisionSnapshot,
+  OwnerKindOf,
+  PermitProjection,
+  PermitTerminalReason,
+  VendorIntegration,
+  VendorOwnerKind,
+} from "./records/index.js";
+export {
+  ANTIGRAVITY_OWNER_KINDS,
+  CLAUDE_CODE_INTEGRATION,
+  CLAUDE_CODE_OWNER_KINDS,
+  CODEX_INTEGRATION,
+  CODEX_OWNER_KINDS,
+  GROK_CLI_OWNER_KINDS,
+  MAIA_AGENT_OWNER_KINDS,
+  PI_OWNER_KINDS,
+  VENDOR_INTEGRATIONS,
+  vendorIntegrationDescriptor,
+} from "./records/index.js";
+export { integrationAuthorizationStoragePolicy } from "./records/index.js";
 export {
   readUpdatePolicy,
   setUpdatePolicy,
