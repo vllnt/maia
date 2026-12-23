@@ -18,6 +18,23 @@ import {
 import { Context, Effect, Option, Queue, Stream } from "effect";
 
 import {
+  type ConnectionState,
+  type LinkState,
+  makeCell,
+  makeLinkState,
+  type Tries,
+  type Watched,
+} from "../link-state";
+import { NO_PEERS, type PeerTabs } from "../sign-in";
+import {
+  type Check,
+  checkSession,
+  type CheckWait,
+  type Recheck,
+  recheckSession,
+} from "../sign-in";
+
+import {
   type ChangeFeed,
   type Link,
   makeChangeFeed,
@@ -25,22 +42,6 @@ import {
   watchedRelay,
 } from "./changes";
 import { makeReadGate, type ReadGate } from "./gate";
-import {
-  type ConnectionState,
-  type LinkState,
-  makeCell,
-  makeLinkState,
-  type Tries,
-  type Watched,
-} from "./link-state";
-import { NO_PEERS, type PeerTabs } from "./peers";
-import {
-  type Check,
-  checkSession,
-  type CheckWait,
-  type Recheck,
-  recheckSession,
-} from "./recheck";
 
 /** What the page's one connection to its Node offers: the typed clients, the sign-in state and the sign-in programs. */
 export type ConnectionService = {

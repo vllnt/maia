@@ -86,8 +86,8 @@
       "shell-data/picker/sources.ts"
     ],
     "node.status": [
-      "connection/connection.ts",
-      "connection/recheck.ts",
+      "connection/service/connection.ts",
+      "connection/sign-in/recheck.ts",
       "host/resource/channel.ts",
       "node-status/node-status.ts",
       "shell-data/assemble/settings.ts",

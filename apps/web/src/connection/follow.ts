@@ -1,8 +1,8 @@
 import { type Duration, Effect, Stream } from "effect";
 
-import { type Interest, SAFETY_EVERY, type Wake } from "./changes";
-import { Connection } from "./connection";
-import type { Fault } from "./read";
+import type { Fault } from "./requests";
+import { type Interest, SAFETY_EVERY, type Wake } from "./service";
+import { Connection } from "./service";
 
 /**
  * How a live read follows the Node: its slow safety poll, the wait before it

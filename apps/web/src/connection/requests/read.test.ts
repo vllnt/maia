@@ -2,9 +2,14 @@ import { MaiaClientError } from "@maiaos/sdk";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { failedWith, fakePage, refused, type Sent } from "../testing/fake-page";
+import {
+  failedWith,
+  fakePage,
+  refused,
+  type Sent,
+} from "../../testing/fake-page";
+import { Connection, makeConnection } from "../service";
 
-import { Connection, makeConnection } from "./connection";
 import { FAULT_MESSAGES, faultOf, readNode } from "./read";
 
 /** The fault of a read over the connection of a fake page whose Node answers each request with `answer`. */
