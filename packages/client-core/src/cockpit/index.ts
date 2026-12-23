@@ -1,19 +1,9 @@
-export type {
-  AttentionItem,
-  AttentionReason,
-  SessionRuntime,
-} from "./attention.js";
 export {
-  attentionLabel,
-  deriveAttention,
-  MAX_ATTENTION_ITEMS,
-} from "./attention.js";
-export type {
-  CockpitClient,
-  CockpitErrorReason,
-  CockpitOperation,
-  ReadAdmissionService,
-} from "./client.js";
+  type CockpitClient,
+  type CockpitErrorReason,
+  type CockpitOperation,
+  type ReadAdmissionService,
+} from "./client/index.js";
 export {
   COCKPIT_CLIENT_METHODS,
   COCKPIT_OPERATIONS,
@@ -25,36 +15,34 @@ export {
   read,
   ReadAdmission,
   REQUEST_DEADLINE_MILLISECONDS,
-} from "./client.js";
-export type {
-  Cockpit,
-  CockpitDependencies,
-  CockpitState,
-  LifecycleAction,
-  LifecycleRequest,
-  LifecycleResult,
-} from "./cockpit.js";
-export { makeCockpit, OBSERVE_CAP } from "./cockpit.js";
-export type { NodeCockpitState, RemoteNodeSummary } from "./combine.js";
-export { ALL_NODES, combineCockpits, readRemoteNodes } from "./combine.js";
-export type {
-  ConnectionSummary,
-  CreationDispatch,
-  CreationDraft,
-  CreationItem,
-  CreationOutcome,
-  CreationPreview,
-  CreationReport,
-  CreationStage,
-  ExecutionWorkspace,
-  ExecutorConnection,
-  ExecutorDetection,
-  ExecutorKind,
-  ExecutorReadiness,
-  ExecutorStatus,
-  LineRefusal,
-  SessionCreation,
-} from "./creation.js";
+} from "./client/index.js";
+export {
+  type Cockpit,
+  type CockpitDependencies,
+  type CockpitState,
+  type LifecycleAction,
+  type LifecycleRequest,
+  type LifecycleResult,
+} from "./controller/index.js";
+export { makeCockpit, OBSERVE_CAP } from "./controller/index.js";
+export {
+  type ConnectionSummary,
+  type CreationDispatch,
+  type CreationDraft,
+  type CreationItem,
+  type CreationOutcome,
+  type CreationPreview,
+  type CreationReport,
+  type CreationStage,
+  type ExecutionWorkspace,
+  type ExecutorConnection,
+  type ExecutorDetection,
+  type ExecutorKind,
+  type ExecutorReadiness,
+  type ExecutorStatus,
+  type LineRefusal,
+  type SessionCreation,
+} from "./creation/index.js";
 export {
   acceptsModel,
   connectionsFor,
@@ -70,24 +58,33 @@ export {
   MAX_TASK_BYTES,
   previewCreation,
   previewDigest,
-} from "./creation.js";
-export type { CommandAvailability, LauncherResult } from "./launcher.js";
-export { MAX_LAUNCHER_RESULTS, searchLauncher } from "./launcher.js";
-export type {
-  Adoptability,
-  Adoption,
-  AdoptionChoice,
-  CliDetection,
-  DiscoveredRow,
-  DiscoveryView,
-  Onboarding,
-  OnboardingState,
-  Pending,
-  ProposedProject,
-  Registration,
-  VendorAccount,
-  VendorSignIn,
-} from "./onboarding.js";
+} from "./creation/index.js";
+export {
+  type NodeCockpitState,
+  type RemoteNodeSummary,
+} from "./multi-node/index.js";
+export {
+  ALL_NODES,
+  combineCockpits,
+  readRemoteNodes,
+} from "./multi-node/index.js";
+export { type NodeHolding, type RouteKind } from "./multi-node/index.js";
+export { holderAmong, nodeIdOf, NodeRouteError } from "./multi-node/index.js";
+export {
+  type Adoptability,
+  type Adoption,
+  type AdoptionChoice,
+  type CliDetection,
+  type DiscoveredRow,
+  type DiscoveryView,
+  type Onboarding,
+  type OnboardingState,
+  type Pending,
+  type ProposedProject,
+  type Registration,
+  type VendorAccount,
+  type VendorSignIn,
+} from "./onboarding/index.js";
 export {
   firstSessionReady,
   isConfirmableAdoption,
@@ -96,15 +93,44 @@ export {
   MAX_REGISTRATION_BATCH,
   projectAccounts,
   projectDiscovery,
-} from "./onboarding.js";
-export type {
-  CockpitOverview,
-  OverviewGroup,
-  OverviewGroupId,
-  OverviewInput,
-  OverviewRow,
-} from "./overview.js";
-export type { SessionStatusInput } from "./overview.js";
+} from "./onboarding/index.js";
+export {
+  type AttentionItem,
+  type AttentionReason,
+  type SessionRuntime,
+} from "./portfolio/index.js";
+export {
+  attentionLabel,
+  deriveAttention,
+  MAX_ATTENTION_ITEMS,
+} from "./portfolio/index.js";
+export {
+  type IndexedProject,
+  type IndexedWorkspace,
+  type PortfolioCut,
+  type PortfolioIndex,
+  type PortfolioLimits,
+} from "./portfolio/index.js";
+export {
+  applyAttention,
+  applySessions,
+  DEFAULT_PORTFOLIO_LIMITS,
+  emptyPortfolioIndex,
+  loadPortfolioIndex,
+} from "./portfolio/index.js";
+export {
+  type CommandAvailability,
+  type LauncherResult,
+} from "./projections/index.js";
+export { MAX_LAUNCHER_RESULTS, searchLauncher } from "./projections/index.js";
+export {
+  type CockpitOverview,
+  type OverviewGroup,
+  type OverviewGroupId,
+  type OverviewInput,
+  type OverviewRow,
+} from "./projections/index.js";
+export { type SessionStatusInput } from "./projections/index.js";
 export {
   finishedTurn,
   isWorking,
@@ -112,29 +138,15 @@ export {
   projectOverview,
   sessionStateLabel,
   sessionStatusLabel,
-} from "./overview.js";
-export type {
-  IndexedProject,
-  IndexedWorkspace,
-  PortfolioCut,
-  PortfolioIndex,
-  PortfolioLimits,
-} from "./portfolio-index.js";
+} from "./projections/index.js";
 export {
-  applyAttention,
-  applySessions,
-  DEFAULT_PORTFOLIO_LIMITS,
-  emptyPortfolioIndex,
-  loadPortfolioIndex,
-} from "./portfolio-index.js";
-export type {
-  CockpitScope,
-  PortfolioListAction,
-  PortfolioListPage,
-  PortfolioListState,
-  PortfolioRow,
-  SessionState,
-} from "./portfolio-list.js";
+  type CockpitScope,
+  type PortfolioListAction,
+  type PortfolioListPage,
+  type PortfolioListState,
+  type PortfolioRow,
+  type SessionState,
+} from "./projections/index.js";
 export {
   filterPortfolioRows,
   initialPortfolioList,
@@ -142,13 +154,11 @@ export {
   projectPortfolioList,
   reducePortfolioList,
   runtimeStatus,
-} from "./portfolio-list.js";
-export type { NodeHolding, RouteKind } from "./routing.js";
-export { holderAmong, nodeIdOf, NodeRouteError } from "./routing.js";
-export type { TriageSelection } from "./triage.js";
+} from "./projections/index.js";
+export { type TriageSelection } from "./projections/index.js";
 export {
   emptySelection,
   moveSelection,
   reconcileSelection,
   selectId,
-} from "./triage.js";
+} from "./projections/index.js";
