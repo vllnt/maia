@@ -18,7 +18,7 @@ import {
   READING_DEADLINE,
   readingOf,
   unknownReading,
-} from "./reading.js";
+} from "./reading/index.js";
 
 /**
  * What this CLI observes at this moment, never a recorded health: `reachable`

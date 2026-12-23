@@ -32,7 +32,7 @@ const nativeTestFile =
 const inspectorTestFile = "src/project-workspace/repository/inspector.test.ts";
 const requiredTests = [
   {
-    file: "src/runtime/process/resource/posix-source-candidate-layer.integration.test.ts",
+    file: "src/runtime/process/resource/layers/posix-source-candidate-layer.integration.test.ts",
     fullName:
       "Git ProcessResourceManager migration runs RepositoryInspector through the E2 system-Git source composition and rejects hostile roots",
     gate: "ordinary-e2-consumer-composition",
@@ -80,7 +80,7 @@ const requiredTests = [
     gate: "native-output-pressure",
   },
   {
-    file: "src/runtime/process/resource/posix-source-candidate-layer.test.ts",
+    file: "src/runtime/process/resource/layers/posix-source-candidate-layer.test.ts",
     fullName:
       "Darwin H2 process-resource source candidate verifies the helper and denies a non-Git target before helper launch",
     gate: "non-git-default-deny",

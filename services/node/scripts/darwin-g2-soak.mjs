@@ -35,9 +35,9 @@ import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
 } from "../dist/runtime/errors/errors.js";
+import { ProcessResourceManager } from "../dist/runtime/process/resource/manager/service.js";
 import { PROCESS_HOST_PROTOCOL_VERSION } from "../dist/runtime/process/resource/native-host/protocol/index.js";
 import { makePosixNativeProcessHostBootstrap } from "../dist/runtime/process/resource/native-host/unix/posix-bootstrap.js";
-import { ProcessResourceManager } from "../dist/runtime/process/resource/service.js";
 
 import { buildDarwinProcessHostFixture } from "./build-process-host.mjs";
 import { makeDarwinG2SoakArtifactExpectation } from "./darwin-g2-soak-artifact.mjs";

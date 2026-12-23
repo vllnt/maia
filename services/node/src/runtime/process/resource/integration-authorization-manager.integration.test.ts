@@ -31,7 +31,7 @@ import {
   integrationAuthorizationStoragePolicy,
 } from "./integration-authorization/index.js";
 import { withCodexIntegrationAuthorization } from "./integration-authorization-manager.js";
-import { makeTestProcessResourceManager } from "./testing.js";
+import { makeTestProcessResourceManager } from "./layers/index.js";
 
 // A read's probe at the authorization manager, over a real database file: its
 // turn, its wait, and what settles its permit.

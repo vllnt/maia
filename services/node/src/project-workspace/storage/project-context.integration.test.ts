@@ -11,7 +11,7 @@ import {
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
 
-import { projectWorkspaceRequestDigest } from "./request-digest.js";
+import { projectWorkspaceRequestDigest } from "./store/index.js";
 
 const roots: string[] = [];
 
