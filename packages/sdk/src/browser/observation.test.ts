@@ -11,8 +11,8 @@ import { TestClock } from "effect/testing";
 
 import { MaiaClientError } from "../request/index.js";
 
+import type { BrowserWebSocket } from "./exchange/index.js";
 import { createBrowserNodeChangeSource } from "./observation.js";
-import type { BrowserWebSocket } from "./options.js";
 
 const ORIGIN = "http://127.0.0.1:41000";
 const ticketOf = (n: number) => String(n).repeat(43).slice(0, 43);
