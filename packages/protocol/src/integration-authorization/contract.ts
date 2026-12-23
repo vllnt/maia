@@ -9,7 +9,7 @@ import type {
   IntegrationPlanClaudeCodeResult,
   IntegrationRemoveClaudeCodeResult,
   IntegrationStatusClaudeCodeResult,
-} from "./claude-code-contract.js";
+} from "./claude-code/index.js";
 import {
   integrationApplyAntigravityParametersEffectSchema,
   integrationApplyAntigravityResultEffectSchema,

@@ -20,7 +20,7 @@ import {
 import {
   executionCommandRunParametersEffectSchema,
   executionCommandRunResultEffectSchema,
-} from "./operation-effect-schema.js";
+} from "./operation/effect-schema.js";
 import {
   executionPlacementCreateParametersEffectSchema,
   executionPlacementCreateResultEffectSchema,

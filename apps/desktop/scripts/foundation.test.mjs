@@ -664,11 +664,19 @@ const typeScriptSources = (directory) =>
  */
 const sdkShellCommands = () =>
   readdirSync(resolve(repositoryRoot, "packages/sdk/src/shell"), {
+    recursive: true,
     withFileTypes: true,
   })
-    .filter((entry) => entry.isFile() && /(?<!\.test)\.ts$/u.test(entry.name))
+    .filter(
+      (entry) =>
+        entry.isFile() &&
+        /(?<!\.test)\.ts$/u.test(entry.name) &&
+        !/[\\/]testing(?:[\\/]|$)/u.test(entry.parentPath),
+    )
     .map((entry) =>
-      readRepositorySource(`packages/sdk/src/shell/${entry.name}`),
+      readRepositorySource(
+        relative(repositoryRoot, join(entry.parentPath, entry.name)),
+      ),
     )
     .flatMap((source) => [
       ...[...source.matchAll(/command:((?:\s*\|?\s*"[a-z_]+")+)/gu)].flatMap(

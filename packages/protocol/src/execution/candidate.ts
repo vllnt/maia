@@ -22,7 +22,7 @@ export {
   MAX_EXECUTION_COMMAND_OUTPUT_BYTES,
   MAX_EXECUTION_COMMAND_PATH_BYTES,
   MAX_EXECUTION_COMMAND_TOTAL_ARGUMENT_BYTES,
-} from "./operation-contract.js";
+} from "./operation/index.js";
 export {
   type AttemptPlacement,
   type AttemptPlacementCreateParameters,

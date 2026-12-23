@@ -19,7 +19,7 @@ export {
   integrationStatusClaudeCodeParametersSchema,
   type IntegrationStatusClaudeCodeResult,
   integrationStatusClaudeCodeResultSchema,
-} from "./claude-code-contract.js";
+} from "./claude-code/index.js";
 export {
   type IntegrationApplyCodexParameters,
   integrationApplyCodexParametersSchema,
