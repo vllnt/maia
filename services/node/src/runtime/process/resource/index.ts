@@ -29,7 +29,6 @@ export {
   validateProcessLaunch,
   type VendorLaunchAuthorization,
 } from "./contract/index.js";
-export { unavailableProcessResourceManagerHealth } from "./health.js";
 export {
   withCodexIntegrationAuthorization,
   withVendorIntegrationAuthorization,
@@ -54,6 +53,24 @@ export {
   USER_WRITES_ONLY_SHELL_FUNCTION,
   verifyRetainedDarwinVouchedTargetPath,
 } from "./launch/index.js";
+export {
+  makePosixSourceCandidateLayer,
+  makeScriptedTestProcess,
+  makeTestProcessResourceManager,
+  makeTestRuntimeProcessResourceLayer,
+  makeWindowsSourceCandidateLayer,
+} from "./layers/index.js";
+export {
+  inspectSkillsPackage,
+  KeepTerminals,
+  makeNativeProcessResourceManager,
+  ProcessResourceManager,
+  SKILLS_LISTING_ARGUMENTS,
+  SKILLS_LISTING_FIXED_ENVIRONMENT,
+  SKILLS_LISTING_INHERITED_KEYS,
+  skillsAuthorizationForRequest,
+  unavailableProcessResourceManagerHealth,
+} from "./manager/index.js";
 export {
   currentNativeHostPlatform,
   embeddedNativeProcessHostDefines,
@@ -81,25 +98,6 @@ export {
   processHostCapabilityBit,
 } from "./native-host/protocol/index.js";
 export {
-  KeepTerminals,
-  makeNativeProcessResourceManager,
-} from "./native-manager.js";
-export {
   processResourceLayer,
   type ProcessResourceLayerOptions,
 } from "./node-start-layer.js";
-export { makePosixSourceCandidateLayer } from "./posix-source-candidate-layer.js";
-export { ProcessResourceManager } from "./service.js";
-export {
-  inspectSkillsPackage,
-  SKILLS_LISTING_ARGUMENTS,
-  SKILLS_LISTING_FIXED_ENVIRONMENT,
-  SKILLS_LISTING_INHERITED_KEYS,
-  skillsAuthorizationForRequest,
-} from "./skills-authority.js";
-export { makeTestRuntimeProcessResourceLayer } from "./test-runtime-layer.js";
-export {
-  makeScriptedTestProcess,
-  makeTestProcessResourceManager,
-} from "./testing.js";
-export { makeWindowsSourceCandidateLayer } from "./windows-source-candidate-layer.js";

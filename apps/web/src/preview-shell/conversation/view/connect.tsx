@@ -64,7 +64,8 @@ import {
 } from "../picker";
 import { type ConversationQueue, useQueue } from "../queue";
 
-import { ConversationView, type ConversationViewProps } from "./view";
+import type { ConversationViewProps } from "./model";
+import { ConversationView } from "./view";
 
 type Passthrough = Omit<
   ConversationViewProps,

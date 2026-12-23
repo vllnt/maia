@@ -2,7 +2,6 @@ export {
   executeWebhooksRequest,
   type WebhooksRequestServices,
 } from "./application.js";
-export { isWebhooksRequest, type WebhooksRequest } from "./contract.js";
 export {
   makeWebhooksDatabaseOperations,
   type WebhooksDatabaseOperations,
@@ -23,4 +22,5 @@ export {
   type SourceEvent,
 } from "./hook/index.js";
 export { appendNodeStarted, appendNodeStopping } from "./lifecycle.js";
+export { isWebhooksRequest, type WebhooksRequest } from "./store/index.js";
 export { makePinnedFetch, signBody, verifyBody } from "./transport/index.js";

@@ -4,15 +4,13 @@ export {
   routineEntriesOf,
   shellDataOf,
 } from "./assemble";
+export { listContainers } from "./lists";
 export {
   isUnreachableRefresh,
-  listContainers,
   makeReadCache,
   readGoalThread,
   readShownTranscript,
   readSnapshot,
-  readTranscript,
-  shownTranscripts,
   snapshotOf,
 } from "./read";
 export type { SettingsReading } from "./settings";
@@ -31,3 +29,4 @@ export {
   transcriptIdOf,
   transcriptSessionOf,
 } from "./target";
+export { readTranscript, shownTranscripts } from "./transcript";
