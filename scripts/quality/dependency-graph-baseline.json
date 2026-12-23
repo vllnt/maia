@@ -9,6 +9,8 @@
     "services/node/src/harness/codex/session-launch/worker.ts": "services/node/src/harness/codex/session-launch.ts",
     "services/node/src/runtime/process/resource/contract/contract/index.ts": "services/node/src/runtime/process/resource/contract/contract.ts",
     "services/node/src/runtime/process/resource/contract/contract/launch.ts": "services/node/src/runtime/process/resource/contract/contract.ts",
+    "services/node/src/runtime/process/resource/tree/process-identity/index.ts": "services/node/src/runtime/process/resource/tree/process-identity.ts",
+    "services/node/src/runtime/process/resource/tree/process-identity/procfs-read.ts": "services/node/src/runtime/process/resource/tree/process-identity.ts",
     "services/node/src/session/storage/activation-record/index.ts": "services/node/src/session/storage/activation-record.ts",
     "services/node/src/session/storage/activation-record/mapping.ts": "services/node/src/session/storage/activation-record.ts",
     "services/node/src/session/storage/activation-record/schema.ts": "services/node/src/session/storage/activation-record.ts",

@@ -5,7 +5,7 @@ import { createContext, type ReactNode, useContext } from "react";
 import type { PreviewData } from "../..";
 import type { Route } from "../routes";
 
-import type { ShellSource } from "./source";
+import type { ShellSource } from "./shell";
 
 /**
  * Unsent text per conversation, keyed by the conversation's key, kept
