@@ -132,11 +132,13 @@ test(
         "Node build",
         "fedcba9",
       ]);
-    // The screenshot waits for the dialog's opening animation.
+    // The screenshot waits for the dialog's opening animation. `finished`
+    // rejects with an AbortError when the page cancels an animation, and
+    // that animation has ended too, so wait for each to settle.
     await page
       .getByRole("alertdialog")
       .evaluate((dialog) =>
-        Promise.all(
+        Promise.allSettled(
           dialog
             .getAnimations({ subtree: true })
             .map(({ finished }) => finished),

@@ -6,10 +6,10 @@ import { interactionTestProfile } from "../../../testing/built-interaction.js";
 import { fakeSource } from "../../../testing/release-fixture.js";
 import { assertNotPaused } from "../../install/index.js";
 import { platformLayer } from "../../testing/host.js";
-import type { UpdaterConfig, UpdaterNode } from "../config.js";
+import type { UpdaterConfig, UpdaterNode } from "../config/index.js";
 import type { LivePlatform } from "../live.js";
-import { runUpdate, type UpdateOperations } from "../run.js";
-import { stateKey } from "../state.js";
+import { runUpdate, type UpdateOperations } from "../run/index.js";
+import { stateKey } from "../state/index.js";
 
 import { fake, OLD, TARGET } from "./fake-updater.js";
 import {

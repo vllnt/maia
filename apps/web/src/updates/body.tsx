@@ -11,12 +11,12 @@ import {
   useUpdatesScope,
 } from "../updater";
 
-import { PauseActions } from "./actions";
-import { Available } from "./available";
+import { PauseActions } from "./controls";
+import { Policy } from "./controls";
+import { Available } from "./facts";
+import { Version } from "./facts";
 import { NodeGroup } from "./node-group";
-import { Policy } from "./policy";
 import { Restarting } from "./restarting";
-import { Version } from "./version";
 
 /** What a failed read says, in the Node's own words when it gave any. */
 export const failureText = (failure: UpdateFailure): string =>

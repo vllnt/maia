@@ -43,17 +43,12 @@ import {
   nodeRootText,
   type UpdaterConfig,
   type UpdaterNode,
-} from "./config.js";
-import {
-  contractArguments,
-  runTargetInstaller,
-  type UpdateDrain,
-} from "./contract.js";
+} from "./config/index.js";
 import {
   fetchVerifiedRelease,
   NPM_REGISTRY,
   resolveChannelVersion,
-} from "./fetch.js";
+} from "./fetch/index.js";
 import {
   crashesOnMac,
   installOnMac,
@@ -63,11 +58,16 @@ import {
   selectedOnMac,
 } from "./macos/index.js";
 import {
+  contractArguments,
+  runTargetInstaller,
+  type UpdateDrain,
+} from "./run/index.js";
+import {
   movesBackOrUnclear,
   type StagedInstall,
   type UpdateOperations,
-} from "./run.js";
-import { runWebStep } from "./web.js";
+} from "./run/index.js";
+import { runWebStep } from "./run/index.js";
 
 const KEEP_RELEASES = 3;
 
