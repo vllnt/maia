@@ -21,12 +21,12 @@ use std::{
 };
 use tauri::{Manager, State, WebviewWindow};
 
-use crate::node_bridge::{
+use crate::node::node_bridge::{
     probe_ready_node, validate_window, BridgeError, DesktopNodeProfile, ReadyNode,
 };
-use crate::node_setup::{self, NodeBundle, Prepared};
-use crate::profile_setting::valid_profile_name;
-use crate::release_channel::ChannelName;
+use crate::node::node_setup::{self, NodeBundle, Prepared};
+use crate::profile::profile_setting::valid_profile_name;
+use crate::profile::release_channel::ChannelName;
 
 const READY_TIMEOUT: Duration = Duration::from_secs(60);
 const STOP_GRACE: Duration = Duration::from_secs(10);
@@ -669,12 +669,12 @@ impl ShellCapabilities {
         Self {
             schema_version: CAPABILITIES_SCHEMA,
             channel,
-            folder_picker: crate::folder_picker::offered(),
+            folder_picker: crate::dialogs::folder_picker::offered(),
             node_service: installed.is_some(),
             node_service_installed: installed == Some(true),
             secret_entry: true,
             version: None,
-            build_commit: crate::desktop_ready::BUILD_COMMIT,
+            build_commit: crate::shell::desktop_ready::BUILD_COMMIT,
         }
     }
 
@@ -1616,7 +1616,7 @@ mod tests {
         assert_eq!(report["version"], "0.1.0-canary.195");
         assert_eq!(
             report.get("buildCommit").and_then(Value::as_str),
-            crate::desktop_ready::BUILD_COMMIT
+            crate::shell::desktop_ready::BUILD_COMMIT
         );
     }
 

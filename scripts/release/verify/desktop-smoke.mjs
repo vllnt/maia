@@ -96,7 +96,7 @@ export const profileDirectoryName = (uid, profile) =>
 /**
  * The socket a running app listens on for a later launch, in its temporary
  * folder: a digest of its data folder and profile, as
- * `apps/desktop/src-tauri/src/single_instance.rs` names it.
+ * `apps/desktop/src-tauri/src/shell/single_instance.rs` names it.
  * @param {string} dataDirectory
  * @param {string} profile
  */

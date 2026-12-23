@@ -21,16 +21,16 @@ use std::{
 };
 use tauri::{State, WebviewWindow};
 
-use crate::native_confirmation::{
+use crate::dialogs::native_confirmation::{
     confirmation_prompt, ConfirmationSurface, NativeConfirmationGate, WindowConfirmationSurface,
 };
-use crate::node_methods::{
+use crate::node::node_methods::{
     desktop_method_risk, is_loopback_base_url, local_node_only, requires_native_confirmation,
     DesktopRisk,
 };
-use crate::node_remote::{resolve_remote, NodeTarget, RemoteNodes, RemoteTarget};
-use crate::profile_setting::{choose_profile, valid_profile_name};
-use crate::renderer_origin::is_trusted_renderer_window;
+use crate::node::node_remote::{resolve_remote, NodeTarget, RemoteNodes, RemoteTarget};
+use crate::profile::profile_setting::{choose_profile, valid_profile_name};
+use crate::shell::renderer_origin::is_trusted_renderer_window;
 
 #[cfg(test)]
 #[path = "live_voice_fixture.rs"]
@@ -423,7 +423,7 @@ impl DesktopNodeContext {
     #[cfg(test)]
     pub fn discover() -> Self {
         Self::new(&DesktopNodeProfile::resolve(
-            crate::profile_setting::DEFAULT_PROFILE,
+            crate::profile::profile_setting::DEFAULT_PROFILE,
         ))
     }
 
@@ -1992,7 +1992,7 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::profile_setting::DEFAULT_PROFILE;
+    use crate::profile::profile_setting::DEFAULT_PROFILE;
     use serde_json::json;
     use std::{
         io::{Read, Write},
@@ -3540,7 +3540,7 @@ mod tests {
 
     #[test]
     fn cancels_of_requests_refused_before_admission_never_fence_the_bridge() {
-        use crate::native_confirmation::testing::ScriptedSurface;
+        use crate::dialogs::native_confirmation::testing::ScriptedSurface;
 
         let context = DesktopNodeContext {
             descriptor_path: Some(PathBuf::from("/not/read")),
@@ -3624,7 +3624,7 @@ mod tests {
 
     #[test]
     fn a_refusal_never_settles_a_request_that_is_still_running() {
-        use crate::native_confirmation::testing::ScriptedSurface;
+        use crate::dialogs::native_confirmation::testing::ScriptedSurface;
 
         let context = DesktopNodeContext {
             descriptor_path: Some(PathBuf::from("/not/read")),
@@ -3767,7 +3767,7 @@ mod tests {
             check_before_admission(&context, &envelope, Some("local"), 1_000)
                 .expect_err("refused or no descriptor")
         };
-        let disguised = crate::node_methods::tests::disguised_remote_url();
+        let disguised = crate::node::node_methods::tests::disguised_remote_url();
         assert_eq!(disguised.len(), 262);
         for remote in [disguised.as_str(), "https://gateway.example.com"] {
             let refusal = gateway(remote);
@@ -3963,7 +3963,7 @@ mod tests {
 
     #[cfg(unix)]
     fn run_confirmation_case(
-        surface: &crate::native_confirmation::testing::ScriptedSurface,
+        surface: &crate::dialogs::native_confirmation::testing::ScriptedSurface,
         envelope: Value,
         cancel_during_prompt: bool,
     ) -> ConfirmationCase {
@@ -3992,7 +3992,7 @@ mod tests {
 
     #[cfg(unix)]
     fn run_targeted_case(
-        surface: &crate::native_confirmation::testing::ScriptedSurface,
+        surface: &crate::dialogs::native_confirmation::testing::ScriptedSurface,
         envelope: Value,
         cancel_during_prompt: bool,
         remote: &RemoteCase,
@@ -4056,13 +4056,13 @@ mod tests {
         let result = if cancel_during_prompt {
             struct CancellingSurface<'a> {
                 context: &'a DesktopNodeContext,
-                inner: &'a crate::native_confirmation::testing::ScriptedSurface,
+                inner: &'a crate::dialogs::native_confirmation::testing::ScriptedSurface,
             }
             impl ConfirmationSurface for CancellingSurface<'_> {
                 fn present(
                     &self,
-                    prompt: crate::native_confirmation::ConfirmationPrompt,
-                    reply: crate::native_confirmation::ConfirmationReply,
+                    prompt: crate::dialogs::native_confirmation::ConfirmationPrompt,
+                    reply: crate::dialogs::native_confirmation::ConfirmationReply,
                 ) {
                     self.context
                         .cancel("renderer_confirmation")
@@ -4128,7 +4128,7 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn a_renderer_cannot_confirm_its_own_consequential_request() {
-        use crate::native_confirmation::{testing::ScriptedSurface, ConfirmationDecision};
+        use crate::dialogs::native_confirmation::{testing::ScriptedSurface, ConfirmationDecision};
 
         for (decision, reason) in [
             (
@@ -4166,7 +4166,7 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn an_approved_request_dispatches_exactly_what_was_shown() {
-        use crate::native_confirmation::{testing::ScriptedSurface, ConfirmationDecision};
+        use crate::dialogs::native_confirmation::{testing::ScriptedSurface, ConfirmationDecision};
 
         let envelope = forged_managed_turn_confirm();
         let surface = ScriptedSurface::answering(Some(ConfirmationDecision::Approved));
@@ -4186,7 +4186,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn registered_vps(host: &crate::node_remote::testing::FakeHost) -> Value {
+    fn registered_vps(host: &crate::node::node_remote::testing::FakeHost) -> Value {
         json!([{
             "createdAt": "2026-12-01T09:00:00.000Z",
             "host": "deploy@vps.example", "launcherPath": host.launcher_path(),
@@ -4198,8 +4198,8 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn the_sheet_names_the_node_and_a_remote_request_reaches_only_that_node() {
-        use crate::native_confirmation::{testing::ScriptedSurface, ConfirmationDecision};
-        use crate::node_remote::testing::{answering_launcher, FakeHost};
+        use crate::dialogs::native_confirmation::{testing::ScriptedSurface, ConfirmationDecision};
+        use crate::node::node_remote::testing::{answering_launcher, FakeHost};
 
         let local = ScriptedSurface::answering(Some(ConfirmationDecision::Declined));
         run_confirmation_case(&local, forged_managed_turn_confirm(), false);
@@ -4247,8 +4247,8 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn a_renderer_cannot_choose_a_host_or_an_unregistered_node() {
-        use crate::native_confirmation::testing::ScriptedSurface;
-        use crate::node_remote::testing::{answering_launcher, FakeHost};
+        use crate::dialogs::native_confirmation::testing::ScriptedSurface;
+        use crate::node::node_remote::testing::{answering_launcher, FakeHost};
 
         let host = FakeHost::new(&answering_launcher("default"));
         for (target, reason) in [
@@ -4301,7 +4301,7 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn reads_reversible_and_exempt_requests_never_prompt() {
-        use crate::native_confirmation::testing::ScriptedSurface;
+        use crate::dialogs::native_confirmation::testing::ScriptedSurface;
 
         for envelope in [
             request_envelope("session.show", json!({"sessionId":"session_1"})),
@@ -4326,7 +4326,7 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn cancelling_during_the_prompt_prevents_dispatch_after_approval() {
-        use crate::native_confirmation::{testing::ScriptedSurface, ConfirmationDecision};
+        use crate::dialogs::native_confirmation::{testing::ScriptedSurface, ConfirmationDecision};
 
         let surface = ScriptedSurface::answering(Some(ConfirmationDecision::Approved));
         let case = run_confirmation_case(&surface, forged_managed_turn_confirm(), true);
@@ -4341,7 +4341,7 @@ mod tests {
 
     #[test]
     fn request_deadlines_are_bounded_before_any_prompt() {
-        use crate::native_confirmation::testing::ScriptedSurface;
+        use crate::dialogs::native_confirmation::testing::ScriptedSurface;
 
         let context = DesktopNodeContext {
             descriptor_path: Some(PathBuf::from("/not/read")),

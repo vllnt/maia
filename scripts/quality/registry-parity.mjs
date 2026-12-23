@@ -41,7 +41,7 @@ const SOURCE_PATHS = {
   compactStatus: "apps/cli/src/status/output/compact.ts",
   compactTerminal: "apps/cli/src/terminal/output/compact-list.ts",
   contract: "packages/protocol/src/local-node/contract.ts",
-  desktopBridge: "apps/desktop/src-tauri/src/node_methods.rs",
+  desktopBridge: "apps/desktop/src-tauri/src/node/node_methods.rs",
   githubContract: "packages/protocol/src/github/contract.ts",
   inventory: "apps/cli/src/testing/node-operation-registry.ts",
   mcpServersContract: "packages/protocol/src/mcp-servers/contract.ts",

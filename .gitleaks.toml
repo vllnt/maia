@@ -50,7 +50,7 @@ paths = [
 description = "Made-up credentials in test support code"
 targetRules = ["generic-api-key"]
 paths = [
-  '''^apps/desktop/src-tauri/src/voice_bridge\.rs$''',
+  '''^apps/desktop/src-tauri/src/voice/voice_bridge\.rs$''',
   '''^services/node/src/testing/fake-codex-app-server\.ts$''',
 ]
 

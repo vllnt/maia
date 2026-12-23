@@ -11,7 +11,7 @@ use std::{
 };
 use tauri::{State, WebviewWindow};
 
-use crate::renderer_origin::is_trusted_renderer_window;
+use crate::shell::renderer_origin::is_trusted_renderer_window;
 
 const GATEWAY_ENDPOINT: &str = "https://ai-gateway.vercel.sh/v1/realtime/client-secrets";
 const GATEWAY_MODEL: &str = "openai/gpt-realtime-2";

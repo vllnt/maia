@@ -5,7 +5,7 @@
 
 use tauri::WebviewWindow;
 
-use crate::node_bridge::{validate_window, BridgeError, BridgeErrorReason};
+use crate::node::node_bridge::{validate_window, BridgeError, BridgeErrorReason};
 
 /// The largest count the page sends (`MAX_SHELL_BADGE_COUNT` of the SDK).
 const MAX_BADGE_COUNT: u32 = 9999;

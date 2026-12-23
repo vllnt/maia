@@ -10,7 +10,7 @@ use serde::Serialize;
 use std::sync::{Arc, Mutex};
 use tauri::{State, WebviewWindow};
 
-use crate::node_bridge::{validate_window, BridgeError, BridgeErrorReason};
+use crate::node::node_bridge::{validate_window, BridgeError, BridgeErrorReason};
 
 /// Seconds before an unanswered chooser closes itself as a cancel.
 pub(crate) const FOLDER_PICK_WINDOW_SECONDS: u32 = 300;

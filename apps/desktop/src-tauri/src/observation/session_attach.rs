@@ -9,8 +9,10 @@
 use serde_json::{json, Map, Value};
 use tauri::{ipc::Channel, State, WebviewWindow};
 
-use crate::node_bridge::{validate_window, BridgeError, DesktopNodeContext, ObservationTarget};
-use crate::observation_bridge::{denied, ObservationRegistry, RelayEvent};
+use crate::node::node_bridge::{
+    validate_window, BridgeError, DesktopNodeContext, ObservationTarget,
+};
+use crate::observation::observation_bridge::{denied, ObservationRegistry, RelayEvent};
 
 const MAX_ATTACH_ID_BYTES: usize = 96;
 const MAX_IDENTIFIER_BYTES: usize = 128;
@@ -145,7 +147,7 @@ pub fn session_detach(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::node_bridge::observation_target_for_test;
+    use crate::node::node_bridge::observation_target_for_test;
 
     fn subscribe(parameters: Value) -> Value {
         json!({
@@ -212,8 +214,8 @@ mod tests {
 
     #[test]
     fn a_new_page_ends_every_attachment_the_page_before_it_held() {
-        use crate::observation_bridge::tests::{all_stopped, held_relay};
-        use crate::observation_bridge::MAX_ACTIVE_OBSERVATIONS;
+        use crate::observation::observation_bridge::tests::{all_stopped, held_relay};
+        use crate::observation::observation_bridge::MAX_ACTIVE_OBSERVATIONS;
 
         tauri::async_runtime::block_on(async {
             let registry = AttachRegistry::default();

@@ -31,7 +31,7 @@ fn renderer_uses_real_native_adapters() {
             assert!(!minted, "only one paid activation per run");
             minted = true;
             serde_json::to_value(tauri::async_runtime::block_on(
-                crate::voice_bridge::mint_live_test_token(),
+                crate::voice::voice_bridge::mint_live_test_token(),
             ))
             .expect("ephemeral setup")
         } else {

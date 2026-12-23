@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use serde::Serialize;
 use tauri::{ipc::Channel, State, WebviewWindow};
 
-use crate::renderer_origin::is_trusted_renderer_window;
+use crate::shell::renderer_origin::is_trusted_renderer_window;
 
 #[cfg(all(test, target_os = "macos"))]
 #[path = "dictation_live_fixture.rs"]
