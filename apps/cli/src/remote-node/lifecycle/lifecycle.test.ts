@@ -10,17 +10,17 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { TestClock } from "effect/testing";
 
-import type { CliDependencyResolver } from "../cli/index.js";
-import { makeCli } from "../index.js";
-import { connectLocalNode } from "../local-node/index.js";
-import type { LaunchedNode } from "../local-node/launch/index.js";
-import { runWithCliServices } from "../testing/cli.js";
-import { NODE_STATUS } from "../testing/node-status.js";
+import type { CliDependencyResolver } from "../../cli/index.js";
+import { makeCli } from "../../index.js";
+import { connectLocalNode } from "../../local-node/index.js";
+import type { LaunchedNode } from "../../local-node/launch/index.js";
+import { runWithCliServices } from "../../testing/cli.js";
+import { NODE_STATUS } from "../../testing/node-status.js";
 import {
   scriptedConnection,
   scriptedDependencies,
   scriptedTransport,
-} from "../testing/scripted-node.js";
+} from "../../testing/scripted-node.js";
 
 /** An empty runtime folder: the real SDK discovery there finds no Node. */
 const EMPTY_RUNTIME = mkdtempSync(join(tmpdir(), "maia-cli-lifecycle-"));
