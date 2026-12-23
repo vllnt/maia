@@ -4,57 +4,57 @@ import type {
 } from "@maiaos/protocol";
 import type { Effect } from "effect";
 
-import type { AdminMonitorService } from "../admin-monitor/index.js";
-import type { AgentDefinitionResolver } from "../agent/index.js";
-import type { SkillsListService } from "../agents/index.js";
-import type { ApprovalService } from "../approval/index.js";
-import type { BrowserService } from "../browser/index.js";
+import type { AdminMonitorService } from "../../admin-monitor/index.js";
+import type { AgentDefinitionResolver } from "../../agent/index.js";
+import type { SkillsListService } from "../../agents/index.js";
+import type { ApprovalService } from "../../approval/index.js";
+import type { BrowserService } from "../../browser/index.js";
 import type {
   ConnectionUsageService,
   GatewayModelsService,
   HarnessInstallerService,
   UpdateAvailability,
   VendorCliService,
-} from "../connection/index.js";
-import type { DiscoveryServices } from "../discovery/index.js";
+} from "../../connection/index.js";
+import type { DiscoveryServices } from "../../discovery/index.js";
 import type {
   ExecutionCommandRunner,
   ExecutionFileReader,
   ExecutionSelection,
   ExecutionWorktreeGitAdapter,
-} from "../execution/index.js";
-import type { GithubHostReader } from "../github/host/index.js";
-import type { PrChecksResource } from "../github/index.js";
-import type { CodeHostListing } from "../github/listing/index.js";
-import type { CodexRuntimeProbeService } from "../harness/codex/index.js";
-import type { ExecutorRegistry } from "../harness/conversation/index.js";
-import type { InstalledHarnessScannerService } from "../harness/installed/index.js";
-import type { PiManagedRuntimeService } from "../harness/pi-managed/index.js";
+} from "../../execution/index.js";
+import type { GithubHostReader } from "../../github/host/index.js";
+import type { PrChecksResource } from "../../github/index.js";
+import type { CodeHostListing } from "../../github/listing/index.js";
+import type { CodexRuntimeProbeService } from "../../harness/codex/index.js";
+import type { ExecutorRegistry } from "../../harness/conversation/index.js";
+import type { InstalledHarnessScannerService } from "../../harness/installed/index.js";
+import type { PiManagedRuntimeService } from "../../harness/pi-managed/index.js";
 import type {
   InvocationAttachmentContextResolver,
   InvocationAttachmentResolver,
-} from "../invocation-context/index.js";
-import type { PortLeaseService } from "../port-lease/index.js";
-import type { ProviderPoolService } from "../provider/index.js";
-import type { ReachService } from "../reach/index.js";
-import type { RemoteNodeJobs } from "../remote/registry/index.js";
-import type { RoutinePrecheckService } from "../routine/precheck/index.js";
-import type { NodeRuntimeError } from "../runtime/errors/index.js";
-import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/index.js";
-import type { SecretStoreService } from "../secret-store/index.js";
+} from "../../invocation-context/index.js";
+import type { PortLeaseService } from "../../port-lease/index.js";
+import type { ProviderPoolService } from "../../provider/index.js";
+import type { ReachService } from "../../reach/index.js";
+import type { RemoteNodeJobs } from "../../remote/registry/index.js";
+import type { RoutinePrecheckService } from "../../routine/precheck/index.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
+import type { SecretStoreService } from "../../secret-store/index.js";
 import type {
   HostAuthoritySetting,
   SessionRequestServices,
   SessionWorktreeService,
-} from "../session/index.js";
-import type { SkillsSyncService } from "../skills-sync/index.js";
-import type { NodeDatabaseResource } from "../storage/database/index.js";
-import type { TeamWorkspaceBootstrapService } from "../team-workspace/index.js";
-import type { LiveTerminalRuntimeService } from "../terminal/live/index.js";
+} from "../../session/index.js";
+import type { SkillsSyncService } from "../../skills-sync/index.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import type { TeamWorkspaceBootstrapService } from "../../team-workspace/index.js";
+import type { LiveTerminalRuntimeService } from "../../terminal/live/index.js";
 import type {
   VoiceOrchestratorService,
   VoicePiRelayEffect,
-} from "../voice/index.js";
+} from "../../voice/index.js";
 
 /** Every request the control dispatch serves; the Node API answers status and shutdown itself. */
 export type LocalControlRequest = Exclude<

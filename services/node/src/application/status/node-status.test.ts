@@ -7,8 +7,8 @@ import {
   type CallerGate,
   CallerOperations,
   OPERATOR_CALLER,
-} from "../runtime/node-api/request/index.js";
-import { makeContributorWindow } from "../session/admission/index.js";
+} from "../../runtime/node-api/request/index.js";
+import { makeContributorWindow } from "../../session/admission/index.js";
 
 import { type StatusSessions, withContributors } from "./node-status.js";
 

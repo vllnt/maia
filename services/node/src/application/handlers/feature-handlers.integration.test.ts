@@ -33,16 +33,19 @@ import {
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { describe, expect } from "vitest";
 
-import { makeGatewayFileSecretStore } from "../connection/index.js";
-import { type GithubHostReader, githubProvider } from "../github/host/index.js";
-import { makeCodeHostListing } from "../github/listing/index.js";
-import { makeBotMcp, NodeApiServer } from "../runtime/node-api/index.js";
-import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.js";
-import { namedSecretRef } from "../secret-store/index.js";
-import { sendTurnRequest } from "../session/turn/application/index.js";
-import { turnSendRequestDigest } from "../session/turn/storage/index.js";
-import { digestSessionCredential } from "../session-credential/index.js";
-import { insertSessionLineage } from "../session-guard/index.js";
+import { makeGatewayFileSecretStore } from "../../connection/index.js";
+import {
+  type GithubHostReader,
+  githubProvider,
+} from "../../github/host/index.js";
+import { makeCodeHostListing } from "../../github/listing/index.js";
+import { makeBotMcp, NodeApiServer } from "../../runtime/node-api/index.js";
+import { makeLocalNodeRequestExecutor } from "../../runtime/node-api/request/index.js";
+import { namedSecretRef } from "../../secret-store/index.js";
+import { sendTurnRequest } from "../../session/turn/application/index.js";
+import { turnSendRequestDigest } from "../../session/turn/storage/index.js";
+import { digestSessionCredential } from "../../session-credential/index.js";
+import { insertSessionLineage } from "../../session-guard/index.js";
 import {
   BRANCH,
   type FakeCodeHost,
@@ -53,24 +56,23 @@ import {
   REPOSITORY,
   revisionOf,
   WORK_TREE,
-} from "../testing/ship.js";
+} from "../../testing/ship.js";
 import {
   buildHookBody,
   projectFleetHookEvent,
   type SourceEvent,
-} from "../webhooks/index.js";
-
-import { errorOf, launchedWorker } from "./testing/board-session.js";
+} from "../../webhooks/index.js";
+import { errorOf, launchedWorker } from "../testing/board-session.js";
 import {
   bearer,
   callOverHttp,
   seedListedSessions,
   serve,
-} from "./testing/session-http.js";
+} from "../testing/session-http.js";
 import {
   sessionPrincipalFixture,
   sessionPrincipalFixtureWithHeadroom,
-} from "./testing/session-principal.js";
+} from "../testing/session-principal.js";
 import {
   actorId,
   type Fixture,
@@ -82,7 +84,7 @@ import {
   seedReadySession,
   seedRunningTurnWithQueue,
   serveClient,
-} from "./testing/session-turn-fixture.js";
+} from "../testing/session-turn-fixture.js";
 
 it.effect(
   "lists, cancels, refuses a stale revision and replays a cancel through the SDK client over the Node API",

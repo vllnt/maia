@@ -10,7 +10,7 @@ import {
   nodeApiReadyRecordSchema,
 } from "@maiaos/protocol";
 
-import type { NodeApiServerResource } from "../runtime/node-api/index.js";
+import type { NodeApiServerResource } from "../../runtime/node-api/index.js";
 
 /** What the readiness record and the connection descriptor state about a running Node. */
 export type NodeApiRecordInput = {

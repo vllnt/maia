@@ -7,13 +7,13 @@ import {
   type GithubClient,
   type PrWake,
   startPrWatcher,
-} from "../github/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-import type { NodeDatabaseResource } from "../storage/database/index.js";
-import { startTriggerWakes } from "../trigger/index.js";
+} from "../../github/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import { startTriggerWakes } from "../../trigger/index.js";
+import { sessionPrincipalFixture } from "../testing/session-principal.js";
 
 import { makePrWake, makeTriggerWake } from "./github-watch.js";
-import { sessionPrincipalFixture } from "./testing/session-principal.js";
 
 const OPERATOR = "actor_local_user";
 const HEAD = "0123456789abcdef0123456789abcdef01234567";

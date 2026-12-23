@@ -22,8 +22,8 @@ import {
 } from "../settings";
 import { StatusChip } from "../settings";
 
-import { MISSING } from "./gaps";
 import { Matrix } from "./matrix";
+import { MISSING } from "./model";
 import {
   type Badge,
   type FlowControls,

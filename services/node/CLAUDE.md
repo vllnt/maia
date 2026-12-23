@@ -23,11 +23,11 @@ Read before changing: the [Node README](./README.md), the
 - Keep SQLite, transports, runtimes, clocks, identity and service installation
   behind explicit ports. Public contracts stay in `@maiaos/protocol`.
 - An operator or coordinator request with a feature descriptor goes through
-  `application/feature-handlers.ts`: one context-preserving adapter per
+  `application/handlers/feature-handlers.ts`: one context-preserving adapter per
   registered Node handler, which forwards the command ID and any attached
   credential, selects the executor's services and fails closed when one is not
   composed. Undescribed methods keep explicit routes in
-  `application/control-request.ts` until their descriptors land.
+  `application/requests/control-request.ts` until their descriptors land.
 - Persist start intent, receipts, events and the exact provider or account
   selection before a launch. An uncertain launch fails closed and is never
   replayed blindly. Revalidate repository and Git-common-directory identities

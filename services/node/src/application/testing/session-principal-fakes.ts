@@ -26,7 +26,7 @@ import {
   testRegistration,
 } from "../../testing/executor-registry.js";
 import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
-import type { ControlServices } from "../control-request.js";
+import type { ControlServices } from "../requests/index.js";
 
 export const freePorts: PortProbe = {
   free: () => Effect.succeed(true),

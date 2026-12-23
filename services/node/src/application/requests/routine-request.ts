@@ -4,31 +4,30 @@ import {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import { RepositoryInspector } from "../project-workspace/repository/index.js";
-import { routineActorId } from "../routine/index.js";
-import type { RoutinePrincipal } from "../routine/runner/index.js";
+import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import { routineActorId } from "../../routine/index.js";
+import type { RoutinePrincipal } from "../../routine/runner/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
 import {
   createSessionRequest,
   showSessionHolding,
   startSessionRequest,
   stopSessionRequest,
-} from "../session/application/index.js";
-import { sendTurnRequest } from "../session/turn/application/index.js";
-import type { NodeDatabaseResource } from "../storage/database/index.js";
-
+} from "../../session/application/index.js";
+import { sendTurnRequest } from "../../session/turn/application/index.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import type {
   ControlServices,
   LocalControlRequest,
-} from "./control-services.js";
+} from "../handlers/index.js";
 import {
   resumeBeforeTurn,
   sessionRequestServices,
   turnRequestServices,
-} from "./feature-handlers.js";
+} from "../handlers/index.js";
 
 /**
  * The requests a routine's scheduler makes to launch a fire's Session, to
