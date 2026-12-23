@@ -1,4 +1,4 @@
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import {
   type LocalNodeRequestChannel,
@@ -25,28 +25,28 @@ import {
   makeNodeRuntimeError,
   makeSaturatedError,
   type NodeRuntimeError,
-  type NodeRuntimeErrorCode,
   toProtocolError,
 } from "../../../errors/index.js";
-/**
- * Six ordinary requests run at once. One that finds the six slots full waits
- * for its turn; the limit refused it at once before, and a page that reads
- * every Session of a person sends its reads together. Every operation waits
- * in the one line: a waiter keeps its place and its 3 seconds, and waiters
- * wake in the order they came, so waiting reads cannot keep a stop, a message
- * or an approval from its turn. A request that arrives at the instant a slot
- * is free may take it ahead of the line. At most 12 requests wait (twice
- * the slots: a read answers in under a second, so twelve get their turn well
- * inside the wait), each at most 3 seconds, inside the 5 seconds a client
- * gives a request. The limit still refuses a request past either bound
- * `saturated`, so 1,000 requests at once cost 6 running handlers and 12
- * waiting fibers for at most 3 seconds, and 982 refusals at once. The wait
- * ends before the handler starts: the handler sees the state of the moment it
- * runs, as for a request that came 3 seconds later. Some reads do work (a
- * plan, an inbox check, a registry refresh); each repeats without harm. The
- * wait shows as the `Admission.takeTurn` span.
- */
-const ORDINARY_TURNS = { places: 12, slots: 6, wait: "3 seconds" } as const;
+
+import {
+  acceptsInvocationCredential,
+  acceptsRequestOnChannel,
+  type CompatibleNodeRequestExecutor,
+  localNodeCredentialsMatch,
+  type LocalNodeRequestOutcome,
+  mutatingControlMethods,
+  ORDINARY_TURNS,
+  WAIT_PARAMETERS,
+} from "./executor/index.js";
+export {
+  answeredIn,
+  asCurrentProtocol,
+  type CompatibleNodeRequestExecutor,
+  type LocalNodeRequestExecutor,
+  type LocalNodeRequestOutcome,
+} from "./executor/index.js";
+export { localNodeCredentialsMatch } from "./executor/index.js";
+export { mutatingControlMethods } from "./executor/index.js";
 
 export type NodeRequestExecutorInput = {
   readonly executeControlRequest: (
@@ -62,31 +62,6 @@ export type NodeRequestExecutorInput = {
     hostHealthDetail?: "pressure" | true,
   ) => Effect.Effect<LocalNodeStatusResult>;
 };
-
-export type LocalNodeRequestOutcome = {
-  readonly mutation?: boolean;
-  readonly rejected?: NodeRuntimeErrorCode;
-  readonly response: LocalNodeResponseEnvelope;
-  readonly stop: boolean;
-};
-
-export type LocalNodeRequestExecutor = (
-  ...input: [
-    request: LocalNodeRequestEnvelope,
-    token: string,
-    invocationCredential?: Uint8Array,
-    channel?: LocalNodeRequestChannel,
-  ]
-) => Effect.Effect<LocalNodeRequestOutcome, NodeRuntimeError>;
-
-export type CompatibleNodeRequestExecutor = (
-  ...input: [
-    request: LocalNodeRequestEnvelope,
-    token: string,
-    invocationCredential?: string | Uint8Array,
-    channel?: LocalNodeRequestChannel,
-  ]
-) => Effect.Effect<LocalNodeRequestOutcome, NodeRuntimeError>;
 
 type OrdinaryRequestAdmission = {
   readonly admission: TurnAdmission;
@@ -131,29 +106,6 @@ export const localNodeErrorResponse = (
   });
 
 /**
- * A response in the protocol version the client spoke, not the Node's current
- * one: a client on an older supported version decodes the versions of its own
- * window, so an answer in the newer one would fail as an invalid response.
- */
-export const answeredIn = <
-  TResponse extends { readonly protocolVersion: string },
->(
-  response: TResponse,
-  protocolVersion: string,
-): Omit<TResponse, "protocolVersion"> & {
-  readonly protocolVersion: string;
-} => ({
-  ...response,
-  protocolVersion,
-});
-
-/** A body on a served version, read as the current protocol: its payload grammar is the current one until a version differs. */
-export const asCurrentProtocol = (body: unknown): unknown =>
-  typeof body === "object" && body !== null
-    ? { ...body, protocolVersion: MAIA_PROTOCOL_VERSION }
-    : body;
-
-/**
  * The refusal of a request on a protocol version this Node does not serve. It
  * speaks the version the client claimed, so a client on another build can read
  * the reason, and it answers the client's own message ID.
@@ -171,19 +123,6 @@ export const protocolIncompatibleResponse = ({
     ok: false as const,
   },
 });
-
-export const localNodeCredentialsMatch = (
-  expected: string,
-  provided: string,
-): boolean => {
-  const expectedBytes = Buffer.from(expected, "utf8");
-  const providedBytes = Buffer.from(provided, "utf8");
-
-  return (
-    expectedBytes.byteLength === providedBytes.byteLength &&
-    timingSafeEqual(expectedBytes, providedBytes)
-  );
-};
 
 export const statusResponse = Effect.fn("LocalServer.statusResponse")(
   function* (
@@ -262,36 +201,6 @@ const saturatedRequest = (correlationId: string): LocalNodeRequestOutcome => ({
   stop: false,
 });
 
-export const mutatingControlMethods = new Set<
-  LocalNodeRequestPayload["method"]
->([
-  "integration.apply.claude-code",
-  "integration.apply.codex",
-  "integration.remove.claude-code",
-  "integration.remove.codex",
-  "project.context.record",
-  "project.instructions.change.confirm",
-  "project.knowledge.add.commit",
-  "project.knowledge.remove.confirm",
-  "project.register",
-  "session.archive",
-  "session.background.cancel.confirm",
-  "session.background.mark",
-  "session.create",
-  "session.fork.confirm",
-  "session.inbox.ack",
-  "session.message.send",
-  "session.resume",
-  "session.setup.confirm",
-  "session.spawn.confirm",
-  "session.start",
-  "session.stop",
-  "session.switch.confirm",
-  "terminal.create",
-  "turn.send",
-  "workspace.repository.attach",
-]);
-
 const executeControlRequest = (context: OrdinaryRequestAdmission) =>
   context.input
     .executeControlRequest(
@@ -308,17 +217,6 @@ const executeControlRequest = (context: OrdinaryRequestAdmission) =>
         stop: false,
       })),
     );
-
-/**
- * A long poll: the request asks the Node to hold it, and sizes that hold to
- * its client deadline (up to 4 of the 5 seconds). A wait for a turn first
- * would pass the deadline, so the limit refuses a long poll at once, as
- * before. The registry has no field for a held request: the request's own
- * wait parameter is the rule, with no list of methods to keep. The protocol
- * spells that parameter two ways; a test walks every request schema and fails
- * on a wait parameter missing here.
- */
-const WAIT_PARAMETERS = ["waitMilliseconds", "waitMs"] as const;
 
 const holdsItsRequest = ({ request }: OrdinaryRequestAdmission): boolean =>
   WAIT_PARAMETERS.some((parameter) => parameter in request.parameters);
@@ -353,26 +251,6 @@ const admitOrdinaryRequest = (context: OrdinaryRequestAdmission) => {
     ? admitWithoutQueue(context.admission.slots, context)
     : admitInTurn(context);
 };
-
-const invocationAttachmentMethods = new Set<LocalNodeRequestPayload["method"]>([
-  "context.show",
-  "session.inbox.ack",
-  "session.inbox.check",
-  "session.message.send",
-]);
-
-const acceptsInvocationCredential = (
-  credential: Uint8Array | undefined,
-  method: LocalNodeRequestPayload["method"],
-): boolean =>
-  credential === undefined ||
-  (credential.byteLength === 32 && invocationAttachmentMethods.has(method));
-
-const acceptsRequestOnChannel = (
-  channel: LocalNodeRequestChannel,
-  request: LocalNodeRequestPayload,
-): boolean =>
-  channel === "ordinary" || localNodeRequestChannel(request) === "control";
 
 export const authenticatedStatusOutcome = (
   input: Pick<NodeRequestExecutorInput, "status">,

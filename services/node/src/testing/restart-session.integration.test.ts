@@ -922,7 +922,7 @@ const inProcessRig = (nodes: readonly ShipNode[]) =>
     return rig;
   });
 
-/** The variable that hands the packed-install case its plan, as JSON; the recorded-canary command (`scripts/metrics/dx/canary.mjs`) sets it. */
+/** The variable that hands the packed-install case its plan, as JSON; the recorded-canary command (`scripts/metrics/dx/canary/canary.mjs`) sets it. */
 const CANARY_PLAN_VARIABLE = "MAIA_NODE_CANARY_INSTALL";
 const stagedRelease = Schema.Struct({
   /** The release manifest of the staged packages. */

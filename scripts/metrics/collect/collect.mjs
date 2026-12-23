@@ -24,19 +24,19 @@ import {
 import { summarize } from "../statistics/index.mjs";
 import { renderSnapshotTable } from "../verdict/index.mjs";
 
-import { coverageMeasurements } from "./coverage.mjs";
+import { coverageMeasurements } from "./checks/coverage.mjs";
 import {
   baselineCounts,
   dependencyCounts,
   ledgerCounts,
   testCounts,
-} from "./health.mjs";
+} from "./checks/health.mjs";
 import {
   isInterruption,
   throwIfInterrupted,
   withInterruptCleanup,
-} from "./interrupt.mjs";
-import { listsSamples } from "./lists.mjs";
+} from "./checks/interrupt.mjs";
+import { listsSamples } from "./suites/lists.mjs";
 import {
   cliStartSamples,
   developerLoopSamples,
@@ -48,7 +48,7 @@ import {
   piWorkerStartSamples,
   portLeaseSamples,
   sessionSearchSamples,
-} from "./runtime.mjs";
+} from "./suites/runtime.mjs";
 import {
   clientBundleSizes,
   installSize,
@@ -56,8 +56,8 @@ import {
   protocolDeclarationSizes,
   publicPackSizes,
   standaloneSizes,
-} from "./size.mjs";
-import { nodeIdleSamples, terminalSamples } from "./terminal.mjs";
+} from "./suites/size.mjs";
+import { nodeIdleSamples, terminalSamples } from "./suites/terminal.mjs";
 
 /**
  * `pnpm metrics`: one snapshot of the current checkout. Exact suites measure
@@ -69,7 +69,7 @@ import { nodeIdleSamples, terminalSamples } from "./terminal.mjs";
 /** @typedef {import("../catalog/index.mjs").Suite} Suite */
 /** @typedef {import("../snapshot/index.mjs").Measurement} Measurement */
 /** @typedef {import("../snapshot/index.mjs").Snapshot} Snapshot */
-/** @typedef {import("./runtime.mjs").Sample} Sample */
+/** @typedef {import("./suites/runtime.mjs").Sample} Sample */
 /** @typedef {Readonly<{ name: string; path: string }>} WorkspacePackage */
 /** @typedef {Readonly<{ home: string; quick?: boolean; root: string; workspaces: ReadonlyArray<WorkspacePackage> }>} CollectContext */
 

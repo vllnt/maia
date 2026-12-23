@@ -20,7 +20,7 @@ import {
   readTerms,
 } from "../quality/private-data-policy.mjs";
 
-import { publishedChannelOf } from "./version.mjs";
+import { publishedChannelOf } from "./publish/version.mjs";
 
 /**
  * @typedef {Record<string, unknown>} JsonObject

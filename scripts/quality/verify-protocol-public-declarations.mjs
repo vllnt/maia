@@ -86,12 +86,15 @@ const maximumGraphBytes = 2_497_985 + 8 * 1024;
  * its public types name) adds their import headers to the package entry,
  * measured 2,517,918 B (2,504,400 B before the split). The controller fence
  * stays private, so three parameter schemas spell out its shape as before.
- * The scope entries for the moved policy, format and contract files add
- * their import headers to it, measured 2,523,883 B.
+ * The execution, orchestration and integration-authorization splits by
+ * responsibility add their three entries and import headers to it, measured
+ * 2,519,476 B (2,517,918 B before the split). The scope entries for the moved
+ * policy, format and contract files add their import headers to it too,
+ * measured 2,525,441 B.
  */
 export const maximumGraphBytesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
-    Object.freeze({ ["."]: 2_523_883 })
+    Object.freeze({ ["."]: 2_525_441 })
   );
 /**
  * Declaration files that each package export may reach, measured after source
@@ -242,10 +245,15 @@ export const maximumGraphBytesByExport =
  * The terminal scope's split by responsibility (child-scope entries for the
  * live terminal and the wait pattern, and the model files its public types
  * name) adds seventeen more to both, measured (310 and 269).
+ * The execution, orchestration and integration-authorization scopes' split
+ * by responsibility (one child-scope entry each for the operation, the
+ * orchestration roll-up and the Claude Code contracts) adds three more to
+ * both, and the execution candidate reaches the operation entry, measured
+ * (313, 272 and 19).
  * Moving the shared policy, version, format, catalog and contract files of
  * the voice, Session, invocation-context, event, presentation and board task
- * folders into their own scopes adds eleven entries to both, measured (321
- * and 280). The voice orchestrator, the voice Pi relay and the invocation
+ * folders into their own scopes adds eleven entries to both, measured (324
+ * and 283). The voice orchestrator, the voice Pi relay and the invocation
  * context candidate reach those entries too, measured (10, 8 and 10).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
@@ -253,12 +261,12 @@ export const maximumGraphBytesByExport =
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 321,
+      ["."]: 324,
       ["./agent-definition"]: 8,
-      ["./execution-candidate"]: 18,
+      ["./execution-candidate"]: 19,
       ["./executor"]: 2,
       ["./extension"]: 5,
-      ["./feature-registry"]: 280,
+      ["./feature-registry"]: 283,
       ["./invocation-context-candidate"]: 10,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 10,

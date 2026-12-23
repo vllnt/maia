@@ -1,5 +1,8 @@
-export type { CollectionState, CollectionView } from "./collection-view.js";
-export { makeCollectionView } from "./collection-view.js";
+export type {
+  CollectionState,
+  CollectionView,
+} from "./collection-view/index.js";
+export { makeCollectionView } from "./collection-view/index.js";
 export type { NodeChangesService } from "./live.js";
 export {
   hasRunningTurn,
@@ -20,13 +23,13 @@ export type {
   PresentationService,
   ProjectListRequest,
   SessionListRequest,
-} from "./service.js";
+} from "./service/index.js";
 export {
   makePresentationLayer,
   PresentationApi,
   PresentationError,
   unavailablePresentationLayer,
-} from "./service.js";
+} from "./service/index.js";
 export type {
   SessionListState,
   SessionListView,

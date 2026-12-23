@@ -13,7 +13,7 @@ import {
   PresentationApi,
   PresentationError,
   type PresentationService,
-} from "./service.js";
+} from "./service/index.js";
 import { type DirectoryState, makeDirectoryView } from "./view.js";
 
 const page = (input: DirectoryRequest): PresentationDirectoryResult => ({

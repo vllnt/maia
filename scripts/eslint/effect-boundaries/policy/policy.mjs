@@ -93,7 +93,7 @@ const boundaryAdapters = [
     adapter: "SDK public errors",
     allows: ["error-classes/errorClass"],
     files: [
-      "packages/sdk/src/request/client-error.ts",
+      "packages/sdk/src/request/client-error/client-error.ts",
       "packages/sdk/src/voice/orchestrator.ts",
     ],
     reason:

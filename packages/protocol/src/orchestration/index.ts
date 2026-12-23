@@ -1,7 +1,7 @@
 export {
   type OrchestrationAggregate,
   orchestrationAggregateSchema,
-} from "./aggregate-contract.js";
+} from "./aggregate/index.js";
 export {
   canonicalOrchestrationRunCreateParametersJson,
   canonicalOrchestrationTaskGraphJson,

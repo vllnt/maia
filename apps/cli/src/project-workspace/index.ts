@@ -17,11 +17,6 @@ export {
   type SelectWorkspaceInput,
 } from "./client.js";
 export {
-  runWorkspaceCodeHostAccessShow,
-  runWorkspaceCodeHostIssuesList,
-  runWorkspaceCodeHostPullRequestsList,
-} from "./code-host-reads.js";
-export {
   runExecutionCatalogShow,
   runExecutionCheckpointCreate,
   runExecutionCheckpointShow,
@@ -51,15 +46,19 @@ export {
   runWorkspaceSelect,
   runWorkspaceShow,
 } from "./commands.js";
-export { runProjectDiscover } from "./discover.js";
 export {
   runWorkspaceBranchesList,
   runWorkspaceCodeHostShow,
-} from "./git-reads.js";
+} from "./git-reads/index.js";
 export {
   makeProjectLookupClient,
   type ProjectLookupCliDependencies,
-} from "./lookup-client.js";
+  runProjectDiscover,
+  runProjectPropose,
+  runWorkspaceCodeHostAccessShow,
+  runWorkspaceCodeHostIssuesList,
+  runWorkspaceCodeHostPullRequestsList,
+} from "./lookup/index.js";
 export {
   makeProjectMetadataClient,
   type ProjectMetadataCliDependencies,
@@ -70,4 +69,3 @@ export {
   runProjectRename,
   runProjectRestore,
 } from "./metadata-commands.js";
-export { runProjectPropose } from "./propose.js";
