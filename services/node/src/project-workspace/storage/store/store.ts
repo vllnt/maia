@@ -37,23 +37,23 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
-import { insertHomePage } from "../../project-page/index.js";
+import { commandReceiptFromPersisted } from "../../../command-receipt/storage/index.js";
+import { insertHomePage } from "../../../project-page/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
 import {
   advanceSignedSqliteInteger,
   commitCommandWithMutation,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../../storage/journal/index.js";
-import { storeConnection } from "../../storage/transaction/index.js";
+} from "../../../storage/journal/index.js";
+import { storeConnection } from "../../../storage/transaction/index.js";
 import {
   type InspectedRepository,
   repositoryPathKey,
-} from "../repository/index.js";
+} from "../../repository/index.js";
 
 import { insertContainer } from "./container-store.js";
 import { insertInitialWorkspaceContext } from "./context.js";
