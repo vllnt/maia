@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   makeInvocationAttachmentContextResolver,
   showAuthenticatedClientContext,
-} from "../invocation-context/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+} from "../../invocation-context/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
 import {
   journalHeadrooms,

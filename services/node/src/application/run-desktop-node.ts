@@ -255,7 +255,7 @@ import {
   type VoiceOrchestratorService,
 } from "../voice/index.js";
 
-import { startSessionWakes } from "./github-watch.js";
+import { startSessionWakes } from "./github-watch/index.js";
 import {
   acquireConnectionUsage,
   acquireGithubHost,
@@ -264,24 +264,24 @@ import {
   type HostToolsInput,
 } from "./host-tools/index.js";
 import {
-  announceReady,
-  type Headrooms,
-  makeJournaledHeadrooms,
-  untilStopped,
-} from "./lifecycle-events.js";
-import {
   createConnectionDescriptor,
   createReadyRecord,
   makeNodeRequestExecutorInput,
   makeSessionRequestExecutor,
-} from "./node-api.js";
+} from "./node-api/index.js";
+import {
+  announceReady,
+  type Headrooms,
+  makeJournaledHeadrooms,
+  untilStopped,
+} from "./status/index.js";
 import {
   configuredStatus,
   hostCheckDenials,
   type NodeBuild,
   nodeExecutorHost,
   workerReadDenials,
-} from "./node-status.js";
+} from "./status/index.js";
 import { acquireTeamWorkspaceBootstrap } from "./team-workspace.js";
 
 export type DesktopNodeIo = {

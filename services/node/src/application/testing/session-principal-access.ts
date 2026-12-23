@@ -18,6 +18,7 @@ import { sessionListReads } from "../../session/application/index.js";
 import { makeSessionCredentials } from "../../session-credential/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import { grantConnectionToProject } from "../../testing/connection-access.js";
+import { githubRequestServicesOf } from "../handlers/index.js";
 import {
   type ControlServices,
   executeChildSessionCreate,
@@ -25,12 +26,11 @@ import {
   executeLocalControlRequest,
   goalSteer,
   sessionBackgroundServices,
-} from "../control-request.js";
-import { githubRequestServicesOf } from "../feature-handlers.js";
+} from "../requests/index.js";
 import {
   executeRoutinePrincipalRequest,
   type RoutineScheduledRequest,
-} from "../routine-request.js";
+} from "../requests/index.js";
 import {
   executeSessionPrincipalRequest,
   type SessionPrincipalServices,

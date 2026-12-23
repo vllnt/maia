@@ -9,31 +9,31 @@ import type { StateValue } from "xstate";
 import {
   type AdmissionCaps,
   defaultAdmissionCaps,
-} from "../configuration/index.js";
-import { hostWithheldReason } from "../harness/claude/index.js";
+} from "../../configuration/index.js";
+import { hostWithheldReason } from "../../harness/claude/index.js";
 import {
   type ExecutorHost,
   readExecutorHost,
-} from "../harness/sandbox-host/index.js";
-import { describeNodeLifecycle } from "../lifecycle/index.js";
-import { defaultProviderPoolUserRoot } from "../provider/index.js";
+} from "../../harness/sandbox-host/index.js";
+import { describeNodeLifecycle } from "../../lifecycle/index.js";
+import { defaultProviderPoolUserRoot } from "../../provider/index.js";
 import {
   callerAdmits,
   CallerOperations,
-} from "../runtime/node-api/request/index.js";
-import type { ProcessResourceManager } from "../runtime/process/resource/index.js";
+} from "../../runtime/node-api/request/index.js";
+import type { ProcessResourceManager } from "../../runtime/process/resource/index.js";
 import {
   type ContributorRecord,
   contributorResources,
   type HostHealthWindow,
   readHostStatus,
   type SessionUsage,
-} from "../session/admission/index.js";
-import type { HostAuthoritySetting } from "../session/host-authority/index.js";
+} from "../../session/admission/index.js";
+import type { HostAuthoritySetting } from "../../session/host-authority/index.js";
 import type {
   DatabaseHealth,
   NodeDatabaseResource,
-} from "../storage/database/index.js";
+} from "../../storage/database/index.js";
 
 /** Whether this host withholds the coding sandbox's `/proc` mitigation from every Connection, and why. */
 const procEnvironMitigationOnHost = FileSystem.FileSystem.pipe(

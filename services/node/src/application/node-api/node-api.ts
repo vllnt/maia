@@ -1,16 +1,16 @@
 import { Effect } from "effect";
 
-import { RepositoryInspector } from "../project-workspace/repository/index.js";
+import { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import {
   makeSessionCredentialRequestExecutor,
   type NodeRequestExecutorInput,
-} from "../runtime/node-api/request/index.js";
+} from "../../runtime/node-api/request/index.js";
 import {
   observeSessions,
   sessionListReads,
-} from "../session/application/index.js";
-import { queueMessageNotice } from "../session/self-wake/index.js";
-
+} from "../../session/application/index.js";
+import { queueMessageNotice } from "../../session/self-wake/index.js";
+import { githubRequestServicesOf } from "../handlers/index.js";
 import {
   executeChildSessionCreate,
   executeChildSessionDrive,
@@ -18,15 +18,15 @@ import {
   goalSteer,
   type LocalControlCommandContext,
   sessionBackgroundServices,
-} from "./control-request.js";
-import { githubRequestServicesOf } from "./feature-handlers.js";
-import type { NodeApiResources } from "./node-api-resources.js";
-import { configuredStatus, type StatusSessions } from "./node-status.js";
+} from "../requests/index.js";
 import {
   executeSessionPrincipalRequest,
   type SessionPrincipalServices,
   sessionToolReads,
-} from "./session-request/index.js";
+} from "../session-request/index.js";
+import { configuredStatus, type StatusSessions } from "../status/index.js";
+
+import type { NodeApiResources } from "./resources.js";
 
 /** The installed vendor CLIs and the npm that installs and updates them. */
 const vendorTools = (resources: NodeApiResources) => ({
@@ -284,9 +284,6 @@ export const makeNodeRequestExecutorInput = (
   ),
 });
 
-export type { NodeApiRecordInput } from "./node-api-record.js";
-export {
-  createConnectionDescriptor,
-  createReadyRecord,
-} from "./node-api-record.js";
-export type { NodeApiInput, NodeApiResources } from "./node-api-resources.js";
+export type { NodeApiRecordInput } from "./record.js";
+export { createConnectionDescriptor, createReadyRecord } from "./record.js";
+export type { NodeApiInput, NodeApiResources } from "./resources.js";

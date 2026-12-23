@@ -4,9 +4,9 @@ import { SESSION_ROLE_DENIED_ERROR_CODE } from "@maiaos/protocol";
 import { Effect, Option } from "effect";
 import { describe, expect } from "vitest";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-import { makePreviewProofs } from "../session/preview-proof/index.js";
-import type { TurnRequestServices } from "../session/turn/application/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { makePreviewProofs } from "../../session/preview-proof/index.js";
+import type { TurnRequestServices } from "../../session/turn/application/index.js";
 
 import { makePrWake } from "./github-watch.js";
 

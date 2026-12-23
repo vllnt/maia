@@ -25,7 +25,7 @@
     "services/node/src/agent/definition-resolver.test.ts": {
       "as unknown as": 1
     },
-    "services/node/src/application/control-request.test.ts": {
+    "services/node/src/application/requests/control-request.test.ts": {
       "as unknown as": 3
     },
     "services/node/src/goal/goal.test.ts": {
