@@ -17,8 +17,8 @@ import {
 import { agentRecordOf, routineOf } from "../testing/records";
 
 import { shellDataOf } from "./assemble";
-import { heldThroughBusy, shownTranscripts } from "./read";
 import { home, live, manager } from "./testing/assemble-fixture";
+import { heldThroughBusy, shownTranscripts } from "./transcript";
 
 describe("shellDataOf", () => {
   it("holds the Node's parts alone: no Assistant, Agents, Routines, usage or picker the Node did not give", () => {

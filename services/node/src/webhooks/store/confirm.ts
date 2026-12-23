@@ -8,15 +8,15 @@ import {
   type WebhooksChangePreviewResult,
 } from "@maiaos/protocol";
 
-import { canonicalJson, hash } from "../canonical-json/index.js";
-import { issuedHead } from "../events/index.js";
+import { canonicalJson, hash } from "../../canonical-json/index.js";
+import { issuedHead } from "../../events/index.js";
 import {
   advanceSignedSqliteInteger,
   commitCommandInCurrentTransaction,
   type PersistedCommandResult,
-} from "../storage/journal/index.js";
+} from "../../storage/journal/index.js";
+import { countOpen, MAX_PENDING, seedNewHook } from "../engine/index.js";
 
-import { countOpen, MAX_PENDING, seedNewHook } from "./engine/index.js";
 import {
   changeBinding,
   type ChangeConfirmRequest,

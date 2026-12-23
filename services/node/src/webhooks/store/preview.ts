@@ -13,9 +13,9 @@ import {
   canonicalJson,
   decodeJsonObject,
   hash,
-} from "../canonical-json/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
+} from "../../canonical-json/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { inImmediateTransaction } from "../../storage/transaction/index.js";
 
 import { parseWebhooksResult, type WebhooksRequest } from "./contract.js";
 import {
