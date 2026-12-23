@@ -12,41 +12,41 @@ import {
 } from "@maiaos/protocol";
 import { Effect, type Semaphore } from "effect";
 
-import { kernelCall, type KernelOperation } from "../kernel/index.js";
+import { kernelCall, type KernelOperation } from "../../kernel/index.js";
 import {
   asNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
-import type { PreviewProofs } from "../session/preview-proof/index.js";
+} from "../../runtime/errors/index.js";
+import type { PreviewProofs } from "../../session/preview-proof/index.js";
 import {
   wrapStoreRead,
   wrapStoreWrite,
   wrapStoreWriteAtLock,
-} from "../storage/journal/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
-
-import { type GoalBudgetSpend, spendGoalBudget } from "./budget.js";
+} from "../../storage/journal/index.js";
+import { inImmediateTransaction } from "../../storage/transaction/index.js";
+import { type GoalBudgetSpend, spendGoalBudget } from "../mutations/index.js";
+import {
+  applyGoalCommand,
+  ownGoalDenied,
+  replayGoalCommand,
+} from "../mutations/index.js";
+import { pendingPauseInterrupts } from "../mutations/index.js";
+import { type GoalListReader, listGoals } from "../reads/index.js";
 import {
   type GoalCaller,
   type GoalMutationRequest,
   type GoalRequest,
   type GoalResult,
   isGoalMutationRequest,
-} from "./contract.js";
-import { type GoalListReader, listGoals } from "./list.js";
-import {
-  applyGoalCommand,
-  ownGoalDenied,
-  replayGoalCommand,
-} from "./mutations.js";
-import { pendingPauseInterrupts } from "./pause.js";
-import { requirePersonWhilePaused } from "./paused.js";
+} from "../records/index.js";
+import { requirePersonWhilePaused } from "../records/index.js";
 import {
   type GoalRecord,
   type ListedGoal,
   readGoalRecord,
   readOpenGoals,
-} from "./records.js";
+} from "../records/index.js";
+
 import { decodeGoalRequest, executeGoalStoreRequest } from "./store.js";
 
 type GoalChange<TMethod extends GoalMutationRequest["method"]> = Extract<

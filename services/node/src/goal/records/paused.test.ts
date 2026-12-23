@@ -6,14 +6,14 @@ import { fileURLToPath } from "node:url";
 import { SESSION_ROLE_OPERATIONS } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { createSession } from "../session/storage/index.js";
-import { sessionCreateRequestDigest } from "../session/storage/record/index.js";
+import { createSession } from "../../session/storage/index.js";
+import { sessionCreateRequestDigest } from "../../session/storage/record/index.js";
 import {
   sendTurn,
   turnSendRequestDigest,
-} from "../session/turn/storage/index.js";
-import { makeSessionTestDatabase } from "../testing/database.js";
-import { makeReadySession } from "../testing/ready-session.js";
+} from "../../session/turn/storage/index.js";
+import { makeSessionTestDatabase } from "../../testing/database.js";
+import { makeReadySession } from "../../testing/ready-session.js";
 
 import { PERSON_ACTOR_ID, requirePersonWhilePaused } from "./paused.js";
 
@@ -152,7 +152,7 @@ describe("the write owners while a person's pause holds", () => {
   });
 });
 
-const SOURCE_ROOT = fileURLToPath(new URL("..", import.meta.url));
+const SOURCE_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 /** Every production source file: no test, no test helper and no migration. */
 const sources = (directory: string): readonly string[] =>

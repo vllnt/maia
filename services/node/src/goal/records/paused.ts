@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { SESSION_PAUSED_ERROR_CODE } from "@maiaos/protocol";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
 /** The person at this Node's operator client; every other actor is an agent, a bot or the Node itself. */
 export const PERSON_ACTOR_ID = "actor_local_user";

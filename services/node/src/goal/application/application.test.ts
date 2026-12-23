@@ -2,17 +2,17 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-
-import { executeGoalRequest } from "./application.js";
-import type { GoalRequest } from "./contract.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import type { GoalRequest } from "../records/index.js";
 import {
   clearGoal,
   makeGoalTestStore,
   setGoal,
   showGoal,
   updateGoal,
-} from "./testing/store-fixture.js";
+} from "../testing/store-fixture.js";
+
+import { executeGoalRequest } from "./application.js";
 
 /** A Node's goal services over the migrated test database, with the operator `fixture` authenticated. */
 const setup = Effect.gen(function* () {

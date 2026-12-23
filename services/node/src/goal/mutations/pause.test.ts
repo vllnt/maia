@@ -10,13 +10,12 @@ import { Effect, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-import { makePreviewProofs } from "../session/preview-proof/index.js";
-
-import { executeGoalRequest } from "./application.js";
-import type { GoalRequest, GoalResult } from "./contract.js";
-import { makeGoalDatabaseOperations } from "./database-operations.js";
-import { PERSON_ACTOR_ID, requirePersonWhilePaused } from "./paused.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { makePreviewProofs } from "../../session/preview-proof/index.js";
+import { executeGoalRequest } from "../application/index.js";
+import type { GoalRequest, GoalResult } from "../records/index.js";
+import { PERSON_ACTOR_ID, requirePersonWhilePaused } from "../records/index.js";
+import { makeGoalDatabaseOperations } from "../store/index.js";
 import {
   absent,
   insertSession,
@@ -27,7 +26,7 @@ import {
   showGoal,
   transitionGoal,
   updateGoal,
-} from "./testing/store-fixture.js";
+} from "../testing/store-fixture.js";
 
 const START = Date.parse("2026-11-27T10:00:00.000Z");
 const at = (seconds: number) => new Date(START + seconds * 1000).toISOString();

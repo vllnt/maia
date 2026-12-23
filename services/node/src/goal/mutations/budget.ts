@@ -1,12 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { reconcileBoardOf } from "../github/index.js";
-import { appendDerivedEvent } from "../storage/journal/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
-
-import { SESSION_GOAL_AGGREGATE } from "./contract.js";
-import { isUnderPersonPause } from "./paused.js";
-import { ENDED_GOAL_STATES, readGoalRecord } from "./records.js";
+import { reconcileBoardOf } from "../../github/index.js";
+import { appendDerivedEvent } from "../../storage/journal/index.js";
+import { inImmediateTransaction } from "../../storage/transaction/index.js";
+import { SESSION_GOAL_AGGREGATE } from "../records/index.js";
+import { isUnderPersonPause } from "../records/index.js";
+import { ENDED_GOAL_STATES, readGoalRecord } from "../records/index.js";
 
 /**
  * What one turn did to the Session's goal budget: `none` when no open goal

@@ -3,13 +3,14 @@ import { goalListResultSchema } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import { listGoals } from "./list.js";
 import {
   insertSession,
   makeGoalTestStore,
   setGoal,
   transitionGoal,
-} from "./testing/store-fixture.js";
+} from "../testing/store-fixture.js";
+
+import { listGoals } from "./list.js";
 
 /** `session_lead` with the child `session_child`, and `session_worker` with the child `session_helper`, each with a goal. */
 const family = Effect.gen(function* () {

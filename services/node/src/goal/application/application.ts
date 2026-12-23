@@ -1,17 +1,16 @@
 import { Effect } from "effect";
 
-import { showAuthenticatedClientContext } from "../invocation-context/index.js";
+import { showAuthenticatedClientContext } from "../../invocation-context/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
-
+} from "../../runtime/errors/index.js";
 import type {
   GoalMutationRequest,
   GoalRequest,
   GoalResult,
-} from "./contract.js";
-import type { GoalDatabaseOperations } from "./database-operations.js";
+} from "../records/index.js";
+import type { GoalDatabaseOperations } from "../store/index.js";
 
 /** Hands a Session's running turn its due goal as a steer, once per command ID. */
 export type GoalSteer = (input: {
