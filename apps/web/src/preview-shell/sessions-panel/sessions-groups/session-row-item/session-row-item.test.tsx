@@ -2,7 +2,7 @@ import { EXECUTOR_IDS } from "@maiaos/protocol/executor";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import type { SessionRow } from "../..";
+import type { SessionRow } from "../../..";
 
 import { SessionRowItem } from "./session-row-item";
 
