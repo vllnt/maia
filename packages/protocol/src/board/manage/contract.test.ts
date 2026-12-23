@@ -12,7 +12,7 @@ import {
   boardTaskNeedsReplaceResultSchema,
   boardTaskPromoteParametersSchema,
   boardTaskPromoteResultSchema,
-} from "./contract.js";
+} from "../index.js";
 
 const at = "2026-11-23T10:00:00.000Z";
 const AGENT = `agent_${"b".repeat(32)}`;

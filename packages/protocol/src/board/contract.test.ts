@@ -4,8 +4,9 @@ import { describe, expect, it } from "vitest";
 
 import { inputSchemaFor } from "../runtime-schema/effect-schema.js";
 
+import { BOARD_ERROR_CODES } from "./contract.js";
+import * as boardEffectSchemas from "./effect-schema.js";
 import {
-  BOARD_ERROR_CODES,
   BOARD_TASK_STATE_OF_LEDGER_STATE,
   boardActorSchema,
   boardLimitsSchema,
@@ -19,8 +20,7 @@ import {
   MAX_BOARD_LABELS,
   MAX_BOARD_LINKS,
   MAX_BOARD_MESSAGE_BYTES,
-} from "./contract.js";
-import * as boardEffectSchemas from "./effect-schema.js";
+} from "./model/index.js";
 
 const at = "2026-11-19T10:00:00.000Z";
 const person = { id: "principal_01", kind: "person" } as const;

@@ -1,11 +1,10 @@
 import * as Schema from "effect/Schema";
 
-import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
+import { commandReceiptEffectSchema } from "../../command-receipt/effect-schema.js";
 import {
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
-} from "../envelope/effect-schema.js";
-
+} from "../../envelope/effect-schema.js";
 import {
   BOARD_SCHEMA_VERSION,
   boardActorEffectSchema,
@@ -14,7 +13,7 @@ import {
   boardTaskStateEffectSchema,
   boardTextEffectSchema,
   boardThreadEffectSchema,
-} from "./model-effect-schema.js";
+} from "../model/effect-schema.js";
 import {
   asField,
   boardTaskSummaryEffectSchema,
@@ -25,7 +24,7 @@ import {
   postFields,
   replyCountEffectSchema,
   request,
-} from "./task-effect-schema.js";
+} from "../task/effect-schema.js";
 
 export const MAX_BOARD_THREAD_PAGE_SIZE = 100;
 /** Receipts of message changes name this target type and the thread's id. */
