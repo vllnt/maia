@@ -3,10 +3,9 @@ import type { Effect } from "effect";
 
 import type { NodeRuntimeError } from "../../../../errors/index.js";
 import type {
-  InvocationAttachmentLaunchAuthorization,
   ResolvedManagedPiWorkerArtifact,
   ResolvedSkillsPackage,
-} from "../../launch/index.js";
+} from "../../launch/artifacts/index.js";
 
 import type {
   ProcessContainmentTier,
@@ -190,6 +189,13 @@ export type SkillsLaunchAuthorization = {
       readonly kind: "skills-listing";
     };
   };
+};
+
+export type InvocationAttachmentLaunchAuthorization = {
+  readonly attachmentId: string;
+  readonly parentProcessOwnerId?: string;
+  readonly processOwnerId: string;
+  readonly slotId: string;
 };
 
 export type ProcessLaunchAuthorization = {

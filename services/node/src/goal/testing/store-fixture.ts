@@ -7,11 +7,11 @@ import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
 } from "../../testing/database.js";
-import type { GoalRequest } from "../contract.js";
+import type { GoalRequest } from "../records/index.js";
 import {
   type GoalDatabaseOperations,
   makeGoalDatabaseOperations,
-} from "../database-operations.js";
+} from "../store/index.js";
 
 export const OPERATOR = "actor_local_user";
 

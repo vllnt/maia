@@ -11,9 +11,9 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { spendGoalBudget } from "./budget.js";
-import type { GoalResult } from "./contract.js";
-import { goalDeliveryFor } from "./delivery.js";
+import { spendGoalBudget } from "./mutations/index.js";
+import { goalDeliveryFor } from "./reads/index.js";
+import type { GoalResult } from "./records/index.js";
 import {
   absent,
   clearGoal,
