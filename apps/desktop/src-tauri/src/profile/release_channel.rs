@@ -17,7 +17,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const CHANNELS: &str = include_str!("../channels.json");
+const CHANNELS: &str = include_str!("../../channels.json");
 const CHANNELS_SCHEMA: &str = "maia.desktop-channels/v1";
 
 /// What the page may show: Stable shows nothing, the others a badge.
@@ -78,7 +78,7 @@ impl Channel {
         };
         let Some(profile) = profile
             .and_then(|value| value.into_string().ok())
-            .filter(|value| crate::profile_setting::valid_profile_name(value))
+            .filter(|value| crate::profile::profile_setting::valid_profile_name(value))
         else {
             return refuse("MAIA_PROFILE names no valid profile");
         };
@@ -184,7 +184,9 @@ mod tests {
             assert_eq!(values.len(), channels.len());
         }
         for channel in &channels {
-            assert!(crate::profile_setting::valid_profile_name(&channel.profile));
+            assert!(crate::profile::profile_setting::valid_profile_name(
+                &channel.profile
+            ));
             assert!(channel.home.starts_with(".maia") && !channel.home.contains('/'));
         }
     }

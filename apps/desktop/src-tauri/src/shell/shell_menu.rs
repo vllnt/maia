@@ -16,7 +16,7 @@ use std::sync::Mutex;
 use tauri::Manager;
 use tauri::{ipc::Channel, State, WebviewWindow};
 
-use crate::node_bridge::{validate_window, BridgeError, BridgeErrorReason};
+use crate::node::node_bridge::{validate_window, BridgeError, BridgeErrorReason};
 
 /// The menu id of a page command is this prefix and the command's id.
 const PAGE_PREFIX: &str = "page:";

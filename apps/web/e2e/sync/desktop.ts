@@ -1,6 +1,6 @@
 /**
  * TEST INFRASTRUCTURE. The Desktop dev build with its timing probe
- * (`dev-sync-probe`, `apps/desktop/src-tauri/src/sync_probe.rs`), attached to
+ * (`dev-sync-probe`, `apps/desktop/src-tauri/src/shell/sync_probe.rs`), attached to
  * a test Node: it launches without taking focus, stays hidden or minimized,
  * and answers the harness on a Unix socket. The launch fails, and the app
  * stops, if the app comes in front.

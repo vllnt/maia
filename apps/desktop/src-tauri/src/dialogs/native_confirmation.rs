@@ -13,8 +13,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::node_bridge::{BridgeError, BridgeErrorReason};
-use crate::node_methods::{base_url_host, DesktopRisk};
+use crate::node::node_bridge::{BridgeError, BridgeErrorReason};
+use crate::node::node_methods::{base_url_host, DesktopRisk};
 
 /// Seconds before an unanswered native confirmation declines itself. The
 /// renderer waits longer (`CONFIRMATION_DEADLINE_MILLISECONDS` in client-core);

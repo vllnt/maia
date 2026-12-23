@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use tauri::{Manager, State, WebviewWindow};
 
-use crate::node_bridge::{validate_window, BridgeError, BridgeErrorReason};
+use crate::node::node_bridge::{validate_window, BridgeError, BridgeErrorReason};
 
 /// The longest version text the page decodes (the SDK's bound).
 const MAX_VERSION_CHARACTERS: usize = 128;

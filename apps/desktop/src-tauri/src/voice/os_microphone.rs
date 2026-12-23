@@ -1,8 +1,8 @@
 use serde::Serialize;
 use tauri::WebviewWindow;
 
-use crate::renderer_origin::is_trusted_renderer_window;
-use crate::voice_bridge::VoiceBridgeErrorReason;
+use crate::shell::renderer_origin::is_trusted_renderer_window;
+use crate::voice::voice_bridge::VoiceBridgeErrorReason;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]

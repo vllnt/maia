@@ -20,11 +20,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::node_bridge::{
+use crate::node::node_bridge::{
     correlated_response_ok, outcome_unknown, read_local_node, remaining, ActiveRequest,
     AdmittedRequest, BridgeError, BridgeErrorReason,
 };
-use crate::profile_setting::valid_profile_name;
+use crate::profile::profile_setting::valid_profile_name;
 
 /// The system ssh, never one found on a renderer-influenced `PATH`.
 const SSH_PROGRAM: &str = "/usr/bin/ssh";
@@ -1550,7 +1550,7 @@ mod tests {
     mod supervision {
         use super::super::testing::{answering_launcher, replying_launcher, FakeHost};
         use super::*;
-        use crate::node_bridge::testing::{active_requests, admit_on, admitted, context};
+        use crate::node::node_bridge::testing::{active_requests, admit_on, admitted, context};
 
         /// Hello and idle deadlines are four times this, retries too.
         const SCALE: Duration = Duration::from_millis(500);

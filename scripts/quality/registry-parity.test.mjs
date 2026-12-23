@@ -979,7 +979,7 @@ const PARITY_FIXTURE_PATHS = [
   "README.md",
   "package.json",
   "apps/cli/src",
-  "apps/desktop/src-tauri/src/node_methods.rs",
+  "apps/desktop/src-tauri/src/node/node_methods.rs",
   "apps/web/src/surface/placements.generated.json",
   "packages/protocol/src",
   "packages/sdk/src",

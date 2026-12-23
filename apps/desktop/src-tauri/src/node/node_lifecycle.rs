@@ -21,12 +21,12 @@ use std::{
 };
 use tauri::{Manager, State, WebviewWindow};
 
-use crate::node_bridge::{
+use crate::node::node_bridge::{
     probe_ready_node, validate_window, BridgeError, DesktopNodeProfile, ReadyNode,
 };
-use crate::node_setup::{self, NodeBundle, Prepared};
-use crate::profile_setting::valid_profile_name;
-use crate::release_channel::ChannelName;
+use crate::node::node_setup::{self, NodeBundle, Prepared};
+use crate::profile::profile_setting::valid_profile_name;
+use crate::profile::release_channel::ChannelName;
 
 const READY_TIMEOUT: Duration = Duration::from_secs(60);
 const STOP_GRACE: Duration = Duration::from_secs(10);
@@ -669,12 +669,12 @@ impl ShellCapabilities {
         Self {
             schema_version: CAPABILITIES_SCHEMA,
             channel,
-            folder_picker: crate::folder_picker::offered(),
+            folder_picker: crate::dialogs::folder_picker::offered(),
             node_service: installed.is_some(),
             node_service_installed: installed == Some(true),
             secret_entry: true,
             version: None,
-            build_commit: crate::desktop_ready::BUILD_COMMIT,
+            build_commit: crate::shell::desktop_ready::BUILD_COMMIT,
         }
     }
 
@@ -1290,6 +1290,27 @@ mod tests {
         }
     }
 
+    /// `owner_process_fixture` as the test binary names it: the module path
+    /// without the crate name, so a move of this file keeps the name true.
+    fn owner_fixture() -> String {
+        let (_, path) = module_path!().split_once("::").unwrap();
+        format!("{path}::owner_process_fixture")
+    }
+
+    #[test]
+    fn the_owner_fixture_is_a_test_the_binary_lists() {
+        let name = owner_fixture();
+        let listed = Command::new(env::current_exe().unwrap())
+            .args(["--list", "--ignored", "--exact", &name])
+            .output()
+            .unwrap();
+        let text = String::from_utf8(listed.stdout).unwrap();
+        assert!(
+            text.lines().any(|line| line == format!("{name}: test")),
+            "no ignored test is named {name}: {text:?}"
+        );
+    }
+
     #[test]
     fn parent_termination_closes_the_owned_pipe() {
         for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGKILL] {
@@ -1299,11 +1320,7 @@ mod tests {
             ));
             let mut owner = OwnedChild(
                 Command::new(env::current_exe().unwrap())
-                    .args([
-                        "--exact",
-                        "node_lifecycle::tests::owner_process_fixture",
-                        "--ignored",
-                    ])
+                    .args(["--exact", &owner_fixture(), "--ignored"])
                     .env("MAIA_LIFECYCLE_PIPE_FIXTURE", &script.path)
                     .stdout(Stdio::null())
                     .stderr(Stdio::inherit())
@@ -1616,7 +1633,7 @@ mod tests {
         assert_eq!(report["version"], "0.1.0-canary.195");
         assert_eq!(
             report.get("buildCommit").and_then(Value::as_str),
-            crate::desktop_ready::BUILD_COMMIT
+            crate::shell::desktop_ready::BUILD_COMMIT
         );
     }
 
@@ -1989,11 +2006,7 @@ mod tests {
             let _ = std::fs::remove_file(&marker);
             let mut owner = OwnedChild(
                 Command::new(env::current_exe().unwrap())
-                    .args([
-                        "--exact",
-                        "node_lifecycle::tests::owner_process_fixture",
-                        "--ignored",
-                    ])
+                    .args(["--exact", &owner_fixture(), "--ignored"])
                     .env("MAIA_LIFECYCLE_PIPE_FIXTURE", &executable)
                     .stdout(Stdio::null())
                     .stderr(Stdio::inherit())

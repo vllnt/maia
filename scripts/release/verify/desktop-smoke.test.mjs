@@ -64,7 +64,7 @@ void test("the app's identifier names its channel, profile and Maia home", () =>
 });
 
 void test("the wake socket's name is the one the app binds", () => {
-  // apps/desktop/src-tauri/src/single_instance.rs pins the same name.
+  // apps/desktop/src-tauri/src/shell/single_instance.rs pins the same name.
   assert.equal(
     wakeSocketName(
       "/h/Library/Application Support/dev.maia.desktop.nightly",

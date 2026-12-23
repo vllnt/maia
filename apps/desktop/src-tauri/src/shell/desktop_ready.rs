@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::WebviewWindow;
 
-use crate::renderer_origin::is_trusted_renderer_window;
+use crate::shell::renderer_origin::is_trusted_renderer_window;
 
 /// Set by a local self-update follower; an ordinary launch never has it.
 const READY_FILE_VARIABLE: &str = "MAIA_DESKTOP_READY_FILE";
