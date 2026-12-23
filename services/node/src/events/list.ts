@@ -5,49 +5,32 @@ import {
   type NodeApiObservationRecord,
   nodeApiObservationRecordSchema,
 } from "@maiaos/protocol";
-import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
-const MAX_EVENT_PAGE_SIZE = 100;
-
-export const identifierSchema = Schema.String.check(
-  Schema.isMinLength(1),
-  Schema.isMaxLength(128),
-  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/u),
-);
-
-export type PersistedEvent = {
-  readonly aggregateId: string;
-  readonly aggregateSequence: string;
-  readonly aggregateType: string;
-  /** Undefined for an event no command caused. */
-  readonly commandId?: string;
-  readonly cursor: string;
-  readonly eventType: string;
-  readonly payloadJson: string;
-  readonly recordedAt: string;
-};
-
-export type EventJournalSnapshot = {
-  readonly aggregates: readonly {
-    readonly aggregateId: string;
-    readonly aggregateType: string;
-    readonly revision: string;
-  }[];
-  readonly eventCursor: string;
-  readonly oldestAvailableEventCursor: string;
-};
-
-type AggregateEventPageInput = {
-  readonly afterAggregateSequence: string;
-  readonly aggregateId: string;
-  readonly aggregateType: string;
-  readonly limit: number;
-};
-
-const revisionRowSchema = Schema.Struct({ revision: Schema.BigInt });
-const decodeRevisionRow = Schema.decodeUnknownSync(revisionRowSchema);
+import {
+  type AggregateEventPageInput,
+  type aggregateIdentitySchema,
+  boundsOf,
+  decodeAggregateIdentity,
+  decodeAggregateOldest,
+  decodeEventRow,
+  decodeKindEvent,
+  decodeRevisionRow,
+  type EventJournalSnapshot,
+  type KindEvent,
+  type PersistedEvent,
+  toPersistedEvent,
+  validateEventPage,
+  validateObservationPageBounds,
+} from "./list/index.js";
+export {
+  decodeAggregateIdentity,
+  type EventJournalSnapshot,
+  identifierSchema,
+  type PersistedEvent,
+} from "./list/index.js";
+export { type KindEvent } from "./list/index.js";
 
 const statementWithBigInts = (
   database: DatabaseSync,
@@ -57,73 +40,6 @@ const statementWithBigInts = (
   statement.setReadBigInts(true);
   return statement;
 };
-
-const eventHeadRowSchema = Schema.Struct({
-  eventCursor: Schema.BigInt,
-  oldestAvailableEventCursor: Schema.NullOr(Schema.BigInt),
-});
-const decodeEventHeadRow = Schema.decodeUnknownSync(eventHeadRowSchema);
-
-/**
- * The bounds of a row. An empty journal's oldest is the head plus one, worked
- * out here because SQLite turns an integer sum past 2^63 - 1 into a REAL.
- */
-const boundsOf = (row: Record<string, unknown> | undefined) => {
-  const bounds = decodeEventHeadRow({
-    eventCursor: row?.headEventCursor ?? row?.eventCursor,
-    oldestAvailableEventCursor: row?.oldestAvailableEventCursor,
-  });
-  return {
-    head: bounds.eventCursor,
-    oldest: bounds.oldestAvailableEventCursor ?? bounds.eventCursor + 1n,
-  };
-};
-const eventRowSchema = Schema.Struct({
-  aggregateId: Schema.String,
-  aggregateSequence: Schema.BigInt,
-  aggregateType: Schema.String,
-  commandId: Schema.NullOr(Schema.String),
-  cursor: Schema.BigInt,
-  eventType: Schema.String,
-  payloadJson: Schema.String,
-  recordedAt: Schema.String,
-});
-const decodeEventRow = Schema.decodeUnknownSync(eventRowSchema);
-const aggregateIdentitySchema = Schema.Struct({
-  aggregateId: identifierSchema,
-  aggregateType: identifierSchema,
-});
-export const decodeAggregateIdentity = Schema.decodeUnknownSync(
-  aggregateIdentitySchema,
-);
-
-const validateEventPage = (input: {
-  readonly afterCursor: string;
-  readonly limit: number;
-}): void => {
-  const validCursor = /^(?:0|[1-9]\d*)$/u.test(input.afterCursor);
-  const validLimit =
-    Number.isSafeInteger(input.limit) &&
-    input.limit >= 1 &&
-    input.limit <= MAX_EVENT_PAGE_SIZE;
-  if (!validCursor || !validLimit) {
-    throw makeNodeRuntimeError(
-      "storage_failed",
-      "The event cursor or page limit is invalid.",
-    );
-  }
-};
-
-const toPersistedEvent = (row: typeof eventRowSchema.Type): PersistedEvent => ({
-  aggregateId: row.aggregateId,
-  aggregateSequence: row.aggregateSequence.toString(),
-  aggregateType: row.aggregateType,
-  commandId: row.commandId ?? undefined,
-  cursor: row.cursor.toString(),
-  eventType: row.eventType,
-  payloadJson: row.payloadJson,
-  recordedAt: row.recordedAt,
-});
 
 /**
  * The journal's bounds. The head is the newest sequence ever issued, so a
@@ -151,21 +67,6 @@ const observationPageStatement = (database: DatabaseSync): StatementSync =>
      ) AS page ON 1
      ORDER BY CAST(page.eventCursor AS INTEGER)`,
   );
-
-const validateObservationPageBounds = (
-  afterCursor: string,
-  row: Record<string, unknown> | undefined,
-): void => {
-  const bounds = boundsOf(row);
-  const cursor = BigInt(afterCursor);
-  if (cursor > bounds.head || cursor + 1n < bounds.oldest) {
-    throw makeNodeRuntimeError(
-      "storage_failed",
-      "The retained observation journal no longer covers the cursor; resubscribe without a cursor.",
-      true,
-    );
-  }
-};
 
 export const listObservationRecords = (
   database: DatabaseSync,
@@ -257,12 +158,6 @@ export const readLatestAggregateEvent = (
       : st.get(aggregateType, aggregateId, tail, input.eventType);
   return row === undefined ? undefined : toPersistedEvent(decodeEventRow(row));
 };
-
-const aggregateOldestSchema = Schema.Struct({
-  oldest: Schema.NullOr(Schema.BigInt),
-  revision: Schema.NullOr(Schema.BigInt),
-});
-const decodeAggregateOldest = Schema.decodeUnknownSync(aggregateOldestSchema);
 
 const aggregateOldestStatement = (database: DatabaseSync): StatementSync =>
   statementWithBigInts(
@@ -366,28 +261,6 @@ export const readEventJournalSnapshot = (
     oldestAvailableEventCursor: bounds.oldest.toString(),
   };
 };
-
-/**
- * One journal event of a kind, with the subject it happened to and the Session
- * its payload names. The payload Session is an empty string when the payload
- * names none, so an approval or interaction event still shows which Session it
- * concerns.
- */
-export type KindEvent = {
-  readonly eventId: string;
-  readonly payloadSessionId: string;
-  readonly recordedAt: string;
-  readonly subjectId: string;
-};
-
-const decodeKindEvent = Schema.decodeUnknownSync(
-  Schema.Struct({
-    eventId: Schema.String,
-    payloadSessionId: Schema.String,
-    recordedAt: Schema.String,
-    subjectId: Schema.String,
-  }),
-);
 
 /**
  * The events of `kind` the journal holds after position `after`, up to and
