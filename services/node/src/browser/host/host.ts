@@ -28,12 +28,11 @@ import type { Browser, BrowserContext, Page } from "playwright-core";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
-
+} from "../../runtime/errors/index.js";
 import {
   type BrowserAutomation,
   openAutomationDriver,
-} from "./automation/index.js";
+} from "../automation/index.js";
 import {
   actionFailed,
   type BrowserActionInput,
@@ -41,16 +40,17 @@ import {
   errorMessage,
   type PageDriver,
   step,
-} from "./automation/index.js";
-import type { BrowserMemory } from "./memory.js";
+} from "../automation/index.js";
 import {
   type BrowserNetwork,
   type BrowserProxy,
   type BrowserProxyCredential,
   type BrowserRefusal,
   systemBrowserNetwork,
-} from "./network/index.js";
-import { openBrowserProxy, portOf } from "./network/index.js";
+} from "../network/index.js";
+import { openBrowserProxy, portOf } from "../network/index.js";
+
+import type { BrowserMemory } from "./memory.js";
 import {
   BROWSER_VIEWPORT,
   type BrowserClosure,

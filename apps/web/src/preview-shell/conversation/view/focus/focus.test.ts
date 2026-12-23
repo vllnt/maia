@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { keyBindingsOf, resolveKey } from "../../frame";
-import { COMMANDS } from "../../topbar";
+import { keyBindingsOf, resolveKey } from "../../../frame";
+import { COMMANDS } from "../../../topbar";
 
 import { type FocusTarget, mayTakeFocus, openFocusOf } from "./focus";
 
