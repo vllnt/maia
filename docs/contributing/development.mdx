@@ -484,7 +484,7 @@ writes each moved file as `[from, to]`, and only when nothing stops the
 move.
 
 A pure move keeps every published package's public surface:
-`node scripts/dev/restructure/public-surface.mjs --write <file>` before the
+`node scripts/dev/restructure/proof/public-surface.mjs --write <file>` before the
 move and `--compare <file> --map <map.json>` after it. It builds each
 published package in memory and compares every file the build emits, with
 each relative path written as the file it names before the move, and the
@@ -493,7 +493,7 @@ a type error, so build the packages a published package depends on first; a
 full run takes a few minutes. Run the path references check after the move.
 
 A test moved into a `test/` subfolder must still run.
-`node scripts/dev/restructure/sentinel.mjs` proves that each runner a move
+`node scripts/dev/restructure/proof/sentinel.mjs` proves that each runner a move
 touches finds a test there: the sentinel test in
 `services/node/src/testing/test/` (Vitest) and in
 `packages/client-core/src/testing/test/` (`node --test` from `.test-dist`).
@@ -920,7 +920,7 @@ retry with the same ID reconciles both receipts.
 
 ### Changelog
 
-`pnpm check:static` (so CI too) runs `scripts/release/changelog.mjs check`;
+`pnpm check:static` (so CI too) runs `scripts/release/notes/changelog.mjs check`;
 `pnpm lint:changelog` runs it alone. `CHANGELOG.md` is in Keep a Changelog form
 and nobody edits it by hand: on main it holds the title, the preamble and an
 empty `## [Unreleased]`. The canary release job renders the next
@@ -938,7 +938,7 @@ Each canary release carries five files and their index
 ([D-259](https://maia-os.vllnt.com/en/docs/decisions#d-259)). The build job
 writes `cli-help.json`, `config-schema.json` and `sdk-api.json` (schema
 `maia.reference/v1`, canonical JSON). After the changelog tag, the release job
-runs `scripts/release/documentation-bundle.mjs write`, which adds
+runs `scripts/release/notes/documentation-bundle.mjs write`, which adds
 `docs-bundle.tar` (the `docs/` tree at the tag), `CHANGELOG.md` (the tag's
 copy) and `maia-reference-index.json`, the size and SHA-256 of all five. The
 job runs `write` twice, compares the bytes, then runs `check`. A missing
@@ -958,7 +958,7 @@ them random: the digest file belongs to the one archive the build job made.
 A full rerun of the workflow builds another archive and so another Node
 package, and once npm holds the version the publish step refuses those other
 bytes. Rerun only the failed jobs: they keep the first build's files.
-Then `scripts/release/web-release.mjs pack` turns `.next/standalone` into
+Then `scripts/release/publish/web-release.mjs pack` turns `.next/standalone` into
 `maia-web-<version>.tgz` and writes `maia-web.release.digest.json`: the
 archive's name, size and SHA-256. Every entry sits below one top folder,
 `package/`, as in an npm tarball, because the Node's unpacker takes no other
@@ -994,7 +994,7 @@ GitHub's hosted Apple silicon runner with
 Node, and it is signed ad hoc (`APPLE_SIGNING_IDENTITY=-`), not notarized:
 Apple silicon refuses to open a downloaded app that has no signature at all.
 The job checks the signature and runs
-`scripts/release/desktop-smoke.mjs --dmg <file>` on that clean runner. The
+`scripts/release/verify/desktop-smoke.mjs --dmg <file>` on that clean runner. The
 smoke test quarantines a copy of the disk image as a browser would, expects
 Gatekeeper to refuse the app, clears the mark, checks the Maia Nightly
 identity, opens the app, waits for its Node and its window, and quits it. The `desktop-release` job then attaches
@@ -1019,7 +1019,7 @@ day). Publish puts each release under the `staged` dist-tag, never
 previous release for every package, and an install from `canary` never mixes
 two releases. Once the release installed from npm and has its tag and GitHub
 release, the `latest` job runs
-`scripts/release/publish-npm.mjs canary --version <version>`, then
+`scripts/release/publish/publish-npm.mjs canary --version <version>`, then
 `publish-npm.mjs latest --version <version>`. Each reads every package
 first, then moves its tag for every package back to back, forward and never
 back, and puts the packages it already moved back on their previous version
@@ -2015,7 +2015,7 @@ no new disk, against 32 s and 1.7 GB of `node_modules` for a new worktree.
 HTTPS front and no Node, in the background on the block's first + 2 port, or `--port`, and prints
 one JSON object when the app answers: `url`, `port`, `publicUrl`, `logs`, `pid`, `state`. A second
 `start` changes nothing. `--node http://127.0.0.1:<port>` starts the app with its HTTPS front for
-that Node instead (`apps/web/scripts/development.ts`, the front on first + 5) and adds `front` and
+that Node instead (`apps/web/scripts/front/development.ts`, the front on first + 5) and adds `front` and
 `node` to the object; a browser signs in through the front. It takes no `--port` or `--public`.
 `--public https://<host>:<port>` names the TLS proxy in front (development only); the web app reads
 neither it nor its own dist directory `.next-dev`. `status`, `stop` (the recorded process group
@@ -2616,7 +2616,7 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   1. builds and packs the commit as the previous build (`0.0.0-canary.1`),
      untimed, then as the canary (`0.0.0-canary.2`), timing each step, with
      the 1-minute load before and after. The steps are in
-     `scripts/metrics/dx/canary-path.mjs`: the process host built, the public
+     `scripts/metrics/dx/canary/canary-path.mjs`: the process host built, the public
      packages built, the version set in the manifests, the tarballs packed and
      verified, the test switches scanned, the tarballs installed and the
      lifecycle run, the digests recorded, and the canary staged for the
@@ -2835,7 +2835,7 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   number, and fails closed when either report is missing, unreadable or
   invalid. A number regresses when it rises by more than its tolerance, and
   improves when it falls by more; timing tolerates 10%, a count none (the
-  table lives in `metricTable`, `scripts/metrics/dx/report.mjs`). `unmeasured`
+  table lives in `metricTable`, `scripts/metrics/dx/report/report.mjs`). `unmeasured`
   against `unmeasured` is no change; a number against `unmeasured` is a new
   measurement, not an improvement; a measured number that is `unmeasured` now
   regresses. Given a canary report and a phase report, in either order, it
@@ -3313,7 +3313,7 @@ helper unit ended it.
   ([a worktree another tool made](#a-worktree-another-tool-made)).
 - **A hook fails "node_modules links to …, another checkout's
   dependencies":** pnpm in that worktree would rewrite or remove the other
-  checkout's dependencies. Run `node scripts/dev/worktree.mjs adopt` in it:
+  checkout's dependencies. Run `node scripts/dev/worktree/worktree.mjs adopt` in it:
   it removes only the link, never the directory behind it, and installs the
   worktree's own dependencies offline from the shared store.
 - **A built Node stops with "no longer matches the fingerprint this Node

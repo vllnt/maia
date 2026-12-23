@@ -15,13 +15,13 @@ import {
   registryReadMilliseconds,
   servedBudgetMilliseconds,
   servedRelease,
-} from "./publish-npm.mjs";
+} from "./publish/publish-npm.mjs";
 
 /**
  * @typedef {Readonly<{ already?: Readonly<{ other?: boolean; tag?: string; visibleAt: number }>; lag?: number; refusal?: string; tagged?: string }>} Script
  * @typedef {{ sleepers: Array<{ wake: number; wakeUp: () => void }>; time: number }} Time
- * @typedef {import("./publish-npm.mjs").Release} Release
- * @typedef {import("./publish-npm.mjs").TagMove} TagMove
+ * @typedef {import("./publish/publish-npm.mjs").Release} Release
+ * @typedef {import("./publish/publish-npm.mjs").TagMove} TagMove
  * @typedef {Map<string, { integrity: string; visibleAt: number }>} Documents
  * @typedef {{ lines: string[]; publishes: Array<{ at: number; id: string; timeoutMilliseconds: number }>; reads: Array<{ at: number; id: string; kind: "integrity" | "tagged"; timeoutMilliseconds: number }> }} Seen
  * @typedef {Readonly<{ documents: Documents; publishMilliseconds: number; readMilliseconds: number; scripts: Readonly<Record<string, Script>>; seen: Seen; state: Time; tags: Map<string, Record<string, string>> }>} World

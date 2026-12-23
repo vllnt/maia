@@ -7,35 +7,47 @@ import {
   Path,
   Queue,
   Scope,
+  Stream,
 } from "effect";
+import * as ChildProcess from "effect/process/ChildProcess";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 
 import {
-  type CandidateSpec,
-  candidateSpecs,
   type LineOutcome,
-  posixUidError,
   pumpStdout,
-  requireBinary,
-  resolveRealPath,
   type ScreenSidecarOptions,
   type ScreenSidecarRequest,
   sendSidecarRequest,
-  spawnInScope,
   transport,
+  unavailable,
 } from "./sidecar/index.js";
-export {
-  MAX_SCREEN_REPLY_BYTES,
-  MAX_SCREEN_REQUEST_BYTES,
-  SCREEN_RPC_TIMEOUT_MS,
-  type ScreenSidecarHandle,
-  type ScreenSidecarOptions,
-  type ScreenSidecarRequest,
-  type ScreenSidecarSnapshot,
-} from "./sidecar/index.js";
-export { developmentRootFromNodeExecutable } from "./sidecar/index.js";
+
+type CandidateSpec = {
+  readonly candidate: string;
+  readonly trustedRoot: string;
+};
+
+const extension = () => (process.platform === "win32" ? ".exe" : "");
+const siblingName = () =>
+  `maia-screen-${process.platform}-${process.arch}${extension()}`;
+
+const posixUidError = (
+  stat: FileSystem.File.Info,
+  allowRoot: boolean,
+): string | undefined => {
+  if (process.platform === "win32") return undefined;
+  const uid = process.getuid?.();
+  const owner = Option.getOrUndefined(stat.uid);
+  if (uid === undefined || owner === undefined) {
+    return "Cannot verify owner of maia-screen path.";
+  }
+  if (owner !== uid && (!allowRoot || owner !== 0)) {
+    return "The maia-screen path must be owned by the current user.";
+  }
+  return undefined;
+};
 
 const binaryStatError = (stat: FileSystem.File.Info): string | undefined => {
   if (stat.type !== "File") {
@@ -87,6 +99,18 @@ const verifyAncestors = (
           });
     }),
   );
+
+const resolveRealPath = (
+  fileSystem: FileSystem.FileSystem,
+  target: string,
+): Effect.Effect<string, NodeRuntimeError> =>
+  fileSystem
+    .realPath(target)
+    .pipe(
+      Effect.mapError(() =>
+        transport("Could not resolve the maia-screen canonical path.", false),
+      ),
+    );
 
 const verifyCanonicalLeaf = (
   fileSystem: FileSystem.FileSystem,
@@ -157,6 +181,53 @@ const verifyCandidate = Effect.fn("TerminalScreen.verifyCandidate")(function* (
   return yield* verifyCanonicalPath(spec);
 });
 
+/** Explicit development checkout root for non-release Node builds. */
+export const developmentRootFromNodeExecutable = (
+  nodeExecutablePath?: string,
+  commit?: string,
+): string | undefined => {
+  if (commit !== undefined || nodeExecutablePath === undefined)
+    return undefined;
+  const normalized = nodeExecutablePath.replaceAll("\\", "/");
+  return /^(.*)\/services\/node\/(?:dist|src)\/bin\/maia-node\.[cm]?[jt]s$/u.exec(
+    normalized,
+  )?.[1];
+};
+
+const siblingSpec = (
+  path: Path.Path,
+  nodeExecutablePath: string | undefined,
+): readonly CandidateSpec[] => {
+  if (nodeExecutablePath === undefined) return [];
+  const directory = path.dirname(nodeExecutablePath);
+  return [
+    {
+      candidate: path.join(directory, siblingName()),
+      trustedRoot: directory,
+    },
+  ];
+};
+
+const candidateSpecs = (
+  path: Path.Path,
+  options: ScreenSidecarOptions,
+): readonly CandidateSpec[] => {
+  const root = options.developmentRoot;
+  const development =
+    root === undefined
+      ? []
+      : ["release", "debug"].map((profile) => ({
+          candidate: path.join(
+            root,
+            "target",
+            profile,
+            `maia-screen${extension()}`,
+          ),
+          trustedRoot: root,
+        }));
+  return [...siblingSpec(path, options.nodeExecutablePath), ...development];
+};
+
 const firstVerified = (
   specs: readonly CandidateSpec[],
   index = 0,
@@ -176,6 +247,11 @@ const firstVerified = (
     ),
   );
 };
+
+const requireBinary = (found: string | undefined, message: string) =>
+  found === undefined
+    ? Effect.fail(unavailable(message))
+    : Effect.succeed(found);
 
 export const resolveScreenBinary = Effect.fn("TerminalScreen.resolveBinary")(
   function* (options: ScreenSidecarOptions) {
@@ -201,6 +277,36 @@ export const resolveScreenBinary = Effect.fn("TerminalScreen.resolveBinary")(
     );
   },
 );
+
+const spawnInScope = (
+  spawner: ChildProcessSpawner["Service"],
+  binary: string,
+  input: {
+    readonly childScope: Scope.Closeable;
+    readonly stdin: Queue.Queue<Uint8Array, Cause.Done>;
+  },
+) =>
+  spawner
+    .spawn(
+      ChildProcess.make(binary, [], {
+        extendEnv: false,
+        forceKillAfter: "1 second",
+        stderr: "ignore",
+        stdin: Stream.fromQueue(input.stdin),
+        stdout: "pipe",
+      }),
+    )
+    .pipe(
+      Scope.provide(input.childScope),
+      Effect.mapError(() =>
+        transport("Could not spawn the maia-screen sidecar process."),
+      ),
+      Effect.onExit((exit) =>
+        Exit.isFailure(exit)
+          ? Scope.close(input.childScope, Exit.void)
+          : Effect.void,
+      ),
+    );
 
 export const spawnScreenSidecar = Effect.fn("TerminalScreen.spawnSidecar")(
   function* (options: ScreenSidecarOptions, ownerScope?: Scope.Closeable) {
@@ -229,3 +335,13 @@ export const spawnScreenSidecar = Effect.fn("TerminalScreen.spawnSidecar")(
     );
   },
 );
+
+export {
+  MAX_SCREEN_REPLY_BYTES,
+  MAX_SCREEN_REQUEST_BYTES,
+  SCREEN_RPC_TIMEOUT_MS,
+  type ScreenSidecarHandle,
+  type ScreenSidecarOptions,
+  type ScreenSidecarRequest,
+  type ScreenSidecarSnapshot,
+} from "./sidecar/index.js";

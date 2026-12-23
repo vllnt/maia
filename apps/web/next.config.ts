@@ -2,7 +2,10 @@ import { fileURLToPath } from "node:url";
 
 import type { NextConfig } from "next";
 
-import { FRAME_HEADERS, FRAME_PATH } from "./src/html-preview/policy.ts";
+import {
+  FRAME_HEADERS,
+  FRAME_PATH,
+} from "./src/html-preview/protocol/policy.ts";
 
 const development = process.env.NODE_ENV === "development";
 

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { MEMBERS, PROJECTS } from "../../testing/settings-access";
-import { AUDIT_EVENTS } from "../../testing/settings-audit";
+import { AUDIT_EVENTS, MEMBERS, PROJECTS } from "../../testing/settings-access";
 
 import {
   actionOptions,

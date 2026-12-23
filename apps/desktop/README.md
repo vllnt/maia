@@ -571,7 +571,7 @@ apps/desktop/src-tauri/target/release/bundle/macos/Maia Nightly.app
 apps/desktop/src-tauri/target/release/bundle/dmg/maia-nightly-macos-arm64.dmg
 ```
 
-`scripts/release/desktop-smoke.mjs --dmg <path>` checks a disk image the way
+`scripts/release/verify/desktop-smoke.mjs --dmg <path>` checks a disk image the way
 a visitor's Mac opens it: a quarantined copy, mounted, the app copied into a
 scratch Applications folder, its signature verified, the quarantine mark
 cleared as the first-open step does, the app opened with a scratch `HOME`,

@@ -7,7 +7,7 @@ import {
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../../../lib/process.mjs";
-import { pick } from "../json.mjs";
+import { pick } from "../nodes/json.mjs";
 
 /**
  * In-memory lab Nodes for the stress tests. They take the gateway from
@@ -21,7 +21,7 @@ import { pick } from "../json.mjs";
 /**
  * @typedef {Readonly<{
  *   afterStop?: string; answerCreate?: "lost" | "partial"; beforeAnswer?: (session: Session) => Promise<void>;
- *   commitGate?: () => Promise<void>; connection?: (baseUrl: string) => unknown; holdWait?: boolean; lostAnswer?: (commandId: string) => import("../cli.mjs").CliResult; onCreate?: (created: number) => void;
+ *   commitGate?: () => Promise<void>; connection?: (baseUrl: string) => unknown; holdWait?: boolean; lostAnswer?: (commandId: string) => import("../nodes/cli.mjs").CliResult; onCreate?: (created: number) => void;
  *   onReceipt?: (commandId: string) => void; onStop?: (session: Session) => Promise<void>;
  *   onWait?: (session: Session) => void; receiptStatus?: number; rejectWait?: (message: string) => boolean;
  *   saturated?: boolean; stopStatus?: number; waitWithoutTurn?: boolean
@@ -29,8 +29,8 @@ import { pick } from "../json.mjs";
  */
 /** @typedef {{ aborter: AbortController; code?: string; commandId: string; id: string; message: string; node: string; settled?: Promise<unknown>; state: string; stopped: boolean; usage?: unknown }} Session */
 /** @typedef {Readonly<{ behavior: Behavior; calls: Array<ReadonlyArray<string>>; commands: Map<string, Session>; sessions: Map<string, Session>; urls: Map<string, string> }>} World */
-/** @typedef {Readonly<{ arguments_: ReadonlyArray<string>; node: string; options?: import("../cli.mjs").CliOptions | undefined }>} Request */
-/** @typedef {Readonly<{ calls: Array<ReadonlyArray<string>>; cli: import("../cli.mjs").Cli; cliAsync: import("../cli.mjs").CliAsync; commands: Map<string, Session>; sessions: Map<string, Session>; urls: Map<string, string> }>} Fake */
+/** @typedef {Readonly<{ arguments_: ReadonlyArray<string>; node: string; options?: import("../nodes/cli.mjs").CliOptions | undefined }>} Request */
+/** @typedef {Readonly<{ calls: Array<ReadonlyArray<string>>; cli: import("../nodes/cli.mjs").Cli; cliAsync: import("../nodes/cli.mjs").CliAsync; commands: Map<string, Session>; sessions: Map<string, Session>; urls: Map<string, string> }>} Fake */
 
 /** The process IDs of the two fake Nodes. */
 export const roots = [100, 101];
@@ -119,7 +119,7 @@ const waited = (behavior, session) => {
   };
 };
 
-/** A wait ends with the Session's turn, at the stalled turn's deadline, or when the run aborts it, the way a killed CLI process does; `holdWait` leaves the abort as the one way out. @param {World} world @param {Session} session @param {import("../cli.mjs").CliOptions | undefined} options @returns {Promise<import("../cli.mjs").CliResult>} */
+/** A wait ends with the Session's turn, at the stalled turn's deadline, or when the run aborts it, the way a killed CLI process does; `holdWait` leaves the abort as the one way out. @param {World} world @param {Session} session @param {import("../nodes/cli.mjs").CliOptions | undefined} options @returns {Promise<import("../nodes/cli.mjs").CliResult>} */
 const waitFor = (world, session, options) =>
   new Promise((resolve) => {
     const answer = () => {
@@ -174,7 +174,7 @@ const createdAnswer = ({ behavior }, session) => {
     : ok({ items: [item] });
 };
 
-/** @param {World} world @param {Request} request @returns {Promise<import("../cli.mjs").CliResult>} */
+/** @param {World} world @param {Request} request @returns {Promise<import("../nodes/cli.mjs").CliResult>} */
 const createCommand = async (world, { arguments_, node }) => {
   if (world.behavior.saturated === true) return refusal(75, "saturated");
   const message = arguments_[arguments_.indexOf("--message") + 1] ?? "";
@@ -191,7 +191,7 @@ const createCommand = async (world, { arguments_, node }) => {
   return createdAnswer(world, session);
 };
 
-/** @param {World} world @param {Request} request @returns {Promise<import("../cli.mjs").CliResult>} */
+/** @param {World} world @param {Request} request @returns {Promise<import("../nodes/cli.mjs").CliResult>} */
 const sessionCommand = async (world, request) => {
   const { arguments_, options } = request;
   if (arguments_[1] === "create") return createCommand(world, request);
@@ -302,7 +302,7 @@ export const row = (pid, ppid, started = "t0") => ({
 /** The two Nodes at rest, children of init. */
 export const resting = roots.map((pid) => row(pid, 1));
 
-/** A host that runs nothing but the Nodes; `rows` and `listeners` change what `ps` and `lsof` show. @param {Readonly<{ listeners?: (pids: ReadonlyArray<number>) => ReadonlyArray<string>; rows?: () => ReadonlyArray<import("../stress.mjs").ProcessRow> }>} [host] @returns {import("../stress.mjs").System} */
+/** A host that runs nothing but the Nodes; `rows` and `listeners` change what `ps` and `lsof` show. @param {Readonly<{ listeners?: (pids: ReadonlyArray<number>) => ReadonlyArray<string>; rows?: () => ReadonlyArray<import("../scenarios/stress.mjs").ProcessRow> }>} [host] @returns {import("../scenarios/stress.mjs").System} */
 export const quietSystem = ({
   listeners = () => [],
   rows = () => resting,

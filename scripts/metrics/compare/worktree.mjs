@@ -79,7 +79,7 @@ export const removeBaseWorktree = (root, path) => {
 /**
  * Runs `work` in a temporary worktree of `commit` and removes the worktree
  * afterwards, also after Ctrl-C (an interrupted child throws, see
- * collect/interrupt.mjs), unless `keep` asks to keep it.
+ * collect/checks/interrupt.mjs), unless `keep` asks to keep it.
  * @template T
  * @param {Readonly<{ commit: string; keep: boolean; root: string }>} worktree
  * @param {(path: string) => T} work

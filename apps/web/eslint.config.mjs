@@ -5,8 +5,8 @@ import { projectServiceOnly } from "../../scripts/eslint/project-service/index.m
 import { sourceOrganization } from "../../scripts/eslint/source-organization/index.mjs";
 import { testQuality } from "../../scripts/eslint/test-quality/index.mjs";
 
-import { productCopy } from "./scripts/product-copy.ts";
-import { specBoundary } from "./scripts/spec-boundary.ts";
+import { productCopy } from "./scripts/product-copy/product-copy.ts";
+import { specBoundary } from "./scripts/product-copy/spec-boundary.ts";
 
 export default [
   {

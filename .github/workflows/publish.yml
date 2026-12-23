@@ -108,7 +108,7 @@ jobs:
         env:
           DRY_RUN: ${{ inputs.dry-run == true }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/release/release-plan.mjs --channel "$RELEASE_CHANNEL" --sha "$RELEASE_SHA" --ref "$GITHUB_REF" --dry-run "$DRY_RUN"
+        run: node scripts/release/publish/release-plan.mjs --channel "$RELEASE_CHANNEL" --sha "$RELEASE_SHA" --ref "$GITHUB_REF" --dry-run "$DRY_RUN"
 
   linux-host:
     name: Build the Linux process host
@@ -289,7 +289,7 @@ jobs:
       # npm package. Its digest travels in the Node package, which npm signs,
       # so the copy runs before that package is packed.
       - name: Pack the web app into a release file
-        run: node scripts/release/web-release.mjs pack --standalone apps/web/.next/standalone --version "$VERSION" --directory "$WEB"
+        run: node scripts/release/publish/web-release.mjs pack --standalone apps/web/.next/standalone --version "$VERSION" --directory "$WEB"
       - name: Put the web archive's digest in the Node package
         run: cp "$WEB/maia-web.release.digest.json" services/node/dist/bin/
       - name: Set the release version in every manifest
@@ -303,7 +303,7 @@ jobs:
           done
           node scripts/release/npm-packages.mjs verify --directory "$ARTIFACTS" --version "$VERSION"
       - name: Check that the Node package carries the web archive's digest
-        run: node scripts/release/web-release.mjs verify --directory "$WEB" --node-tarball "$ARTIFACTS/maiaos-node-$VERSION.tgz" --version "$VERSION"
+        run: node scripts/release/publish/web-release.mjs verify --directory "$WEB" --node-tarball "$ARTIFACTS/maiaos-node-$VERSION.tgz" --version "$VERSION"
       # The Desktop app is not built here, so the scan covers the packed CLI
       # and Node; its native test hooks are test-only code that never compiles
       # into the shipped binary.
@@ -322,7 +322,7 @@ jobs:
             "--working-directory=$PWD" \
             "--setenv=PATH=$PATH" "--setenv=HOME=$HOME" --setenv=CI=true \
             "--setenv=VERSION=$VERSION" "--setenv=ARTIFACTS=$ARTIFACTS" \
-            "$(command -v node)" scripts/release/installed-lifecycle.mjs --version "$VERSION" --directory "$ARTIFACTS" --lifecycle
+            "$(command -v node)" scripts/release/verify/installed-lifecycle.mjs --version "$VERSION" --directory "$ARTIFACTS" --lifecycle
       - name: Record the digests of the tarballs and the install lockfile
         run: (cd "$ARTIFACTS" && sha256sum -- *.tgz maia-install.json > SHA256SUMS)
       # A job output reaches the later jobs through GitHub, not through the
@@ -344,7 +344,7 @@ jobs:
       - name: Write the machine-readable references
         env:
           REFERENCES: ${{ github.workspace }}/.artifacts/reference
-        run: node scripts/release/reference-assets.mjs --cli apps/cli/dist/bin/maia.mjs --directory "$REFERENCES" --sha "$RELEASE_SHA" --version "$VERSION"
+        run: node scripts/release/notes/reference-assets.mjs --cli apps/cli/dist/bin/maia.mjs --directory "$REFERENCES" --sha "$RELEASE_SHA" --version "$VERSION"
       # The same build must give the same bytes, or a retry could never match
       # the assets an earlier attempt attached to the release.
       - name: Check that the references are reproducible
@@ -352,7 +352,7 @@ jobs:
           REFERENCES: ${{ github.workspace }}/.artifacts/reference
         run: |
           again="$RUNNER_TEMP/reference-again"
-          node scripts/release/reference-assets.mjs --cli apps/cli/dist/bin/maia.mjs --directory "$again" --sha "$RELEASE_SHA" --version "$VERSION"
+          node scripts/release/notes/reference-assets.mjs --cli apps/cli/dist/bin/maia.mjs --directory "$again" --sha "$RELEASE_SHA" --version "$VERSION"
           diff -r "$REFERENCES" "$again"
       - name: Upload the references
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -441,7 +441,7 @@ jobs:
             "--working-directory=$PWD" \
             "--setenv=PATH=$PATH" "--setenv=HOME=$HOME" --setenv=CI=true \
             "--setenv=VERSION=$VERSION" "--setenv=ARTIFACTS=$ARTIFACTS" \
-            "$(command -v node)" scripts/release/installed-lifecycle.mjs --version "$VERSION" --directory "$ARTIFACTS" --lifecycle
+            "$(command -v node)" scripts/release/verify/installed-lifecycle.mjs --version "$VERSION" --directory "$ARTIFACTS" --lifecycle
 
   publish:
     name: Publish to npm
@@ -507,7 +507,7 @@ jobs:
         run: sha256sum --check --strict SHA256SUMS
       - name: Publish under the staging tag
         timeout-minutes: 10
-        run: node scripts/release/publish-npm.mjs publish --directory "$ARTIFACTS" --version "$VERSION"
+        run: node scripts/release/publish/publish-npm.mjs publish --directory "$ARTIFACTS" --version "$VERSION"
 
   verify:
     name: Wait for npm, then install the release from it
@@ -556,7 +556,7 @@ jobs:
         run: sha256sum --check --strict SHA256SUMS
       - name: Wait for the packed bytes
         timeout-minutes: 40
-        run: node scripts/release/publish-npm.mjs served --directory "$ARTIFACTS" --version "$VERSION"
+        run: node scripts/release/publish/publish-npm.mjs served --directory "$ARTIFACTS" --version "$VERSION"
       - name: Install pnpm
         timeout-minutes: 3
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -565,7 +565,7 @@ jobs:
           version: 11.20.0
       - name: Install the release from npm and check its versions
         timeout-minutes: 15
-        run: node scripts/release/installed-lifecycle.mjs --version "$VERSION"
+        run: node scripts/release/verify/installed-lifecycle.mjs --version "$VERSION"
 
   release:
     name: Tag and record the release
@@ -631,7 +631,7 @@ jobs:
           if git rev-parse --verify --quiet "refs/tags/$tag" > /dev/null; then
             [ "$(git rev-parse "$tag^{commit}^")" = "$RELEASE_SHA" ] || { echo "Refusing $tag: it does not sit on the release commit $RELEASE_SHA." >&2; exit 1; }
             git show "$tag:CHANGELOG.md" > "$RUNNER_TEMP/tagged.md"
-            node scripts/release/changelog.mjs check --file "$RUNNER_TEMP/tagged.md" --newest "$VERSION"
+            node scripts/release/notes/changelog.mjs check --file "$RUNNER_TEMP/tagged.md" --newest "$VERSION"
             exit 0
           fi
           previous="$(git for-each-ref --count=1 --sort=-version:refname --format='%(refname:lstrip=2)' 'refs/tags/v*-canary.*')"
@@ -644,9 +644,9 @@ jobs:
               --jq ".[] | select(.merge_commit_sha == \"$commit\") | {number, title} | tojson" >> "$RUNNER_TEMP/pulls.jsonl"
           done
           { printf '['; paste -sd, "$RUNNER_TEMP/pulls.jsonl"; printf ']\n'; } > "$RUNNER_TEMP/pulls.json"
-          node scripts/release/changelog.mjs render --base "$RUNNER_TEMP/base.md" --output CHANGELOG.md --pulls "$RUNNER_TEMP/pulls.json" \
+          node scripts/release/notes/changelog.mjs render --base "$RUNNER_TEMP/base.md" --output CHANGELOG.md --pulls "$RUNNER_TEMP/pulls.json" \
             --previous "$previous" --version "$VERSION" --date "$(TZ=UTC git show --no-patch --date=format-local:%Y-%m-%d --format=%cd "$RELEASE_SHA")"
-          node scripts/release/changelog.mjs check --newest "$VERSION"
+          node scripts/release/notes/changelog.mjs check --newest "$VERSION"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add CHANGELOG.md
@@ -662,16 +662,16 @@ jobs:
         run: |
           again="$RUNNER_TEMP/release-assets-again"
           cp -R "$REFERENCES" "$again"
-          node scripts/release/documentation-bundle.mjs write --directory "$REFERENCES" --sha "$RELEASE_SHA" --version "$VERSION"
-          node scripts/release/documentation-bundle.mjs write --directory "$again" --sha "$RELEASE_SHA" --version "$VERSION"
+          node scripts/release/notes/documentation-bundle.mjs write --directory "$REFERENCES" --sha "$RELEASE_SHA" --version "$VERSION"
+          node scripts/release/notes/documentation-bundle.mjs write --directory "$again" --sha "$RELEASE_SHA" --version "$VERSION"
           diff -r "$REFERENCES" "$again"
-          node scripts/release/documentation-bundle.mjs check --directory "$REFERENCES" --sha "$RELEASE_SHA" --version "$VERSION"
+          node scripts/release/notes/documentation-bundle.mjs check --directory "$REFERENCES" --sha "$RELEASE_SHA" --version "$VERSION"
       # The web archive travelled as an artifact: it must still be the bytes
       # the build checked against the Node package that npm now serves.
       - name: Check the web archive against its digests and the Node package
         run: |
           (cd "$WEB" && sha256sum --check --strict maia-web.SHA256SUMS)
-          node scripts/release/web-release.mjs verify --directory "$WEB" --node-tarball "$ARTIFACTS/maiaos-node-$VERSION.tgz" --version "$VERSION"
+          node scripts/release/publish/web-release.mjs verify --directory "$WEB" --node-tarball "$ARTIFACTS/maiaos-node-$VERSION.tgz" --version "$VERSION"
       # The notes are this version's changelog entry, from the copy the docs
       # bundle took from the tag. GitHub's generated notes start at the last
       # full release, and every Maia release is a pre-release, so they listed
@@ -681,7 +681,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           notes="$RUNNER_TEMP/release-notes.md"
-          node scripts/release/changelog.mjs notes --file "$REFERENCES/CHANGELOG.md" --version "$VERSION" > "$notes"
+          node scripts/release/notes/changelog.mjs notes --file "$REFERENCES/CHANGELOG.md" --version "$VERSION" > "$notes"
           if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             # A published version never changes: an existing asset must match the build, and only a missing one is attached.
             # cmp compares the bytes and fails on any error, so a missing tool refuses rather than matching.
@@ -738,11 +738,11 @@ jobs:
       - name: Install npm with OIDC dist-tag support
         run: npm install --global --ignore-scripts npm@11.21.0
       - name: Move canary
-        run: node scripts/release/publish-npm.mjs canary --version "$VERSION"
+        run: node scripts/release/publish/publish-npm.mjs canary --version "$VERSION"
       - name: Move latest
-        run: node scripts/release/publish-npm.mjs latest --version "$VERSION"
+        run: node scripts/release/publish/publish-npm.mjs latest --version "$VERSION"
       - name: Check canary and latest name one version of every package
-        run: node scripts/release/publish-npm.mjs aligned
+        run: node scripts/release/publish/publish-npm.mjs aligned
 
   desktop:
     name: Build and smoke-test the macOS app
@@ -825,7 +825,7 @@ jobs:
       # app, clears the mark as the documented first-open step does, and
       # checks the app's Maia Nightly identity.
       - name: Install, open and quit the app on this clean runner
-        run: node scripts/release/desktop-smoke.mjs --dmg "$DMG"
+        run: node scripts/release/verify/desktop-smoke.mjs --dmg "$DMG"
       # A separate list: the release's SHA256SUMS lists the npm tarballs and
       # maia-install.json alone, and `maia release install` refuses any other
       # line in it.

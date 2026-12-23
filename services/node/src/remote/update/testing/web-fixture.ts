@@ -22,7 +22,10 @@ import { runWebStep } from "../web.js";
 import { type Fake, scratchPath } from "./fake-updater.js";
 
 const PACK_SCRIPT = fileURLToPath(
-  new URL("../../../../../../scripts/release/web-release.mjs", import.meta.url),
+  new URL(
+    "../../../../../../scripts/release/publish/web-release.mjs",
+    import.meta.url,
+  ),
 );
 
 /**
