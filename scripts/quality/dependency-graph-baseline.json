@@ -21,13 +21,6 @@
     "services/node/src/harness/codex/session-launch/environment.ts": "services/node/src/harness/codex/session-launch.ts",
     "services/node/src/harness/codex/session-launch/index.ts": "services/node/src/harness/codex/session-launch.ts",
     "services/node/src/harness/codex/session-launch/worker.ts": "services/node/src/harness/codex/session-launch.ts",
-    "services/node/src/runtime/node-api/observation/observation/events.ts": "services/node/src/runtime/node-api/observation/observation.ts",
-    "services/node/src/runtime/node-api/observation/observation/frames.ts": "services/node/src/runtime/node-api/observation/observation.ts",
-    "services/node/src/runtime/node-api/observation/observation/handshake.ts": "services/node/src/runtime/node-api/observation/observation.ts",
-    "services/node/src/runtime/node-api/observation/observation/index.ts": "services/node/src/runtime/node-api/observation/observation.ts",
-    "services/node/src/runtime/node-api/observation/observation/model.ts": "services/node/src/runtime/node-api/observation/observation.ts",
-    "services/node/src/runtime/node-api/observation/observation/resume.ts": "services/node/src/runtime/node-api/observation/observation.ts",
-    "services/node/src/runtime/node-api/observation/observation/session.ts": "services/node/src/runtime/node-api/observation/observation.ts",
     "services/node/src/session/storage/activation-record/index.ts": "services/node/src/session/storage/activation-record.ts",
     "services/node/src/session/storage/activation-record/mapping.ts": "services/node/src/session/storage/activation-record.ts",
     "services/node/src/session/storage/activation-record/schema.ts": "services/node/src/session/storage/activation-record.ts",
@@ -712,8 +705,7 @@
           "type services/node/src/agent/permission-storage.ts"
         ],
         "services/node/src/agent/permission-database-operations.ts": [
-          "static services/node/src/agent/permission-storage.ts",
-          "static services/node/src/runtime/index.ts"
+          "static services/node/src/agent/permission-storage.ts"
         ],
         "services/node/src/agent/permission-preflight.ts": [
           "type services/node/src/session/storage/index.ts",
@@ -794,30 +786,15 @@
         "services/node/src/connection/store.ts": [
           "static services/node/src/connection/access/index.ts"
         ],
-        "services/node/src/connection/system/availability.ts": [
-          "static services/node/src/release/index.ts"
-        ],
         "services/node/src/connection/system/index.ts": [
-          "static services/node/src/connection/system/availability.ts",
           "static services/node/src/connection/system/setup.ts",
-          "static services/node/src/connection/system/upkeep-store.ts",
           "static services/node/src/connection/system/upkeep.ts"
         ],
         "services/node/src/connection/system/setup.ts": [
-          "static services/node/src/connection/system/upkeep-facts.ts",
-          "type services/node/src/connection/index.ts",
-          "type services/node/src/connection/system/availability.ts"
-        ],
-        "services/node/src/connection/system/upkeep-facts.ts": [
-          "type services/node/src/connection/system/availability.ts"
-        ],
-        "services/node/src/connection/system/upkeep-store.ts": [
-          "static services/node/src/connection/system/upkeep-facts.ts"
+          "type services/node/src/connection/index.ts"
         ],
         "services/node/src/connection/system/upkeep.ts": [
-          "static services/node/src/connection/system/setup.ts",
-          "static services/node/src/connection/system/upkeep-store.ts",
-          "type services/node/src/connection/system/availability.ts"
+          "static services/node/src/connection/system/setup.ts"
         ],
         "services/node/src/connection/usage/codex-login.ts": [
           "static services/node/src/harness/codex/index.ts"
@@ -850,7 +827,6 @@
           "static services/node/src/discovery/sources/index.ts"
         ],
         "services/node/src/discovery/adoption/stored-preview.ts": [
-          "static services/node/src/runtime/index.ts",
           "type services/node/src/discovery/sessions/index.ts",
           "type services/node/src/discovery/storage/index.ts"
         ],
@@ -985,8 +961,8 @@
           "type services/node/src/harness/conversation/scheduler.ts"
         ],
         "services/node/src/harness/conversation/index.ts": [
-          "static services/node/src/harness/conversation/executor.ts",
-          "static services/node/src/harness/conversation/scheduler.ts"
+          "static services/node/src/harness/conversation/scheduler.ts",
+          "type services/node/src/harness/conversation/executor.ts"
         ],
         "services/node/src/harness/conversation/scheduler.ts": [
           "type services/node/src/harness/pi-managed/index.ts"
@@ -1049,41 +1025,6 @@
         "services/node/src/orchestration/index.ts": [
           "static services/node/src/orchestration/application.ts"
         ],
-        "services/node/src/release/guard.ts": [
-          "static services/node/src/release/store.ts"
-        ],
-        "services/node/src/release/index.ts": [
-          "static services/node/src/release/guard.ts",
-          "static services/node/src/release/install.ts",
-          "static services/node/src/release/store.ts",
-          "static services/node/src/release/update-record.ts",
-          "static services/node/src/release/update.ts",
-          "static services/node/src/release/use.ts"
-        ],
-        "services/node/src/release/install.ts": [
-          "static services/node/src/release/pnpm.ts",
-          "static services/node/src/release/store.ts"
-        ],
-        "services/node/src/release/pnpm.ts": [
-          "static services/node/src/release/store.ts"
-        ],
-        "services/node/src/release/store.ts": [
-          "static services/node/src/runtime/index.ts"
-        ],
-        "services/node/src/release/update-record.ts": [
-          "static services/node/src/release/store.ts"
-        ],
-        "services/node/src/release/update.ts": [
-          "static services/node/src/release/install.ts",
-          "static services/node/src/release/store.ts",
-          "static services/node/src/release/update-record.ts",
-          "static services/node/src/release/use.ts"
-        ],
-        "services/node/src/release/use.ts": [
-          "static services/node/src/release/store.ts",
-          "static services/node/src/release/update-record.ts",
-          "static services/node/src/runtime/index.ts"
-        ],
         "services/node/src/routine/application.ts": [
           "type services/node/src/routine/database-operations.ts"
         ],
@@ -1125,21 +1066,6 @@
           "static services/node/src/run-ledger/attention.ts",
           "static services/node/src/run-ledger/dispatch.ts",
           "type services/node/src/session/index.ts"
-        ],
-        "services/node/src/runtime/index.ts": [
-          "static services/node/src/runtime/node-api/index.ts"
-        ],
-        "services/node/src/runtime/node-api/index.ts": [
-          "static services/node/src/runtime/node-api/server.ts"
-        ],
-        "services/node/src/runtime/node-api/observation/index.ts": [
-          "static services/node/src/runtime/node-api/observation/observation.ts"
-        ],
-        "services/node/src/runtime/node-api/observation/observation.ts": [
-          "type services/node/src/storage/database/index.ts"
-        ],
-        "services/node/src/runtime/node-api/server.ts": [
-          "static services/node/src/runtime/node-api/observation/index.ts"
         ],
         "services/node/src/session/application/activation.ts": [
           "static services/node/src/agent/index.ts",
@@ -1386,15 +1312,12 @@
           "type services/node/src/session/storage/index.ts"
         ],
         "services/node/src/session/worktree/service.ts": [
+          "static services/node/src/session/worktree/context.ts",
           "static services/node/src/session/worktree/create.ts",
           "static services/node/src/session/worktree/diff.ts",
           "static services/node/src/session/worktree/lifecycle.ts",
           "static services/node/src/session/worktree/prune.ts",
-          "type services/node/src/session/storage/index.ts",
-          "type services/node/src/session/worktree/context.ts"
-        ],
-        "services/node/src/storage/database/files.ts": [
-          "type services/node/src/runtime/index.ts"
+          "type services/node/src/session/storage/index.ts"
         ],
         "services/node/src/storage/database/index.ts": [
           "static services/node/src/storage/database/node-database.ts"
@@ -1416,24 +1339,17 @@
           "static services/node/src/session/storage/mailbox/index.ts",
           "static services/node/src/session/storage/record/index.ts",
           "static services/node/src/session/turn/storage/index.ts",
-          "static services/node/src/storage/database/files.ts",
           "static services/node/src/storage/database/integration-authorization-operations.ts",
           "static services/node/src/storage/database/recovery.ts",
-          "static services/node/src/storage/database/release.ts",
-          "static services/node/src/storage/database/voice-pi-relay-operations.ts",
-          "type services/node/src/runtime/index.ts"
+          "static services/node/src/storage/database/voice-pi-relay-operations.ts"
         ],
         "services/node/src/storage/database/recovery.ts": [
           "static services/node/src/voice/index.ts"
-        ],
-        "services/node/src/storage/database/release.ts": [
-          "static services/node/src/storage/database/files.ts"
         ],
         "services/node/src/storage/database/voice-pi-relay-operations.ts": [
           "static services/node/src/voice/index.ts"
         ],
         "services/node/src/voice/application.ts": [
-          "static services/node/src/runtime/index.ts",
           "type services/node/src/storage/database/index.ts",
           "type services/node/src/voice/orchestrator.ts"
         ],
