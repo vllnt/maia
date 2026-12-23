@@ -61,7 +61,7 @@ void test("covers neither tests nor migrations", () => {
   assert.deepEqual(
     reportsOf(
       eventJournalReads,
-      "services/node/src/storage/migrations/v070-v079/v072.ts",
+      "services/node/src/storage/migrations/v070-v079/v070-v072/v072.ts",
       text,
     ),
     [],
