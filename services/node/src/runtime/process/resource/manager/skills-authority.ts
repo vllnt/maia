@@ -5,14 +5,14 @@ import {
   type ProcessLaunchAuthorization,
   type ProcessResourceLaunchRequest,
   type SkillsLaunchAuthorization,
-} from "./contract/index.js";
+} from "../contract/index.js";
 import {
   inspectDarwinVouchedTarget,
   inspectSkillsFiles,
   type ResolvedSkillsPackage,
   sameRequest,
   SKILLS_PACKAGE_VERSION,
-} from "./launch/index.js";
+} from "../launch/index.js";
 
 /** The arguments the listing starts with, after the entry file. */
 export const SKILLS_LISTING_ARGUMENTS = ["list", "-g", "--json"] as const;

@@ -8,8 +8,7 @@ import * as Semaphore from "effect/Semaphore";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../errors/index.js";
-
+} from "../../../errors/index.js";
 import {
   type ManagedOrdinaryProcess,
   type ManagedProcess,
@@ -23,17 +22,17 @@ import {
   processResourcePolicy,
   type ProcessTreeContainment,
   type ResourceValue,
-} from "./contract/index.js";
+} from "../contract/index.js";
 import {
   projectProcessResourceManagerHealth,
   unavailableProcessResourceCapability,
   unsampledProcessResourceObservations,
-} from "./health.js";
+} from "../manager/index.js";
 import {
   linuxProcessGroupContainment,
   OwnedProcessTreeTermination,
   type ProcessGroupKill,
-} from "./tree/index.js";
+} from "../tree/index.js";
 
 const unavailable = <TValue>(semantic: string): ResourceValue<TValue> => ({
   reason: "not_exposed",

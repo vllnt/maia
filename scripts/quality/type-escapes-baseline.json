@@ -91,7 +91,7 @@
     "services/node/src/runtime/node-api/observation/events-watch/events-watch.test.ts": {
       "as unknown as": 1
     },
-    "services/node/src/runtime/process/resource/native-manager.integration.test.ts": {
+    "services/node/src/runtime/process/resource/manager/native-manager.integration.test.ts": {
       "as unknown as": 1
     },
     "services/node/src/runtime/process/resource/tree/process-identity.test.ts": {

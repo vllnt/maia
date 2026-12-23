@@ -16,8 +16,7 @@ import { describe, expect, it } from "vitest";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../errors/index.js";
-
+} from "../../../errors/index.js";
 import {
   type CodexLaunchAuthorization,
   type ManagedProcess,
@@ -35,11 +34,11 @@ import {
   type ProcessResourceManagerWithIntegrationRevocation,
   processResourcePolicy,
   type SkillsLaunchAuthorization,
-} from "./contract/index.js";
+} from "../contract/index.js";
 import {
   inspectManagedPiWorkerArtifact,
   issueInvocationAttachmentLaunchAuthorization,
-} from "./launch/index.js";
+} from "../launch/index.js";
 import {
   CgroupDelegation,
   type CgroupDelegationState,
@@ -48,11 +47,13 @@ import {
   type NativeProcessHostAdapterService,
   type NativeProcessHostObservedSnapshot,
   type NativeProcessHostProcess,
-} from "./native-host/index.js";
+} from "../native-host/index.js";
 import {
   PROCESS_HOST_REQUIRED_TARGET_LIMIT_BITMAP,
   processHostCapabilityBit,
-} from "./native-host/protocol/index.js";
+} from "../native-host/protocol/index.js";
+import { codexAuthorizationHooks } from "../testing/codex-authorization.js";
+
 import {
   makeNativeProcessResourceManager,
   type NativeManagerRuntimeIdentity,
@@ -61,7 +62,6 @@ import {
   inspectSkillsPackage,
   SKILLS_LISTING_ARGUMENTS,
 } from "./skills-authority.js";
-import { codexAuthorizationHooks } from "./testing/codex-authorization.js";
 
 type FakeBehavior =
   | "block_after_registration"
