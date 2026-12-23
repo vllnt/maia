@@ -115,7 +115,7 @@ export const screens: readonly ScreenEntry[] = [
   update those tests in the same pull request, with the app lead's leave.
 
 **Do not edit `host/`, `shell/`, `records/`, `testing/` or the e2e harness files
-(`apps/panel/e2e/test-node/{harness,relay,site,test-node,seed/seed}.ts`). Ask the
+(`apps/panel/e2e/test-node/{harness,relay,site,test-node,seed/areas,seed/seed}.ts`). Ask the
 app lead.** A screen needs no change there: if it does, the core is missing a
 hook, and the lead adds it for every area.
 
