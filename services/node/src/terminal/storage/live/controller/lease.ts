@@ -13,18 +13,22 @@ import {
   MAX_TERMINAL_MUTATION_SEQUENCE,
 } from "@maiaos/protocol";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../../../runtime/errors/index.js";
 import {
   commitCommandWithReceiptMutation,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../../../storage/journal/index.js";
+} from "../../../../storage/journal/index.js";
 import {
   advanceLiveTerminalSqliteInteger,
   LIVE_TERMINAL_EXECUTION_CAPABILITY,
   nextLiveTerminalBoundedSequence,
   readLiveTerminalSession,
-} from "../record/index.js";
+} from "../../record/index.js";
+import {
+  transitionControllerLease,
+  transitionControllerRequest,
+} from "../lifecycle/index.js";
 
 import {
   commandForResult,
@@ -37,17 +41,13 @@ import {
   readControllerRequestRowByIdentity,
   reconcileControllerPolicyInTransaction,
   reconcileLiveTerminalControllerPolicy,
-} from "./controller-policy.js";
+} from "./policy.js";
 import {
   duplicateReceipt,
   insertPolicyMutation,
   policyReceipt,
   pseudoPersistedCommandResult,
-} from "./controller-receipt.js";
-import {
-  transitionControllerLease,
-  transitionControllerRequest,
-} from "./lifecycle.js";
+} from "./receipt.js";
 
 const nextControllerEpoch = (
   database: DatabaseSync,

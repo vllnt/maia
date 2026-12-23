@@ -1,4 +1,12 @@
 export {
+  claimLiveTerminalMutationDispatch,
+  liveTerminalMutationInternals,
+  markLiveTerminalMutationAttempted,
+  prepareLiveTerminalRestart,
+  readLiveTerminalMutation,
+  recordLiveTerminalRestartSourceCleanup,
+} from "./mutations.js";
+export {
   type PreparedRestartInsert,
   preparedRestartSql,
   type PrepareLiveTerminalRestartInput,

@@ -2,33 +2,29 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { MAX_TERMINAL_MUTATION_SEQUENCE } from "@maiaos/protocol";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
-import { inImmediateTransaction } from "../../../storage/transaction/index.js";
+import { makeNodeRuntimeError } from "../../../../runtime/errors/index.js";
+import { inImmediateTransaction } from "../../../../storage/transaction/index.js";
 import {
   advanceLiveTerminalSqliteInteger,
   nextLiveTerminalBoundedSequence,
   readLiveTerminalSession,
-} from "../record/index.js";
+} from "../../record/index.js";
 
 import {
-  decodeMutationRow,
-  type LiveTerminalMutationIdentity,
-  type LiveTerminalMutationRecord,
-  mutationSelect,
   type PreparedRestartInsert,
   preparedRestartSql,
   type PrepareLiveTerminalRestartInput,
   type RecordLiveTerminalSourceCleanupInput,
   requireSourceCleanupMutation,
   type RestartPreparation,
-  validateLiveTerminalRecordedAt,
-} from "./mutations/index.js";
-export {
+} from "./restart.js";
+import {
+  decodeMutationRow,
   type LiveTerminalMutationIdentity,
   type LiveTerminalMutationRecord,
+  mutationSelect,
   validateLiveTerminalRecordedAt,
-} from "./mutations/index.js";
-export { type PrepareLiveTerminalRestartInput } from "./mutations/index.js";
+} from "./rows.js";
 
 const nullValue: null = JSON.parse("null");
 
