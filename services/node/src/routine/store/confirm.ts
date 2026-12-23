@@ -10,23 +10,16 @@ import {
   routineSchema,
 } from "@maiaos/protocol";
 
-import { requireActiveProject } from "../hold/index.js";
+import { requireActiveProject } from "../../hold/index.js";
 import {
   advanceSignedSqliteInteger,
   commitCommandInCurrentTransaction,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/index.js";
-import { storeConnection } from "../storage/transaction/index.js";
-
-import type { RoutineRequest } from "./contract.js";
-import { requireRunnable } from "./fires.js";
-import {
-  createBinding,
-  type CreateConfirmRequest,
-  requireLiveCapacity,
-  requireTemplateTargets,
-} from "./preview.js";
+} from "../../storage/journal/index.js";
+import { storeConnection } from "../../storage/transaction/index.js";
+import type { RoutineRequest } from "../base/index.js";
+import { requireRunnable } from "../base/index.js";
 import {
   consumePreview,
   hash,
@@ -36,15 +29,22 @@ import {
   retainPreview,
   routineConflict,
   spendProof,
-} from "./proof.js";
+} from "../base/index.js";
 import {
   insertRoutine,
   moveEventCursorToHead,
   readRoutine,
   type RoutineStoreContext,
   updateRoutineState,
-} from "./record.js";
-import { admitSchedule } from "./schedule/index.js";
+} from "../base/index.js";
+import { admitSchedule } from "../schedule/index.js";
+
+import {
+  createBinding,
+  type CreateConfirmRequest,
+  requireLiveCapacity,
+  requireTemplateTargets,
+} from "./preview.js";
 
 export type TransitionRequest = Extract<
   RoutineRequest,

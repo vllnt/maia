@@ -8,19 +8,20 @@ import {
 } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { journalHead } from "../events/index.js";
-import { storeConnection } from "../storage/transaction/index.js";
-import { disableTestAgent, seedTestAgent } from "../testing/agent.js";
+import { journalHead } from "../../events/index.js";
+import { storeConnection } from "../../storage/transaction/index.js";
+import { disableTestAgent, seedTestAgent } from "../../testing/agent.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestProject,
   seedSessionTestWorkspace,
-} from "../testing/database.js";
-
-import type { RoutineRequest } from "./contract.js";
-import type { MoveConfirmRequest, UpdateConfirmRequest } from "./edit.js";
-import { claimDueFires, finishedFireSessions, settleFire } from "./fires.js";
-import { executeRoutineStoreRequest } from "./store.js";
+} from "../../testing/database.js";
+import type { RoutineRequest } from "../base/index.js";
+import {
+  claimDueFires,
+  finishedFireSessions,
+  settleFire,
+} from "../base/index.js";
 import {
   actorId,
   claimFirst,
@@ -36,7 +37,10 @@ import {
   template,
   tick,
   transition,
-} from "./testing/store-fixture.js";
+} from "../testing/store-fixture.js";
+
+import type { MoveConfirmRequest, UpdateConfirmRequest } from "./edit.js";
+import { executeRoutineStoreRequest } from "./store.js";
 
 type Fields = {
   readonly agentId?: string;

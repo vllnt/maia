@@ -9,17 +9,17 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   advanceSignedSqliteInteger,
   commitCommandInCurrentTransaction,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/index.js";
+} from "../../storage/journal/index.js";
 import {
   type StoreConnection,
   storeConnection,
-} from "../storage/transaction/index.js";
+} from "../../storage/transaction/index.js";
 
 import { parseRoutineResult, type RoutineRequest } from "./contract.js";
 import {

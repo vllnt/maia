@@ -3,11 +3,11 @@ import type { DatabaseSync } from "node:sqlite";
 import { MAX_ACTIVE_ROUTINE_TRIGGERS } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { listObservationRecords } from "../events/index.js";
-import { makeSessionTestDatabase } from "../testing/database.js";
+import { listObservationRecords } from "../../events/index.js";
+import { makeSessionTestDatabase } from "../../testing/database.js";
+import { run as runRoutine } from "../testing/store-fixture.js";
 
 import type { RoutineRequest, RoutineResult } from "./contract.js";
-import { run as runRoutine } from "./testing/store-fixture.js";
 
 const actorId = "actor_local_user";
 const signingSecret = "Zq7-signing-secret-never-stored-in-sql";

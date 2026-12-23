@@ -6,14 +6,14 @@ import { Effect, Logger, References } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-import type { SecretStoreService } from "../secret-store/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import type { SecretStoreService } from "../../secret-store/index.js";
 import {
   makeTriggerFixture,
   signingSecret,
   type TriggerOptions,
-} from "../testing/routine-trigger.js";
-import { signBody } from "../webhooks/index.js";
+} from "../../testing/routine-trigger.js";
+import { signBody } from "../../webhooks/index.js";
 
 import {
   executeTriggerCall,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { nodeAutomationActorId } from "../node-automation/index.js";
+import { nodeAutomationActorId } from "../../node-automation/index.js";
 
 import { routineActorId } from "./fires.js";
 
