@@ -5,18 +5,18 @@ import { describe, expect, it } from "vitest";
 import type {
   ProcessLaunchAuthorization,
   RegisteredProcessResourceLaunchRequest,
-} from "../contract/index.js";
+} from "../../contract/index.js";
 import {
   managedPiVouchTarget,
   openDarwinVouchedTarget,
-} from "../launch/index.js";
-import { codexAuthorizationHooks } from "../testing/codex-authorization.js";
-import { managedPiLaunch } from "../testing/managed-pi-launch.js";
-import { baseRequest } from "../testing/manager-stub.js";
+} from "../../launch/index.js";
+import { codexAuthorizationHooks } from "../../testing/codex-authorization.js";
+import { managedPiLaunch } from "../../testing/managed-pi-launch.js";
+import { baseRequest } from "../../testing/manager-stub.js";
 import {
   piRpcAuthorization,
   piRpcRequest,
-} from "../testing/pi-rpc-authorization.js";
+} from "../../testing/pi-rpc-authorization.js";
 
 import {
   helperEnvironment,

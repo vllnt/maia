@@ -3,7 +3,8 @@ import { Clock, Context, Effect, Layer, Ref, Semaphore } from "effect";
 import {
   type NativeProcessHostArtifactExpectation,
   openNativeProcessHostArtifact,
-} from "./artifact/index.js";
+} from "../artifact/index.js";
+
 import { probeHelperLandlockAbi } from "./posix-bootstrap.js";
 
 /** The first Landlock ABI with signal and socket scopes (Linux 6.12). */

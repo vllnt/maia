@@ -154,7 +154,7 @@ const boundaryAdapters = [
       "services/node/src/runtime/process/resource/launch/authority/authority.ts",
       "services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts",
       "services/node/src/runtime/process/resource/native-host/artifact/artifact.ts",
-      "services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts",
+      "services/node/src/runtime/process/resource/native-host/unix/posix-bootstrap.ts",
       "services/node/src/secret-store/credentials/credential-files.ts",
       "services/node/src/secret-store/credentials/marker.ts",
       "services/node/src/session/admission/host.ts",
@@ -237,7 +237,7 @@ const boundaryAdapters = [
     adapter: "Native process host",
     allows: ["restricted-imports/childProcess"],
     files: [
-      "services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts",
+      "services/node/src/runtime/process/resource/native-host/unix/posix-bootstrap.ts",
       "services/node/src/runtime/process/resource/native-host/windows-bootstrap.ts",
       "services/node/src/runtime/process/resource/tree/owned-tree.ts",
     ],

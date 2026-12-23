@@ -9,13 +9,14 @@ import { promisify } from "node:util";
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { NativeProcessHostArtifactExpectation } from "./artifact/index.js";
+import type { NativeProcessHostArtifactExpectation } from "../artifact/index.js";
+import { PROCESS_HOST_PROTOCOL_VERSION } from "../protocol/index.js";
+
 import { LandlockAbi, landlockAbiLayer } from "./landlock-abi.js";
-import { PROCESS_HOST_PROTOCOL_VERSION } from "./protocol/index.js";
 
 const BUILD_SCRIPT = fileURLToPath(
   new URL(
-    "../../../../../scripts/build-linux-process-host.mjs",
+    "../../../../../../scripts/build-linux-process-host.mjs",
     import.meta.url,
   ),
 );

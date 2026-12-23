@@ -9,19 +9,17 @@ import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../errors/index.js";
-import { openDarwinVouchedTarget } from "../launch/index.js";
-
+} from "../../../../errors/index.js";
+import { openDarwinVouchedTarget } from "../../launch/index.js";
 import {
   nativeHostPlatformForTarget,
   type NativeProcessHostArtifactLease,
-} from "./artifact/index.js";
+} from "../artifact/index.js";
 import type {
   NativeProcessHostBootstrap,
   NativeProcessHostHelperExit,
   NativeProcessHostTransport,
-} from "./bootstrap.js";
-import { joinHelperCgroup } from "./cgroup-delegation.js";
+} from "../contract/index.js";
 import {
   bootstrapError,
   consumeAttachmentLease,
@@ -43,18 +41,20 @@ import {
   type SpawnHelperInput,
   type VouchedHelperInput,
   writeHelper,
-} from "./posix-bootstrap/index.js";
-export { type PosixNativeProcessHostOptions } from "./posix-bootstrap/index.js";
+} from "../posix-bootstrap/index.js";
+
+import { joinHelperCgroup } from "./cgroup-delegation.js";
+export { type PosixNativeProcessHostOptions } from "../posix-bootstrap/index.js";
 export {
   helperEnvironment,
   PROCESS_HOST_FILESYSTEM_VARIABLE,
   PROCESS_HOST_READ_DENIALS_VARIABLE,
   PROCESS_HOST_SEATBELT_PARAMETERS_VARIABLE,
   PROCESS_HOST_SEATBELT_PROFILE_VARIABLE,
-} from "./posix-bootstrap/index.js";
-export { linuxHelperContainment } from "./posix-bootstrap/index.js";
-export { resolvedTargets } from "./posix-bootstrap/index.js";
-export { requireDarwinSeatbelt } from "./posix-bootstrap/index.js";
+} from "../posix-bootstrap/index.js";
+export { linuxHelperContainment } from "../posix-bootstrap/index.js";
+export { resolvedTargets } from "../posix-bootstrap/index.js";
+export { requireDarwinSeatbelt } from "../posix-bootstrap/index.js";
 
 /** macOS and Linux helpers share this bootstrap; the table names which apply. */
 const requirePosixHost = (

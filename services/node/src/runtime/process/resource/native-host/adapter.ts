@@ -26,11 +26,12 @@ import {
   type NativeProcessHostArtifactExpectation,
   openNativeProcessHostArtifact,
 } from "./artifact/index.js";
+import { NativeProcessHostConnection } from "./connection/index.js";
+import { makeNativeProcessHostOutput } from "./connection/index.js";
 import type {
   NativeProcessHostBootstrap,
   NativeProcessHostTransport,
-} from "./bootstrap.js";
-import { NativeProcessHostConnection } from "./connection.js";
+} from "./contract/index.js";
 import type {
   NativeProcessHostAdapterService,
   NativeProcessHostAdoptedProcess,
@@ -38,12 +39,11 @@ import type {
   NativeProcessHostLaunch,
   NativeProcessHostPrepared,
   NativeProcessHostProcess,
-} from "./contract.js";
+} from "./contract/index.js";
 import {
   attachNativeProcessHost,
   type NativeProcessHostAttachment,
 } from "./lease/index.js";
-import { makeNativeProcessHostOutput } from "./output.js";
 import {
   encodeProcessHostMessage,
   isLinuxProcessHostTarget,

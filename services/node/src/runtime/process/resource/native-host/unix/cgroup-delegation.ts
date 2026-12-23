@@ -4,7 +4,7 @@ import { Context, Effect, FileSystem, Layer, Option } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../errors/index.js";
+} from "../../../../errors/index.js";
 
 export const CGROUP_ROOT = "/sys/fs/cgroup";
 const TREE_CONTROLLERS = ["cpu", "memory", "pids"] as const;

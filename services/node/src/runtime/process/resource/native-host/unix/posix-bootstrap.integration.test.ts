@@ -13,7 +13,7 @@ import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../../../../storage/schema/index.js";
+} from "../../../../../storage/schema/index.js";
 import {
   directChildPids,
   execFilePromise,
@@ -23,13 +23,13 @@ import {
   pidExists,
   request,
   supportsDarwinHost,
-} from "../../../../testing/darwin-native-host.js";
-import { readPids, waitFor } from "../../../../testing/fixture-wait.js";
+} from "../../../../../testing/darwin-native-host.js";
+import { readPids, waitFor } from "../../../../../testing/fixture-wait.js";
 import type {
   ProcessResourceManagerService,
   RegisteredProcessResourceLaunchRequest,
-} from "../contract/index.js";
-import { withCodexIntegrationAuthorization } from "../index.js";
+} from "../../contract/index.js";
+import { withCodexIntegrationAuthorization } from "../../index.js";
 import {
   applyCodexIntegrationAuthorization,
   createCodexIntegrationPlan,
@@ -37,12 +37,11 @@ import {
   issueCodexIntegrationPermit,
   showCodexIntegrationAuthorization,
   startCodexIntegrationPermit,
-} from "../integration-authorization/index.js";
-
+} from "../../integration-authorization/index.js";
 import {
   encodeProcessHostMessage,
   processHostMessageType,
-} from "./protocol/index.js";
+} from "../protocol/index.js";
 
 const describeDarwin = supportsDarwinHost ? describe : describe.skip;
 
