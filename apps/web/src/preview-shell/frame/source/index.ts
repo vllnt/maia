@@ -1,19 +1,9 @@
-export type { SidebarContext } from "./sidebar";
-export {
-  appPathOf,
-  backToAppHrefOf,
-  isAppPath,
-  LAST_APP_PATH_KEY,
-  sidebarContextOf,
-} from "./sidebar";
 export type {
   AttachedFile,
   AttachmentPolicy,
   AttachmentPort,
   AttachmentUpload,
-  BadgeSetter,
   BotConfirmation,
-  BuildFacts,
   ConfirmationRead,
   ControlPort,
   ControlSnapshot,
@@ -25,31 +15,43 @@ export type {
   HistoryFindReader,
   HistoryMatch,
   HistoryMatchPage,
-  InboxTarget,
-  MenuBinder,
   MustReadText,
-  NativeMenuRow,
-  NativeMenus,
-  NodeLink,
   PausePreview,
   QueuedChange,
   QueuePort,
   ReadAttachedFile,
   ReadFiles,
-  ReleaseChannel,
   ResumeOutcome,
   SendOptions,
   SendOutcome,
   SessionControl,
   SessionCreateFields,
   SessionStart,
+  WriteOutcome,
+} from "./ports";
+export type {
+  BadgeSetter,
+  BuildFacts,
+  InboxTarget,
+  MenuBinder,
+  NativeMenuRow,
+  NativeMenus,
+  NodeLink,
+  ReleaseChannel,
   ShellBoot,
   ShellFailure,
   ShellSource,
   ShellStatus,
   StartedSession,
-  WriteOutcome,
-} from "./source";
+} from "./shell";
+export type { SidebarContext } from "./sidebar";
+export {
+  appPathOf,
+  backToAppHrefOf,
+  isAppPath,
+  LAST_APP_PATH_KEY,
+  sidebarContextOf,
+} from "./sidebar";
 export {
   CommandNotice,
   ShellSourceProvider,
