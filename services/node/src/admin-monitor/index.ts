@@ -3,4 +3,4 @@ export { makeAdminMonitorApplicationReads } from "./application-reads.js";
 export {
   type AdminMonitorService,
   makeAdminMonitorService,
-} from "./service.js";
+} from "./service/index.js";

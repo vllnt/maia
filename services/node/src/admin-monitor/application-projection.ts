@@ -5,6 +5,7 @@ import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
   activity,
   type AdminMonitorApplicationReads,
+  type AdminMonitorSnapshotReader,
   CHILD_PAGE_LIMIT,
   collect,
   type Data,
@@ -16,7 +17,6 @@ import {
   summary,
   TASK_PAGE_LIMIT,
 } from "./application-projection/index.js";
-import type { AdminMonitorSnapshotReader } from "./projection.js";
 export { type AdminMonitorApplicationReads } from "./application-projection/index.js";
 
 const projection = (data: Data) => ({

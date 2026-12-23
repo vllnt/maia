@@ -1,7 +1,7 @@
 {
   "scripts/model-proxy-latency.test.mjs": 3.3,
   "src/admin-monitor/admin-monitor.integration.test.ts": 4.4,
-  "src/admin-monitor/service.test.ts": 2.3,
+  "src/admin-monitor/service/service.test.ts": 2.3,
   "src/agent/agent.integration.test.ts": 10.4,
   "src/agent/permission-storage.test.ts": 2.2,
   "src/agent/shipped-definitions.integration.test.ts": 6.4,
