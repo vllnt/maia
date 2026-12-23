@@ -61,7 +61,10 @@ const SOURCE_PATHS = {
   voicePolicy: "packages/protocol/src/voice/policy/policy.ts",
 };
 
-/** The CLI source root; each feature's fragment is its `tree/tree.ts`. */
+/**
+ * The CLI source root; each feature's fragment is its `tree/tree.ts`, and a
+ * fragment too long for one file keeps rows in slice files under `tree/tree/`.
+ */
 const TREE_SOURCE_DIRECTORY = "apps/cli/src";
 /** The fragment of the CLI's local commands, beside the tree itself. */
 const LOCAL_TREE_SOURCE = "apps/cli/src/command-tree/local.ts";
@@ -2710,8 +2713,36 @@ const readRequiredSource = (root, path) => {
 };
 
 /**
- * Every feature fragment of the command tree, read from its directory so
- * that the check reads a new fragment too.
+ * The slice files of a fragment: the sources under its `tree/tree/` folder
+ * that are neither a test nor an index, in name order. The checks read rows
+ * in that order, and a leaf's first row sets its `json` mark, so name the
+ * slices in the order the fragment spreads them.
+ * @param {string} root
+ * @param {string} treeDirectory a feature's `tree/` folder
+ * @returns {ReadonlyArray<string>}
+ */
+const listTreeSlicePaths = (root, treeDirectory) => {
+  try {
+    return readdirSync(absolutePath(root, `${treeDirectory}/tree`), {
+      withFileTypes: true,
+    })
+      .filter(
+        (entry) =>
+          entry.isFile() &&
+          entry.name.endsWith(".ts") &&
+          !entry.name.endsWith(".test.ts") &&
+          entry.name !== "index.ts",
+      )
+      .map(({ name }) => `${treeDirectory}/tree/${name}`)
+      .toSorted();
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Every feature fragment of the command tree and its slice files, read from
+ * its directory so that the check reads a new fragment too.
  * @param {string} root
  * @returns {ReadonlyArray<string>}
  */
@@ -2725,7 +2756,7 @@ export const listTreeSourcePaths = (root) => {
         .flatMap((entry) => {
           const child = `${relative}/${entry.name}`;
           return entry.name === "tree"
-            ? [`${child}/tree.ts`]
+            ? [`${child}/tree.ts`, ...listTreeSlicePaths(root, child)]
             : walk(child, depth + 1);
         });
     } catch {
@@ -2737,6 +2768,20 @@ export const listTreeSourcePaths = (root) => {
 };
 
 /**
+ * Where the rows of a fragment sit: the `leaves: [` array of a fragment, and a
+ * slice file's `export const NAME: TreeFragment["leaves"] = [` array, each
+ * with the indentation its row openers have.
+ */
+const TREE_ROW_BLOCKS = [
+  { block: /\bleaves: \[([\s\S]*?)\n {2}\],\n\};/gu, opener: /^ {4}\[/gmu },
+  {
+    block:
+      /^export const \w+: TreeFragment\["leaves"\] = \[\n([\s\S]*?)\n\];/gmu,
+    opener: /^ {2}\[/gmu,
+  },
+];
+
+/**
  * A fragment's leaf rows the parser could not read: every row opener of a
  * `*_LEAVES` array must parse, since no count pins the total.
  * @param {string} path
@@ -2744,13 +2789,13 @@ export const listTreeSourcePaths = (root) => {
  * @returns {ReadonlyArray<string>}
  */
 export const inspectTreeFragment = (path, source) => {
-  const openers = [
-    ...stripSourceComments(source).matchAll(
-      /\bleaves: \[([\s\S]*?)\n {2}\],\n\};/gu,
-    ),
-  ].reduce(
-    (total, match) =>
-      total + [...(match[1] ?? "").matchAll(/^ {4}\[/gmu)].length,
+  const text = stripSourceComments(source);
+  const openers = TREE_ROW_BLOCKS.reduce(
+    (total, { block, opener }) =>
+      [...text.matchAll(block)].reduce(
+        (sum, match) => sum + [...(match[1] ?? "").matchAll(opener)].length,
+        total,
+      ),
     0,
   );
   const parsed = parseTreeLeaves(source).length;
