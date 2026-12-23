@@ -6,7 +6,7 @@ import { hasControlCharacter } from "../envelope/index.js";
 import {
   MAX_PROJECT_DISCOVER_REPOSITORIES,
   MAX_PROJECT_DISCOVER_ROOTS,
-} from "./policy.js";
+} from "./policy/index.js";
 
 const utf8 = new TextEncoder();
 

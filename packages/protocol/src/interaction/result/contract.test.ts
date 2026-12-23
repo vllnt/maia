@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { localNodeSuccessResultSchema } from "../local-node/index.js";
+import { localNodeSuccessResultSchema } from "../../local-node/index.js";
 
 import {
   interactionCancelResultSchema as cancel,
@@ -10,7 +10,7 @@ import {
   interactionRespondResultSchema as respond,
   interactionSchema as projection,
   interactionShowResultSchema as show,
-} from "./result-contract.js";
+} from "./contract.js";
 
 const nil = JSON.parse("null") as null;
 const digest = `sha256:${"a".repeat(64)}`;

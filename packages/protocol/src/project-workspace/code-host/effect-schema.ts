@@ -3,14 +3,13 @@ import * as Schema from "effect/Schema";
 import {
   protocolIdentifierEffectSchema,
   recordedAtEffectSchema,
-} from "../envelope/effect-schema.js";
-import { hasControlCharacter } from "../envelope/index.js";
-import { prWebUrlEffectSchema } from "../github/effect-schema.js";
-
+} from "../../envelope/effect-schema.js";
+import { hasControlCharacter } from "../../envelope/index.js";
+import { prWebUrlEffectSchema } from "../../github/effect-schema.js";
 import {
   MAX_CODE_HOST_LIST_LABELS,
   MAX_CODE_HOST_LIST_PAGE,
-} from "./policy.js";
+} from "../policy/index.js";
 
 const utf8 = new TextEncoder();
 

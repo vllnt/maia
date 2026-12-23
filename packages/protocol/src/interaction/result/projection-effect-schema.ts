@@ -1,7 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { protocolIdentifierEffectSchema as id } from "../envelope/effect-schema.js";
-
+import { protocolIdentifierEffectSchema as id } from "../../envelope/effect-schema.js";
 import {
   interactionAnswerEffectSchema,
   interactionBodyEffectSchema,
@@ -11,7 +10,7 @@ import {
   interactionRevisionEffectSchema,
   interactionSubjectEffectSchema,
   interactionTimestampEffectSchema as timestamp,
-} from "./request-effect-schema.js";
+} from "../request/effect-schema.js";
 
 export const interactionDigestEffectSchema = Schema.String.check(
   Schema.isPattern(/^sha256:[a-f0-9]{64}$/u),

@@ -1,3 +1,4 @@
+export { INTERACTION_FEATURE } from "./feature.js";
 export {
   INTERACTION_EXPIRED_ERROR_CODE,
   type InteractionAnswer,
@@ -12,8 +13,7 @@ export {
   interactionRespondParametersSchema,
   type InteractionShowParameters,
   interactionShowParametersSchema,
-} from "./contract.js";
-export { INTERACTION_FEATURE } from "./feature.js";
+} from "./request/index.js";
 export {
   type Interaction,
   type InteractionCancelResult,
@@ -30,4 +30,4 @@ export {
   type InteractionShowResult,
   interactionShowResultSchema,
   MAX_INTERACTION_RESULT_BYTES,
-} from "./result-contract.js";
+} from "./result/index.js";

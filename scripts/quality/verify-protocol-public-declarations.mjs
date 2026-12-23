@@ -89,10 +89,13 @@ const maximumGraphBytes = 2_497_985 + 8 * 1024;
  * The execution, orchestration and integration-authorization splits by
  * responsibility add their three entries and import headers to it, measured
  * 2,519,476 B (2,517,918 B before the split).
+ * The interaction, project-workspace and connection splits by responsibility
+ * add the import headers of ten scope entries and seven scope contract files
+ * to it, measured 2,528,725 B.
  */
 export const maximumGraphBytesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
-    Object.freeze({ ["."]: 2_519_476 })
+    Object.freeze({ ["."]: 2_528_725 })
   );
 /**
  * Declaration files that each package export may reach, measured after source
@@ -248,18 +251,21 @@ export const maximumGraphBytesByExport =
  * orchestration roll-up and the Claude Code contracts) adds three more to
  * both, and the execution candidate reaches the operation entry, measured
  * (313, 272 and 19).
+ * The interaction, project-workspace and connection scopes (an entry each
+ * for ten scopes, and a contract file each for seven of them, carved from the
+ * parent contract) add seventeen more to both, measured (330 and 289).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 313,
+      ["."]: 330,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 19,
       ["./executor"]: 2,
       ["./extension"]: 5,
-      ["./feature-registry"]: 272,
+      ["./feature-registry"]: 289,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

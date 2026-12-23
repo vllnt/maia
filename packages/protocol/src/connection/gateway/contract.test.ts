@@ -1,22 +1,24 @@
 import { describe, expect, it } from "vitest";
 
-import { coordinatorToolDefinitions } from "../coordinator-tool/index.js";
-import { agentExposureOf } from "../feature/index.js";
+import { coordinatorToolDefinitions } from "../../coordinator-tool/index.js";
+import { agentExposureOf } from "../../feature/index.js";
 import {
   localNodeRequestPayloadSchema,
   RECEIPT_LIST_FILTER_METHODS,
   RECEIPT_LIST_NON_FILTER_METHODS,
-} from "../local-node/index.js";
-import { sessionCreateParametersSchema } from "../session/index.js";
-
-import { connectionSchema } from "./contract.js";
+} from "../../local-node/index.js";
+import { sessionCreateParametersSchema } from "../../session/index.js";
+import { connectionSchema } from "../index.js";
 import {
   connectionGatewayCreateParametersSchema as gatewayCreate,
   connectionGatewayCreateResultSchema as gatewayCreateResult,
-  connectionModelIdSchema as modelId,
   connectionModelsListParametersSchema as modelsList,
   connectionModelsListResultSchema as modelsListResult,
   isConnectionName,
+} from "../index.js";
+
+import {
+  connectionModelIdSchema as modelId,
   isEndpointBaseUrl,
   isGatewayKeyEnvironment,
   isLoopbackGatewayBaseUrl,

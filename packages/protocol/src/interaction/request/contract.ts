@@ -1,5 +1,5 @@
-import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
-import type { InferRuntimeSchema } from "../runtime-schema/index.js";
+import { makeEffectRuntimeSchema } from "../../runtime-schema/effect-schema.js";
+import type { InferRuntimeSchema } from "../../runtime-schema/index.js";
 
 import {
   interactionAnswerEffectSchema,
@@ -8,7 +8,7 @@ import {
   interactionListParametersEffectSchema,
   interactionRespondParametersEffectSchema,
   interactionShowParametersEffectSchema,
-} from "./request-effect-schema.js";
+} from "./effect-schema.js";
 
 export const INTERACTION_EXPIRED_ERROR_CODE = "interaction_expired";
 
