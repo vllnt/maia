@@ -16,7 +16,7 @@ export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v4";
 export const MAXIMUM_SOURCE_BYTES = 256 * 1024;
 export const MAXIMUM_SCAN_FILE_BYTES = 256 * 1024;
 const MAXIMUM_AREA_README_BYTES = 2 * 1024 * 1024;
-export const MAXIMUM_SCAN_FILES = 8000;
+export const MAXIMUM_SCAN_FILES = 12_000;
 /** The scanned sources passed 32 MiB in November 2026 (D-369); the per-file bound still stops one runaway file. */
 const MAXIMUM_SCAN_TOTAL_BYTES = 64 * 1024 * 1024;
 const MAXIMUM_OUTPUT_BYTES = 64 * 1024;
