@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
-import type { ConversationAttachment } from "../conversation/index.js";
+import type { ConversationAttachment } from "../../conversation/index.js";
+import { ClaudeTurns } from "../turns/index.js";
 
 import { claudeTurnMessageId, PromptQueue } from "./prompt-queue.js";
-import { ClaudeTurns } from "./turns.js";
 
 const bytes = new Uint8Array(Buffer.from("89504e47", "hex"));
 const jpegBytes = new Uint8Array(Buffer.from("ffd8ff", "hex"));

@@ -23,7 +23,7 @@ import {
   type ClaudeExecutorDependencies,
   type ClaudeQueryFunction,
   openClaudeConversation,
-} from "../session.js";
+} from "../session/index.js";
 
 import {
   DRIVER_SOURCE,
