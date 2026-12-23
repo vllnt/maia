@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "files": {
-    "apps/web/e2e/shell/layout/attention-notify.spec.ts": {
-      "as unknown as": 2
-    },
     "apps/web/e2e/shell/find-in-session/frame.spec.ts": {
       "as unknown as": 1
+    },
+    "apps/web/e2e/shell/layout/attention-notify.spec.ts": {
+      "as unknown as": 2
     },
     "apps/web/e2e/shell/layout/shell.ts": {
       "as unknown as": 2
@@ -40,10 +40,7 @@
     "services/node/src/harness/claude/executor-runtime.integration.test.ts": {
       "as unknown as": 2
     },
-    "services/node/src/harness/claude/items.test.ts": {
-      "as unknown as": 3
-    },
-    "services/node/src/harness/claude/messages.test.ts": {
+    "services/node/src/harness/claude/messages/messages.test.ts": {
       "as unknown as": 1
     },
     "services/node/src/harness/claude/testing/sdk-frames.ts": {
@@ -51,6 +48,9 @@
     },
     "services/node/src/harness/claude/testing/session-fixture.ts": {
       "as unknown as": 2
+    },
+    "services/node/src/harness/claude/turns/items.test.ts": {
+      "as unknown as": 3
     },
     "services/node/src/harness/conversation/observation/observation.test.ts": {
       "as unknown as": 1

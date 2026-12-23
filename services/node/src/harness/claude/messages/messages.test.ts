@@ -1,11 +1,11 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, it } from "vitest";
 
-import type { TurnSignalReport } from "../conversation/index.js";
+import type { TurnSignalReport } from "../../conversation/index.js";
+import { compactBoundary } from "../testing/sdk-frames.js";
+import { ClaudeTurns } from "../turns/index.js";
 
 import { claudeSignal } from "./messages.js";
-import { compactBoundary } from "./testing/sdk-frames.js";
-import { ClaudeTurns } from "./turns.js";
 
 const frame = (value: object): SDKMessage => value as unknown as SDKMessage;
 const parse = (json: string): object => JSON.parse(json) as object;
