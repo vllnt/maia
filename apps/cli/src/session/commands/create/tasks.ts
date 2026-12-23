@@ -17,17 +17,17 @@ import {
   exitCodeOf,
   reportError,
   writeSuccess,
-} from "../command-line/index.js";
-
-import type { CreateSessionInput } from "./client.js";
+} from "../../../command-line/index.js";
+import type { CreateSessionInput } from "../../client/index.js";
 import {
   batchError,
   type CliSessionTaskItem,
   reportItem,
   toWorktreeRequest,
   withCommandId,
-} from "./creation/index.js";
-import { formatSessionTasks } from "./output/index.js";
+} from "../../creation/index.js";
+import { formatSessionTasks } from "../../output/index.js";
+
 import { readTaskFile } from "./task-file.js";
 
 /** A batch that ran with an item unknown; a failed one exits as its error. */

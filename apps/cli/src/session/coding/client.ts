@@ -16,9 +16,8 @@ import {
   type CliNodeEffect,
   type CliNodeOperations,
   commandIdentifier,
-} from "../local-node/index.js";
-
-import type { SetSessionUsageLimitInput } from "./marks/index.js";
+} from "../../local-node/index.js";
+import type { SetSessionUsageLimitInput } from "../marks/index.js";
 
 export type DiffSessionInput = {
   readonly sessionId: string;

@@ -8,17 +8,16 @@ import type {
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
-import { makeCliNodeOperations } from "../local-node/index.js";
-import { runWithCliServices, testEnvironment } from "../testing/cli.js";
+import { makeCliNodeOperations } from "../../local-node/index.js";
+import { runWithCliServices, testEnvironment } from "../../testing/cli.js";
 import {
   type ScriptedAnswer,
   scriptedConnection,
   scriptedConnector,
   scriptedTransport,
-} from "../testing/scripted-node.js";
-
-import { makeSessionClient } from "./client.js";
-import { reached, waiting } from "./testing/wait.js";
+} from "../../testing/scripted-node.js";
+import { makeSessionClient } from "../index.js";
+import { reached, waiting } from "../testing/wait.js";
 
 const { createSession } = makeSessionClient(makeCliNodeOperations());
 

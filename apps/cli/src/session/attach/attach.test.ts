@@ -9,15 +9,15 @@ import type {
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
-import type { CliIo } from "../index.js";
-import { makeTestCli } from "../testing/cli.js";
-import { FORGED } from "../testing/fixtures/index.js";
+import type { CliIo } from "../../index.js";
+import { makeTestCli } from "../../testing/cli.js";
+import { FORGED } from "../../testing/fixtures/index.js";
 import {
   absentNodeConnector,
   scriptedDependencies,
-} from "../testing/scripted-node.js";
+} from "../../testing/scripted-node.js";
 
-import type { AttachSessionInput } from "./attach-client.js";
+import type { AttachSessionInput } from "./client.js";
 
 const EPOCH = "instance_cli";
 const shell = {

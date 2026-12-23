@@ -3,7 +3,7 @@ import { MAX_SESSION_CREATION_TASKS, MAX_TURN_INPUT_BYTES } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import { CliArgumentError } from "../command-line/index.js";
+import { CliArgumentError } from "../../../command-line/index.js";
 
 /** Every task at its bound, each on its own line. */
 export const MAX_TASK_FILE_BYTES =

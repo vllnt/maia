@@ -3,8 +3,12 @@ import test from "node:test";
 
 import { Effect } from "effect";
 
-import type { CliDependencies, CliIo } from "../index.js";
-import { makeTestCli, runWithCliServices, unexpected } from "../testing/cli.js";
+import type { CliDependencies, CliIo } from "../../index.js";
+import {
+  makeTestCli,
+  runWithCliServices,
+  unexpected,
+} from "../../testing/cli.js";
 import {
   absentNodeConnector,
   answeringTransport,
@@ -14,12 +18,12 @@ import {
   scriptedConnection,
   scriptedConnector,
   scriptedDependencies,
-} from "../testing/scripted-node.js";
+} from "../../testing/scripted-node.js";
+import { formatMergedSessions, formatSessionList } from "../output/index.js";
+import { observed } from "../testing/observation.js";
+import { finishedTurn, reached, waiting } from "../testing/wait.js";
 
-import { runSessionOpen } from "./commands.js";
-import { formatMergedSessions, formatSessionList } from "./output/index.js";
-import { observed } from "./testing/observation.js";
-import { finishedTurn, reached, waiting } from "./testing/wait.js";
+import { runSessionOpen } from "./show.js";
 
 const makeDependencies = (
   overrides: Partial<CliDependencies> = {},
