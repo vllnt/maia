@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Schema } from "effect";
 
-import { storedRowDecoder } from "../../../storage/row/index.js";
+import { storedRowDecoder } from "../../../../storage/row/index.js";
 
 import {
   type PiRpcPermitTerminalReason,
