@@ -27,7 +27,7 @@ export {
   SESSION_TEARDOWN_REASON_CODES,
   SESSION_TEARDOWN_SUBJECT_TYPE,
   type SessionTeardownReasonCode,
-} from "./format.js";
+} from "./format/index.js";
 export {
   EVENT_KIND_REGISTRY,
   EVENT_SOURCES,
@@ -41,4 +41,4 @@ export {
   type SessionActivity,
   type SessionStatus,
   sessionStatusSchema,
-} from "./session-activity.js";
+} from "./session-activity/index.js";

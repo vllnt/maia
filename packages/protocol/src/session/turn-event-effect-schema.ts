@@ -9,7 +9,7 @@ import {
 } from "../envelope/effect-schema.js";
 import { turnTokenUsageEffectSchema } from "../turn/effect-schema.js";
 
-import { SESSION_EVENT_SCHEMA_VERSION } from "./version.js";
+import { SESSION_EVENT_SCHEMA_VERSION } from "./policy/index.js";
 
 const digestEffectSchema = Schema.String.check(
   Schema.isPattern(/^[a-f0-9]{64}$/u),

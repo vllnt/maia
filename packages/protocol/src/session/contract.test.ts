@@ -61,7 +61,7 @@ import {
   SESSION_PERMISSION_MODES,
   sessionEffortLevels,
   sessionPermissionModes,
-} from "./policy.js";
+} from "./policy/index.js";
 
 const session = {
   createdAt: "2026-08-10T08:00:00.000Z",

@@ -20,7 +20,7 @@ import { triggerChangedSchema } from "../trigger/index.js";
 import {
   MAX_EVENT_PAYLOAD_BYTES,
   SESSION_TEARDOWN_EVENT_VERSION,
-} from "./format.js";
+} from "./format/index.js";
 import {
   admissionRefusedSchema,
   nodeMemoryChangedSchema,
@@ -31,7 +31,7 @@ import {
 import {
   sessionActivityChangedSchema,
   sessionStatusChangedSchema,
-} from "./session-activity.js";
+} from "./session-activity/index.js";
 import {
   updateDoneSchema,
   updateRolledBackSchema,

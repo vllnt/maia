@@ -11,7 +11,7 @@ import {
 import {
   VOICE_ORCHESTRATOR_OPERATION_BINDINGS,
   VOICE_ORCHESTRATOR_TOOL_NAME,
-} from "./policy.js";
+} from "./policy/index.js";
 
 export const VOICE_FEATURE_SCHEMA_VERSION = "maia.feature/voice/v1";
 

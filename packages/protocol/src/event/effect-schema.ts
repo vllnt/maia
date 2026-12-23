@@ -5,7 +5,7 @@ export {
   eventIdEffectSchema,
   eventKindEffectSchema,
 } from "./envelope-effect-schema.js";
-export { SESSION_TEARDOWN_REASON_CODES } from "./format.js";
+export { SESSION_TEARDOWN_REASON_CODES } from "./format/index.js";
 export {
   eventsReadParametersEffectSchema,
   eventsReadResetEffectSchema,
@@ -15,4 +15,4 @@ export {
 export {
   sessionActivityEffectSchema,
   sessionStatusEffectSchema,
-} from "./session-activity-effect-schema.js";
+} from "./session-activity/effect-schema.js";
