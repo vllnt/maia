@@ -17,23 +17,22 @@ import {
   type Semaphore,
 } from "effect";
 
-import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import type { RepositoryInspector } from "../../../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
   type NodeRuntimeError as NodeRuntimeFailure,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
 import type {
   ManagedInteractiveTerminalProcess,
   ProcessResourceManagerService,
-} from "../../runtime/process/resource/contract/index.js";
-import { redactMemorySecrets } from "../../session/handoff/index.js";
-import type { NodeDatabaseResource } from "../../storage/database/index.js";
-import type { KeptTerminalRecords } from "../kept/index.js";
-import type { TerminalScreenService } from "../screen/index.js";
-import type { LiveTerminalMutationRecord } from "../storage/live/index.js";
-
-import type { LiveTerminalOutputService } from "./output/index.js";
+} from "../../../runtime/process/resource/contract/index.js";
+import { redactMemorySecrets } from "../../../session/handoff/index.js";
+import type { NodeDatabaseResource } from "../../../storage/database/index.js";
+import type { KeptTerminalRecords } from "../../kept/index.js";
+import type { TerminalScreenService } from "../../screen/index.js";
+import type { LiveTerminalMutationRecord } from "../../storage/live/index.js";
+import type { LiveTerminalOutputService } from "../output/index.js";
 
 export type ActiveTerminal = {
   readonly generation: number;

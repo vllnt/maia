@@ -12,8 +12,8 @@ import {
 import type { KeptTerminalRecord, KeptTerminalRecords } from "../kept/index.js";
 import type { LiveTerminalAdoptionPoint } from "../storage/live/index.js";
 
-import type { LiveTerminalRuntimeState } from "./runtime-state.js";
-import { superviseTerminalAtGeneration } from "./supervision.js";
+import type { LiveTerminalRuntimeState } from "./runtime-state/index.js";
+import { superviseTerminalAtGeneration } from "./supervision/index.js";
 
 /**
  * The manager takes the Terminal back through its helper, which alone decides

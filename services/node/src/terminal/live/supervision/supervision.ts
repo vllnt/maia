@@ -13,16 +13,15 @@ import {
   Stream,
 } from "effect";
 
-import type { makeNodeRuntimeError } from "../../runtime/errors/index.js";
-import type { ManagedInteractiveTerminalProcess } from "../../runtime/process/resource/contract/index.js";
-
-import type { LiveTerminalViewport } from "./output/index.js";
+import type { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import type { ManagedInteractiveTerminalProcess } from "../../../runtime/process/resource/contract/index.js";
+import type { LiveTerminalViewport } from "../output/index.js";
 import {
   type ActiveTerminal,
   type LiveTerminalRuntimeState,
   signalLiveTerminalFatal,
   terminalFailure,
-} from "./runtime-state.js";
+} from "../runtime-state/index.js";
 
 type SupervisionInput = {
   readonly entry: ActiveTerminal;
