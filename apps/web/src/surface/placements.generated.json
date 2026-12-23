@@ -290,7 +290,7 @@
     ]
   },
   "named": {
-    "execution.file.read": ["preview-shell/skills/gaps.ts"],
+    "execution.file.read": ["preview-shell/skills/model/gaps.ts"],
     "node.remote.list": [
       "preview-shell/settings/sections/providers/section-view.tsx"
     ],
@@ -302,20 +302,20 @@
     "audit.export": [
       "preview-shell/settings/sections/providers/section-view.tsx"
     ],
-    "config.apply.confirm": ["preview-shell/skills/gaps.ts"],
-    "config.apply.preview": ["preview-shell/skills/gaps.ts"],
-    "config.drift.show": ["preview-shell/skills/gaps.ts"],
-    "config.resolve": ["preview-shell/skills/gaps.ts"],
-    "instructions.show": ["preview-shell/skills/gaps.ts"],
+    "config.apply.confirm": ["preview-shell/skills/model/gaps.ts"],
+    "config.apply.preview": ["preview-shell/skills/model/gaps.ts"],
+    "config.drift.show": ["preview-shell/skills/model/gaps.ts"],
+    "config.resolve": ["preview-shell/skills/model/gaps.ts"],
+    "instructions.show": ["preview-shell/skills/model/gaps.ts"],
     "policy.explain": [
       "preview-shell/settings/sections/providers/section-view.tsx"
     ],
-    "session.skills.list": ["preview-shell/skills/gaps.ts"],
-    "skills.add": ["preview-shell/skills/gaps.ts"],
-    "skills.list": ["preview-shell/skills/gaps.ts"],
-    "skills.outdated": ["preview-shell/skills/gaps.ts"],
-    "skills.sync.set.build": ["preview-shell/skills/gaps.ts"],
-    "skills.update": ["preview-shell/skills/gaps.ts"],
+    "session.skills.list": ["preview-shell/skills/model/gaps.ts"],
+    "skills.add": ["preview-shell/skills/model/gaps.ts"],
+    "skills.list": ["preview-shell/skills/model/gaps.ts"],
+    "skills.outdated": ["preview-shell/skills/model/gaps.ts"],
+    "skills.sync.set.build": ["preview-shell/skills/model/gaps.ts"],
+    "skills.update": ["preview-shell/skills/model/gaps.ts"],
     "workspace.invite.list": [
       "preview-shell/settings/sections/providers/section-view.tsx"
     ],
