@@ -5,13 +5,14 @@
  * opens the Session the sidebar already lists.
  */
 
-import { hasFilters, parseQuery } from "./filters";
 import {
   GROUP_LABELS,
   GROUP_LIMIT,
+  hasFilters,
   type LauncherGroup,
   type LauncherItem,
-} from "./rank";
+  parseQuery,
+} from "./items";
 
 /** The fewest characters a search sends: one letter matches most of what a Node holds. */
 export const MIN_SEARCH_CHARACTERS = 2;

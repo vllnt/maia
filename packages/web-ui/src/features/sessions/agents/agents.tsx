@@ -20,7 +20,7 @@ import {
   useChat,
   useChatWorkspace,
 } from "./chat.js";
-import type { PersonaTarget } from "./persona-draft.js";
+import type { PersonaTarget } from "./persona-draft/index.js";
 import { PersonaEditor } from "./persona-form.js";
 
 /** What the Agents screen shows in place of its list. */

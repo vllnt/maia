@@ -17,20 +17,20 @@ import {
 
 import { keyLabelOf } from "../frame";
 
-import { FILTER_HINTS } from "./filters";
 import { type LauncherMode, useLauncherHandoff } from "./handoff";
+import {
+  defaultPickOf,
+  FILTER_HINTS,
+  type LauncherGroup,
+  type LauncherItem,
+  rankLauncher,
+} from "./items";
 import {
   messageGroupOf,
   nodeGroupOf,
   searchTextOf,
   segmentsOf,
 } from "./messages";
-import {
-  defaultPickOf,
-  type LauncherGroup,
-  type LauncherItem,
-  rankLauncher,
-} from "./rank";
 import { type SessionSearch, useSessionSearch } from "./search";
 
 export type LauncherProps = {
