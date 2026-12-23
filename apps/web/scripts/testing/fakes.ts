@@ -1,8 +1,8 @@
 import { Effect, Layer } from "effect";
 
-import type { Color } from "../serve/colors.ts";
-import { Health, HealthError } from "../serve/health.ts";
-import { UnitError, Units } from "../serve/units.ts";
+import type { Color } from "../serve/forward/index.ts";
+import { Health, HealthError } from "../serve/state/index.ts";
+import { UnitError, Units } from "../serve/units/index.ts";
 
 /** One unit call as the fake records it, such as `start green`. */
 export type UnitCall =

@@ -14,7 +14,7 @@
  */
 import process from "node:process";
 
-import { webPorts } from "../scripts/ports.ts";
+import { webPorts } from "../scripts/front/ports.ts";
 
 import { CODEX_DRIVER_SOURCE } from "./codex-driver.ts";
 import { pairingLink, startNode } from "./node.ts";

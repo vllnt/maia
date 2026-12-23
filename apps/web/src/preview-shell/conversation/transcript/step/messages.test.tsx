@@ -1,8 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { SAMPLE_DIRECTORY } from "../../../testing/directory";
-import { PREVIEW_DATA } from "../../../testing/workspace";
+import { PREVIEW_DATA, SAMPLE_DIRECTORY } from "../../../testing/workspace";
 import { mentionSourceOf } from "../../multiplayer";
 
 import {

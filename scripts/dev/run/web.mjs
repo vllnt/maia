@@ -19,7 +19,7 @@ import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { URL } from "node:url";
 
-import { webPorts } from "../../../apps/web/scripts/ports.ts";
+import { webPorts } from "../../../apps/web/scripts/front/ports.ts";
 import { runCommand } from "../../lib/process.mjs";
 import { isDirectRun, repositoryRoot } from "../environment.mjs";
 
@@ -36,7 +36,7 @@ import { isDirectRun, repositoryRoot } from "../environment.mjs";
  * signals that group alone, after checking the process still is the one that
  * started (same group, same start time), so a recycled PID never receives a
  * signal. `--node http://127.0.0.1:<port>` starts the app with its HTTPS
- * front for that Node instead (`apps/web/scripts/development.ts`), on the
+ * front for that Node instead (`apps/web/scripts/front/development.ts`), on the
  * block's front port, so a browser signs in through it.
  * `--public https://<host>[:<port>]` declares a TLS proxy in front: the
  * script passes the server MAIA_WEB_PUBLIC_ORIGIN, which the web app reads

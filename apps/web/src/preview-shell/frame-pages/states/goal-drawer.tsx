@@ -22,7 +22,7 @@ const editFirst = (event: KeyboardEvent) => {
 /**
  * A goal's detail as a drawer over the page that opened it. Closing it goes
  * back, so that page's URL returns; a reload of the goal's URL shows its
- * full page instead (`screens/goal-backdrop.ts`).
+ * full page instead (`screens/screen-of/goal-backdrop.ts`).
  */
 export const GoalDrawer = ({
   children,

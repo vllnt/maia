@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { inboxMockOf } from "../../testing/inbox";
+import { inboxMockOf } from "../../testing/workspace";
 
 import type { InboxItem } from "./model";
 import {

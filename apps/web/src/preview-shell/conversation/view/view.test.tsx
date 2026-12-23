@@ -8,8 +8,7 @@ import type {
   HarnessEntry,
   HarnessTools,
 } from "../../chat-tools";
-import { SAMPLE_DIRECTORY } from "../../testing/directory";
-import { PREVIEW_DATA } from "../../testing/workspace";
+import { PREVIEW_DATA, SAMPLE_DIRECTORY } from "../../testing/workspace";
 import { type ConversationRef, subjectOf } from "../lookup";
 import { mentionSourceOf, presenceOf } from "../multiplayer";
 import { Waiting } from "../outbox";

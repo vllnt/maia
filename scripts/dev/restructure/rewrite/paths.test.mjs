@@ -107,7 +107,7 @@ void test("a workspace-relative path is rewritten in that workspace's tooling, a
   );
   assert.equal(
     rewrite(
-      "apps/web/scripts/one-ui.test.ts",
+      "apps/web/scripts/front/one-ui.test.ts",
       'const SEAM = ["src/host/", "src/connection/"];',
     ),
     'const SEAM = ["src/shell/host/", "src/connection/"];',

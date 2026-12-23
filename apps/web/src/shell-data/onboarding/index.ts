@@ -1,2 +1,2 @@
-export { OnboardingLive } from "./live";
+export { OnboardingLive } from "./reads";
 export { executorRowsOf } from "./view";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { SETTINGS_MACHINES as MACHINES } from "../../../testing/settings-machines";
+import { SETTINGS_MACHINES as MACHINES } from "../../../testing/settings-access";
 
 import type { Machine } from "./model";
 import {

@@ -1,4 +1,4 @@
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import {
   type Connection,
@@ -8,13 +8,8 @@ import {
 
 import { mcpServerKey } from "../../mcp-servers/index.js";
 import { leasedPortsEnvironment } from "../../port-lease/index.js";
-import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
-import {
-  codexGatewayArguments,
-  codexGatewayEnvironment,
-  type GatewayLaunch,
-} from "../gateway/index.js";
+import { codexGatewayArguments, type GatewayLaunch } from "../gateway/index.js";
 import {
   executorSessionMemoryBytes,
   hostAuthorityEnvironment,
@@ -26,434 +21,47 @@ import {
 } from "../worker-mcp/index.js";
 
 import {
-  CODEX_CODING_APPROVAL_POLICY,
-  CODEX_NEVER_APPROVAL_POLICY,
-} from "./approvals/index.js";
+  CODEX_WORKER_ENABLED_FEATURES,
+  CODEX_WORKER_SKILL_INSTRUCTIONS,
+  codexInstructions,
+  codexSessionEnvironment,
+  codexSessionHomeDirectory,
+  codexSessionTemporaryDirectory,
+  codexWorkerArguments,
+  type CodexWorkerProfile,
+  instructionArguments,
+  tomlPath,
+} from "./session-launch/index.js";
 import type { CodexSessionLaunch } from "./transport/index.js";
-
-/**
- * Paths every worker profile names beside its grants. The Node's runtime
- * directory and the Maia auth file stay unreadable even beneath a granted
- * folder (a Project at the home folder): Codex's sandbox enforces this
- * itself, because Maia's Linux process host cannot add Landlock filesystem
- * rules to a Codex tree. On Linux the profile also lets Codex read its own
- * program, which its sandbox starts again inside bubblewrap.
- */
-export type CodexSandboxPaths = {
-  readonly denials: readonly string[];
-  readonly reads: readonly string[];
-};
-
-const CODEX_NPM_PACKAGE = "/node_modules/@openai/codex/";
-
-/**
- * What a Linux profile must let Codex read to run its own sandbox: Codex
- * 0.157 starts its program again inside bubblewrap and does not add it to a
- * profile that denies the root. The npm package's launcher runs the native
- * program from its platform package in the same `@openai` scope folder, so
- * the profile grants that folder; any other approved executable is the
- * program.
- */
-export const codexProgramReads = (
-  executable: string,
-  platform: NodeJS.Platform,
-): readonly string[] => {
-  if (platform !== "linux") return [];
-  const at = executable.lastIndexOf(CODEX_NPM_PACKAGE);
-  return [
-    at === -1 ? executable : `${executable.slice(0, at)}/node_modules/@openai`,
-  ];
-};
-
-const tomlPath = (path: string): string => JSON.stringify(path);
-
-/**
- * What every worker profile starts with: no path but the system files a
- * command needs to run. On macOS, Codex 0.170's `:minimal` also lets a
- * command write the shared `/tmp`, even marked "read", so the profile denies
- * it by name.
- */
-const BASE_ENTRIES = [
-  '":root"="deny"',
-  '":minimal"="read"',
-  '":slash_tmp"="deny"',
-] as const;
-
-const sandboxEntries = (sandbox: CodexSandboxPaths): readonly string[] => [
-  ...BASE_ENTRIES,
-  ...sandbox.reads.map((path) => `${tomlPath(path)}="read"`),
-  ...sandbox.denials.map((path) => `${tomlPath(path)}="deny"`),
-];
-
-/**
- * Maia's first worker profile, verified against decoys: Codex may read the
- * worktree but not other folders, sibling account roots or credentials, and
- * the profile blocks writes and network.
- */
-export const codexReadOnlyProfileArguments = (
-  sandbox: CodexSandboxPaths,
-): readonly string[] => [
-  "-c",
-  'permissions.maia-read.extends=":read-only"',
-  "-c",
-  `permissions.maia-read.filesystem={${[
-    ...sandboxEntries(sandbox),
-    '":workspace_roots"={"."="read"}',
-  ].join(",")}}`,
-  "-c",
-  'default_permissions="maia-read"',
-  "-c",
-  "mcp_servers={}",
-];
-
-/** The worktree's own Git directory and the repository's common one. */
-export type GitReadGrant = {
-  readonly commonDirectory: string;
-  readonly gitDirectory: string;
-};
-
-/** What a coding worker's profile grants beyond its worktree. */
-export type CodexWriteGrants = {
-  /** The Session's own cache folder: the one writable path outside the worktree. */
-  readonly cacheDirectory: string;
-  /** The Node-owned Git configuration its commands read. */
-  readonly gitConfigFile: string;
-  /** Git metadata to read, when the repository's config holds no credential. */
-  readonly gitRead?: GitReadGrant;
-  readonly platform: NodeJS.Platform;
-};
-
-/**
- * Node's OpenSSL reads this file at startup on macOS; without it `node`
- * cannot start inside the profile.
- */
-export const MACOS_OPENSSL_CONFIG = "/System/Library/OpenSSL/openssl.cnf";
-
-/**
- * What Git reads from the common directory for a linked worktree's status,
- * diff and log. Hooks, logs, submodules and the other worktrees' folders
- * stay denied.
- */
-export const GIT_COMMON_READ_ENTRIES = [
-  "HEAD",
-  "config",
-  "info",
-  "objects",
-  "packed-refs",
-  "refs",
-  "shallow",
-] as const;
-
-const gitReadPaths = (grant: GitReadGrant): readonly string[] => [
-  grant.gitDirectory,
-  ...GIT_COMMON_READ_ENTRIES.map((entry) => join(grant.commonDirectory, entry)),
-];
-
-const writeFilesystem = (
-  grants: CodexWriteGrants,
-  sandbox: CodexSandboxPaths,
-): string =>
-  [
-    ...sandboxEntries(sandbox),
-    ...(grants.platform === "darwin"
-      ? [`${tomlPath(MACOS_OPENSSL_CONFIG)}="read"`]
-      : []),
-    `${tomlPath(grants.gitConfigFile)}="read"`,
-    ...(grants.gitRead === undefined
-      ? []
-      : gitReadPaths(grants.gitRead).map((path) => `${tomlPath(path)}="read"`)),
-    `${tomlPath(grants.cacheDirectory)}="write"`,
-    '":workspace_roots"={"."="write"}',
-  ].join(",");
-
-/**
- * Where a coding worker's commands find Git's configuration, their temporary
- * folder and macOS's `xcrun` cache instead of the owner's home folder and the
- * shared temporary folders, all denied: the temporary files go in the
- * Session's own cache folder. Codex sets them on the commands it runs in the
- * profile, not on itself, so its own Git outside the profile never reads a
- * file the worker can write.
- */
-export const codexWorkerCommandEnvironment = (
-  grants: CodexWriteGrants,
-): Readonly<Record<string, string>> =>
-  Object.fromEntries([
-    ["GIT_CONFIG_GLOBAL", grants.gitConfigFile],
-    ["GIT_CONFIG_NOSYSTEM", "1"],
-    ["TMPDIR", grants.cacheDirectory],
-    ...(grants.platform === "darwin"
-      ? [["xcrun_db", join(grants.cacheDirectory, "xcrun_db")] as const]
-      : []),
-  ]);
-
-/**
- * Maia's coding worker profile, verified against the same decoys: the
- * reading profile with the worktree writable, plus the system file Node
- * reads at startup, the Node's Git configuration and, when the Node allows
- * it, the Git metadata, all for reading, and the Session's own cache folder
- * for writing. Codex still cannot read or write other folders, sibling
- * worktrees, account roots or credentials, and the network stays off.
- */
-export const codexWriteProfileArguments = (
-  grants: CodexWriteGrants,
-  sandbox: CodexSandboxPaths,
-): readonly string[] => [
-  "-c",
-  'permissions.maia-write.extends=":read-only"',
-  "-c",
-  `permissions.maia-write.filesystem={${writeFilesystem(grants, sandbox)}}`,
-  "-c",
-  'default_permissions="maia-write"',
-  "-c",
-  "mcp_servers={}",
-  ...Object.entries(codexWorkerCommandEnvironment(grants)).flatMap(
-    ([name, value]) => [
-      "-c",
-      `shell_environment_policy.set.${name}=${JSON.stringify(value)}`,
-    ],
-  ),
-];
-
-/**
- * Codex 0.160 keeps its blocking question tool, which Maia holds for a
- * person, to Plan mode unless this feature is on; without it a coding
- * worker falls back to a non-blocking variant that never reaches anyone.
- */
-export const CODEX_WORKER_ENABLED_FEATURES = [
-  "default_mode_request_user_input",
-] as const;
-
-/**
- * A reading worker, or a coding worker with what its profile grants,
- * whether a person can answer its questions; either with the paths its
- * profile names beside its grants. Its instructions are the worker Skill's,
- * when its launch injected it, and its Agent's.
- */
-export type CodexWorkerProfile = {
-  readonly instructions?: string;
-  readonly sandbox: CodexSandboxPaths;
-} & (
-  | { readonly access: "read" }
-  | {
-      readonly access: "write";
-      readonly asks: boolean;
-      readonly grants: CodexWriteGrants;
-    }
-);
-
-/**
- * Vendor capabilities a worker never gets: each runs outside the permission
- * profile, reaches the network, or reads other projects' memory.
- */
-export const CODEX_WORKER_DISABLED_FEATURES = [
-  "apps",
-  "browser_use",
-  "browser_use_external",
-  "computer_use",
-  "hooks",
-  "image_generation",
-  "in_app_browser",
-  "memories",
-  "multi_agent",
-  "plugins",
-  "remote_plugin",
-  "skill_mcp_dependency_install",
-  "tool_suggest",
-] as const;
-
-/**
- * Prompt sections a worker cannot use, which Codex re-sends on every model
- * call: the Skills list (the profile denies the home folder holding the
- * user's Skills; a coding worker gets the worker Skill as developer
- * instructions instead), the bundled system Skills, and the multi-agent
- * messages `--disable multi_agent` leaves in. Checked against Codex 0.160,
- * which ignores unknown `skills` keys: re-measure with
- * `codex debug prompt-input` when the qualified version changes.
- */
-export const CODEX_WORKER_PROMPT_ARGUMENTS = [
-  "-c",
-  "skills.include_instructions=false",
-  "-c",
-  "skills.bundled.enabled=false",
-  "-c",
-  "agents.enabled=false",
-] as const;
-
-/**
- * The worker Skill as developer instructions, under a line naming it, for
- * a Codex Session whose own Skills list cannot show it.
- */
-export const CODEX_WORKER_SKILL_INSTRUCTIONS = `# Skill: ${MAIA_WORKER_SKILL.name}\n\n${MAIA_WORKER_SKILL.instructions}`;
-
-/** The instructions a profile carries: each present part, in order. */
-export const codexInstructions = (
-  parts: readonly (string | undefined)[],
-): Pick<CodexWorkerProfile, "instructions"> => {
-  const present = parts.filter((part) => part !== undefined);
-  return present.length === 0 ? {} : { instructions: present.join("\n\n") };
-};
-
-/**
- * Names a coding worker's synced Skills in its instructions, since Codex's
- * own Skills list stays off: that list would also show the person's own
- * Skills. None without synced Skills (D-234).
- */
-export const codexSyncedSkillsInstructions = (
-  skills: readonly { readonly description?: string; readonly name: string }[],
-): string | undefined =>
-  skills.length === 0
-    ? undefined
-    : [
-        "# Synced Skills",
-        "",
-        "Your Maia Node synced these Skills into this worktree. Before a task one of them fits, read its `.agents/skills/<name>/SKILL.md` and follow it.",
-        "",
-        ...skills.map(({ description, name }) =>
-          description === undefined ? `- ${name}` : `- ${name}: ${description}`,
-        ),
-      ].join("\n");
-
-/** The profile's instructions as developer instructions, replacing the user's own. */
-const instructionArguments = (
-  profile: Pick<CodexWorkerProfile, "instructions">,
-) =>
-  profile.instructions === undefined
-    ? []
-    : ["-c", `developer_instructions=${JSON.stringify(profile.instructions)}`];
-
-const tomlKey = (name: string): string =>
-  /^[\w-]+$/u.test(name) ? name : JSON.stringify(name);
-
-/**
- * `mcp_servers={}` merges into the user's table instead of replacing it, so
- * Maia disables each configured server by name.
- */
-export const codexWorkerArguments = (
-  disabledMcpServers: readonly string[],
-  profile: CodexWorkerProfile,
-): readonly string[] => [
-  ...CODEX_WORKER_DISABLED_FEATURES.flatMap((feature) => [
-    "--disable",
-    feature,
-  ]),
-  ...(profile.access === "write" && profile.asks
-    ? CODEX_WORKER_ENABLED_FEATURES.flatMap((feature) => ["--enable", feature])
-    : []),
-  ...(profile.access === "write"
-    ? codexWriteProfileArguments(profile.grants, profile.sandbox)
-    : codexReadOnlyProfileArguments(profile.sandbox)),
-  "-c",
-  profile.access === "write" && profile.asks
-    ? CODEX_CODING_APPROVAL_POLICY
-    : CODEX_NEVER_APPROVAL_POLICY,
-  "-c",
-  'web_search="disabled"',
-  ...CODEX_WORKER_PROMPT_ARGUMENTS,
-  ...instructionArguments(profile),
-  ...disabledMcpServers.flatMap((name) => [
-    "-c",
-    `mcp_servers.${tomlKey(name)}.enabled=false`,
-  ]),
-];
-
-const inheritedKeys = ["HOME", "LANG", "LC_ALL", "PATH", "USER"] as const;
-
-/**
- * The account entries: a vendor account's Maia-managed root, or for a
- * gateway Session its own empty `CODEX_HOME` and the key's variable.
- */
-const accountEntries = (input: {
-  readonly connection: Pick<Connection, "configRoot">;
-  readonly gateway?: { readonly home: string; readonly launch: GatewayLaunch };
-}) => {
-  if (input.gateway !== undefined)
-    return [
-      ["CODEX_HOME", input.gateway.home] as const,
-      ...codexGatewayEnvironment(input.gateway.launch),
-    ];
-  return input.connection.configRoot.kind === "maia-managed"
-    ? [["CODEX_HOME", input.connection.configRoot.path] as const]
-    : [];
-};
-
-/** Environment for one Session: explicit account root, private temp, no ambient CODEX_HOME. */
-export const codexSessionEnvironment = (input: {
-  readonly base: Readonly<NodeJS.ProcessEnv>;
-  readonly connection: Pick<Connection, "configRoot">;
-  readonly gateway?: { readonly home: string; readonly launch: GatewayLaunch };
-  readonly temporaryDirectory: string;
-}): NodeJS.ProcessEnv => {
-  const inherited = inheritedKeys.flatMap((key) => {
-    const value = input.base[key];
-    return value === undefined ? [] : [[key, value] as const];
-  });
-  return Object.fromEntries([
-    ...inherited,
-    ["TMPDIR", input.temporaryDirectory],
-    ...accountEntries(input),
-  ]);
-};
-
-type SessionPaths = Pick<
-  ExecutorSessionActivationInput,
-  "nodePrivateRoot" | "sessionId"
->;
-
-export const codexSessionTemporaryDirectory = (
-  activation: SessionPaths,
-): string =>
-  join(
-    activation.nodePrivateRoot,
-    "harness",
-    "codex",
-    activation.sessionId,
-    "tmp",
-  );
-
-/**
- * A coding Session's own cache folder, the one path outside its worktree its
- * worker may write; the Node empties it at launch and removes it when the
- * Session's runtime ends, and never reads it.
- */
-export const codexSessionCacheDirectory = (activation: SessionPaths): string =>
-  join(
-    activation.nodePrivateRoot,
-    "harness",
-    "codex",
-    activation.sessionId,
-    "cache",
-  );
-
-/**
- * The Node-owned file holding the Git configuration a coding worker's
- * commands read; the worker may read it, not write it.
- */
-export const codexSessionGitConfigFile = (activation: SessionPaths): string =>
-  join(
-    activation.nodePrivateRoot,
-    "harness",
-    "codex",
-    activation.sessionId,
-    "gitconfig",
-  );
-
-/**
- * The Git configuration a coding worker's commands read instead of the
- * owner's: no global ignore or attributes file, which the profile denies.
- * Workers cannot commit, so it names no identity.
- */
-export const CODEX_WORKER_GIT_CONFIG =
-  "[core]\n\texcludesFile = /dev/null\n\tattributesFile = /dev/null\n";
-
-/** A gateway Session's own `CODEX_HOME`, kept across resumes. */
-export const codexSessionHomeDirectory = (activation: SessionPaths): string =>
-  join(
-    activation.nodePrivateRoot,
-    "harness",
-    "codex",
-    activation.sessionId,
-    "home",
-  );
+export {
+  codexProgramReads,
+  codexReadOnlyProfileArguments,
+  type CodexSandboxPaths,
+  codexWorkerCommandEnvironment,
+  type CodexWriteGrants,
+  codexWriteProfileArguments,
+  GIT_COMMON_READ_ENTRIES,
+  type GitReadGrant,
+  MACOS_OPENSSL_CONFIG,
+} from "./session-launch/index.js";
+export {
+  CODEX_WORKER_DISABLED_FEATURES,
+  CODEX_WORKER_ENABLED_FEATURES,
+  CODEX_WORKER_PROMPT_ARGUMENTS,
+  CODEX_WORKER_SKILL_INSTRUCTIONS,
+  codexInstructions,
+  codexSyncedSkillsInstructions,
+  codexWorkerArguments,
+  type CodexWorkerProfile,
+} from "./session-launch/index.js";
+export {
+  CODEX_WORKER_GIT_CONFIG,
+  codexSessionCacheDirectory,
+  codexSessionEnvironment,
+  codexSessionGitConfigFile,
+  codexSessionHomeDirectory,
+  codexSessionTemporaryDirectory,
+} from "./session-launch/index.js";
 
 type LaunchInput = {
   readonly activation: ExecutorSessionActivationInput;

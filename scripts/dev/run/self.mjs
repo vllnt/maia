@@ -15,7 +15,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { webPorts } from "../../../apps/web/scripts/ports.ts";
+import { webPorts } from "../../../apps/web/scripts/front/ports.ts";
 import { isDirectRun, repositoryRoot } from "../environment.mjs";
 import { developmentDirectories, developmentNodeState } from "../isolation.mjs";
 

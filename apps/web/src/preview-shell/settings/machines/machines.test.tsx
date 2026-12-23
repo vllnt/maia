@@ -1,13 +1,16 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { SETTINGS_MACHINES as MACHINES } from "../../testing/settings-machines";
+import { SETTINGS_MACHINES as MACHINES } from "../../testing/settings-access";
 
 import type { FlowControls, FlowState } from "./fleet-health";
-import { MachineDetail } from "./fleet-health";
-import { HostIdentity, ResourceMeters } from "./fleet-health";
-import { MachinesSection } from "./fleet-health";
-import { MachinesWidget } from "./fleet-health";
+import {
+  HostIdentity,
+  MachineDetail,
+  MachinesSection,
+  MachinesWidget,
+  ResourceMeters,
+} from "./fleet-health";
 import { MeterBar } from "./model";
 
 const NOW = Date.parse("2026-11-25T22:00:00Z");

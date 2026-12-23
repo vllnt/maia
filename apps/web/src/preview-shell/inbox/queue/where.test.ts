@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { inboxMockOf } from "../../testing/inbox";
-import { PREVIEW_DATA } from "../../testing/workspace";
+import { inboxMockOf, PREVIEW_DATA } from "../../testing/workspace";
 
 import { crumbsOf, targetOf } from "./where";
 

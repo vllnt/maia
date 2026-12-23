@@ -58,10 +58,10 @@ const UNSAFE_MODE_BITS = 0o7000;
 const SPACE = 32;
 const BACKSLASH = 92;
 const DEL = 127;
-/** The server a release runs, and the browser assets that `scripts/standalone.ts` copies beside it. */
+/** The server a release runs, and the browser assets that `scripts/product-copy/standalone.ts` copies beside it. */
 const SERVER_FILE = "apps/web/server.js";
 const STATIC_FOLDER = "apps/web/.next/static";
-/** The versions `maia-web-swap` accepts (`VERSION` in `apps/web/scripts/serve/swap.ts`). */
+/** The versions `maia-web-swap` accepts (`VERSION` in `apps/web/scripts/serve/units/swap.ts`). */
 const VERSION = /^[0-9A-Za-z][0-9A-Za-z.+_-]*$/u;
 /** The time npm gives every file it packs: 1985-10-26T08:15:00Z. */
 const FIXED_TIME = 499_162_500;

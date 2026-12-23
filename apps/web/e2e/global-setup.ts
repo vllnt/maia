@@ -10,7 +10,7 @@
 import { once } from "node:events";
 import process from "node:process";
 
-import { webPorts } from "../scripts/ports.ts";
+import { webPorts } from "../scripts/front/ports.ts";
 
 import { startNext } from "./next-server.ts";
 import { clearRunLog } from "./run-log.ts";

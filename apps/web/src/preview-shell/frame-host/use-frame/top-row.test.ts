@@ -4,9 +4,7 @@ import { pathOf, type Route } from "../../frame";
 import { inboxBadgeOf, inboxPath } from "../../inbox";
 import { launcherItemsOf } from "../../launcher";
 import { principalOf } from "../../people";
-import { inboxMockOf } from "../../testing/inbox";
-import { rosterOf } from "../../testing/roster";
-import { PREVIEW_DATA } from "../../testing/workspace";
+import { inboxMockOf, PREVIEW_DATA, rosterOf } from "../../testing/workspace";
 import { goIds, NATIVE_MENU_IDS } from "../../topbar";
 
 import {

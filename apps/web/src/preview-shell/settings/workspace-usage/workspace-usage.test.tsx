@@ -1,9 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { SETTINGS_DATA } from "../../testing/settings";
-import { MEMBERS } from "../../testing/settings-access";
-import { USAGE } from "../../testing/settings-usage";
+import { MEMBERS, SETTINGS_DATA, USAGE } from "../../testing/settings-access";
 
 import { UsageSection } from "./list";
 
