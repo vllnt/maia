@@ -3,10 +3,14 @@ export {
   type BrowserAutomation,
   detectBrowserAutomation,
 } from "./automation/index.js";
-export { type BrowserMemory, systemBrowserMemory } from "./memory.js";
+export {
+  type BrowserLimits,
+  type BrowserMemory,
+  DEFAULT_BROWSER_LIMITS,
+  deferredPreviewServers,
+  systemBrowserMemory,
+} from "./host/index.js";
 export { type BrowserNetwork } from "./network/index.js";
-export { type BrowserLimits, DEFAULT_BROWSER_LIMITS } from "./policy.js";
-export { deferredPreviewServers } from "./preview.js";
 export {
   type BrowserRequest,
   type BrowserService,

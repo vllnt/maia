@@ -3,7 +3,7 @@ import { Deferred, Duration, Effect, Exit, Fiber, Logger, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import type { ManagedProcessExit } from "../runtime/process/resource/contract/index.js";
+import type { ManagedProcessExit } from "../../runtime/process/resource/contract/index.js";
 
 import {
   makePreviews,

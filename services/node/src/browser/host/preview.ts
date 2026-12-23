@@ -13,16 +13,16 @@ import {
   type Scope,
 } from "effect";
 
-import type { PortProbe } from "../port-lease/index.js";
+import type { PortProbe } from "../../port-lease/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
-import type { ManagedProcessExit } from "../runtime/process/resource/contract/index.js";
-import { wrapStoreRead } from "../storage/journal/index.js";
+} from "../../runtime/errors/index.js";
+import type { ManagedProcessExit } from "../../runtime/process/resource/contract/index.js";
+import { wrapStoreRead } from "../../storage/journal/index.js";
+import { PREVIEW_HOST } from "../network/index.js";
 
 import type { BrowserHostService } from "./host.js";
-import { PREVIEW_HOST } from "./network/index.js";
 
 /** A running dev server: how it ends, once it does. */
 export type PreviewServer = {
