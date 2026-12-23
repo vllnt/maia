@@ -6,14 +6,10 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../../errors/index.js";
-import type { ProcessResourceOwner } from "../contract/index.js";
-
-export type InvocationAttachmentLaunchAuthorization = {
-  readonly attachmentId: string;
-  readonly parentProcessOwnerId?: string;
-  readonly processOwnerId: string;
-  readonly slotId: string;
-};
+import type {
+  InvocationAttachmentLaunchAuthorization,
+  ProcessResourceOwner,
+} from "../contract/index.js";
 
 export type InvocationAttachmentNativeLease = {
   readonly close: Effect.Effect<void, NodeRuntimeError>;

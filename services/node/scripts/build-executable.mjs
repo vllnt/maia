@@ -17,7 +17,7 @@ import { NODE_BUNDLE_FILES } from "../dist/bundle/index.js";
 import {
   inspectManagedPiWorkerArtifact,
   releaseIdentityOf,
-} from "../dist/runtime/process/resource/launch/managed-pi-artifact.js";
+} from "../dist/runtime/process/resource/launch/artifacts/index.js";
 import { serializeNativeProcessHosts } from "../dist/runtime/process/resource/native-host/artifact/release-identity.js";
 
 import {
