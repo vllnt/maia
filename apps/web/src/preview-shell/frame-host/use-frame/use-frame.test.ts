@@ -6,12 +6,11 @@ const DEFAULT_LAYOUT = defaultLayoutOf("project");
 
 import { DEFAULT_WORKSPACE_ID } from "../..";
 
+import { type Overlay, togglesOf } from "./overlay";
 import { newGoalPathOf } from "./top-row";
 import {
   hasNativeMenuAccelerators,
   layerAllowsAction,
-  type Overlay,
-  togglesOf,
   workspaceIdOf,
 } from "./use-frame";
 

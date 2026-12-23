@@ -2,27 +2,27 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import { requirePersonWhilePaused } from "../../../goal/index.js";
-import { claudeCodeRegistration } from "../../../harness/claude/index.js";
-import { codexCliRegistration } from "../../../harness/codex/index.js";
-import type { ExecutorRuntimeService } from "../../../harness/conversation/index.js";
+import { requirePersonWhilePaused } from "../../../../goal/index.js";
+import { claudeCodeRegistration } from "../../../../harness/claude/index.js";
+import { codexCliRegistration } from "../../../../harness/codex/index.js";
+import type { ExecutorRuntimeService } from "../../../../harness/conversation/index.js";
 import {
   type ExecutorRegistration,
   makeExecutorRegistry,
-} from "../../../harness/registry/index.js";
+} from "../../../../harness/registry/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../../../runtime/errors/index.js";
+} from "../../../../runtime/errors/index.js";
 import {
   commitCommand,
   findPersistedCommand,
-} from "../../../storage/journal/index.js";
-import { makeSessionTestDatabase } from "../../../testing/database.js";
-import { testRegistration } from "../../../testing/executor-registry.js";
-import { makeReadySession } from "../../../testing/ready-session.js";
-import { makePreviewProofs } from "../../preview-proof/index.js";
-import { showSession } from "../../storage/index.js";
+} from "../../../../storage/journal/index.js";
+import { makeSessionTestDatabase } from "../../../../testing/database.js";
+import { testRegistration } from "../../../../testing/executor-registry.js";
+import { makeReadySession } from "../../../../testing/ready-session.js";
+import { makePreviewProofs } from "../../../preview-proof/index.js";
+import { showSession } from "../../../storage/index.js";
 import {
   acknowledgeTurnInterrupt,
   cancelQueuedTurn,
@@ -40,13 +40,12 @@ import {
   settleTurnInterrupt,
   showTurn,
   turnCancelRequestDigest,
-} from "../storage/index.js";
-
+} from "../../storage/index.js";
 import {
   executeTurnRequest,
   sendTurnRequest,
   type TurnRequestServices,
-} from "./requests.js";
+} from "../index.js";
 
 type Steer = Parameters<ExecutorRuntimeService["steerRunningTurn"]>[0];
 
