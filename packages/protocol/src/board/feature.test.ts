@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import * as contract from "./contract.js";
 import { BOARD_FEATURE } from "./feature.js";
+import * as contract from "./index.js";
 import * as messageOperations from "./operations/message/index.js";
 import * as ownerOperations from "./operations/owner/index.js";
 import * as taskOperations from "./operations/task/index.js";

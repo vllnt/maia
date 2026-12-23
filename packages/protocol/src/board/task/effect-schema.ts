@@ -1,14 +1,13 @@
 import * as Schema from "effect/Schema";
 
-import { agentIdentifierEffectSchema } from "../agent/effect-schema.js";
-import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
+import { agentIdentifierEffectSchema } from "../../agent/effect-schema.js";
+import { commandReceiptEffectSchema } from "../../command-receipt/effect-schema.js";
 import {
   aggregateRevisionEffectSchema,
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
-} from "../envelope/effect-schema.js";
-import { MAX_ORCHESTRATION_DIRECT_DEPENDENCIES } from "../orchestration/index.js";
-
+} from "../../envelope/effect-schema.js";
+import { MAX_ORCHESTRATION_DIRECT_DEPENDENCIES } from "../../orchestration/index.js";
 import {
   BOARD_SCHEMA_VERSION,
   boardActorEffectSchema,
@@ -21,7 +20,7 @@ import {
   boardTaskStateEffectSchema,
   boardTextEffectSchema,
   MAX_BOARD_LABELS,
-} from "./model-effect-schema.js";
+} from "../model/effect-schema.js";
 
 /** A claim lasts 5 minutes unless the claimant asks for 30 seconds to 1 hour. */
 export const DEFAULT_BOARD_LEASE_SECONDS = 300;

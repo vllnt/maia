@@ -1,15 +1,14 @@
 import * as Schema from "effect/Schema";
 
-import { agentIdentifierEffectSchema } from "../agent/effect-schema.js";
-import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
-import { connectionModelIdEffectSchema } from "../connection/effect-schema.js";
-import { protocolIdentifierEffectSchema as id } from "../envelope/effect-schema.js";
-import { goalSpecEffectSchema } from "../goal/effect-schema.js";
+import { agentIdentifierEffectSchema } from "../../agent/effect-schema.js";
+import { commandReceiptEffectSchema } from "../../command-receipt/effect-schema.js";
+import { connectionModelIdEffectSchema } from "../../connection/effect-schema.js";
+import { protocolIdentifierEffectSchema as id } from "../../envelope/effect-schema.js";
+import { goalSpecEffectSchema } from "../../goal/effect-schema.js";
 import {
   sessionExecutorKindEffectSchema,
   sessionPreviewProof,
-} from "../session/fields/effect-schema.js";
-
+} from "../../session/fields/effect-schema.js";
 import {
   asField,
   BOARD_TASK_AGGREGATE_TYPE,
@@ -17,7 +16,7 @@ import {
   needsEffectSchema,
   request,
   revisionEffectSchema,
-} from "./task-effect-schema.js";
+} from "../task/effect-schema.js";
 
 /**
  * The owner's changes to a board task (BRD-1n): keep it for one Agent or

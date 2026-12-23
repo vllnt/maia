@@ -1,7 +1,7 @@
 export {
   boardManageRequestEffectSchema,
   boardManageResultEffectSchema,
-} from "./manage-effect-schema.js";
+} from "./manage/effect-schema.js";
 export {
   boardActorEffectSchema,
   boardAgentNameEffectSchema,
@@ -13,12 +13,12 @@ export {
   boardTaskStateEffectSchema,
   boardTextEffectSchema,
   boardThreadEffectSchema,
-} from "./model-effect-schema.js";
+} from "./model/effect-schema.js";
 export {
   boardPlanRequestEffectSchema,
   boardTaskPlanParametersEffectSchema,
   boardTaskPlanResultEffectSchema,
-} from "./plan-effect-schema.js";
+} from "./plan/effect-schema.js";
 export {
   boardClaimEffectSchema,
   boardHeldTaskEffectSchema,
@@ -49,7 +49,7 @@ export {
   boardTaskShowResultEffectSchema,
   boardTaskSummaryEffectSchema,
   MAX_BOARD_HELD_TASKS,
-} from "./task-effect-schema.js";
+} from "./task/effect-schema.js";
 export {
   BOARD_THREAD_AGGREGATE_TYPE,
   boardMessagePostParametersEffectSchema,
@@ -64,4 +64,4 @@ export {
   boardThreadShowResultEffectSchema,
   boardThreadSummaryEffectSchema,
   MAX_BOARD_THREAD_PAGE_SIZE,
-} from "./thread-effect-schema.js";
+} from "./thread/effect-schema.js";

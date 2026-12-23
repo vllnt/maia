@@ -33,7 +33,7 @@ void test("passes code, fixtures and documentation whose names only look alike",
     planningMaterialFindings([
       "apps/cli/src/board/plan.ts",
       "apps/cli/src/migrate/plan.ts",
-      "packages/protocol/src/board/plan-effect-schema.ts",
+      "packages/protocol/src/board/plan/effect-schema.ts",
       "scripts/quality/genericity-fixtures/planted.txt",
       "docs/getting-started/board.mdx",
       "apps/web/src/.maia/fixture.json",

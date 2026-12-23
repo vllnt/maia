@@ -1,20 +1,19 @@
 import * as Schema from "effect/Schema";
 
-import { agentIdentifierEffectSchema } from "../agent/effect-schema.js";
-import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
-import { protocolIdentifierEffectSchema as id } from "../envelope/effect-schema.js";
-import { MAX_NODE_API_BODY_BYTES } from "../local-node/node-api/index.js";
-import { validateTaskDependencyGraph } from "../orchestration/effect-schema.js";
-import { MAX_ORCHESTRATION_TASKS_PER_RUN } from "../orchestration/index.js";
-
-import { boardPathEffectSchema } from "./model-effect-schema.js";
+import { agentIdentifierEffectSchema } from "../../agent/effect-schema.js";
+import { commandReceiptEffectSchema } from "../../command-receipt/effect-schema.js";
+import { protocolIdentifierEffectSchema as id } from "../../envelope/effect-schema.js";
+import { MAX_NODE_API_BODY_BYTES } from "../../local-node/node-api/index.js";
+import { validateTaskDependencyGraph } from "../../orchestration/effect-schema.js";
+import { MAX_ORCHESTRATION_TASKS_PER_RUN } from "../../orchestration/index.js";
+import { boardPathEffectSchema } from "../model/effect-schema.js";
 import {
   asField,
   boardTaskTextEffectSchema,
   labelsEffectSchema,
   needsEffectSchema,
   request,
-} from "./task-effect-schema.js";
+} from "../task/effect-schema.js";
 
 /** A plan creates at most 32 tasks, a Run ledger graph's bound. */
 export const MAX_BOARD_PLAN_TASKS = MAX_ORCHESTRATION_TASKS_PER_RUN;
