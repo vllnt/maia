@@ -54,9 +54,9 @@ import {
   type BrowserHostOptions,
   type BrowserHostService,
   makeBrowserHost,
-} from "./host.js";
-import { systemBrowserMemory } from "./memory.js";
-import { BROWSER_VIEWPORT, type BrowserClosure } from "./policy.js";
+} from "./host/index.js";
+import { systemBrowserMemory } from "./host/index.js";
+import { BROWSER_VIEWPORT, type BrowserClosure } from "./host/index.js";
 import {
   makePreviews,
   type PreviewEnding,
@@ -65,7 +65,7 @@ import {
   startPreview,
   stopEndedPreview,
   stopPreview,
-} from "./preview.js";
+} from "./host/index.js";
 
 export type BrowserRequest = Extract<
   LocalNodeRequestPayload,
