@@ -1,12 +1,12 @@
 import { BOARD_TASK_UPDATE_FIELDS } from "@maiaos/protocol";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   boardActorOf,
   type BoardManageRequest,
   type BoardResult,
-} from "./contract.js";
+} from "../contract/index.js";
+import { readTaskBody, type TaskRow } from "../records/index.js";
 import {
   CLEAR_CLAIM,
   commit,
@@ -19,7 +19,7 @@ import {
   reread,
   runTaskCommand,
   writeTask,
-} from "./mutations.js";
+} from "../tasks/index.js";
 import {
   insertNeeds,
   insertTask,
@@ -27,8 +27,7 @@ import {
   requireNeededTasks,
   requireWorkspaceAgent,
   STATE_BY_NEEDS,
-} from "./needs.js";
-import { readTaskBody, type TaskRow } from "./records.js";
+} from "../tasks/index.js";
 
 /**
  * The owner's changes to a board task (BRD-1n): assign, promote a thread and

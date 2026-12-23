@@ -8,22 +8,23 @@ import { afterEach, describe, expect } from "vitest";
 import {
   executeBoardRequest,
   executeSessionBoardRequest,
-} from "./application.js";
+} from "../application/index.js";
 import {
   BOARD_KERNEL_METHODS,
   type BoardKernelRequest,
   type BoardResult,
-} from "./contract.js";
-import type { BoardStore } from "./store.js";
+} from "../contract/index.js";
 import {
   boardDatabase,
   boardStore,
   codeOf,
   OPERATOR,
   OTHER_WORKSPACE,
-} from "./testing/store.js";
-import { changeTask, createTask } from "./testing/task.js";
-import { command } from "./testing/thread.js";
+} from "../testing/store.js";
+import { changeTask, createTask } from "../testing/task.js";
+import { command } from "../testing/thread.js";
+
+import type { BoardStore } from "./store.js";
 
 /**
  * `callBoardKernel`, the helper both board entries share for the

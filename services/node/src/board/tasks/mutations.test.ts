@@ -4,8 +4,8 @@ import { Duration, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect } from "vitest";
 
-import type { BoardCaller } from "./contract.js";
-import type { BoardStore } from "./store.js";
+import type { BoardCaller } from "../contract/index.js";
+import type { BoardStore } from "../store/index.js";
 import {
   boardDatabase,
   boardStore,
@@ -17,7 +17,7 @@ import {
   send,
   sessionCaller,
   WORKSPACE,
-} from "./testing/store.js";
+} from "../testing/store.js";
 
 /**
  * The Task model (TASK-MODEL-1): intake and review states, priority, a

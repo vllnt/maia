@@ -20,15 +20,14 @@ import {
 } from "@maiaos/protocol";
 import { Predicate, Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   commitCommandInCurrentTransaction,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
-
+} from "../../storage/journal/index.js";
+import { inImmediateTransaction } from "../../storage/transaction/index.js";
 import {
   boardActorOf,
   type BoardCaller,
@@ -39,14 +38,7 @@ import {
   type BoardResult,
   type BoardTaskChangeRequest,
   claimTokenDigest,
-} from "./contract.js";
-import {
-  insertNeeds,
-  insertTask,
-  readyDependents,
-  requireNeededTasks,
-  STATE_BY_NEEDS,
-} from "./needs.js";
+} from "../contract/index.js";
 import {
   type ActivityEntry,
   appendActivity,
@@ -64,7 +56,15 @@ import {
   TASK_SELECT,
   type TaskRow,
   titleOf,
-} from "./records.js";
+} from "../records/index.js";
+
+import {
+  insertNeeds,
+  insertTask,
+  readyDependents,
+  requireNeededTasks,
+  STATE_BY_NEEDS,
+} from "./needs.js";
 
 /** What mints a new task's ids and a claim's token; tests pass fixed ones. */
 export type BoardMint = {

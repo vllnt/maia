@@ -12,21 +12,14 @@ import {
 import { Deferred, Effect, Fiber } from "effect";
 import { afterEach, describe, expect } from "vitest";
 
-import { kernelCall, type KernelOperation } from "../kernel/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-import { admitRequest, statusCode } from "../runtime/node-api/request/index.js";
-import { onBeforeCommit } from "../storage/transaction/index.js";
-
-import type { BoardCaller, BoardResult } from "./contract.js";
-import type {
-  BoardAssignOperation,
-  BoardCancelOperation,
-  BoardCreateOperation,
-  BoardNeedsReplaceOperation,
-  BoardReopenOperation,
-  BoardStore,
-  BoardUpdateOperation,
-} from "./store.js";
+import { kernelCall, type KernelOperation } from "../../kernel/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  admitRequest,
+  statusCode,
+} from "../../runtime/node-api/request/index.js";
+import { onBeforeCommit } from "../../storage/transaction/index.js";
+import type { BoardCaller, BoardResult } from "../contract/index.js";
 import {
   boardDatabase,
   boardStore,
@@ -38,14 +31,24 @@ import {
   send,
   sessionCaller,
   WORKSPACE,
-} from "./testing/store.js";
+} from "../testing/store.js";
 import {
   changeTask,
   claimTask,
   createTask,
   finishTask,
-} from "./testing/task.js";
-import { command } from "./testing/thread.js";
+} from "../testing/task.js";
+import { command } from "../testing/thread.js";
+
+import type {
+  BoardAssignOperation,
+  BoardCancelOperation,
+  BoardCreateOperation,
+  BoardNeedsReplaceOperation,
+  BoardReopenOperation,
+  BoardStore,
+  BoardUpdateOperation,
+} from "./store.js";
 
 /**
  * `board.task.cancel` through the kernel: the lookup, the change and

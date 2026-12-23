@@ -4,12 +4,11 @@ import {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import { showAuthenticatedClientContext } from "../invocation-context/index.js";
+import { showAuthenticatedClientContext } from "../../invocation-context/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
-
+} from "../../runtime/errors/index.js";
 import {
   type BoardCaller,
   type BoardDelegateRequest,
@@ -19,8 +18,8 @@ import {
   isBoardKernelRequest,
   isBoardReadRequest,
   isBoardThreadRequest,
-} from "./contract.js";
-import { type BoardStore, callBoardKernel } from "./store.js";
+} from "../contract/index.js";
+import { type BoardStore, callBoardKernel } from "../store/index.js";
 
 const operatorRequired = () =>
   makeNodeRuntimeError(

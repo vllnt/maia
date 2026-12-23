@@ -6,21 +6,25 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   commitCommandInCurrentTransaction,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
-
+} from "../../storage/journal/index.js";
+import { inImmediateTransaction } from "../../storage/transaction/index.js";
 import {
   boardActorOf,
   boardCommandIdentity,
   type BoardResult,
   type BoardThreadMutationRequest,
-} from "./contract.js";
+} from "../contract/index.js";
+import {
+  decodeMessageRow,
+  MESSAGE_COLUMNS,
+  requireWorkspace,
+} from "../records/index.js";
 import {
   type Context,
   ensureBoard,
@@ -28,12 +32,7 @@ import {
   insertThread,
   requireWithinLimits,
   requireWorkspaceScope,
-} from "./mutations.js";
-import {
-  decodeMessageRow,
-  MESSAGE_COLUMNS,
-  requireWorkspace,
-} from "./records.js";
+} from "../tasks/index.js";
 
 type Request<TMethod extends BoardThreadMutationRequest["method"]> = Extract<
   BoardThreadMutationRequest,

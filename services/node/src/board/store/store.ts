@@ -12,17 +12,16 @@ import {
 } from "@maiaos/protocol";
 import { DateTime, Effect, type Semaphore } from "effect";
 
-import { kernelCall, type KernelOperation } from "../kernel/index.js";
+import { kernelCall, type KernelOperation } from "../../kernel/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
 import {
   wrapStoreRead,
   wrapStoreWriteAtLock,
-} from "../storage/journal/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
-
+} from "../../storage/journal/index.js";
+import { inImmediateTransaction } from "../../storage/transaction/index.js";
 import type {
   BoardCaller,
   BoardKernelRequest,
@@ -32,14 +31,21 @@ import type {
   BoardReadRequest,
   BoardResult,
   BoardThreadRequest,
-} from "./contract.js";
+} from "../contract/index.js";
 import {
   isBoardKernelRequest,
   isBoardManageRequest,
   isBoardRequest,
   isBoardThreadReadRequest,
-} from "./contract.js";
-import { assignTask, manageBoard, replaceNeeds, updateTask } from "./manage.js";
+} from "../contract/index.js";
+import {
+  assignTask,
+  manageBoard,
+  replaceNeeds,
+  updateTask,
+} from "../planning/index.js";
+import { planBoardTasks } from "../planning/index.js";
+import type { BoardSource } from "../records/index.js";
 import {
   type BoardMint,
   cancelOrReopen,
@@ -48,17 +54,15 @@ import {
   createTask,
   mutateBoard,
   replayTaskCommand,
-} from "./mutations.js";
-import { planBoardTasks } from "./plan.js";
+} from "../tasks/index.js";
 import {
   listBoardTasks,
   readHeldTasks,
   type SessionHeldTasks,
   showBoardTask,
-} from "./reads.js";
-import type { BoardSource } from "./records.js";
-import { mutateThread } from "./thread-mutations.js";
-import { readBoardThreads } from "./thread-reads.js";
+} from "../threads/index.js";
+import { mutateThread } from "../threads/index.js";
+import { readBoardThreads } from "../threads/index.js";
 
 type KernelRequest<TMethod extends BoardKernelRequest["method"]> = Extract<
   BoardKernelRequest,

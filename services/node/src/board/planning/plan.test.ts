@@ -20,7 +20,7 @@ import {
   send,
   sessionCaller,
   WORKSPACE,
-} from "./testing/store.js";
+} from "../testing/store.js";
 import {
   claimTask,
   createTask,
@@ -28,8 +28,8 @@ import {
   planTasks,
   rowCount,
   showTask,
-} from "./testing/task.js";
-import { closeOpened, command, setup } from "./testing/thread.js";
+} from "../testing/task.js";
+import { closeOpened, command, setup } from "../testing/thread.js";
 
 afterEach(closeOpened);
 

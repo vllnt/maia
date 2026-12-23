@@ -10,7 +10,7 @@ import {
   refusalOf,
   sessionCaller,
   WORKSPACE,
-} from "./testing/store.js";
+} from "../testing/store.js";
 import {
   closeOpened,
   createTask,
@@ -22,7 +22,7 @@ import {
   setup,
   showTask,
   showThread,
-} from "./testing/thread.js";
+} from "../testing/thread.js";
 
 afterEach(closeOpened);
 
