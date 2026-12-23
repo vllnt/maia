@@ -119,6 +119,11 @@ const pageHolds = async (page: Page, value: string) => {
   return html.includes(value) || stored.includes(value);
 };
 
+// An `inbox.list` read still in flight when the test ends: its handler finds its response disposed.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test.describe(
   "a Session's request for a secret",
   { tag: "@flow:secret-answer" },
