@@ -14,13 +14,13 @@ import { Schema } from "effect";
 import {
   delegatedSessionSql,
   reconcileDelegatedTasks,
-} from "../board/delegate/index.js";
-import { archivedProjectForSessionSql } from "../hold/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-import { appendDerivedEvent } from "../storage/journal/index.js";
+} from "../../board/delegate/index.js";
+import { archivedProjectForSessionSql } from "../../hold/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { appendDerivedEvent } from "../../storage/journal/index.js";
+import { MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS } from "../client/index.js";
 
 import type { PrEvent } from "./events.js";
-import { MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS } from "./policy.js";
 
 const connectionRowSchema = Schema.Struct({
   appId: Schema.Number,

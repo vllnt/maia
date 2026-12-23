@@ -4,16 +4,17 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import type { GithubRequest, GithubResult } from "./contract.js";
-import { MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS } from "./policy.js";
-import { PULL_NUMBER, REPOSITORY } from "./testing/api-fixtures.js";
+import { MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS } from "../client/index.js";
+import { PULL_NUMBER, REPOSITORY } from "../testing/api-fixtures.js";
 import {
   createConnectionRequest,
   insertSession,
   makeGithubTestStore,
   OPERATOR,
   TEST_APP_KEY_PEM,
-} from "./testing/store-fixture.js";
+} from "../testing/store-fixture.js";
+
+import type { GithubRequest, GithubResult } from "./contract.js";
 
 const revokeRequest = (input: {
   readonly commandId?: string;

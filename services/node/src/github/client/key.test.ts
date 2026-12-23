@@ -4,13 +4,14 @@ import { it } from "@effect/vitest";
 import { Effect, Redacted } from "effect";
 import { describe, expect } from "vitest";
 
-import { appJwt, encodeAppKey, loadAppKey } from "./key.js";
-import { APP_ID } from "./testing/api-fixtures.js";
-import { isValidAppJwt } from "./testing/fake-host.js";
+import { APP_ID } from "../testing/api-fixtures.js";
+import { isValidAppJwt } from "../testing/fake-host.js";
 import {
   TEST_APP_KEY_PEM,
   TEST_APP_PUBLIC_KEY,
-} from "./testing/store-fixture.js";
+} from "../testing/store-fixture.js";
+
+import { appJwt, encodeAppKey, loadAppKey } from "./key.js";
 
 // The label joins at runtime, so no private-key header sits in source.
 const LABEL = ["PRIVATE", "KEY"].join(" ");

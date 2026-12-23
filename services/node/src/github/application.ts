@@ -25,16 +25,16 @@ import {
   previewRerun,
   readCheckLogs,
 } from "./checks/index.js";
-import { type GithubAppClient, makeGithubClient } from "./client.js";
+import { type GithubAppClient, makeGithubClient } from "./client/index.js";
+import { encodeAppKey, loadInstallation } from "./client/index.js";
+import type { GithubDatabaseOperations } from "./database-operations.js";
+import type { WatchedLink } from "./records/index.js";
 import {
   type GithubChecksRequest,
   type GithubRequest,
   type GithubResult,
   isGithubChecksRequest,
-} from "./contract.js";
-import type { GithubDatabaseOperations } from "./database-operations.js";
-import { encodeAppKey, loadInstallation } from "./key.js";
-import type { WatchedLink } from "./records.js";
+} from "./records/index.js";
 
 /** What reads linked pull requests' checks for the Node's life: an App client with its token cache, the log read counts and the one rerun lock. */
 export type PrChecksResource = {

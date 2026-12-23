@@ -1,8 +1,8 @@
 import type { PrLink, PullRequestTriggerTopic } from "@maiaos/protocol";
 
-import { isFailed } from "./checks/index.js";
-import type { PrComment, PrReading, PrReview } from "./client.js";
-import { MAX_COMMENT_BYTES, MAX_COMMENT_CHARS } from "./policy.js";
+import { isFailed } from "../checks/index.js";
+import type { PrComment, PrReading, PrReview } from "../client/index.js";
+import { MAX_COMMENT_BYTES, MAX_COMMENT_CHARS } from "../client/index.js";
 
 /**
  * What a poll found that may wake a Session; `key` names the event, so one
