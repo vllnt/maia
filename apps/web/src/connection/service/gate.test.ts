@@ -1,98 +1,20 @@
-import {
-  createLocalNodeClient,
-  MAIA_PROTOCOL_VERSION,
-  MaiaClientError,
-  type MaiaTransport,
-} from "@maiaos/sdk";
+import { createLocalNodeClient, MaiaClientError } from "@maiaos/sdk";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { faultOf } from "../requests";
 
 import { errorCodeOf, makeReadGate, READS_AT_ONCE } from "./gate";
-
-type Envelope = Parameters<MaiaTransport["request"]>[0];
-
-const FAST = { firstWait: "1 millis", retries: 5 } as const;
-
-/** The Node's answer to one request: correlated unless `uncorrelated`, as the Node answers a busy refusal. */
-const answerTo = (
-  envelope: Envelope,
-  payload: object,
-  uncorrelated = false,
-) => ({
-  ...(uncorrelated ? {} : { correlationId: envelope.messageId }),
-  kind: "response",
-  messageId: "response_fake",
-  payload,
-  protocolVersion: MAIA_PROTOCOL_VERSION,
-});
-
-const STATUS = {
-  method: "node.status",
-  state: "ready",
-};
-
-const busy = (envelope: Envelope) =>
-  answerTo(
-    envelope,
-    {
-      error: {
-        code: "saturated",
-        message: "The Node API ordinary operation limit was reached.",
-        retryable: true,
-        saturation: "admission",
-      },
-      ok: false,
-    },
-    true,
-  );
-
-const refusedPrecondition = (envelope: Envelope) =>
-  answerTo(envelope, {
-    error: {
-      code: "configuration_invalid",
-      message:
-        "The Session has no worktree of its own; a coding Session has one.",
-      retryable: false,
-    },
-    ok: false,
-  });
-
-/**
- * A fake inner transport: it records each request and answers with `answer`,
- * after `wait` when given; `onSent` hears the count of requests after each.
- */
-const innerOf = (
-  answer: (envelope: Envelope, count: number) => unknown,
-  wait?: Promise<unknown>,
-  onSent?: (count: number) => void,
-) => {
-  const sent: Envelope[] = [];
-  let open = 0;
-  let mostOpen = 0;
-  const transport: MaiaTransport = {
-    request: async (envelope) => {
-      sent.push(envelope);
-      open += 1;
-      mostOpen = Math.max(mostOpen, open);
-      onSent?.(sent.length);
-      await (wait ?? Promise.resolve());
-      open -= 1;
-      return answer(envelope, sent.length);
-    },
-  };
-  return { mostOpen: () => mostOpen, sent, transport };
-};
-
-const envelopeOf = (messageId: string, payload: object): Envelope => ({
-  kind: "request",
-  messageId,
-  payload,
-  protocolVersion: MAIA_PROTOCOL_VERSION,
-});
-
-const DIFF = { method: "session.diff", parameters: { sessionId: "one" } };
+import {
+  answerTo,
+  busy,
+  DIFF,
+  envelopeOf,
+  FAST,
+  innerOf,
+  refusedPrecondition,
+  STATUS,
+} from "./testing/gate-fixture";
 
 describe("the read gate", () => {
   it("rejects an unrelated frame refusal before sharing or retrying a health read", async () => {

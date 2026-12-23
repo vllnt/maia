@@ -9,6 +9,7 @@ export {
   PROCESS_HOST_REQUIRED_TARGET_LIMIT_BITMAP,
   processHostCapabilityBit,
   type ProcessHostCleanupProof,
+  ProcessHostFrameParser,
   type ProcessHostLaunchPayload,
   type ProcessHostLease,
   type ProcessHostMessage,
@@ -19,8 +20,7 @@ export {
   type ProcessHostSnapshotPayload,
   type ProcessHostTargetTriple,
   type ProcessHostTerminalAcknowledgement,
-} from "./contract.js";
-export { ProcessHostFrameParser } from "./frame-parser.js";
+} from "../wire/index.js";
 export {
   isLinuxProcessHostTarget,
   validProcessHostCapabilityForTier,

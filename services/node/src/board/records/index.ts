@@ -21,6 +21,16 @@ export {
   REPLY_COUNT,
 } from "./messages.js";
 export {
+  appendActivity,
+  type BoardSource,
+  readActivity,
+  readMessagePage,
+  readReplyCount,
+  readTaskBody,
+  readTaskRow,
+  requireWorkspace,
+} from "./records.js";
+export {
   decodeTaskRow,
   decodeTaskRows,
   EFFECTIVE_STATE,

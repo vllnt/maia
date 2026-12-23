@@ -42,7 +42,7 @@ import type {
   ResolvedManagedPiWorkerArtifact,
 } from "../../runtime/process/resource/launch/index.js";
 
-import type { ManagedPiWorkerOutput } from "./jsonl.js";
+import type { ManagedPiWorkerOutput } from "./jsonl/index.js";
 
 export const MANAGED_PI_EXECUTABLE_VERSION = "managed-pi-worker/1";
 export const MANAGED_PI_MAXIMUM_WALL_TIME_MS = 4 * 60 * 1000;
@@ -472,7 +472,7 @@ const loadEventDecoder = () =>
     catch: () =>
       protocolError("The managed Pi protocol decoder is unavailable."),
     try: async () => {
-      const module = await import("./jsonl.js");
+      const module = await import("./jsonl/index.js");
       return new module.ManagedPiWorkerEventDecoder();
     },
   });

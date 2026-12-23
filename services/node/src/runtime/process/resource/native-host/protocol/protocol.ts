@@ -25,8 +25,11 @@ export {
   type ProcessHostSignal,
   type ProcessHostSnapshotPayload,
   type ProcessHostTargetTriple,
-} from "./contract.js";
-export { decodeProcessHostFrame, encodeProcessHostFrame } from "./frame.js";
+} from "../wire/index.js";
+export {
+  decodeProcessHostFrame,
+  encodeProcessHostFrame,
+} from "../wire/index.js";
 export {
   decodeProcessHostMessage,
   encodeProcessHostMessage,
