@@ -18,8 +18,7 @@ import {
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../errors/index.js";
-
+} from "../../../errors/index.js";
 import {
   type ManagedAdoptedTerminalProcess,
   type ManagedProcess,
@@ -46,14 +45,8 @@ import {
   settlementReason,
   type SkillsLaunchAuthorization,
   type VendorLaunchAuthorization,
-} from "./contract/index.js";
-import {
-  hardContainmentProcessResourceCapability,
-  macosCooperativeProcessResourceCapability,
-  projectProcessResourceManagerHealth,
-  projectProcessResourceObservations,
-} from "./health.js";
-import type { VendorIntegration } from "./integration-authorization/index.js";
+} from "../contract/index.js";
+import type { VendorIntegration } from "../integration-authorization/index.js";
 import {
   invocationAttachmentProcessOwnerId,
   managedPiAuthorizationForRequest,
@@ -65,11 +58,11 @@ import {
   verifyProcessLaunchAuthority,
   verifyResolvedManagedPiWorkerArtifact,
   verifySkillsPackage,
-} from "./launch/index.js";
+} from "../launch/index.js";
 import {
   hardContainmentTarget,
   nativeHostPlatformForTarget,
-} from "./native-host/artifact/index.js";
+} from "../native-host/artifact/index.js";
 import {
   CgroupDelegation,
   type CgroupDelegationState,
@@ -86,16 +79,23 @@ import {
   type NativeProcessHostProcess,
   projectNativeHostSamplingDiagnostics,
   projectNativeHostSnapshot,
-} from "./native-host/index.js";
+} from "../native-host/index.js";
 import {
   isLinuxProcessHostTarget,
   PROCESS_HOST_LEASE_TOKEN_BYTES,
   type ProcessHostLease,
   type ProcessHostTargetTriple,
   validProcessHostCapabilityForTier,
-} from "./native-host/protocol/index.js";
+} from "../native-host/protocol/index.js";
+import { recordActiveTrees, recordProcessOutcome } from "../tree/index.js";
+
+import {
+  hardContainmentProcessResourceCapability,
+  macosCooperativeProcessResourceCapability,
+  projectProcessResourceManagerHealth,
+  projectProcessResourceObservations,
+} from "./health.js";
 import { skillsAuthorizationForRequest } from "./skills-authority.js";
-import { recordActiveTrees, recordProcessOutcome } from "./tree/index.js";
 
 /**
  * Forces a Terminal on a Linux helper to launch under a lease: the helper keeps

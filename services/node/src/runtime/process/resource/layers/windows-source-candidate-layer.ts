@@ -3,15 +3,14 @@ import { Effect, Layer } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../errors/index.js";
-
+} from "../../../errors/index.js";
+import { ProcessResourceManager } from "../manager/index.js";
 import {
   type NativeProcessHostArtifactExpectation,
   type NativeProcessHostReleaseIdentity,
   openNativeProcessHostArtifact,
-} from "./native-host/artifact/index.js";
-import { makeWindowsNativeProcessHostBootstrap } from "./native-host/index.js";
-import { ProcessResourceManager } from "./service.js";
+} from "../native-host/artifact/index.js";
+import { makeWindowsNativeProcessHostBootstrap } from "../native-host/index.js";
 
 export type WindowsSourceCandidateInput = {
   readonly identity: NativeProcessHostReleaseIdentity;

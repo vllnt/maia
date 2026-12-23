@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import type {
   ManagedProcess,
   ProcessResourceLaunchRequest,
-} from "./contract/index.js";
+} from "../contract/index.js";
+
 import { makeTestProcessResourceManager } from "./testing.js";
 
 const launch = (source: string): ProcessResourceLaunchRequest => ({

@@ -14,13 +14,14 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { ProcessResourceLaunchRequest } from "./contract/index.js";
-import { PROCESS_HOST_PROTOCOL_VERSION } from "./native-host/protocol/index.js";
+import type { ProcessResourceLaunchRequest } from "../contract/index.js";
+import { ProcessResourceManager } from "../manager/index.js";
+import { PROCESS_HOST_PROTOCOL_VERSION } from "../native-host/protocol/index.js";
+
 import {
   inspectSystemTargets,
   makePosixSourceCandidateLayer,
 } from "./posix-source-candidate-layer.js";
-import { ProcessResourceManager } from "./service.js";
 
 const describeDarwinArm64 =
   process.platform === "darwin" && process.arch === "arm64"

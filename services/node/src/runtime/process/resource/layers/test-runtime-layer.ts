@@ -8,19 +8,19 @@ import { Effect, Layer } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../errors/index.js";
-
+} from "../../../errors/index.js";
 import {
   normalizeProcessLaunch,
   type ProcessLaunchAuthorization,
   type ProcessOwnerKind,
   type ProcessResourceLaunchRequest,
   processResourcePolicy,
-} from "./contract/index.js";
-import type { DarwinVouchedTargetExpectation } from "./launch/index.js";
-import type { NativeProcessHostReleaseIdentity } from "./native-host/artifact/index.js";
-import { makePosixNativeProcessHostBootstrap } from "./native-host/index.js";
-import { ProcessResourceManager } from "./service.js";
+} from "../contract/index.js";
+import type { DarwinVouchedTargetExpectation } from "../launch/index.js";
+import { ProcessResourceManager } from "../manager/index.js";
+import type { NativeProcessHostReleaseIdentity } from "../native-host/artifact/index.js";
+import { makePosixNativeProcessHostBootstrap } from "../native-host/index.js";
+
 import { makeTestProcessResourceManager } from "./testing.js";
 
 const maximumTestDriverBytes = 1024 * 1024;
