@@ -24,26 +24,26 @@ import {
 import {
   readClaudeEndpointLaunch,
   readCliConfigFile,
-} from "../../connection/system/index.js";
-import { mcpServerToolPrefix } from "../../mcp-servers/index.js";
+} from "../../../connection/system/index.js";
+import { mcpServerToolPrefix } from "../../../mcp-servers/index.js";
 import {
   HOST_INSTRUCTION_FILES,
   readRepositoryInstructions,
   WORKER_INSTRUCTION_FILES,
-} from "../../repository-files/index.js";
+} from "../../../repository-files/index.js";
 import {
   makeNodeRuntimeError,
   makeProcessExitError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
-import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
+} from "../../../runtime/errors/index.js";
+import type { ProcessResourceManagerService } from "../../../runtime/process/resource/contract/index.js";
 import {
   sessionTemporaryFolders,
   sessionTemporaryRoot,
-} from "../../runtime/session-temporary/index.js";
-import { confirmLaunchDirectory } from "../../runtime/start-directory/index.js";
-import type { SecretStoreService } from "../../secret-store/index.js";
-import type { SessionItemSink } from "../../session/stream/index.js";
+} from "../../../runtime/session-temporary/index.js";
+import { confirmLaunchDirectory } from "../../../runtime/start-directory/index.js";
+import type { SecretStoreService } from "../../../secret-store/index.js";
+import type { SessionItemSink } from "../../../session/stream/index.js";
 import {
   type ActivationPreparation,
   type BackgroundJobSink,
@@ -58,14 +58,14 @@ import {
   type TurnSignalSink,
   type WorkerApprovalOutcome,
   type WorkerApprovals,
-} from "../conversation/index.js";
+} from "../../conversation/index.js";
 import {
   type GatewayLaunch,
   type GatewayProxy,
   resolveProxiedGatewayLaunch,
-} from "../gateway/index.js";
-import { hostAuthorityEnvironment } from "../host-authority/index.js";
-import type { ExecutorHost } from "../sandbox-host/index.js";
+} from "../../gateway/index.js";
+import { hostAuthorityEnvironment } from "../../host-authority/index.js";
+import type { ExecutorHost } from "../../sandbox-host/index.js";
 import {
   type CheckedFolder,
   denialSpellings,
@@ -73,7 +73,7 @@ import {
   reachesDenial,
   requireFoldersUnchanged,
   requireWorkerOutsideDenials,
-} from "../worker-folders/index.js";
+} from "../../worker-folders/index.js";
 import {
   prepareWorkerMcp,
   WORKER_MCP_SERVER,
@@ -81,21 +81,16 @@ import {
   type WorkerCli,
   type WorkerMcpCredential,
   type WorkerMcpLaunch,
-} from "../worker-mcp/index.js";
-
-import { ClaudeItemStream, type SandboxRaceNote } from "./items.js";
-import { ClaudeProcessBridge } from "./process-bridge.js";
-import {
-  type ClaudeProcessDiagnostics,
-  connectClaudeProcess,
-  failClaudeInitialization,
-} from "./process-connection.js";
-import { claudeTurnMessageId } from "./prompt-queue.js";
+} from "../../worker-mcp/index.js";
+import { claudeTurnMessageId } from "../messages/index.js";
 import {
   type ExecutableVersionReader,
   type ProcEnvironDecision,
   procEnvironMitigation,
-} from "./sandbox/index.js";
+} from "../sandbox/index.js";
+import { ClaudeItemStream, type SandboxRaceNote } from "../turns/index.js";
+import { type ClaudeApprovals, ClaudeTurns } from "../turns/index.js";
+
 import {
   claudeEffort,
   claudeEndpointSettings,
@@ -117,8 +112,13 @@ import {
   requireExpectedClaudeHostSpawn,
   requireExpectedClaudeSpawn,
   requireSandboxSocketRoom,
-} from "./session-launch.js";
-import { type ClaudeApprovals, ClaudeTurns } from "./turns.js";
+} from "./launch.js";
+import { ClaudeProcessBridge } from "./process-bridge.js";
+import {
+  type ClaudeProcessDiagnostics,
+  connectClaudeProcess,
+  failClaudeInitialization,
+} from "./process-connection.js";
 import { claudeUsageFromResponse } from "./usage.js";
 
 /** The wire value that restores the model default. */

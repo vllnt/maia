@@ -14,8 +14,8 @@ import {
   makeProviderUsageLimitError,
   makeSaturatedError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
-import type { ToolRuleSubject } from "../../tool-rules/index.js";
+} from "../../../runtime/errors/index.js";
+import type { ToolRuleSubject } from "../../../tool-rules/index.js";
 import {
   type BackgroundJobSink,
   ConversationActivityTracker,
@@ -28,19 +28,12 @@ import {
   type TurnSignalSink,
   type WorkerApprovalAsk,
   type WorkerApprovalOutcome,
-} from "../conversation/index.js";
-import type { ResolverPlatform } from "../worker-folders/index.js";
-
+} from "../../conversation/index.js";
+import type { ResolverPlatform } from "../../worker-folders/index.js";
 import {
   claudeBackgroundEnd,
   claudeBackgroundStarts,
-} from "./background/index.js";
-import {
-  type ClaudeItemStream,
-  type ClaudeModelCall,
-  claudeModelCall,
-  claudeTurnUsage,
-} from "./items.js";
+} from "../background/index.js";
 import {
   activityKind,
   claudeSignal,
@@ -49,7 +42,8 @@ import {
   startedTool,
   turnOutcome,
   usageLimitSignal,
-} from "./messages.js";
+} from "../messages/index.js";
+import { claudeTurnMessageId, PromptQueue } from "../messages/index.js";
 import {
   type DenialReach,
   editTarget,
@@ -57,8 +51,14 @@ import {
   isEditTool,
   placeCall,
   type ToolDecision,
-} from "./policy.js";
-import { claudeTurnMessageId, PromptQueue } from "./prompt-queue.js";
+} from "../policy/index.js";
+
+import {
+  type ClaudeItemStream,
+  type ClaudeModelCall,
+  claudeModelCall,
+  claudeTurnUsage,
+} from "./items.js";
 
 /** Claude's built-in question tool; Maia answers it with a person's reply. */
 export const ASK_USER_QUESTION_TOOL = "AskUserQuestion";
