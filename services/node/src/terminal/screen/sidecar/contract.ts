@@ -1,11 +1,12 @@
 import type { Effect } from "effect";
 
-import type { NodeRuntimeError } from "../../../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../../runtime/errors/index.js";
 
 export const SCREEN_RPC_TIMEOUT_MS = 5000;
-
 export const MAX_SCREEN_REQUEST_BYTES = 512 * 1024;
-
 export const MAX_SCREEN_REPLY_BYTES = 768 * 1024;
 
 export type ScreenSidecarOptions = {
@@ -56,3 +57,8 @@ export type ScreenSidecarHandle = {
     request: ScreenSidecarRequest,
   ) => Effect.Effect<ScreenSidecarSnapshot | undefined, NodeRuntimeError>;
 };
+
+export const unavailable = (message: string) =>
+  makeNodeRuntimeError("command_not_implemented", message);
+export const transport = (message: string, retryable = true) =>
+  makeNodeRuntimeError("transport_failed", message, retryable);
