@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect } from "vitest";
 
-import type { BoardCaller, BoardRequest } from "./contract.js";
+import type { BoardCaller, BoardRequest } from "../contract/index.js";
 import {
   AGENT,
   AT,
@@ -21,14 +21,14 @@ import {
   send,
   sessionCaller,
   WORKSPACE,
-} from "./testing/store.js";
+} from "../testing/store.js";
 import {
   claimTask,
   createTask,
   finishTask,
   rowCount,
   showTask,
-} from "./testing/task.js";
+} from "../testing/task.js";
 import {
   closeOpened,
   command,
@@ -36,7 +36,7 @@ import {
   replied,
   setup,
   showThread,
-} from "./testing/thread.js";
+} from "../testing/thread.js";
 
 afterEach(closeOpened);
 

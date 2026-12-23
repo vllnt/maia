@@ -16,9 +16,10 @@ import {
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
+import type { BoardCaller } from "../contract/index.js";
+import type { BoardStore } from "../store/index.js";
+
 import { executeBoardRequest, operatorCaller } from "./application.js";
-import type { BoardCaller } from "./contract.js";
-import type { BoardStore } from "./store.js";
 
 const SHOW = {
   method: "board.task.show",

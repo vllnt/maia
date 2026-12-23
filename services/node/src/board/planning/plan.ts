@@ -7,37 +7,36 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   appendDerivedEvent,
   commitCommandInCurrentTransaction,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
-
+} from "../../storage/journal/index.js";
+import { inImmediateTransaction } from "../../storage/transaction/index.js";
 import {
   boardActorOf,
   boardCommandIdentity,
   type BoardPlanRequest,
   type BoardResult,
-} from "./contract.js";
-import { boardGraphRefusal } from "./graph.js";
+} from "../contract/index.js";
+import { appendActivity, requireWorkspace } from "../records/index.js";
+import { boardGraphRefusal } from "../tasks/index.js";
 import {
   type Context,
   ensureBoard,
   insertThread,
   requireWithinLimits,
   requireWorkspaceScope,
-} from "./mutations.js";
+} from "../tasks/index.js";
 import {
   insertNeeds,
   insertTask,
   readBoardThread,
   requireWorkspaceAgent,
-} from "./needs.js";
-import { appendActivity, requireWorkspace } from "./records.js";
+} from "../tasks/index.js";
 
 /**
  * Board plans (BRD-1c): up to 32 tasks under one command id. Every check runs

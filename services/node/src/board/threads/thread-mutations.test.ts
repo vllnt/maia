@@ -4,7 +4,7 @@ import { Effect, Fiber, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect } from "vitest";
 
-import { makeBoardStore } from "./store.js";
+import { makeBoardStore } from "../store/index.js";
 import {
   codeOf,
   countingMint,
@@ -16,7 +16,7 @@ import {
   send,
   sessionCaller,
   WORKSPACE,
-} from "./testing/store.js";
+} from "../testing/store.js";
 import {
   closeOpened,
   command,
@@ -29,7 +29,7 @@ import {
   reply,
   setup,
   showThread,
-} from "./testing/thread.js";
+} from "../testing/thread.js";
 
 afterEach(closeOpened);
 

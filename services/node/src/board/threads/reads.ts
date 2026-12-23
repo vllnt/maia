@@ -31,7 +31,7 @@ import {
   TASK_SELECT,
   type TaskRow,
   titleOf,
-} from "./records.js";
+} from "../records/index.js";
 
 export const DEFAULT_PAGE_SIZE = 50;
 /** Rows read per scan step; a Run ledger task's state filters after SQL, so a page may take more than one step. */

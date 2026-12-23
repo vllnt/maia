@@ -9,7 +9,7 @@ import {
   OTHER_WORKSPACE,
   refusalOf,
   send,
-} from "./testing/store.js";
+} from "../testing/store.js";
 import {
   changeTask,
   claimTask,
@@ -17,8 +17,8 @@ import {
   finishTask,
   rowCount,
   showTask,
-} from "./testing/task.js";
-import { closeOpened, command, setup } from "./testing/thread.js";
+} from "../testing/task.js";
+import { closeOpened, command, setup } from "../testing/thread.js";
 
 afterEach(closeOpened);
 

@@ -9,12 +9,13 @@ import { afterEach, describe, expect, vi } from "vitest";
 import {
   listSessionsWithAttention,
   showSessionHolding,
-} from "../session/application/index.js";
-import { listSessions, showSession } from "../session/storage/record/index.js";
-
-import type { BoardCaller } from "./contract.js";
-import { HELD_SELECT } from "./reads.js";
-import type { BoardStore } from "./store.js";
+} from "../../session/application/index.js";
+import {
+  listSessions,
+  showSession,
+} from "../../session/storage/record/index.js";
+import type { BoardCaller } from "../contract/index.js";
+import type { BoardStore } from "../store/index.js";
 import {
   AT,
   boardDatabase,
@@ -28,7 +29,9 @@ import {
   send,
   sessionCaller,
   WORKSPACE,
-} from "./testing/store.js";
+} from "../testing/store.js";
+
+import { HELD_SELECT } from "./reads.js";
 
 /** A second Workspace of the first Project, beside `WORKSPACE`. */
 const SIBLING_WORKSPACE = "workspace_03";

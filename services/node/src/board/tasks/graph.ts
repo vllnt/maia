@@ -6,7 +6,7 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
 /**
  * The board's graph check (BRD-1n), run by every write that sets a task's

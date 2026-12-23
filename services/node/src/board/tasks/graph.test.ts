@@ -4,16 +4,16 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { afterEach, describe, expect } from "vitest";
 
-import type { BoardStore } from "./store.js";
+import type { BoardStore } from "../store/index.js";
 import {
   expectMethod,
   OPERATOR,
   refusalOf,
   send,
   WORKSPACE,
-} from "./testing/store.js";
-import { createTask, planTasks, rowCount } from "./testing/task.js";
-import { closeOpened, command, posted, setup } from "./testing/thread.js";
+} from "../testing/store.js";
+import { createTask, planTasks, rowCount } from "../testing/task.js";
+import { closeOpened, command, posted, setup } from "../testing/thread.js";
 
 afterEach(closeOpened);
 

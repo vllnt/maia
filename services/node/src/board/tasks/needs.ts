@@ -3,12 +3,12 @@ import type { DatabaseSync } from "node:sqlite";
 import { BOARD_TASK_AGGREGATE_TYPE, type BoardActor } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { findAgent, sessionAgentRefusal } from "../agents/record/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-import { appendDerivedEvent } from "../storage/journal/index.js";
+import { findAgent, sessionAgentRefusal } from "../../agents/record/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { appendDerivedEvent } from "../../storage/journal/index.js";
+import { appendActivity, readTaskRow } from "../records/index.js";
 
 import { requireBoardGraph } from "./graph.js";
-import { appendActivity, readTaskRow } from "./records.js";
 
 /**
  * Board task dependencies (BRD-1c). A task that needs others is `waiting`

@@ -10,15 +10,13 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   boardActorOf,
   type BoardCaller,
   type BoardResult,
   type BoardThreadReadRequest,
-} from "./contract.js";
-import { DEFAULT_PAGE_SIZE } from "./reads.js";
+} from "../contract/index.js";
 import {
   type BoardSource,
   cursorFields,
@@ -35,7 +33,9 @@ import {
   requireWorkspace,
   taskState,
   titleOf,
-} from "./records.js";
+} from "../records/index.js";
+
+import { DEFAULT_PAGE_SIZE } from "./reads.js";
 
 const threadRowSchema = Schema.Struct({
   authorJson: Schema.NullOr(Schema.String),
