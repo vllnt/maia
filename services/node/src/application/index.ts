@@ -1,5 +1,4 @@
-export { executeLocalControlRequest } from "./control-request.js";
-export { readDevelopmentCheckout } from "./node-status.js";
+export { executeLocalControlRequest } from "./requests/index.js";
 export {
   type ExecutorTestServices,
   type MakeExecutorRuntimes,
@@ -8,3 +7,4 @@ export {
   runDesktopNodeWithExecutors,
   type TestNodeHost,
 } from "./run-desktop-node.js";
+export { readDevelopmentCheckout } from "./status/index.js";

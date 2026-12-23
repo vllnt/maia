@@ -1,34 +1,33 @@
 import { Effect } from "effect";
 
-import { gatewayHttpClientLayer } from "../connection/index.js";
+import { gatewayHttpClientLayer } from "../../connection/index.js";
 import {
   makeGithubClient,
   type PrWake,
   startPrWatcher,
-} from "../github/index.js";
-import { nodeAutomationActorId } from "../node-automation/index.js";
-import { RepositoryInspector } from "../project-workspace/repository/index.js";
-import { startRoutineScheduler } from "../routine/runner/index.js";
+} from "../../github/index.js";
+import { nodeAutomationActorId } from "../../node-automation/index.js";
+import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import { startRoutineScheduler } from "../../routine/runner/index.js";
 import {
   sendTurnRequest,
   type TurnRequestServices,
-} from "../session/turn/application/index.js";
+} from "../../session/turn/application/index.js";
 import {
   startTriggerClock,
   startTriggerWakes,
   type TriggerWakeSend,
-} from "../trigger/index.js";
-
-import type { ControlServices } from "./control-services.js";
+} from "../../trigger/index.js";
+import type { ControlServices } from "../handlers/index.js";
 import {
   sendingTurnServices,
   startConnectionUpkeep,
   startKeptAnswerDelivery,
   startParentWake,
-} from "./feature-handlers.js";
-import { controlServices, type NodeApiResources } from "./node-api.js";
-import { executeRoutinePrincipalRequest } from "./routine-request.js";
-import { startUsageLimitRecovery } from "./usage-limit/index.js";
+} from "../handlers/index.js";
+import { controlServices, type NodeApiResources } from "../node-api/index.js";
+import { executeRoutinePrincipalRequest } from "../requests/index.js";
+import { startUsageLimitRecovery } from "../usage-limit/index.js";
 
 /**
  * Sends the wake as a turn on the linked Session, as the watcher and not the

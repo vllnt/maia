@@ -7,23 +7,23 @@ import {
 import { Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { InstalledHarnessInventoryObservation } from "../harness/installed/index.js";
-import { RepositoryInspector } from "../project-workspace/repository/index.js";
+import type { InstalledHarnessInventoryObservation } from "../../harness/installed/index.js";
+import { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
-import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/index.js";
-import { makeSessionLaunchGate } from "../session/index.js";
-import type { NodeDatabaseResource } from "../storage/database/index.js";
-import type { LiveTerminalRuntimeService } from "../terminal/live/index.js";
+} from "../../runtime/errors/index.js";
+import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
+import { makeSessionLaunchGate } from "../../session/index.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import type { LiveTerminalRuntimeService } from "../../terminal/live/index.js";
 import {
   steerUnsupported,
   testExecutorRegistry,
-} from "../testing/executor-registry.js";
+} from "../../testing/executor-registry.js";
+import { sessionRequestServices } from "../handlers/index.js";
 
 import { executeLocalControlRequest } from "./control-request.js";
-import { sessionRequestServices } from "./feature-handlers.js";
 
 const inaccessible = (): never => {
   throw new Error("Unavailable live Terminal routing touched a service.");

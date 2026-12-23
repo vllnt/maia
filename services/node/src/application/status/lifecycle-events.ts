@@ -1,16 +1,16 @@
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { Config, Effect, type Layer } from "effect";
 
-import { showAuthenticatedClientContext } from "../invocation-context/index.js";
-import { listUpdates, updatesSelectingThisNode } from "../release/index.js";
-import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import { showAuthenticatedClientContext } from "../../invocation-context/index.js";
+import { listUpdates, updatesSelectingThisNode } from "../../release/index.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   type HostCapacity,
   type HostPlacement,
   makeSessionHeadroom,
-} from "../session/admission/index.js";
-import type { NodeDatabaseResource } from "../storage/database/index.js";
-import { makePinnedFetch, startWebhookEngine } from "../webhooks/index.js";
+} from "../../session/admission/index.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import { makePinnedFetch, startWebhookEngine } from "../../webhooks/index.js";
 
 /** Starts webhook delivery, journals `node.started`, then `update.done` for each update that selected this release; a failure logs a warning. */
 export const announceReady = (

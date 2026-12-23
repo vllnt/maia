@@ -16,15 +16,14 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { agentMemoryDeliveryFor } from "../project-page/index.js";
+import { agentMemoryDeliveryFor } from "../../project-page/index.js";
 import {
   type CallerGate,
   CallerOperations,
   OPERATOR_CALLER,
-} from "../runtime/node-api/request/index.js";
-import { seedTestAgent } from "../testing/agent.js";
-
-import { createBoardTask, workerWithTask } from "./testing/board-session.js";
+} from "../../runtime/node-api/request/index.js";
+import { seedTestAgent } from "../../testing/agent.js";
+import { createBoardTask, workerWithTask } from "../testing/board-session.js";
 import {
   driver,
   errorOf,
@@ -32,14 +31,14 @@ import {
   sessionOf,
   setGuards,
   startedChild,
-} from "./testing/orchestrator.js";
-import { post } from "./testing/session-fixture-http.js";
-import { bearer, callOverHttp, serve } from "./testing/session-http.js";
+} from "../testing/orchestrator.js";
+import { post } from "../testing/session-fixture-http.js";
+import { bearer, callOverHttp, serve } from "../testing/session-http.js";
 import {
   registerOtherProject,
   registerOtherWorkspace,
   sessionPrincipalFixture,
-} from "./testing/session-principal.js";
+} from "../testing/session-principal.js";
 
 type Node = Effect.Success<typeof sessionPrincipalFixture>;
 type Request = Parameters<Node["operator"]>[0];

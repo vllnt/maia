@@ -47,7 +47,8 @@ const SOURCE_PATHS = {
   mcpServersContract: "packages/protocol/src/mcp-servers/contract.ts",
   mergeContract: "packages/protocol/src/github/merge/contract.ts",
   methods: "packages/protocol/src/local-node/node-api/methods.ts",
-  nodeFeatureHandlers: "services/node/src/application/feature-handlers.ts",
+  nodeFeatureHandlers:
+    "services/node/src/application/handlers/feature-handlers.ts",
   nodeSnapshotContract: "packages/protocol/src/node-snapshot/contract.ts",
   projectLinksContract: "packages/protocol/src/project-links/contract.ts",
   projectWorkspaceContract:

@@ -1,2 +1,2 @@
-export type { BrowserTransportOptions } from "./options.js";
+export type { BrowserTransportOptions } from "./exchange/index.js";
 export { createBrowserTransport } from "./transport.js";

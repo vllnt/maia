@@ -3,15 +3,15 @@ import { SESSION_ROLE_DENIED_ERROR_CODE } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import type { RoutinePrincipal } from "../routine/runner/index.js";
-import { seedTestAgent } from "../testing/agent.js";
-
-import type { RoutineScheduledRequest } from "./routine-request.js";
-import { stoppedChild } from "./testing/orchestrator.js";
+import type { RoutinePrincipal } from "../../routine/runner/index.js";
+import { seedTestAgent } from "../../testing/agent.js";
+import { stoppedChild } from "../testing/orchestrator.js";
 import {
   registerOtherWorkspace,
   sessionPrincipalFixture,
-} from "./testing/session-principal.js";
+} from "../testing/session-principal.js";
+
+import type { RoutineScheduledRequest } from "./routine-request.js";
 
 const routineId = `routine_${"r".repeat(32)}`;
 const agentId = `agent_${"a".repeat(32)}`;
