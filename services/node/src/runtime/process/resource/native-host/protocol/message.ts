@@ -11,7 +11,6 @@ import {
   processResourcePolicy,
   type ProcessTerminationReason,
 } from "../../contract/index.js";
-
 import {
   PROCESS_HOST_LEASE_TOKEN_BYTES,
   PROCESS_HOST_MAX_DIAGNOSTIC_BYTES,
@@ -31,7 +30,7 @@ import {
   type ProcessHostTerminalAcknowledgement,
   type ProcessHostTerminalIdentity,
   type ProcessHostTerminalSignal,
-} from "./contract.js";
+} from "../wire/index.js";
 import {
   copyBoundedProcessHostBytes,
   decodeProcessHostFrame,
@@ -40,7 +39,8 @@ import {
   makeProcessHostEnumCodec,
   ProcessHostPayloadReader,
   ProcessHostPayloadWriter,
-} from "./frame.js";
+} from "../wire/index.js";
+
 import {
   decodeProcessHostLaunchPayload,
   decodeProcessHostTargetTriple,

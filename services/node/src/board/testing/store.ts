@@ -15,9 +15,9 @@ import {
   type BoardResult,
   isBoardDelegateRequest,
   isBoardThreadRequest,
-} from "../contract.js";
-import type { BoardMint } from "../mutations.js";
-import { type BoardStore, makeBoardStore } from "../store.js";
+} from "../contract/index.js";
+import { type BoardStore, makeBoardStore } from "../store/index.js";
+import type { BoardMint } from "../tasks/index.js";
 
 export const AT = "2026-11-23T09:00:00.000Z";
 export const WORKSPACE = "workspace_01";
