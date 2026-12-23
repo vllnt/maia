@@ -2,9 +2,9 @@ import { MaiaClientError } from "@maiaos/sdk";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { failedWith, fakePage, type Sent } from "../testing/fake-page";
+import { failedWith, fakePage, type Sent } from "../../testing/fake-page";
+import { Connection, makeConnection } from "../service";
 
-import { Connection, makeConnection } from "./connection";
 import { faultOf } from "./read";
 import { noRoomOf, noRoomOfError, noRoomText } from "./room";
 import { failureText, writeNode } from "./write";

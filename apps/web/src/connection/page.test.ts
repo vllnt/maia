@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { fakePage, type Sent } from "../testing/fake-page";
 
 import { connectPage } from "./page";
-import { REMEMBER_KEY } from "./remember";
+import { REMEMBER_KEY } from "./sign-in";
 
 const grant = (sent: Sent) =>
   sent.path.endsWith("/session") && sent.method === "POST"
