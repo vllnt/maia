@@ -11,7 +11,7 @@ import {
   failureRemoteError,
   type FrameLine,
   splitFrameLines,
-} from "./bridge-frame.js";
+} from "./frame.js";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 

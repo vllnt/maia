@@ -2,7 +2,6 @@ import { randomBytes } from "node:crypto";
 
 import type {
   InvocationContextShowResult,
-  LocalNodeStatusResult,
   NodeApiConnectionDescriptor,
   SessionInboxAckParameters,
   SessionInboxAckResult,
@@ -14,50 +13,20 @@ import type {
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
-import type { LocalNodeClient } from "../client/index.js";
-import { MaiaClientError } from "../request/index.js";
-
+import type { LocalNodeClient } from "../../client/index.js";
+import { MaiaClientError } from "../../request/index.js";
 import {
   acquireAttachedCredential,
   attachedTransportOptions,
   connectDiscoveredNodeApi,
+  type DiscoveredNodeApiConnection,
   discoveryFailure,
+  type LocalNodeDiscoveryOptions,
   newMessageId,
+  type NodeApiDiscoveryOptions,
   requireAttachmentPlatform,
-} from "./discovery.js";
-import { createNodeApiClient, type NodeApiConnection } from "./transport.js";
-
-export type LocalNodeDiscoveryOptions = {
-  /**
-   * An exact Node origin that replaces the descriptor's: the loopback origin or
-   * a private-network reach origin (D-230). Discovery still reads the
-   * profile's descriptor and credential, and the Node's identity still has to
-   * match. An origin that fails the endpoint schema fails as
-   * `endpoint_invalid` before any request. The identity check runs on the
-   * first answer, so the bearer has already reached that origin in cleartext
-   * (D-238): name an origin you trust. The plain operator bearer is the one
-   * credential that leaves loopback; a Session credential, the coordinator mark
-   * and an Invocation attachment never do.
-   */
-  readonly origin?: string;
-  /** `coordinator` for an external coordinator's requests (`maia mcp`). */
-  readonly principal?: "coordinator";
-  /** The profile whose Node to reach; `default` when omitted. */
-  readonly profile?: string;
-  /**
-   * The folder that holds the profile's Node files. When omitted, discovery
-   * reads `runtime.root` of the profile's `config.toml`, and with none set
-   * there, uses the platform folders.
-   */
-  readonly runtimeRootOverride?: string;
-  readonly signal?: AbortSignal;
-};
-
-export type NodeApiDiscoveryOptions = LocalNodeDiscoveryOptions;
-
-export type DiscoveredNodeApiConnection = NodeApiConnection & {
-  readonly status: LocalNodeStatusResult;
-};
+} from "../discovery/index.js";
+import { createNodeApiClient } from "../transport/index.js";
 
 export type LocalNodeConnection = DiscoveredNodeApiConnection;
 
@@ -113,6 +82,7 @@ export const connectNodeApi = (
 export type AttachedLocalNodeOptions = LocalNodeDiscoveryOptions & {
   readonly messageId?: string;
 };
+
 export type AttachedCurrentContextOptions = AttachedLocalNodeOptions;
 
 const readAttachedCredential = (

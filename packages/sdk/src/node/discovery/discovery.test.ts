@@ -13,16 +13,17 @@ import {
 } from "@maiaos/protocol/node-profile";
 import * as Effect from "effect/Effect";
 
-import { MaiaClientError } from "../index.js";
-
-import { discoveryFailureOf, localNodeFolders } from "./effect.js";
-import { connectNodeApi } from "./index.js";
+import { MaiaClientError } from "../../index.js";
+import { connectNodeApi } from "../local-node/index.js";
 import {
   closeServer,
   descriptor,
   listen,
   responseForBody,
-} from "./testing/discovery-fixture.js";
+} from "../testing/discovery-fixture.js";
+
+import { discoveryFailureOf } from "./failure.js";
+import { localNodeFolders } from "./location.js";
 
 /** A running profile's Node: its runtime files and a loopback server that answers `node.status` as that profile. */
 type ProfileNode = {
