@@ -1,6 +1,5 @@
 import {
   type LocalNodeCallParameters,
-  type LocalNodeCallResult,
   type Session,
   type SessionShowResult,
   sessionSpawnConfirmParametersSchema,
@@ -10,8 +9,6 @@ import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
-  fields,
-  type NodeResultPresenter,
   type OutputContext,
   writeNodeResult,
 } from "../../command-line/emit/index.js";
@@ -38,6 +35,14 @@ import {
 
 import type { EveryNode } from "./children.js";
 import {
+  type Confirmed,
+  confirmed,
+  type Preview,
+  previewed,
+  previewText,
+  type Spawned,
+} from "./output/index.js";
+import {
   readParentStanding,
   requireFreshChildren,
   type StandingDependencies,
@@ -45,8 +50,6 @@ import {
 import { linkChild } from "./supervision.js";
 
 type Child = LocalNodeCallParameters<"session.spawn.preview">;
-type Confirmed = LocalNodeCallResult<"session.spawn.confirm">;
-type Preview = LocalNodeCallResult<"session.spawn.preview">;
 
 /** What `session spawn` asks of a Node; naming it keeps the command out of the command-tree cycle. */
 export type SpawnDependencies = StandingDependencies & {
@@ -64,23 +67,6 @@ export type SpawnContext = OutputContext & {
 
 /** The Node that creates the child, and how to call it. */
 type Destination = { readonly call: CliNodeCall; readonly node: string };
-
-/**
- * What a spawn reports: the child, the Node that holds it and the parent it
- * answers to. `unreachable`: the parent's Node cannot read the child's Node,
- * so the parent takes no wakes from it.
- */
-type Spawned = {
-  readonly delivery: Confirmed["delivery"];
-  readonly executor?: string;
-  readonly node: string;
-  readonly parentNode?: string;
-  readonly parentSessionId: string;
-  readonly receiptId: string;
-  readonly sessionId: string;
-  readonly state: string;
-  readonly unreachable?: true;
-};
 
 const SPAWN_OPTIONS: OptionSpec = {
   allowed: new Set([
@@ -319,70 +305,6 @@ const spawned = (
     ? {}
     : { executor: session.executor.kind }),
 });
-
-const grantText = ({
-  hostAuthority,
-  permission,
-}: {
-  readonly hostAuthority?: true;
-  readonly permission?: string;
-}): string =>
-  hostAuthority === true
-    ? `host authority${permission === undefined ? "" : `, ${permission}`}`
-    : "sandbox";
-
-/** What a person reads before confirming; the proof stays out of human text and in `--json`, for the confirmation. */
-const previewText = (preview: Preview, node: string): string =>
-  fields([
-    ["Parent", preview.parent.sessionId],
-    ["Parent grant", grantText(preview.parent)],
-    ["Harness", preview.executor],
-    ["Connection", preview.connectionId],
-    ["Node", node],
-    ["Workspace", preview.workspaceId],
-    ["Child grant", grantText(preview)],
-    ["Command", preview.commandId],
-    ["Valid until", preview.validUntil],
-  ]);
-
-/** The command that registers the child's Node on the parent's Node, so the parent's wakes can read it. */
-const registerHint = ({ node, parentNode = LOCAL_NODE }: Spawned): string =>
-  `maia ${parentNode === LOCAL_NODE ? "" : `--node ${parentNode} `}node register <host> --name ${node}`;
-
-const spawnedText = (result: Spawned): string =>
-  fields([
-    ["Session", result.sessionId],
-    ["Parent", result.parentSessionId],
-    ["Harness", result.executor],
-    ["Node", result.node],
-    ["State", result.state],
-    ["Receipt", result.receiptId],
-    ["Delivery", result.delivery],
-    [
-      "Parent wake",
-      result.unreachable === true
-        ? `none, Node ${result.parentNode ?? LOCAL_NODE} cannot read Node ${result.node}; register it there: ${registerHint(result)}`
-        : undefined,
-    ],
-  ]);
-
-const previewed = (
-  node: string,
-): NodeResultPresenter<
-  Preview,
-  { readonly command: "session.spawn.preview"; readonly result: Preview }
-> => ({
-  toResult: (value) => ({ command: "session.spawn.preview", result: value }),
-  toText: ({ result }) => previewText(result, node),
-});
-
-const confirmed: NodeResultPresenter<
-  Spawned,
-  { readonly command: "session.spawn.confirm"; readonly result: Spawned }
-> = {
-  toResult: (value) => ({ command: "session.spawn.confirm", result: value }),
-  toText: ({ result }) => spawnedText(result),
-};
 
 /** A piped preview carries the parent, harness, account, Workspace, grant and command ID; the Node to confirm on is the one thing to give again. */
 const requirePipedNodeOnly = ({
