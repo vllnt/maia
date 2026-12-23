@@ -305,7 +305,7 @@ void test("the suite's opcode list is exactly the process-host ABI the Node sour
   const contract = readFileSync(
     join(
       repositoryRoot,
-      "services/node/src/runtime/process/resource/native-host/protocol/contract.ts",
+      "services/node/src/runtime/process/resource/native-host/wire/contract.ts",
     ),
     "utf8",
   );
