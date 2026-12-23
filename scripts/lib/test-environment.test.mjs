@@ -25,7 +25,10 @@ import {
 } from "./test-environment.mjs";
 
 const preload = fileURLToPath(new URL("test-environment.mjs", import.meta.url));
-const stagedFiles = new URL("../hooks/staged-files.mjs", import.meta.url);
+const stagedFiles = new URL(
+  "../hooks/staged-files/staged-files.mjs",
+  import.meta.url,
+);
 
 /** A repository with one staged file. @param {string} root @param {string} name */
 const repositoryWithStagedFile = (root, name) => {

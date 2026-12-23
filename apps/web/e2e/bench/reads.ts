@@ -8,8 +8,8 @@
  */
 import { performance } from "node:perf_hooks";
 
-import { runCli } from "../node.ts";
-import { inOrder } from "../seed-steps.ts";
+import { inOrder } from "../seed/seed-steps.ts";
+import { runCli } from "../stack/node.ts";
 
 import { median, quantile } from "./measure.ts";
 import type { BenchStack } from "./scenarios.ts";

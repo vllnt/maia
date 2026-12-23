@@ -1,9 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { speak } from "../faked.ts";
-import { FIXTURES, PROJECTS } from "../fixture.ts";
-import { idOf } from "../seed.ts";
-import { expectLayoutHolds } from "../shell/layout.ts";
+import { speak } from "../codex/faked.ts";
+import { FIXTURES, PROJECTS } from "../flows/fixture.ts";
+import { idOf } from "../seed/seed.ts";
+import { expectLayoutHolds } from "../shell/layout/layout.ts";
 import {
   composer,
   expectQuiet,
@@ -17,7 +17,7 @@ import {
   urlOf,
   watchPage,
   whenHydrated,
-} from "../shell/shell.ts";
+} from "../shell/layout/shell.ts";
 
 /**
  * The static export as a shell hosts it: one HTML file per page, the shell

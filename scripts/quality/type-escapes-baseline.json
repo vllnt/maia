@@ -1,16 +1,16 @@
 {
   "schemaVersion": 1,
   "files": {
-    "apps/web/e2e/shell/attention-notify.spec.ts": {
+    "apps/web/e2e/shell/layout/attention-notify.spec.ts": {
       "as unknown as": 2
     },
-    "apps/web/e2e/shell/frame.spec.ts": {
+    "apps/web/e2e/shell/find-in-session/frame.spec.ts": {
       "as unknown as": 1
     },
-    "apps/web/e2e/shell/shell.ts": {
+    "apps/web/e2e/shell/layout/shell.ts": {
       "as unknown as": 2
     },
-    "apps/web/e2e/shell/sidebar-width.spec.ts": {
+    "apps/web/e2e/shell/sidebar-width/sidebar-width.spec.ts": {
       "as unknown as": 1
     },
     "apps/web/src/new-session/dialog.test.tsx": {
