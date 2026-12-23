@@ -5,11 +5,11 @@ import { Effect, Redacted } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
 import {
   githubKeyRef,
   type SecretStoreService,
-} from "../secret-store/index.js";
+} from "../../secret-store/index.js";
 
 import { JWT_LIFETIME_SECONDS, MINIMUM_KEY_BITS } from "./policy.js";
 

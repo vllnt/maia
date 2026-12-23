@@ -21,13 +21,13 @@ import type {
   GithubRequest,
   GithubResult,
   GithubStoreContext,
-} from "./contract.js";
+} from "./records/index.js";
 import {
   PR_EVENT_TOPICS,
   type PrEvent,
   wakeLine,
   writtenAtOf,
-} from "./events.js";
+} from "./records/index.js";
 import {
   insertEvents,
   isPrLinkRecordable,
@@ -40,11 +40,11 @@ import {
   signalPrStatus,
   type WatchedLink,
   writeObservation,
-} from "./records.js";
+} from "./records/index.js";
 import {
   executeGithubStoreRequest,
   replayGithubStoreRequest,
-} from "./store.js";
+} from "./records/index.js";
 import {
   assignPrWakeBatches,
   endPullRequestTriggers,

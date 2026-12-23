@@ -4,6 +4,8 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { countPrWakes } from "../wake/index.js";
+
 import type { GithubStoreContext } from "./contract.js";
 import {
   CONNECTION_COLUMNS,
@@ -14,7 +16,6 @@ import {
   toConnection,
   toStoredLink,
 } from "./records.js";
-import { countPrWakes } from "./wake/index.js";
 
 const MAX_LISTED_CONNECTIONS = 100;
 

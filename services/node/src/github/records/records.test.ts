@@ -6,16 +6,16 @@ import { describe, expect } from "vitest";
 import {
   listObservationRecords,
   readEventJournalSnapshot,
-} from "../events/index.js";
-
-import { PR_LINK_AGGREGATE } from "./contract.js";
-import { PULL_NUMBER, REPOSITORY } from "./testing/api-fixtures.js";
+} from "../../events/index.js";
+import { PULL_NUMBER, REPOSITORY } from "../testing/api-fixtures.js";
 import {
   createConnectionRequest,
   insertSession,
   makeGithubTestStore,
   OPERATOR,
-} from "./testing/store-fixture.js";
+} from "../testing/store-fixture.js";
+
+import { PR_LINK_AGGREGATE } from "./contract.js";
 
 type Store = Effect.Success<typeof makeGithubTestStore>;
 

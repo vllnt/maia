@@ -23,7 +23,8 @@ import {
   type LogTail,
   logTailOf,
   readHeadChecksWith,
-} from "./checks/index.js";
+} from "../checks/index.js";
+
 import { appJwt } from "./key.js";
 import {
   GITHUB_API_BASE,

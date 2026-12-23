@@ -16,14 +16,16 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/index.js";
+} from "../../storage/journal/index.js";
+import { MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS } from "../client/index.js";
+import { endPullRequestTriggers } from "../wake/index.js";
 
 import {
   GITHUB_CONNECTION_AGGREGATE,
@@ -31,7 +33,6 @@ import {
   type GithubStoreContext,
   PR_LINK_AGGREGATE,
 } from "./contract.js";
-import { MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS } from "./policy.js";
 import {
   pollRoomOf,
   type PrStatusChange,
@@ -41,7 +42,6 @@ import {
   requireSession,
   signalPrStatus,
 } from "./records.js";
-import { endPullRequestTriggers } from "./wake/index.js";
 
 type Prepared = {
   readonly aggregateId: string;

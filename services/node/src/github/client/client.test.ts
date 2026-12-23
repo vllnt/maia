@@ -3,9 +3,7 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import type { GithubReadFailure } from "./checks/index.js";
-import { makeGithubClient } from "./client.js";
-import { encodeAppKey, loadAppKey } from "./key.js";
+import type { GithubReadFailure } from "../checks/index.js";
 import {
   APP_ID,
   checkRunPayload,
@@ -17,12 +15,15 @@ import {
   pullPayload,
   REPOSITORY,
   reviewPayload,
-} from "./testing/api-fixtures.js";
-import { makeFakeGithub } from "./testing/fake-host.js";
+} from "../testing/api-fixtures.js";
+import { makeFakeGithub } from "../testing/fake-host.js";
 import {
   TEST_APP_KEY_PEM,
   TEST_APP_PUBLIC_KEY,
-} from "./testing/store-fixture.js";
+} from "../testing/store-fixture.js";
+
+import { makeGithubClient } from "./client.js";
+import { encodeAppKey, loadAppKey } from "./key.js";
 
 /** A client over the fake host, with the clock at the link time. */
 const setup = Effect.gen(function* () {

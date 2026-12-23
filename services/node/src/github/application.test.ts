@@ -14,8 +14,8 @@ import {
 import { makeMemorySecretStore } from "../testing/memory-secret-store.js";
 
 import { executeGithubRequest } from "./application.js";
-import type { GithubRequest } from "./contract.js";
-import { encodeAppKey } from "./key.js";
+import { encodeAppKey } from "./client/index.js";
+import type { GithubRequest } from "./records/index.js";
 import {
   createConnectionRequest,
   makeGithubTestStore,

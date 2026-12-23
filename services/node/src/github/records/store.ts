@@ -3,7 +3,7 @@ import { localNodeRequestPayloadSchema } from "@maiaos/protocol";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
 
 import {
   type GithubRequest,

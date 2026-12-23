@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import type { CheckRun, PrComment, PrReading, PrReview } from "./client.js";
+import type {
+  CheckRun,
+  PrComment,
+  PrReading,
+  PrReview,
+} from "../client/index.js";
+import { MAX_COMMENT_BYTES } from "../client/index.js";
+import { MAX_WAKE_BYTES, wakeTurn } from "../wake/index.js";
+
 import {
   eventsOf,
   mayWake,
@@ -8,8 +16,6 @@ import {
   type PrEvent,
   wakeLine,
 } from "./events.js";
-import { MAX_COMMENT_BYTES } from "./policy.js";
-import { MAX_WAKE_BYTES, wakeTurn } from "./wake/index.js";
 
 const HEAD = "0123456789abcdef0123456789abcdef01234567";
 const NEXT = "89abcdef0123456789abcdef0123456789abcdef";

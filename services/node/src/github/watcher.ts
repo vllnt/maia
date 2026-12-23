@@ -10,17 +10,26 @@ import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import type { SecretStoreService } from "../secret-store/index.js";
 
 import { GithubReadFailure } from "./checks/index.js";
-import type { GithubAppClient, GithubClient, PrReading } from "./client.js";
-import type { PrWatcherStore } from "./database-operations.js";
-import { eventsOf, mayWake, observationOf, type PrEvent } from "./events.js";
-import { loadInstallation } from "./key.js";
+import type {
+  GithubAppClient,
+  GithubClient,
+  PrReading,
+} from "./client/index.js";
+import { loadInstallation } from "./client/index.js";
 import {
   MAX_BACKOFF_INTERVALS,
   MAX_UNREADABLE_READS,
   POLL_INTERVAL_SECONDS,
   QUEUE_READ_EVERY_POLLS,
-} from "./policy.js";
-import type { WatchedLink } from "./records.js";
+} from "./client/index.js";
+import type { PrWatcherStore } from "./database-operations.js";
+import type { WatchedLink } from "./records/index.js";
+import {
+  eventsOf,
+  mayWake,
+  observationOf,
+  type PrEvent,
+} from "./records/index.js";
 import { type PendingPrWake, prWakeCommandId } from "./wake/index.js";
 
 /**
