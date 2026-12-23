@@ -1,5 +1,5 @@
-import type { Route } from "../frame";
-import type { CommandId } from "../topbar";
+import type { Route } from "../../frame";
+import type { CommandId } from "../../topbar";
 
 import { hasFilters, parseQuery, passes, type SessionFacets } from "./filters";
 

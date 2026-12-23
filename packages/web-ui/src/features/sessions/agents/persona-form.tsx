@@ -17,7 +17,7 @@ import {
   personaOf,
   type PersonaTarget,
   validatePersona,
-} from "./persona-draft.js";
+} from "./persona-draft/index.js";
 import {
   ACTOR_FAULT_TEXT,
   type Change,

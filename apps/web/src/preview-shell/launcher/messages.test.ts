@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { type LauncherItem, rankLauncher } from "./items";
 import {
   MESSAGE_ROW_LIMIT,
   messageGroupOf,
@@ -8,7 +9,6 @@ import {
   searchTextOf,
   segmentsOf,
 } from "./messages";
-import { type LauncherItem, rankLauncher } from "./rank";
 
 const session = (id: string, title: string): LauncherItem => ({
   id: `session:${id}`,

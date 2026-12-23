@@ -1,11 +1,10 @@
-import { agentsOf, type Route } from "../frame";
-import { SECTIONS } from "../settings";
-import { type CommandId, commandOf, TOOL_IDS } from "../topbar";
+import type { PreviewData, SessionRow } from "../..";
+import { agentsOf, type Route } from "../../frame";
+import { SECTIONS } from "../../settings";
+import { type CommandId, commandOf, TOOL_IDS } from "../../topbar";
 
 import type { SessionFacets } from "./filters";
 import type { LauncherItem, LauncherKind, LauncherTarget } from "./rank";
-
-import type { PreviewData, SessionRow } from "..";
 
 type ItemInput = Omit<LauncherItem, "keywords" | "shortcut"> &
   Partial<Pick<LauncherItem, "keywords" | "shortcut">>;

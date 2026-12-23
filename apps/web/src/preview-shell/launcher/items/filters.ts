@@ -5,7 +5,7 @@
  * unknown prefix stays search text.
  */
 
-import { FAILED_VERB } from "../../words";
+import { FAILED_VERB } from "../../../words";
 
 /** Where a Session stands, as the `s:` filter names it. */
 export const STATUS_FILTERS = [
