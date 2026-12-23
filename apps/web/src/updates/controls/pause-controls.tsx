@@ -4,8 +4,8 @@ import { useState } from "react";
 
 import { Alert, AlertDescription, Button, Input } from "@vllnt/ui";
 
-import { useCommand } from "../host";
-import { pauseUpdates, resumeUpdates } from "../updater";
+import { useCommand } from "../../host";
+import { pauseUpdates, resumeUpdates } from "../../updater";
 
 /** The longest reason the Node keeps for a pause, in characters. */
 const REASON_LIMIT = 256;

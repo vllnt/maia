@@ -9,7 +9,7 @@ import {
   SegmentedControlItem,
 } from "@vllnt/ui";
 
-import { useCommand } from "../host";
+import { useCommand } from "../../host";
 import {
   changePolicy,
   POLICY_LABELS,
@@ -17,9 +17,8 @@ import {
   policyChange,
   type PolicyDisplay,
   UPDATE_POLICIES,
-} from "../updater";
-
-import { PlaceUnavailable, Section } from "./section";
+} from "../../updater";
+import { PlaceUnavailable, Section } from "../facts";
 
 type Ready = Extract<PolicyDisplay, { kind: "ready" }>;
 

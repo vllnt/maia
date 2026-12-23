@@ -2,11 +2,15 @@
 
 import { Alert, AlertDescription, Button, Spinner } from "@vllnt/ui";
 
-import { type RecordedNode, type RollbackFlow, useRollback } from "../updater";
+import {
+  type RecordedNode,
+  type RollbackFlow,
+  useRollback,
+} from "../../updater";
+import { Section } from "../facts";
 
 import { PauseControls } from "./pause-controls";
 import { RollbackDialog } from "./rollback-dialog";
-import { Section } from "./section";
 
 /** What follows a rollback the person asked for: the receipt, or the Node's words for a refusal. */
 const RollbackNotice = ({

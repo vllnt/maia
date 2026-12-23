@@ -19,7 +19,7 @@ import {
   formatInstant,
   type RollbackFlow,
   type RollbackPreview,
-} from "../updater";
+} from "../../updater";
 
 /** The preview a dialog shows, while the flow waits for the person or for the Node's receipt. */
 export const previewOf = (flow: RollbackFlow): RollbackPreview | undefined =>

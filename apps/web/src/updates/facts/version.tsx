@@ -5,7 +5,7 @@ import {
   DataListValue,
 } from "@vllnt/ui";
 
-import { type Fact, formatInstant, type RecordedNode } from "../updater";
+import { type Fact, formatInstant, type RecordedNode } from "../../updater";
 
 import { FactItems, Section } from "./section";
 
