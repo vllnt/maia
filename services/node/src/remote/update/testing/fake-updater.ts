@@ -9,9 +9,9 @@ import {
   type RemoteInstallErrorCode,
 } from "../../install/index.js";
 import { platformLayer } from "../../testing/host.js";
-import type { UpdaterConfig, UpdaterNode } from "../config.js";
-import { runUpdate, type UpdateOperations } from "../run.js";
-import { stateKey } from "../state.js";
+import type { UpdaterConfig, UpdaterNode } from "../config/index.js";
+import { runUpdate, type UpdateOperations } from "../run/index.js";
+import { stateKey } from "../state/index.js";
 
 export const MINUTE = 60_000;
 export const TARGET = "1.0.0-canary.9";

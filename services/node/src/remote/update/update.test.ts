@@ -12,7 +12,7 @@ import { platformLayer } from "../testing/host.js";
 
 import { applySource } from "./control.js";
 import { runUpdate, type UpdateOperations } from "./index.js";
-import { stateKey } from "./state.js";
+import { stateKey } from "./state/index.js";
 import {
   fake,
   KEY_A,

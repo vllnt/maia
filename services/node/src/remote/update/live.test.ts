@@ -49,8 +49,7 @@ import {
 } from "../testing/host.js";
 import { writeReleaseStage } from "../testing/release.js";
 
-import { nodeProfile } from "./config.js";
-import { contractAnswer } from "./contract.js";
+import { nodeProfile } from "./config/index.js";
 import { readCheck, requestRollback } from "./control.js";
 import {
   forwardOnly,
@@ -61,8 +60,9 @@ import {
   withDrain,
 } from "./live.js";
 import { selectedOnMac } from "./macos/index.js";
-import { runUpdate } from "./run.js";
-import { readState, stateKey } from "./state.js";
+import { contractAnswer } from "./run/index.js";
+import { runUpdate } from "./run/index.js";
+import { readState, stateKey } from "./state/index.js";
 import {
   CRASHED_PROFILE,
   schemaVersionOf,

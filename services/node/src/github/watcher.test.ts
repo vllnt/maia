@@ -8,10 +8,10 @@ import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { githubKeyRef } from "../secret-store/index.js";
 import { makeMemorySecretStore } from "../testing/memory-secret-store.js";
 
-import { makeGithubClient } from "./client.js";
-import type { GithubRequest } from "./contract.js";
+import { makeGithubClient } from "./client/index.js";
+import { encodeAppKey } from "./client/index.js";
 import { makeGithubHostClient } from "./host/index.js";
-import { encodeAppKey } from "./key.js";
+import type { GithubRequest } from "./records/index.js";
 import {
   checkRunPayload,
   commentPayload,
