@@ -97,11 +97,13 @@ const maximumGraphBytes = 2_497_985 + 8 * 1024;
  * import headers of five scope entries and five scope contract files to it,
  * measured 2,539,693 B. The project-page split by responsibility adds the
  * import headers of one scope entry and one scope contract file to it,
- * measured 2,540,689 B.
+ * measured 2,540,689 B. The local-node folder split adds one scope entry
+ * (the receipt-list index declaration) and longer import paths to it,
+ * measured 2,540,863 B.
  */
 export const maximumGraphBytesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
-    Object.freeze({ ["."]: 2_540_689 })
+    Object.freeze({ ["."]: 2_540_863 })
   );
 /**
  * Declaration files that each package export may reach, measured after source
@@ -269,20 +271,25 @@ export const maximumGraphBytesByExport =
  * carved from the board contract) add ten more to both, measured (351 and 310).
  * The project-page scope (an entry and a contract file, carved from the page
  * contract) adds two more to both, measured (353 and 312).
+ * Moving the receipt-list and profile-location files of the local-node
+ * folder into their own scopes adds one scope index.d.ts each: the root
+ * entry reaches the receipt-list one (353 to 354) and the node-profile entry
+ * reaches the profile-location one (2 to 3), measured. That is one new scope
+ * index.d.ts per pure folder split, as in the earlier protocol splits.
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 353,
+      ["."]: 354,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 19,
       ["./executor"]: 2,
       ["./extension"]: 5,
       ["./feature-registry"]: 312,
       ["./invocation-context-candidate"]: 10,
-      ["./node-profile"]: 2,
+      ["./node-profile"]: 3,
       ["./voice-orchestrator"]: 10,
       ["./voice-pi-relay"]: 8,
     })
