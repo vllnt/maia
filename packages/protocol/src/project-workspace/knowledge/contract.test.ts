@@ -1,17 +1,22 @@
 import { describe, expect, it } from "vitest";
 
-import { agentExposureOf, MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
+import {
+  agentExposureOf,
+  MAIA_FEATURE_OPERATIONS,
+} from "../../feature/index.js";
 import {
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
   receiptListParametersSchema,
-} from "../local-node/index.js";
-
+} from "../../local-node/index.js";
 import {
   MAX_PROJECT_KNOWLEDGE_CHUNK_BYTES,
   MAX_PROJECT_KNOWLEDGE_FILES,
   MAX_PROJECT_KNOWLEDGE_SEARCH_HITS,
   MAX_PROJECT_KNOWLEDGE_SNIPPET_BYTES,
+} from "../index.js";
+
+import {
   projectKnowledgeAddChunkParametersSchema,
   projectKnowledgeAddChunkResultSchema,
   projectKnowledgeAddCommitParametersSchema,

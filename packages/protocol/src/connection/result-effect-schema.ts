@@ -10,12 +10,12 @@ import {
   connectionModelDisplayNameEffectSchema,
   connectionModelIdEffectSchema,
   MAX_CONNECTION_MODELS,
-} from "./gateway-effect-schema.js";
+} from "./gateway/effect-schema.js";
 import {
   connectionEffectSchema,
   connectionRevisionEffectSchema,
   MAX_CONNECTION_PAGE_SIZE,
-} from "./request-effect-schema.js";
+} from "./request/effect-schema.js";
 
 const boundedText = (maximum: number) =>
   Schema.String.check(Schema.isBetweenLength(1, maximum));

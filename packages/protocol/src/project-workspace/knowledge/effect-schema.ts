@@ -1,18 +1,17 @@
 import * as Schema from "effect/Schema";
 
-import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
+import { commandReceiptEffectSchema } from "../../command-receipt/effect-schema.js";
 import {
   aggregateRevisionEffectSchema,
   protocolIdentifierEffectSchema,
   recordedAtEffectSchema,
-} from "../envelope/effect-schema.js";
-
+} from "../../envelope/effect-schema.js";
 import {
   MAX_PROJECT_KNOWLEDGE_CHUNK_BYTES,
   MAX_PROJECT_KNOWLEDGE_FILES,
   MAX_PROJECT_KNOWLEDGE_SEARCH_HITS,
   MAX_PROJECT_KNOWLEDGE_SNIPPET_BYTES,
-} from "./policy.js";
+} from "../policy/index.js";
 
 const MAX_PATH_BYTES = 256;
 const MAX_QUERY_CHARACTERS = 256;

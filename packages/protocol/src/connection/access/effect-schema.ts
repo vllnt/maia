@@ -1,16 +1,15 @@
 import * as Schema from "effect/Schema";
 
-import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
+import { commandReceiptEffectSchema } from "../../command-receipt/effect-schema.js";
 import {
   aggregateRevisionEffectSchema,
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
-} from "../envelope/effect-schema.js";
-
+} from "../../envelope/effect-schema.js";
 import {
   CONNECTION_SCHEMA_VERSION,
   MAX_CONNECTION_PAGE_SIZE,
-} from "./request-effect-schema.js";
+} from "../request/effect-schema.js";
 
 /** The bound on the members of one pool; a pool names exact accounts. */
 export const MAX_CONNECTION_POOL_MEMBERS = 32;

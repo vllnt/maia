@@ -15,7 +15,7 @@ import {
   connectionNameEffectSchema,
   connectionSessionLimitEffectSchema,
   connectionStateEffectSchema,
-} from "./request-effect-schema.js";
+} from "./request/effect-schema.js";
 
 /** A vendor `--version` token such as `2.1.287`; never free text. */
 export const versionEffectSchema = Schema.String.check(

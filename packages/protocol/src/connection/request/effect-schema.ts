@@ -4,14 +4,13 @@ import {
   aggregateRevisionEffectSchema,
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
-} from "../envelope/effect-schema.js";
-import { VENDOR_EXECUTOR_IDS } from "../executor/index.js";
-
+} from "../../envelope/effect-schema.js";
+import { VENDOR_EXECUTOR_IDS } from "../../executor/index.js";
 import {
   gatewayApiKeyEffectSchema,
   gatewayBaseUrlEffectSchema,
   gatewayKeyEnvironmentEffectSchema,
-} from "./gateway-effect-schema.js";
+} from "../gateway/effect-schema.js";
 
 export const CONNECTION_SCHEMA_VERSION = "maia.connection/v1";
 export const MAX_CONNECTION_PAGE_SIZE = 100;

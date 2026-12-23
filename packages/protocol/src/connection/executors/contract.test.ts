@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { EXECUTOR_CAPABILITIES, EXECUTOR_IDS } from "../executor/index.js";
-import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
-import { localNodeRequestPayloadSchema } from "../local-node/index.js";
+import { EXECUTOR_CAPABILITIES, EXECUTOR_IDS } from "../../executor/index.js";
+import { MAIA_FEATURE_OPERATIONS } from "../../feature/index.js";
+import { localNodeRequestPayloadSchema } from "../../local-node/index.js";
 
 import {
   connectionExecutorsListParametersSchema as listParameters,

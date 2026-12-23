@@ -1,10 +1,6 @@
-import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
-import type { InferRuntimeSchema } from "../runtime-schema/index.js";
+import { makeEffectRuntimeSchema } from "../../runtime-schema/effect-schema.js";
+import type { InferRuntimeSchema } from "../../runtime-schema/index.js";
 
-import {
-  interactionDetailEffectSchema,
-  interactionProjectionEffectSchema,
-} from "./projection-effect-schema.js";
 import {
   interactionCancelResultEffectSchema,
   interactionCreateResultEffectSchema,
@@ -12,7 +8,11 @@ import {
   interactionRespondResultEffectSchema,
   interactionShowResultEffectSchema,
   MAX_INTERACTION_RESULT_BYTES as maximumResultBytes,
-} from "./result-effect-schema.js";
+} from "./effect-schema.js";
+import {
+  interactionDetailEffectSchema,
+  interactionProjectionEffectSchema,
+} from "./projection-effect-schema.js";
 
 export const interactionSchema = makeEffectRuntimeSchema(
   interactionProjectionEffectSchema,

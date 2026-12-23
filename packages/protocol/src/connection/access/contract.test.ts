@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
-import { agentExposureOf } from "../feature/index.js";
+import { COORDINATOR_TOOL_OPERATIONS } from "../../coordinator-tool/index.js";
+import { agentExposureOf } from "../../feature/index.js";
 import {
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
   receiptListParametersSchema,
-} from "../local-node/index.js";
+} from "../../local-node/index.js";
 
-import { MAX_CONNECTION_POOL_MEMBERS } from "./access-effect-schema.js";
 import {
   connectionGrantListParametersSchema,
   connectionGrantListResultSchema,
@@ -26,6 +25,7 @@ import {
   connectionPoolSetPreviewResultSchema,
   connectionScopeSchema,
 } from "./contract.js";
+import { MAX_CONNECTION_POOL_MEMBERS } from "./effect-schema.js";
 
 const at = "2026-10-01T00:00:00.000Z";
 const later = "2026-10-01T00:05:00.000Z";

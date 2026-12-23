@@ -1,12 +1,11 @@
 import * as Schema from "effect/Schema";
 
-import { EXECUTOR_CAPABILITIES } from "../executor/index.js";
-
+import { EXECUTOR_CAPABILITIES } from "../../executor/index.js";
 import {
   connectionModelIdEffectSchema,
   MAX_CONNECTION_MODELS,
-} from "./gateway-effect-schema.js";
-import { connectionEffectSchema } from "./request-effect-schema.js";
+} from "../gateway/effect-schema.js";
+import { connectionEffectSchema } from "../request/effect-schema.js";
 
 /** A registered executor id: lowercase kebab text; the Node's registry decides which ids exist. */
 const executorIdEffectSchema = Schema.String.check(
