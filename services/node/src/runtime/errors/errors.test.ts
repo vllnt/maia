@@ -105,7 +105,7 @@ const REVIEWED_FAILURE_PRODUCERS = [
   // holds the bounded message of its own install error, and the update
   // check's read of that record.
   "remote/update/control.ts: failure: {",
-  "remote/update/web.ts: failure: {",
+  "remote/update/run/web.ts: failure: {",
   // Not a producer: the routine fire read rebuilds the cause its turn holds.
   "routine/fires.ts: ? { failure: { code: value.failureCode, message: value.failureMessage } }",
   // Each usage-limit message is a fixed sentence selected by provider.

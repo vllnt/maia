@@ -5,14 +5,10 @@ import type {
 } from "@maiaos/sdk/browser/effect";
 import { Layer, ManagedRuntime } from "effect";
 
-import {
-  Connection,
-  type ConnectionService,
-  makeConnection,
-} from "./connection";
-import { type OpenTabChannel, peerTabsOf } from "./peers";
-import { recheckSession } from "./recheck";
-import { rememberingStorage, setRemembered } from "./remember";
+import { Connection, type ConnectionService, makeConnection } from "./service";
+import { type OpenTabChannel, peerTabsOf } from "./sign-in";
+import { recheckSession } from "./sign-in";
+import { rememberingStorage, setRemembered } from "./sign-in";
 
 /** The parts of the browser window the connection touches. */
 export type BrowserPage = {
