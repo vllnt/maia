@@ -4,40 +4,39 @@ import type {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import { RepositoryInspector } from "../project-workspace/repository/index.js";
-import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   createSessionRequest,
   executeChildSessionRequest,
   type SessionCreator,
-} from "../session/application/index.js";
+} from "../../session/application/index.js";
 import {
   executeQueueRequest,
   sendTurnRequest,
-} from "../session/turn/application/index.js";
-
+} from "../../session/turn/application/index.js";
 import type {
   ControlServices,
   LocalControlCommandContext,
   LocalControlRequest,
-} from "./control-services.js";
+} from "../handlers/index.js";
 import {
   executeFeatureControlRequest,
   sendingTurnServices,
   sessionRequestServices,
   turnRequestServices,
-} from "./feature-handlers.js";
+} from "../handlers/index.js";
 
-export { goalSteer, sessionBackgroundServices } from "./feature-handlers.js";
+export { goalSteer, sessionBackgroundServices } from "../handlers/index.js";
 import {
   type ChildDriveRequest,
   isChildQueueRequest,
-} from "./session-request/index.js";
+} from "../session-request/index.js";
 
 export type {
   ControlServices,
   LocalControlCommandContext,
-} from "./control-services.js";
+} from "../handlers/index.js";
 
 /** A Session's own credential creates a child; the Node stamps its actor and parent. */
 export const executeChildSessionCreate = Effect.fn(

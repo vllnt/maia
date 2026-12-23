@@ -987,7 +987,7 @@ const PARITY_FIXTURE_PATHS = [
   "scripts/lib/git-fixture-environment.mjs",
   "scripts/lib/process.mjs",
   "scripts/quality/registry-parity.mjs",
-  "services/node/src/application/feature-handlers.ts",
+  "services/node/src/application/handlers/feature-handlers.ts",
 ];
 
 /**

@@ -14,104 +14,104 @@ import {
 } from "@maiaos/protocol/feature-registry";
 import { Effect, Option, Queue } from "effect";
 
-import { executeAgentsRequest } from "../agents/index.js";
-import { executeApprovalRequest } from "../approval/index.js";
+import { executeAgentsRequest } from "../../agents/index.js";
+import { executeApprovalRequest } from "../../approval/index.js";
 import {
   type DelegateSessions,
   executeDelegateRequest,
-} from "../board/delegate/index.js";
-import { executeBoardRequest } from "../board/index.js";
-import { executeBrowserRequest } from "../browser/index.js";
+} from "../../board/delegate/index.js";
+import { executeBoardRequest } from "../../board/index.js";
+import { executeBrowserRequest } from "../../browser/index.js";
 import {
   connectionAccountsDirectory,
   type ConnectionRequest,
   executeConnectionRequest,
   startHarnessAutoUpdate,
-} from "../connection/index.js";
+} from "../../connection/index.js";
 import {
   adoptionGuardOf,
   executeDiscoveryRequest,
   requireAdoptedSessionResumable,
-} from "../discovery/index.js";
-import { executeEditorRequest } from "../editor/index.js";
+} from "../../discovery/index.js";
+import { executeEditorRequest } from "../../editor/index.js";
 import {
   executeExecutionRequest,
   type ExecutionRequest,
   ExecutionSelection,
-} from "../execution/index.js";
+} from "../../execution/index.js";
 import {
   attemptPlacementRequestDigest,
   sessionPlacementRequestDigest,
-} from "../execution/storage/index.js";
+} from "../../execution/storage/index.js";
 import {
   listSourceControlRepositories,
   readSourceControlStatus,
-} from "../github/host/index.js";
+} from "../../github/host/index.js";
 import {
   executeGithubRequest,
   executeGithubRequestAs,
   type GithubRequestServices,
-} from "../github/index.js";
-import { executeGoalRequest, type GoalSteer } from "../goal/index.js";
+} from "../../github/index.js";
+import { executeGoalRequest, type GoalSteer } from "../../goal/index.js";
 import {
   executeHarnessRequest,
   type HarnessRequestServices,
-} from "../harness/application/index.js";
-import { makePiRpcRuntimeProbeService } from "../harness/pi-rpc/index.js";
-import { executeHoldRequest } from "../hold/index.js";
-import { executeInboxRequest } from "../inbox/index.js";
+} from "../../harness/application/index.js";
+import { makePiRpcRuntimeProbeService } from "../../harness/pi-rpc/index.js";
+import { executeHoldRequest } from "../../hold/index.js";
+import { executeInboxRequest } from "../../inbox/index.js";
 import {
   executeIntegrationAuthorizationRequest,
   type IntegrationAuthorizationApplication,
-} from "../integration-authorization/index.js";
+} from "../../integration-authorization/index.js";
 import {
   executeInteractionRequest,
   type InteractionRequest,
-} from "../interaction/index.js";
-import { showAuthenticatedClientContext } from "../invocation-context/index.js";
-import { executeMcpServersRequest } from "../mcp-servers/index.js";
-import { executeMigrationRequest } from "../migration/index.js";
-import { executeNodeSnapshotRequest } from "../node-snapshot/index.js";
-import { executeOrchestrationRequest } from "../orchestration/index.js";
-import { executePairingRequest } from "../pairing/index.js";
-import { executePortLeaseRequest } from "../port-lease/index.js";
-import { executePresentationRequest } from "../presentation/index.js";
-import { executePrincipalRequest } from "../principal/index.js";
-import { executeProjectInstructionsRequest } from "../project-instructions/index.js";
-import { executeProjectKnowledgeRequest } from "../project-knowledge/index.js";
-import { executeProjectLinksRequest } from "../project-links/index.js";
+} from "../../interaction/index.js";
+import { showAuthenticatedClientContext } from "../../invocation-context/index.js";
+import { executeMcpServersRequest } from "../../mcp-servers/index.js";
+import { executeMigrationRequest } from "../../migration/index.js";
+import { executeNodeSnapshotRequest } from "../../node-snapshot/index.js";
+import { executeOrchestrationRequest } from "../../orchestration/index.js";
+import { executePairingRequest } from "../../pairing/index.js";
+import { executePortLeaseRequest } from "../../port-lease/index.js";
+import { executePresentationRequest } from "../../presentation/index.js";
+import { executePrincipalRequest } from "../../principal/index.js";
+import { executeProjectInstructionsRequest } from "../../project-instructions/index.js";
+import { executeProjectKnowledgeRequest } from "../../project-knowledge/index.js";
+import { executeProjectLinksRequest } from "../../project-links/index.js";
 import {
   executeProjectPageRequest,
   withLiveBlocks,
-} from "../project-page/index.js";
+} from "../../project-page/index.js";
 import {
   executeProjectMetadataRequest,
   executeProjectWorkspaceContainerRequest,
   executeProjectWorkspaceRequest,
-} from "../project-workspace/application/index.js";
-import { discoverProjects } from "../project-workspace/discovery/index.js";
-import { RepositoryInspector } from "../project-workspace/repository/index.js";
-import { executeProviderRequest } from "../provider/index.js";
-import { executeReachRequest } from "../reach/index.js";
-import { executeReferenceRequest } from "../reference/index.js";
-import { sshRemoteCommand } from "../remote/command/index.js";
-import { remotePlatformLayer } from "../remote/index.js";
+} from "../../project-workspace/application/index.js";
+import { discoverProjects } from "../../project-workspace/discovery/index.js";
+import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import { executeProviderRequest } from "../../provider/index.js";
+import { executeReachRequest } from "../../reach/index.js";
+import { executeReferenceRequest } from "../../reference/index.js";
+import { sshRemoteCommand } from "../../remote/command/index.js";
+import { remotePlatformLayer } from "../../remote/index.js";
 import {
   executeRemoteNodeRequest,
   type RemoteNodeRequest,
-} from "../remote/registry/index.js";
-import { readHostListing } from "../remote/update/index.js";
-import { executeRoutineRequest } from "../routine/index.js";
-import { executeRunLedgerRequest } from "../run-ledger/index.js";
+} from "../../remote/registry/index.js";
+import { readHostListing } from "../../remote/update/index.js";
+import { executeRoutineRequest } from "../../routine/index.js";
+import { executeRunLedgerRequest } from "../../run-ledger/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
 import {
   callerAdmits,
   CallerOperations,
-} from "../runtime/node-api/request/index.js";
-import { executeSecretRequest } from "../secret/index.js";
+} from "../../runtime/node-api/request/index.js";
+import { executeSecretRequest } from "../../secret/index.js";
 import {
   createSessionRequest,
   endStoppedSessionRuntime,
@@ -125,63 +125,63 @@ import {
   startSessionRequest,
   triageSessionRequest,
   withPersonTriage,
-} from "../session/application/index.js";
+} from "../../session/application/index.js";
 import {
   executeSessionBackgroundRequest,
   type SessionBackgroundRequest,
   type SessionBackgroundServices,
-} from "../session/background/index.js";
+} from "../../session/background/index.js";
 import {
   confirmationOfSentCommand,
   executeSessionCommandRequest,
   mirrorGoalCommands,
-} from "../session/command/index.js";
+} from "../../session/command/index.js";
 import {
   startKeptAnswers,
   startKeptSettledWakes,
-} from "../session/kept-answer/index.js";
-import { startParentWakes } from "../session/parent-wake/application/index.js";
+} from "../../session/kept-answer/index.js";
+import { startParentWakes } from "../../session/parent-wake/application/index.js";
 import {
   makeBridgeChildReader,
   startRemoteChildWakes,
-} from "../session/parent-wake/remote/index.js";
+} from "../../session/parent-wake/remote/index.js";
 import {
   queueMessageNotice,
   queueSelfWake,
-} from "../session/self-wake/index.js";
-import { executeSpawnCapsRequest } from "../session/spawn-caps/index.js";
-import { executeSupervisionRequest } from "../session/supervision/index.js";
+} from "../../session/self-wake/index.js";
+import { executeSpawnCapsRequest } from "../../session/spawn-caps/index.js";
+import { executeSupervisionRequest } from "../../session/supervision/index.js";
 import {
   executeTurnRequest,
   type TurnRequestServices,
   wakeSessionQueue,
-} from "../session/turn/application/index.js";
-import { executeProjectGuardRequest } from "../session-guard/index.js";
-import { executeShipRequest, type ShipLink } from "../ship/index.js";
-import { executeSkillsSyncRequest } from "../skills-sync/index.js";
-import type { NodeDatabaseResource } from "../storage/database/index.js";
-import { executeTeamWorkspaceRequest } from "../team-workspace/index.js";
+} from "../../session/turn/application/index.js";
+import { executeProjectGuardRequest } from "../../session-guard/index.js";
+import { executeShipRequest, type ShipLink } from "../../ship/index.js";
+import { executeSkillsSyncRequest } from "../../skills-sync/index.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import { executeTeamWorkspaceRequest } from "../../team-workspace/index.js";
 import {
   type ActivatedLiveTerminalRequest,
   executeLiveTerminalRequest,
   executeTerminalRequest,
-} from "../terminal/application/index.js";
-import { executeTriggerRequest } from "../trigger/index.js";
-import { executeVoiceRequest } from "../voice/index.js";
-import { executeWebhooksRequest } from "../webhooks/index.js";
+} from "../../terminal/application/index.js";
+import { executeTriggerRequest } from "../../trigger/index.js";
+import { executeVoiceRequest } from "../../voice/index.js";
+import { executeWebhooksRequest } from "../../webhooks/index.js";
+import { executeNodeUpdateRequest } from "../node-update-request/index.js";
+import { sendResume, type SessionWake } from "../send-resume/index.js";
+import {
+  sessionToolReads,
+  showSessionToolsAsOperator,
+} from "../session-request/index.js";
+import { executeSessionTools } from "../session-tools/index.js";
 
 import type {
   ControlServices,
   LocalControlCommandContext,
   LocalControlRequest,
 } from "./control-services.js";
-import { executeNodeUpdateRequest } from "./node-update-request/index.js";
-import { sendResume, type SessionWake } from "./send-resume/index.js";
-import {
-  sessionToolReads,
-  showSessionToolsAsOperator,
-} from "./session-request/index.js";
-import { executeSessionTools } from "./session-tools/index.js";
 
 /** The requests one registered handler serves, as the registry names them. */
 export type FeatureControlRequest<THandler extends MaiaFeatureNodeHandler> =

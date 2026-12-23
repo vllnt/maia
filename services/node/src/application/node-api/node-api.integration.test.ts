@@ -14,17 +14,16 @@ import { createNodeApiClient } from "@maiaos/sdk/node";
 import { Effect } from "effect";
 import { expect } from "vitest";
 
-import { NodeApiServer } from "../runtime/node-api/index.js";
-import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.js";
-
-import { createBoardTask } from "./testing/board-session.js";
+import { NodeApiServer } from "../../runtime/node-api/index.js";
+import { makeLocalNodeRequestExecutor } from "../../runtime/node-api/request/index.js";
+import { createBoardTask } from "../testing/board-session.js";
 import {
   bearer,
   callOverHttp,
   seedListedSessions,
   serve as serveSessions,
-} from "./testing/session-http.js";
-import { sessionPrincipalFixture } from "./testing/session-principal.js";
+} from "../testing/session-http.js";
+import { sessionPrincipalFixture } from "../testing/session-principal.js";
 
 const operatorToken = randomBytes(32).toString("base64url");
 
