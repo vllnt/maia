@@ -1,7 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { MAX_TERMINAL_MUTATION_SEQUENCE } from "@maiaos/protocol";
-import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import { inImmediateTransaction } from "../../../storage/transaction/index.js";
@@ -11,91 +10,27 @@ import {
   readLiveTerminalSession,
 } from "../record/index.js";
 
-const mutationRowSchema = Schema.Struct({
-  commandId: Schema.String,
-  controllerEpoch: Schema.NullOr(Schema.String),
-  controllerRevision: Schema.NullOr(Schema.String),
-  dispatchState: Schema.Literals([
-    "acknowledged",
-    "attempted",
-    "dispatching",
-    "outcome_unknown",
-    "prepared",
-  ]),
-  effectPhase: Schema.Literals([
-    "native-effect",
-    "policy",
-    "source-cleanup",
-    "target-start",
-  ]),
-  generation: Schema.Number,
-  inputByteLength: Schema.NullOr(Schema.Number),
-  inputDigest: Schema.NullOr(Schema.String),
-  inputId: Schema.NullOr(Schema.String),
-  inputSequence: Schema.NullOr(Schema.Number),
-  method: Schema.Literals([
-    "terminal.controller.acquire",
-    "terminal.controller.release",
-    "terminal.controller.renew",
-    "terminal.controller.request",
-    "terminal.create",
-    "terminal.input.write",
-    "terminal.session.close",
-    "terminal.session.delete",
-    "terminal.session.resize",
-    "terminal.session.restart",
-    "terminal.session.signal",
-  ]),
-  mutationSequence: Schema.Number,
-  nativeOperationSequence: Schema.NullOr(Schema.Number),
-  plannedTargetGeneration: Schema.NullOr(Schema.Number),
-  requestDigest: Schema.String,
-  resizeColumns: Schema.NullOr(Schema.Number),
-  resizeRows: Schema.NullOr(Schema.Number),
-  signalName: Schema.NullOr(Schema.String),
-  sourceCleanupAcknowledgementDigest: Schema.NullOr(Schema.String),
-  targetAttempt: Schema.NullOr(
-    Schema.Literals(["attempted", "may-have-been-attempted", "not-attempted"]),
-  ),
-  terminalId: Schema.String,
-});
+import {
+  decodeMutationRow,
+  type LiveTerminalMutationIdentity,
+  type LiveTerminalMutationRecord,
+  mutationSelect,
+  type PreparedRestartInsert,
+  preparedRestartSql,
+  type PrepareLiveTerminalRestartInput,
+  type RecordLiveTerminalSourceCleanupInput,
+  requireSourceCleanupMutation,
+  type RestartPreparation,
+  validateLiveTerminalRecordedAt,
+} from "./mutations/index.js";
+export {
+  type LiveTerminalMutationIdentity,
+  type LiveTerminalMutationRecord,
+  validateLiveTerminalRecordedAt,
+} from "./mutations/index.js";
+export { type PrepareLiveTerminalRestartInput } from "./mutations/index.js";
 
-export type LiveTerminalMutationRecord = typeof mutationRowSchema.Type;
-
-const decodeMutationRow = Schema.decodeUnknownSync(mutationRowSchema);
 const nullValue: null = JSON.parse("null");
-const recordedAtTextSchema = Schema.String.check(
-  Schema.isBetweenLength(20, 64),
-  Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/u),
-);
-const decodeRecordedAtText = Schema.decodeUnknownSync(recordedAtTextSchema);
-const decodeRecordedAtUtc = Schema.decodeUnknownSync(
-  Schema.DateTimeUtcFromString,
-);
-
-export const validateLiveTerminalRecordedAt = (recordedAt: string): string => {
-  const exact = decodeRecordedAtText(recordedAt);
-  decodeRecordedAtUtc(exact);
-  return exact;
-};
-
-const mutationSelect = `SELECT command_id AS commandId,
-  terminal_id AS terminalId, generation,
-  planned_target_generation AS plannedTargetGeneration,
-  mutation_sequence AS mutationSequence,
-  native_operation_sequence AS nativeOperationSequence, method,
-  request_digest AS requestDigest,
-  CAST(controller_epoch AS TEXT) AS controllerEpoch,
-  CAST(controller_revision AS TEXT) AS controllerRevision,
-  input_id AS inputId,
-  input_sequence AS inputSequence, input_byte_length AS inputByteLength,
-  input_digest AS inputDigest,
-  resize_columns AS resizeColumns, resize_rows AS resizeRows,
-  signal_name AS signalName,
-  effect_phase AS effectPhase, dispatch_state AS dispatchState,
-  target_attempt AS targetAttempt,
-  source_cleanup_ack_digest AS sourceCleanupAcknowledgementDigest
-  FROM terminal_live_mutations`;
 
 export const readLiveTerminalMutation = (
   database: DatabaseSync,
@@ -111,15 +46,6 @@ export const readLiveTerminalMutation = (
     );
   }
   return decodeMutationRow(row);
-};
-
-export type LiveTerminalMutationIdentity = {
-  readonly commandId: string;
-  readonly effectPhase: LiveTerminalMutationRecord["effectPhase"];
-  readonly generation: number;
-  readonly mutationSequence: number;
-  readonly nativeOperationSequence?: null | number;
-  readonly terminalId: string;
 };
 
 const requireMutationIdentity = (
@@ -225,24 +151,6 @@ export const markLiveTerminalMutationAttempted = (
   });
 };
 
-export type PrepareLiveTerminalRestartInput = {
-  readonly commandId: string;
-  readonly controllerEpoch: string;
-  readonly controllerRevision: string;
-  readonly expectedRevision: string;
-  readonly generation: number;
-  readonly recordedAt: string;
-  readonly requestDigest: string;
-  readonly terminalId: string;
-};
-
-type RestartPreparation = {
-  readonly cleanupState: string;
-  readonly mutationHead: string;
-  readonly revision: string;
-  readonly state: string;
-};
-
 const readRestartPreparation = (
   database: DatabaseSync,
   input: PrepareLiveTerminalRestartInput,
@@ -265,21 +173,6 @@ const readRestartPreparation = (
   }
   return row;
 };
-
-type PreparedRestartInsert = {
-  readonly mutationSequence: number;
-  readonly restart: PrepareLiveTerminalRestartInput;
-  readonly sourceCleanupRequired: boolean;
-};
-
-const preparedRestartSql = `INSERT INTO terminal_live_mutations(
-  command_id, terminal_id, generation, planned_target_generation,
-  restart_source_cleanup_required, mutation_sequence,
-  native_operation_sequence, method,
-  request_digest, controller_epoch, controller_revision, effect_phase,
-  dispatch_state, target_attempt, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, 'terminal.session.restart', ?, ?, ?, ?,
-  'prepared', 'not-attempted', ?, ?)`;
 
 const insertPreparedRestart = (
   database: DatabaseSync,
@@ -406,28 +299,6 @@ export const prepareLiveTerminalRestart = (
   return inImmediateTransaction(database, () =>
     prepareRestartInTransaction(database, input),
   );
-};
-
-type RecordLiveTerminalSourceCleanupInput = LiveTerminalMutationIdentity & {
-  readonly acknowledgementDigest: string;
-  readonly recordedAt: string;
-};
-
-const requireSourceCleanupMutation = (
-  current: LiveTerminalMutationRecord,
-): number => {
-  if (
-    current.method !== "terminal.session.restart" ||
-    current.effectPhase !== "source-cleanup" ||
-    current.dispatchState !== "attempted" ||
-    current.plannedTargetGeneration !== current.generation + 1
-  ) {
-    throw makeNodeRuntimeError(
-      "storage_conflict",
-      "The restart source cleanup acknowledgement is stale.",
-    );
-  }
-  return current.plannedTargetGeneration;
 };
 
 const persistSourceCleanupAcknowledgement = (
