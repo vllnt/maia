@@ -88,14 +88,3 @@ export const mergedText = (merged: Merged): string =>
     ["Receipt", merged.receipt.receiptId],
     ["Delivery", merged.delivery],
   ]);
-
-/** What a merge preview reads but its confirmation does not repeat. */
-export const MERGE_PREVIEW_ONLY = [
-  "allowedMethods",
-  "base",
-  "head",
-  "mergeState",
-  "proposal",
-  "title",
-  "url",
-];

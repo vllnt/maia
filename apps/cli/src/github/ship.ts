@@ -36,7 +36,6 @@ import {
 import type { GithubCliDependencies } from "./client.js";
 import {
   MERGE_OPTIONS,
-  MERGE_PREVIEW_ONLY,
   mergedText,
   type MergePreview,
   mergeText,
@@ -287,6 +286,17 @@ const previewMerge = (
       }),
   );
 };
+
+/** What a merge preview reads but its confirmation does not repeat. */
+const MERGE_PREVIEW_ONLY = [
+  "allowedMethods",
+  "base",
+  "head",
+  "mergeState",
+  "proposal",
+  "title",
+  "url",
+];
 
 const MERGE_PRESENTERS = {
   confirm: presenter("pr.merge.confirm", mergedText),
