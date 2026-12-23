@@ -16,8 +16,8 @@ import { expect } from "vitest";
 import { type ReleaseSource, runProcess } from "../../../release/index.js";
 import { platformLayer } from "../../testing/host.js";
 import type { LivePlatform } from "../live.js";
-import type { UpdateOperations } from "../run.js";
-import { runWebStep } from "../web.js";
+import type { UpdateOperations } from "../run/index.js";
+import { runWebStep } from "../run/index.js";
 
 import { type Fake, scratchPath } from "./fake-updater.js";
 

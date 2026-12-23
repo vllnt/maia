@@ -2,11 +2,9 @@ export {
   type CheckedLink,
   type CheckLogReads,
   checksFailure,
-  confirmRerun,
   makeCheckLogReads,
   type PrChecksServices,
   type PrChecksStore,
-  previewRerun,
   readCheckLogs,
 } from "./application.js";
 export {
@@ -27,6 +25,7 @@ export {
   type ReadFailureReason,
 } from "./read-failure.js";
 export { cleanLogTail, maskCredentials } from "./redact.js";
+export { confirmRerun, previewRerun } from "./rerun.js";
 export {
   claimRerun,
   recordRerun,

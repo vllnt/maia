@@ -248,8 +248,8 @@ test.describe(
       expect(fake.answers()).toBe(1);
       percent = 55;
       // One answer serves every same read for `ANSWER_LIFE` (2 s,
-      // src/connection/gate.ts), so the page regains focus until a focus
-      // comes after that answer aged and the Node answers again.
+      // src/connection/service/gate.ts), so the page regains focus until a
+      // focus comes after that answer aged and the Node answers again.
       await expect
         .poll(
           async () => {

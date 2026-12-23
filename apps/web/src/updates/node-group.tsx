@@ -2,11 +2,11 @@ import { Heading } from "@vllnt/ui";
 
 import type { RecordedNode, ReleaseDisplay } from "../updater";
 
-import { Actions } from "./actions";
-import { Available } from "./available";
-import { Policy } from "./policy";
-import { State } from "./state";
-import { Version } from "./version";
+import { Actions } from "./controls";
+import { Policy } from "./controls";
+import { Available } from "./facts";
+import { State } from "./facts";
+import { Version } from "./facts";
 
 /**
  * One Node the updater maintains: its name, then Version, Available, Policy,

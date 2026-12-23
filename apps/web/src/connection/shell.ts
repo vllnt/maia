@@ -22,10 +22,10 @@ import {
 import { createShellNodeChangeSource } from "@maiaos/sdk/shell/effect";
 import { Effect, Semaphore, Stream } from "effect";
 
-import { changeFeedOf, type ConnectionService } from "./connection";
-import { makeReadGate, type ReadGate } from "./gate";
 import { CONNECTED } from "./link-state";
 import { LOCAL_SHELL_NODE, type NodeEntry } from "./nodes";
+import { changeFeedOf, type ConnectionService } from "./service";
+import { makeReadGate, type ReadGate } from "./service";
 
 /**
  * The Nodes a shell reaches: its own, then each remote Node its Node lists
