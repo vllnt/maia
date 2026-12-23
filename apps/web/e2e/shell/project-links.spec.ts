@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { expect, type Page, test } from "@playwright/test";
 
-import { expectLayoutHolds } from "./layout.ts";
+import { expectLayoutHolds } from "./layout/layout.ts";
 import {
   expectQuiet,
   openIn,
@@ -12,7 +12,7 @@ import {
   rightPanel,
   showPanel,
   watchPage,
-} from "./shell.ts";
+} from "./layout/shell.ts";
 
 /** The browser reaches one Node, which the section names this way. */
 const MACHINE = "This Node";

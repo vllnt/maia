@@ -13,7 +13,10 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import process from "node:process";
 
-import { describeInstallation, ensureHooks } from "../../hooks/install.mjs";
+import {
+  describeInstallation,
+  ensureHooks,
+} from "../../hooks/hook/install.mjs";
 import { linkedDependencies } from "../../hooks/run.mjs";
 import { runRepositoryGit } from "../../lib/process.mjs";
 import { restrictWriteAccess } from "../../lib/write-access.mjs";

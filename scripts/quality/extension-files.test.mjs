@@ -11,7 +11,10 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 
 import { repositoryRoot } from "../dev/environment.mjs";
-import { isLintedInCi, packageLintScripts } from "../hooks/lint-coverage.mjs";
+import {
+  isLintedInCi,
+  packageLintScripts,
+} from "../hooks/hook/lint-coverage.mjs";
 
 import { checkExtensionFiles } from "./extension-files.mjs";
 

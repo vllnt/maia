@@ -2,7 +2,7 @@ import { basename, join } from "node:path";
 
 import { expect, type Page, test } from "@playwright/test";
 
-import { createRepository } from "../seed.ts";
+import { createRepository } from "../seed/seed.ts";
 
 import {
   expectQuiet,
@@ -16,8 +16,8 @@ import {
   stackOf,
   watchErrors,
   watchPage,
-} from "./shell.ts";
-import { openAsShell } from "./shell-host.ts";
+} from "./layout/shell.ts";
+import { openAsShell } from "./layout/shell-host.ts";
 
 /**
  * The sidebar's "New Project": the person names a Git repository on the

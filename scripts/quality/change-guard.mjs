@@ -3,9 +3,9 @@ import process from "node:process";
 import { parseArgs } from "node:util";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { checkCommitMessage } from "../hooks/commit-message.mjs";
-import { renderOutcome, timeStep } from "../hooks/hook.mjs";
-import { checkStagedGuard } from "../hooks/staged-guard.mjs";
+import { checkCommitMessage } from "../hooks/hook/commit-message.mjs";
+import { renderOutcome, timeStep } from "../hooks/hook/hook.mjs";
+import { checkStagedGuard } from "../hooks/staged-files/staged-guard.mjs";
 import { runChecked, runRepositoryGit } from "../lib/process.mjs";
 
 import {

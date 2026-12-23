@@ -154,7 +154,10 @@ void test("CI runs every check the local gate runs", () => {
 });
 
 void test("CI runs the checks that only the pre-commit and commit-msg hooks ran", () => {
-  assert.match(read("scripts/hooks/pre-commit.mjs"), /checkStagedGuard/u);
+  assert.match(
+    read("scripts/hooks/staged-files/pre-commit.mjs"),
+    /checkStagedGuard/u,
+  );
   assert.match(read("scripts/quality/change-guard.mjs"), /checkStagedGuard/u);
   assert.match(read("scripts/quality/change-guard.mjs"), /checkCommitMessage/u);
   assert.match(runs("growth"), /change-guard\.mjs content --base/u);
@@ -169,7 +172,10 @@ const secretScan =
   );
 
 void test("the secret scan job runs the scanner the pre-commit hook runs, pinned and redacted", () => {
-  assert.match(read("scripts/hooks/pre-commit.mjs"), /checkStagedSecrets/u);
+  assert.match(
+    read("scripts/hooks/staged-files/pre-commit.mjs"),
+    /checkStagedSecrets/u,
+  );
   const hook = read("scripts/hooks/secret-scan.mjs");
   const version = /secretScannerVersion = "([\d.]+)"/u.exec(hook)?.[1] ?? "";
   assert.notEqual(version, "");

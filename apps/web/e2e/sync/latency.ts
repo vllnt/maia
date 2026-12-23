@@ -38,17 +38,17 @@ import process from "node:process";
 import { type Browser, chromium, type Page } from "@playwright/test";
 
 import { webPorts } from "../../scripts/front/ports.ts";
-import { CODEX_DRIVER_SOURCE } from "../codex-driver.ts";
-import { startNext } from "../next-server.ts";
-import { runCli, type TestNode } from "../node.ts";
-import { seedBare } from "../seed.ts";
+import { CODEX_DRIVER_SOURCE } from "../codex/codex-driver.ts";
+import { seedBare } from "../seed/seed.ts";
+import { startNext } from "../stack/next-server.ts";
+import { runCli, type TestNode } from "../stack/node.ts";
 import {
   freshCode,
   signInUrl,
   startSeeded,
   stopStack,
   workspaceUrl,
-} from "../stack.ts";
+} from "../stack/stack.ts";
 
 import {
   buildDesktop,

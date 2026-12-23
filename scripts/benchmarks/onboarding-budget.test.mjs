@@ -13,7 +13,7 @@ import process from "node:process";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 
-import { CODEX_DRIVER_MODELS } from "../../apps/web/e2e/codex-driver.ts";
+import { CODEX_DRIVER_MODELS } from "../../apps/web/e2e/codex/codex-driver.ts";
 import { runRepositoryGit } from "../lib/process.mjs";
 import { baseVariable } from "../quality/change-scope.mjs";
 

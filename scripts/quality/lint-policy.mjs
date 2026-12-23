@@ -22,7 +22,7 @@ import {
   listSourcePaths,
 } from "../eslint/source-organization/index.mjs";
 import { checkTestQuality } from "../eslint/test-quality/index.mjs";
-import { readStagedFiles } from "../hooks/staged-files.mjs";
+import { readStagedFiles } from "../hooks/staged-files/staged-files.mjs";
 import { runChecked } from "../lib/process.mjs";
 
 import { checkDependencyGraph } from "./dependency-graph.mjs";

@@ -11,9 +11,9 @@ import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { CODEX_DRIVER_SOURCE } from "../codex-driver.ts";
-import { runCli, startNode, type TestNode } from "../node.ts";
-import { seedBare } from "../seed.ts";
+import { CODEX_DRIVER_SOURCE } from "../codex/codex-driver.ts";
+import { seedBare } from "../seed/seed.ts";
+import { runCli, startNode, type TestNode } from "../stack/node.ts";
 
 /** The name the first Node registers the second as, and its key in the page's Node field. */
 export const REMOTE_NAME = "node-b";

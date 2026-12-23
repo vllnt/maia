@@ -1,9 +1,9 @@
 import { EXECUTOR_IDS } from "@maiaos/sdk";
 import { expect, type Page, test } from "@playwright/test";
 
-import { nodeClientOf, stopSession } from "../node.ts";
+import { nodeClientOf, stopSession } from "../stack/node.ts";
 
-import { expectLayoutHolds } from "./layout.ts";
+import { expectLayoutHolds } from "./layout/layout.ts";
 import {
   composer,
   expectQuiet,
@@ -15,7 +15,7 @@ import {
   stackOf,
   type Theme,
   watchPage,
-} from "./shell.ts";
+} from "./layout/shell.ts";
 
 /**
  * A listed Session's marks on the seeded Node: a Session started from the

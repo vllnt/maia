@@ -3,7 +3,10 @@ import { constants, existsSync, lstatSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 
-import { describeHooksPath, inspectHooksPath } from "../../hooks/install.mjs";
+import {
+  describeHooksPath,
+  inspectHooksPath,
+} from "../../hooks/hook/install.mjs";
 import { runCommand } from "../../lib/process.mjs";
 import {
   cliPathAdvice,
