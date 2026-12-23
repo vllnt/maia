@@ -1,4 +1,10 @@
-import type { FailureDetail, Turn, TurnTokenUsage } from "@maiaos/protocol";
+import type {
+  FailureDetail,
+  Session,
+  Turn,
+  TurnAttachmentMediaType,
+  TurnTokenUsage,
+} from "@maiaos/protocol";
 import type { Effect } from "effect";
 
 import type {
@@ -6,13 +12,29 @@ import type {
   ProviderUsageLimit,
 } from "../../runtime/errors/index.js";
 import type { TurnSignalChange } from "../../session/activity/index.js";
+import type { TurnContextSource } from "../turn-context/index.js";
+
 import type {
-  ConversationAttachment,
-  ConversationTurnSettings,
   RuntimeSessionObservation,
   TurnCompaction,
-} from "../conversation/index.js";
-import type { TurnContextSource } from "../turn-context/index.js";
+} from "./observation/index.js";
+
+/** A file an executor takes with a prompt: its bytes, the media type its bytes show and its name. */
+export type ConversationAttachment = {
+  readonly content: Uint8Array;
+  readonly mediaType: TurnAttachmentMediaType;
+  readonly name: string;
+};
+
+/**
+ * The model and effort the Session holds when a turn dispatches, which a
+ * running Claude Code or Codex Session takes for that turn on
+ * (`session.settings.set`).
+ */
+export type ConversationTurnSettings = Pick<
+  NonNullable<Session["executor"]>,
+  "effort" | "model"
+> & { readonly useDefaultEffort?: true };
 
 export type PiManagedSessionBinding = {
   readonly executableVersion: string;

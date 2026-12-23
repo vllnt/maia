@@ -9,26 +9,26 @@ import { describe, expect, it } from "vitest";
 import {
   buildPiRpcLaunchPlan,
   type PiRpcLaunchPlan,
-} from "../../../harness/pi-rpc/contract/index.js";
+} from "../../../../harness/pi-rpc/contract/index.js";
 import {
   makeAuthorizedPiRpcSessionOpener,
   probeAuthorizedPiRpcNoModel,
   resolveBundledPiRpcArtifact,
-} from "../../../harness/pi-rpc/index.js";
+} from "../../../../harness/pi-rpc/index.js";
 import {
   fixture,
   managerLayer,
   supportsDarwinHost,
   waitForActiveCount,
-} from "../../../testing/darwin-native-host.js";
-import { makeNodeRuntimeError } from "../../errors/index.js";
-
+} from "../../../../testing/darwin-native-host.js";
+import { makeNodeRuntimeError } from "../../../errors/index.js";
 import {
   hasAuthorizedSpawn,
   type PiRpcLaunchAuthorization,
   type ProcessResourceLaunchRequest,
   processResourceManagerAuthorizedSpawn,
-} from "./contract/index.js";
+} from "../contract/index.js";
+
 import { ProcessResourceManager } from "./service.js";
 
 const describeDarwin = supportsDarwinHost ? describe : describe.skip;

@@ -1,10 +1,10 @@
-export {
-  type ClaimedTurn,
-  type PiManagedRuntimeService,
-  type PiManagedSessionActivationInput,
-  type PiManagedSessionBinding,
-  type PiManagedTurnOperations,
-} from "./service.js";
+export type {
+  ClaimedTurn,
+  PiManagedRuntimeService,
+  PiManagedSessionActivationInput,
+  PiManagedSessionBinding,
+  PiManagedTurnOperations,
+} from "../conversation/index.js";
 export {
   acquireManagedPiWorkerSession,
   type ManagedPiWorkerRequest,

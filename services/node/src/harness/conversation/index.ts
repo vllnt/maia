@@ -43,15 +43,22 @@ export {
 export {
   type ActivationPreparation,
   type ConversationActivation,
-  type ConversationAttachment,
   type ConversationPromptRun,
   type ConversationRuntimeApplication,
   type ConversationRuntimeService,
   type ConversationSettlement,
-  type ConversationTurnSettings,
   makeConversationRuntimeService,
   type SessionConversation,
 } from "./scheduler.js";
+export {
+  type ClaimedTurn,
+  type ConversationAttachment,
+  type ConversationTurnSettings,
+  type PiManagedRuntimeService,
+  type PiManagedSessionActivationInput,
+  type PiManagedSessionBinding,
+  type PiManagedTurnOperations,
+} from "./service.js";
 export {
   type ConversationWake,
   type ConversationWakeSink,

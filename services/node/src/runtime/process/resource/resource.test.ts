@@ -39,6 +39,10 @@ import {
 import { withCodexIntegrationAuthorization } from "./integration-authorization-manager.js";
 import { managedPiAuthorizationForRequest } from "./launch/index.js";
 import {
+  KeepTerminals,
+  makeNativeProcessResourceManager,
+} from "./manager/index.js";
+import {
   CgroupDelegation,
   HelperPlacement,
   type HelperPlacementState,
@@ -53,10 +57,6 @@ import {
   PROCESS_HOST_NONCE_BYTES,
   processHostCapabilityBit,
 } from "./native-host/protocol/index.js";
-import {
-  KeepTerminals,
-  makeNativeProcessResourceManager,
-} from "./native-manager.js";
 import { codexAuthorizationHooks } from "./testing/codex-authorization.js";
 import { managedPiLaunch } from "./testing/managed-pi-launch.js";
 import {
