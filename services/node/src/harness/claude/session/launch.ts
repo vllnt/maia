@@ -1,26 +1,25 @@
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { Effect } from "effect";
 
-import { mcpServerKey } from "../../mcp-servers/index.js";
+import { mcpServerKey } from "../../../mcp-servers/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
 import {
   sandboxSocketBytes,
   UNIX_SOCKET_PATH_BYTES,
-} from "../../runtime/session-temporary/index.js";
+} from "../../../runtime/session-temporary/index.js";
 import type {
   ExecutorSelection,
   ExecutorSessionActivationInput,
-} from "../conversation/index.js";
-import type { GatewayLaunch } from "../gateway/index.js";
+} from "../../conversation/index.js";
+import type { GatewayLaunch } from "../../gateway/index.js";
 import {
   WORKER_MCP_SERVER,
   WORKER_MCP_TOOLS,
   type WorkerMcpLaunch,
-} from "../worker-mcp/index.js";
-
+} from "../../worker-mcp/index.js";
 import {
   claudeDenialRules,
   claudeEffort,
@@ -37,17 +36,17 @@ import {
   reopensConversation,
   settingsFor,
   workerMcpServers,
-} from "./launch/index.js";
-import { TOOL_SEARCH, toolsFor } from "./policy.js";
-import { sdkNull } from "./sdk-values.js";
-import { ASK_USER_QUESTION_TOOL } from "./turns.js";
+} from "../launch/index.js";
+import { sdkNull } from "../messages/index.js";
+import { TOOL_SEARCH, toolsFor } from "../policy/index.js";
+import { ASK_USER_QUESTION_TOOL } from "../turns/index.js";
 export {
   CLAUDE_WORKER_SKILL,
   claudeSessionPluginDirectory,
   type ClaudeWorkerPlugin,
   claudeWorkerPlugin,
   claudeWorkerPluginDirectory,
-} from "./launch/index.js";
+} from "../launch/index.js";
 export {
   claudeEffort,
   claudeLaunchEnvironment,
@@ -60,25 +59,25 @@ export {
   launchDirectory,
   reopensConversation,
   sdkKeys,
-} from "./launch/index.js";
+} from "../launch/index.js";
 export {
   type ClaudeSettingsFile,
   refused,
   requireExpectedClaudeSpawn,
   type SdkFlag,
   sdkFlags,
-} from "./launch/index.js";
+} from "../launch/index.js";
 export {
   claudeEndpointSettings,
   type ClaudeWorkerEndpoint,
   claudeWorkerSandbox,
-} from "./launch/index.js";
+} from "../launch/index.js";
 export {
   claudeHostPermission,
   type ExpectedClaudeHostSpawn,
   hostPermissionValid,
   requireExpectedClaudeHostSpawn,
-} from "./launch/index.js";
+} from "../launch/index.js";
 
 /**
  * Refuses a coding Session on Linux whose sandbox sockets would not fit a

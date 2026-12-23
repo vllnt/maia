@@ -22,7 +22,7 @@ import { makeClaudeExecutorRuntime } from "./executor-runtime.js";
 import type {
   ClaudeExecutorDependencies,
   ClaudeQueryFunction,
-} from "./session.js";
+} from "./session/index.js";
 import { DRIVER_SOURCE } from "./testing/driver-sources.js";
 import { removeTestFolder } from "./testing/session-fixture.js";
 

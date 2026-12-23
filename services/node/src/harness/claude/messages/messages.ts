@@ -7,7 +7,7 @@ import type {
 import type {
   TurnCompaction,
   TurnSignalReport,
-} from "../conversation/index.js";
+} from "../../conversation/index.js";
 
 import { sdkNull } from "./sdk-values.js";
 
