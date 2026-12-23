@@ -1,12 +1,12 @@
 import { Effect } from "effect";
 
-import { showAuthenticatedClientContext } from "../invocation-context/index.js";
+import { showAuthenticatedClientContext } from "../../invocation-context/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
+import type { InteractionRequest, InteractionResult } from "../base/index.js";
 
-import type { InteractionRequest, InteractionResult } from "./contract.js";
 import type { InteractionDatabaseOperations } from "./database-operations.js";
 
 type Services = {

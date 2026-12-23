@@ -7,7 +7,7 @@ import { Effect, FileSystem, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
-import { configureDatabase } from "../storage/schema/index.js";
+import { configureDatabase } from "../../storage/schema/index.js";
 import {
   answerRequest,
   cancelRequest,
@@ -15,13 +15,13 @@ import {
   databaseSnapshot,
   interactionFixture,
   seedInteractionFixtureDatabase,
-} from "../testing/interaction.js";
-
-import { makeInteractionDatabaseOperations } from "./database-operations.js";
+} from "../../testing/interaction.js";
 import {
   MAX_RETAINED_INTERACTIONS,
   MAX_SESSION_INTERACTIONS,
-} from "./policy.js";
+} from "../base/index.js";
+
+import { makeInteractionDatabaseOperations } from "./database-operations.js";
 
 const withFileDatabase = <TResult, TError, TServices>(
   path: string,
