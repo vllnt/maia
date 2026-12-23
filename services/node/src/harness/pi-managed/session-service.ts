@@ -42,12 +42,12 @@ import {
   waitForCapacity,
 } from "../../session/runtime/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
-import { openTurnContext, sendWithTurnContext } from "../turn-context/index.js";
-
 import type {
   PiManagedRuntimeService,
   PiManagedSessionActivationInput,
-} from "./service.js";
+} from "../conversation/index.js";
+import { openTurnContext, sendWithTurnContext } from "../turn-context/index.js";
+
 import {
   acquireManagedPiWorkerSession,
   MANAGED_PI_EXECUTABLE_VERSION,

@@ -4,11 +4,17 @@ import type * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import type {
   NodeApiObservationCheckpoint,
   NodeApiObservationFrame,
+  NodeApiObservationRecord,
   NodeApiObservationScope,
 } from "@maiaos/protocol";
 import { type Effect, type Ref, Schema } from "effect";
 
-import type { NodeDatabaseResource } from "../../../../storage/database/index.js";
+import type {
+  EventJournalSnapshot,
+  JournalReader,
+} from "../../../../events/index.js";
+import type { ObservationCommitSignal } from "../../../../storage/journal/index.js";
+import type { NodeRuntimeError } from "../../../errors/index.js";
 import type { NodeApiPanelSessions } from "../../panel/index.js";
 import type { SessionAttachInput } from "../events-watch/index.js";
 
@@ -47,11 +53,20 @@ export type NodeApiObservationInput = {
   readonly attach?: SessionAttachInput;
   readonly cursorSigningKey: Uint8Array;
   /** `journalReader` serves `events.watch`; without it, that stream fails. */
-  readonly database: Pick<
-    NodeDatabaseResource,
-    "listObservationRecords" | "observationCommits" | "readEventJournalSnapshot"
-  > &
-    Partial<Pick<NodeDatabaseResource, "journalReader">>;
+  readonly database: {
+    readonly journalReader?: JournalReader;
+    readonly listObservationRecords: (input: {
+      readonly afterCursor: string;
+      readonly limit: number;
+    }) => Effect.Effect<readonly NodeApiObservationRecord[], NodeRuntimeError>;
+    readonly observationCommits: ObservationCommitSignal;
+    readonly readEventJournalSnapshot: (
+      identities: readonly {
+        readonly aggregateId: string;
+        readonly aggregateType: string;
+      }[],
+    ) => Effect.Effect<EventJournalSnapshot, NodeRuntimeError>;
+  };
   readonly instanceId: string;
   readonly localCredential: string;
   /**

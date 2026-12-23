@@ -10,7 +10,10 @@ import { FLOWS, UNCOVERED } from "./flows.ts";
 const BASELINE_SIZE = 15;
 
 const E2E = join(import.meta.dirname, "..");
-const ROUTES_FILE = join(E2E, "../src/preview-shell/frame/routes/routes.ts");
+const ROUTES_FILE = join(
+  E2E,
+  "../src/preview-shell/frame/routes/address/address.ts",
+);
 const PLACEMENTS_FILE = join(E2E, "../src/surface/placements.generated.json");
 const FLOW_TAG = "@flow:";
 
@@ -152,7 +155,7 @@ const routeKinds = (): readonly string[] => {
     (statement): statement is ts.TypeAliasDeclaration =>
       ts.isTypeAliasDeclaration(statement) && statement.name.text === "Route",
   );
-  if (route === undefined) throw new Error("routes.ts has no Route type.");
+  if (route === undefined) throw new Error("address.ts has no Route type.");
   const kinds: string[] = [];
   const visit = (node: ts.Node) => {
     if (
@@ -239,7 +242,7 @@ describe("e2e flows (flows.ts): the denominator of 100% e2e", () => {
     const named = new Set(FLOWS.flatMap(({ routeKinds: list }) => list));
     expect(
       kinds.filter((kind) => !named.has(kind as never)),
-      "these Route kinds (src/preview-shell/frame/routes/routes.ts) are in no flow: add them to a flow in e2e/flows/flows.ts",
+      "these Route kinds (src/preview-shell/frame/routes/address/address.ts) are in no flow: add them to a flow in e2e/flows/flows.ts",
     ).toStrictEqual([]);
   });
 

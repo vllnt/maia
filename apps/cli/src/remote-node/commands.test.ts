@@ -19,7 +19,7 @@ import {
 
 import { nameFromHost, nodeRuntimeOf } from "./commands.js";
 import { remoteSignInScript } from "./connector.js";
-import { unknownReading } from "./reading.js";
+import { unknownReading } from "./reading/index.js";
 import { listText } from "./text.js";
 
 const at = "2026-10-02T12:00:00.000Z";
