@@ -122,21 +122,21 @@ const desktopRustSources = () =>
     "build.rs",
     "src/lib.rs",
     "src/main.rs",
-    "src/renderer_origin.rs",
-    "src/node_bridge.rs",
-    "src/native_confirmation.rs",
-    "src/node_lifecycle.rs",
-    "src/node_setup.rs",
-    "src/observation_bridge.rs",
-    "src/session_attach.rs",
-    "src/voice_bridge.rs",
-    "src/os_microphone.rs",
-    "src/dictation_bridge.rs",
-    "src/folder_picker.rs",
-    "src/shell_update.rs",
-    "src/shell_menu.rs",
-    "src/app_badge.rs",
-    "src/desktop_ready.rs",
+    "src/shell/renderer_origin.rs",
+    "src/node/node_bridge.rs",
+    "src/dialogs/native_confirmation.rs",
+    "src/node/node_lifecycle.rs",
+    "src/node/node_setup.rs",
+    "src/observation/observation_bridge.rs",
+    "src/observation/session_attach.rs",
+    "src/voice/voice_bridge.rs",
+    "src/voice/os_microphone.rs",
+    "src/voice/dictation_bridge.rs",
+    "src/dialogs/folder_picker.rs",
+    "src/shell/shell_update.rs",
+    "src/shell/shell_menu.rs",
+    "src/shell/app_badge.rs",
+    "src/shell/desktop_ready.rs",
   ]
     .map((path) => readFileSync(resolve(tauriRoot, path), "utf8"))
     .join("\n");
@@ -151,7 +151,7 @@ const readRepositorySource = (relative) =>
 
 /** The reviewed allowlist; `registry-parity.mjs` checks it against descriptors. */
 const readDesktopNodeMethods = () =>
-  readFileSync(resolve(tauriRoot, "src/node_methods.rs"), "utf8");
+  readFileSync(resolve(tauriRoot, "src/node/node_methods.rs"), "utf8");
 
 /** The requests the native sheet gates: consequential or destructive, minus the two exemptions. */
 const sheetGatedMethods = () => {
@@ -382,8 +382,8 @@ void test("bundles only an unsigned local app through an explicit overlay", () =
 const withoutSpawners = (rustSources, buildSource) =>
   rustSources
     .replace(buildSource, "")
-    .replace(readTauriSource("src/node_lifecycle.rs"), "")
-    .replace(readTauriSource("src/node_remote.rs"), "");
+    .replace(readTauriSource("src/node/node_lifecycle.rs"), "")
+    .replace(readTauriSource("src/node/node_remote.rs"), "");
 
 void test("registers only bounded transports and no plugin or bundled sidecar", () => {
   const rustSources = desktopRustSources();
@@ -414,7 +414,7 @@ void test("registers only bounded transports and no plugin or bundled sidecar", 
 });
 
 void test("reaches a remote Node only through the system ssh with the SDK's options", () => {
-  const remote = readTauriSource("src/node_remote.rs");
+  const remote = readTauriSource("src/node/node_remote.rs");
   assert.deepEqual(
     [...remote.matchAll(/Command::new\(([^)]*)\)/gu)].map((match) => match[1]),
     ["&self.ssh_program"],
@@ -448,9 +448,9 @@ void test("a new page or a closed window releases what the page before it held",
   );
   const release = entry.slice(entry.indexOf("fn renderer_gone<"));
   const calls = [
-    /dictation_bridge::renderer_gone\(\);/u,
-    /\.state::<observation_bridge::ObservationRegistry>\(\)\s*\.cancel_all\(\);/u,
-    /\.state::<session_attach::AttachRegistry>\(\)\s*\.cancel_all\(\);/u,
+    /voice::dictation_bridge::renderer_gone\(\);/u,
+    /\.state::<observation::observation_bridge::ObservationRegistry>\(\)\s*\.cancel_all\(\);/u,
+    /\.state::<observation::session_attach::AttachRegistry>\(\)\s*\.cancel_all\(\);/u,
   ];
   assert.deepEqual(
     calls.filter((call) => !call.test(release)),
@@ -460,7 +460,7 @@ void test("a new page or a closed window releases what the page before it held",
 });
 
 void test("starts only the configured or installed maia-node, and sets up only through the Node's own commands", () => {
-  const lifecycle = readTauriSource("src/node_lifecycle.rs");
+  const lifecycle = readTauriSource("src/node/node_lifecycle.rs");
   // Exclude subprocess fixtures behind Rust's test configuration.
   const testBoundary = lifecycle.indexOf(
     "#[cfg(all(test, unix))]\nmod tests {",
@@ -483,14 +483,14 @@ void test("starts only the configured or installed maia-node, and sets up only t
   assert.doesNotMatch(lifecycle, /launchctl|LaunchAgent|systemctl/u);
 });
 
-/** The lines of `src/node_setup.rs` before its tests. */
+/** The lines of `src/node/node_setup.rs` before its tests. */
 const setupProduction = () => {
-  const setup = readTauriSource("src/node_setup.rs");
+  const setup = readTauriSource("src/node/node_setup.rs");
   return setup.slice(0, setup.indexOf("#[cfg(test)]\nmod tests {"));
 };
 
 void test("sets up the bundled Node through the Node's own commands, with --yes (owner, 3 Dec)", () => {
-  const lifecycle = readTauriSource("src/node_lifecycle.rs");
+  const lifecycle = readTauriSource("src/node/node_lifecycle.rs");
   const steps = [
     ...lifecycle.matchAll(/service_step\([^,]+, "([a-z]+)"/gu),
   ].map((match) => match[1]);
@@ -510,7 +510,7 @@ void test("sets up the bundled Node through the Node's own commands, with --yes 
 });
 
 void test("only tests and development builds read the descriptor-path override", () => {
-  const bridge = readTauriSource("src/node_bridge.rs");
+  const bridge = readTauriSource("src/node/node_bridge.rs");
   const production = bridge.slice(
     0,
     bridge.indexOf("#[cfg(test)]\nmod tests {"),
@@ -530,7 +530,7 @@ void test("only tests and development builds read the descriptor-path override",
 });
 
 void test("only development builds read the Node-executable override", () => {
-  const lifecycle = readTauriSource("src/node_lifecycle.rs");
+  const lifecycle = readTauriSource("src/node/node_lifecycle.rs");
   const production = lifecycle.slice(
     0,
     lifecycle.indexOf("#[cfg(all(test, unix))]\nmod tests {"),
@@ -561,10 +561,10 @@ void test("only development builds read the Node-executable override", () => {
 });
 
 void test("Desktop compiles the sync timing probe only into a dev-sync-probe build", () => {
-  const library = readTauriSource("src/lib.rs");
+  const shell = readTauriSource("src/shell/mod.rs");
   assert.match(
-    library,
-    /#\[cfg\(all\(feature = "dev-sync-probe", target_os = "macos"\)\)\]\s*mod sync_probe;/u,
+    shell,
+    /#\[cfg\(all\(feature = "dev-sync-probe", target_os = "macos"\)\)\]\s*pub\(crate\) mod sync_probe;/u,
   );
   const cargo = readFileSync(resolve(tauriRoot, "Cargo.toml"), "utf8");
   assert.match(cargo, /^dev-sync-probe = \[\]$/mu);
@@ -577,7 +577,7 @@ void test("Desktop compiles the sync timing probe only into a dev-sync-probe bui
 });
 
 void test("only a dev-sync-probe build reads the ssh override", () => {
-  const remote = readTauriSource("src/node_remote.rs");
+  const remote = readTauriSource("src/node/node_remote.rs");
   const production = remote.slice(
     0,
     remote.indexOf("#[cfg(test)]\nmod tests {"),
@@ -597,7 +597,7 @@ void test("only a dev-sync-probe build reads the ssh override", () => {
 });
 
 void test("Desktop reads the voice credential from the login store only", () => {
-  const voice = readTauriSource("src/voice_bridge.rs");
+  const voice = readTauriSource("src/voice/voice_bridge.rs");
   const production = voice.slice(0, voice.indexOf("#[cfg(test)]"));
   assert.deepEqual(
     [...production.matchAll(/env::var_os\("([A-Z_]+)"\)/gu)].map(
@@ -610,7 +610,7 @@ void test("Desktop reads the voice credential from the login store only", () => 
 
 void test("routes every reviewed renderer operation through authenticated Node API HTTP", () => {
   const bridge = readRepositorySource(
-    "apps/desktop/src-tauri/src/node_bridge.rs",
+    "apps/desktop/src-tauri/src/node/node_bridge.rs",
   );
   assert.match(bridge, /fn exchange_node_request/u);
   assert.match(bridge, /status_preflight_envelope/u);
@@ -626,7 +626,10 @@ void test("routes every reviewed renderer operation through authenticated Node A
 });
 
 void test("gates consequential requests behind the native sheet before dispatch", () => {
-  const bridge = readFileSync(resolve(tauriRoot, "src/node_bridge.rs"), "utf8");
+  const bridge = readFileSync(
+    resolve(tauriRoot, "src/node/node_bridge.rs"),
+    "utf8",
+  );
   const gate = bridge.indexOf(
     "if requires_native_confirmation(method, risk) {",
   );

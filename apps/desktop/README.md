@@ -81,7 +81,7 @@ text works and microphone startup fails closed.
   which only a shell that pairs with its Node (the phone) offers.
   `node_request` admits only the 207 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
-  allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
+  allowlist with each risk class in `src-tauri/src/node/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
   descriptors. Rust also enforces the exact SDK envelope, no `invocation` key
   anywhere, no `parent` claim on `session.resume` (only the SDK's supervised
@@ -231,7 +231,7 @@ language (`auto` follows the system language).
   with `requiresOnDeviceRecognition`; a language without a local model fails
   as `language_unsupported`, never through a server. Microphone buffers go
   to the recognizer and nowhere else; no audio is written, stored or sent.
-- **Bridge.** `src/dictation_bridge.rs` admits `dictation_start(locale,
+- **Bridge.** `src/voice/dictation_bridge.rs` admits `dictation_start(locale,
 events)`, `dictation_finish` and `dictation_cancel` from the trusted main
   window, one session at a time, locales `auto`, `en-US` and `fr-FR`. Events
   on the Channel are `level` (0 to 1, about 15 per second), `partial` (the
@@ -322,7 +322,7 @@ each time it changes; Desktop keeps no count of its own.
 
 **Source candidate, with no update source yet.** The shell's own updates
 sit behind one Rust interface, `UpdateSource` in
-`src-tauri/src/shell_update.rs`, so the transport slots in later without a
+`src-tauri/src/shell/shell_update.rs`, so the transport slots in later without a
 change to the commands or the page. Until D-DU chooses the transport (the
 Tauri updater plugin with signed artifacts, or a verified download of our
 own), the app runs with a source that never has an update ready, and the
@@ -496,7 +496,7 @@ event loop; it is not a guarantee against a frozen Node or operating system.
   harness (`apps/web/e2e/sync`) enables it; no release or `pnpm dev:desktop`
   build does. Such a build launches on macOS without taking focus. It then
   hides its window, or shows and at once minimizes it, and answers the harness on the Unix socket
-  that `MAIA_DESKTOP_SYNC_PROBE` names (`src-tauri/src/sync_probe.rs`).
+  that `MAIA_DESKTOP_SYNC_PROBE` names (`src-tauri/src/shell/sync_probe.rs`).
   Such a build also reads `MAIA_DESKTOP_SYNC_SSH`, an absolute path that
   replaces `/usr/bin/ssh` for remote Nodes: the harness's `--remote` case
   points it at a stand-in that runs a second test Node's bridge on this Mac.

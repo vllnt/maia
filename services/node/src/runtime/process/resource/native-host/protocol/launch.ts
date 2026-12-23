@@ -6,17 +6,16 @@ import {
   processResourcePolicy,
   type ProcessStreamLimits,
 } from "../../contract/index.js";
-
 import type {
   ProcessHostLaunchPayload,
   ProcessHostTargetTriple,
-} from "./contract.js";
+} from "../wire/index.js";
 import {
   failProcessHostProtocol,
   ProcessHostPayloadReader,
   ProcessHostPayloadWriter,
   processHostSafeNumber,
-} from "./frame.js";
+} from "../wire/index.js";
 import {
   decodeProcessHostTargetTriple,
   decodeProcessHostTier,
@@ -25,7 +24,7 @@ import {
   writeLaunchArguments,
   writeLaunchPreamble,
   writeStreamLimits,
-} from "./target.js";
+} from "../wire/index.js";
 export {
   decodeProcessHostTargetTriple,
   decodeProcessHostTier,
@@ -34,7 +33,7 @@ export {
   isLinuxProcessHostTarget,
   validProcessHostCapabilityForTier,
   validProcessHostTierForTarget,
-} from "./target.js";
+} from "../wire/index.js";
 
 const compareText = (left: string, right: string): number => {
   if (left < right) return -1;
