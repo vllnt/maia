@@ -14,14 +14,14 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 
-import { makeNodeRuntimeError } from "../../errors/index.js";
-
+import { makeNodeRuntimeError } from "../../../errors/index.js";
 import {
   hasAuthorizedSpawn,
   type ProcessLaunchAuthorization,
   type ProcessResourceLaunchRequest,
   processResourceManagerAuthorizedSpawn,
-} from "./contract/index.js";
+} from "../contract/index.js";
+
 import {
   authorizeCooperativeCodexTestLaunch,
   cooperativeTestBaseLaunchTargets,

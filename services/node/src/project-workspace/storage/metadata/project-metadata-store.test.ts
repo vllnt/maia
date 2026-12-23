@@ -8,15 +8,15 @@ import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../../storage/schema/index.js";
-import type { ProjectMetadataRequest } from "../contract/index.js";
-
+} from "../../../storage/schema/index.js";
+import type { ProjectMetadataRequest } from "../../contract/index.js";
 import {
   executeContainerStoreRequest,
   insertContainer,
-} from "./container-store.js";
+} from "../store/index.js";
+import { showProject } from "../store/index.js";
+
 import { executeProjectMetadataStoreRequest } from "./project-metadata-store.js";
-import { showProject } from "./store.js";
 
 const now = "2026-09-17T12:00:00.000Z";
 const later = "2026-09-17T12:01:00.000Z";

@@ -2,13 +2,13 @@ import { Effect, Layer } from "effect";
 
 import type { NodeRuntimeError } from "../../errors/index.js";
 
+import { makePosixSourceCandidateLayer } from "./layers/index.js";
+import { makeTestRuntimeProcessResourceLayer } from "./layers/index.js";
+import { makeWindowsSourceCandidateLayer } from "./layers/index.js";
+import { KeepTerminals } from "./manager/index.js";
+import { ProcessResourceManager } from "./manager/index.js";
 import type { NativeProcessHostReleaseIdentity } from "./native-host/artifact/index.js";
 import { helperPlacementLayer } from "./native-host/index.js";
-import { KeepTerminals } from "./native-manager.js";
-import { makePosixSourceCandidateLayer } from "./posix-source-candidate-layer.js";
-import { ProcessResourceManager } from "./service.js";
-import { makeTestRuntimeProcessResourceLayer } from "./test-runtime-layer.js";
-import { makeWindowsSourceCandidateLayer } from "./windows-source-candidate-layer.js";
 
 /** What a Node start-up decides about its process manager. */
 export type ProcessResourceLayerOptions = {

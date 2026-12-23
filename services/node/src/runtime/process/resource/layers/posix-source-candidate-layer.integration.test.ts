@@ -4,16 +4,16 @@ import { join } from "node:path";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { RepositoryInspector } from "../../../project-workspace/repository/index.js";
+import { RepositoryInspector } from "../../../../project-workspace/repository/index.js";
 import {
   execFilePromise,
   fixture,
   supportsDarwinHost,
-} from "../../../testing/darwin-native-host.js";
-import { makeNodeRuntimeError } from "../../errors/index.js";
+} from "../../../../testing/darwin-native-host.js";
+import { makeNodeRuntimeError } from "../../../errors/index.js";
+import { ProcessResourceManager } from "../manager/index.js";
 
 import { makePosixSourceCandidateLayer } from "./posix-source-candidate-layer.js";
-import { ProcessResourceManager } from "./service.js";
 
 const describeDarwin = supportsDarwinHost ? describe : describe.skip;
 

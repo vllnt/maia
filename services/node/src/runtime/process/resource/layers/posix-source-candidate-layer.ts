@@ -3,22 +3,21 @@ import { Effect, Layer, Option } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../errors/index.js";
-
-import { TERMINAL_LOGIN_SHELLS } from "./contract/index.js";
+} from "../../../errors/index.js";
+import { TERMINAL_LOGIN_SHELLS } from "../contract/index.js";
 import {
   type DarwinVouchedTargetExpectation,
   inspectDarwinVouchedTarget,
-} from "./launch/index.js";
+} from "../launch/index.js";
+import { ProcessResourceManager } from "../manager/index.js";
 import {
   type NativeHostPlatform,
   nativeHostPlatformForTarget,
   type NativeProcessHostArtifactExpectation,
   type NativeProcessHostReleaseIdentity,
   openNativeProcessHostArtifact,
-} from "./native-host/artifact/index.js";
-import { makePosixNativeProcessHostBootstrap } from "./native-host/index.js";
-import { ProcessResourceManager } from "./service.js";
+} from "../native-host/artifact/index.js";
+import { makePosixNativeProcessHostBootstrap } from "../native-host/index.js";
 
 export type PosixSourceCandidateInput = {
   readonly identity: NativeProcessHostReleaseIdentity;
