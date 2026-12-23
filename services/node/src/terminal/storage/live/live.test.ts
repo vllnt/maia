@@ -17,7 +17,7 @@ import {
   prepareLiveTerminalRestart,
   readLiveTerminalMutation,
   recordLiveTerminalRestartSourceCleanup,
-} from "./mutations.js";
+} from "./mutations/index.js";
 import { recoverLiveTerminalAuthorityAfterNodeRestart } from "./recovery.js";
 
 const recordedAt = "2026-08-12T01:00:00.000Z";
