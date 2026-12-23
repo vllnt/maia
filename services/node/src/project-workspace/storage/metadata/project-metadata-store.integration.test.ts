@@ -4,14 +4,14 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { expect } from "vitest";
 
-import { readWorkspaceSnapshot } from "../../session/storage/index.js";
-import { makeMigratedTestDatabase } from "../../testing/database.js";
-import type { ProjectMetadataRequest } from "../contract/index.js";
+import { readWorkspaceSnapshot } from "../../../session/storage/index.js";
+import { makeMigratedTestDatabase } from "../../../testing/database.js";
+import type { ProjectMetadataRequest } from "../../contract/index.js";
+import { executeContainerStoreRequest } from "../store/index.js";
+import { projectWorkspaceRequestDigest } from "../store/index.js";
+import { listProjects, registerProject, showProject } from "../store/index.js";
 
-import { executeContainerStoreRequest } from "./container-store.js";
 import { executeProjectMetadataStoreRequest } from "./project-metadata-store.js";
-import { projectWorkspaceRequestDigest } from "./request-digest.js";
-import { listProjects, registerProject, showProject } from "./store.js";
 
 const now = "2026-12-06T10:00:00.000Z";
 const later = "2026-12-06T10:00:10.000Z";

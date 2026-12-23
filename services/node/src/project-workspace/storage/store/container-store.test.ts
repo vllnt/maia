@@ -5,8 +5,8 @@ import { projectRegisterResultSchema } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { expect } from "vitest";
 
-import { makeMigratedTestDatabase } from "../../testing/database.js";
-import type { ContainerRequest } from "../contract/index.js";
+import { makeMigratedTestDatabase } from "../../../testing/database.js";
+import type { ContainerRequest } from "../../contract/index.js";
 
 import {
   CONTAINER_INDEX_PAGE_SQL,

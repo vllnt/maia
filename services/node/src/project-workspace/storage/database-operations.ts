@@ -46,22 +46,22 @@ import {
   RepositoryReadoption,
 } from "../repository/index.js";
 
-import { executeContainerStoreRequest } from "./container-store.js";
-import {
-  attachWorkspaceMembership,
-  selectWorkspace,
-  showActiveWorkspaceContext,
-} from "./context.js";
+import { executeProjectMetadataStoreRequest } from "./metadata/index.js";
 import {
   listProjectContext,
   recordProjectContext,
   showProjectContext,
 } from "./project-context.js";
-import { executeProjectMetadataStoreRequest } from "./project-metadata-store.js";
 import {
   listRecordedRepositories,
   readoptRenumberedVolumes,
 } from "./readopt.js";
+import { executeContainerStoreRequest } from "./store/index.js";
+import {
+  attachWorkspaceMembership,
+  selectWorkspace,
+  showActiveWorkspaceContext,
+} from "./store/index.js";
 import {
   attachWorkspaceRepository,
   listProjects,
@@ -70,7 +70,7 @@ import {
   registerProject,
   showProject,
   showWorkspace,
-} from "./store.js";
+} from "./store/index.js";
 
 export type ProjectWorkspaceDatabaseOperations = {
   readonly attachWorkspaceMembership: (input: {
