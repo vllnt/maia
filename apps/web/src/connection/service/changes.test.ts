@@ -22,7 +22,8 @@ import {
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { readsOf, stepOf } from "../host";
+import { readsOf, stepOf } from "../../host";
+import type { Tries } from "../link-state";
 
 import {
   CHANGE_SETTLE,
@@ -36,7 +37,6 @@ import {
   SAFETY_EVERY,
 } from "./changes";
 import { makeReadGate, READS_AT_ONCE } from "./gate";
-import type { Tries } from "./link-state";
 
 /** The interval a read polled at before the stream, which it falls back to. */
 const FALLBACK = "10 seconds";

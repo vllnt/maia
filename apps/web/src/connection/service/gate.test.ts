@@ -7,8 +7,9 @@ import {
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { faultOf } from "../requests";
+
 import { errorCodeOf, makeReadGate, READS_AT_ONCE } from "./gate";
-import { faultOf } from "./read";
 
 type Envelope = Parameters<MaiaTransport["request"]>[0];
 

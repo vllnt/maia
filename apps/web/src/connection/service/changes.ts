@@ -11,7 +11,7 @@ import {
   SubscriptionRef,
 } from "effect";
 
-import type { Tries } from "./link-state";
+import type { Tries } from "../link-state";
 
 /**
  * How often a read that follows the Node's changes still reads on its own,

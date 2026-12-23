@@ -9,8 +9,8 @@ import { type Duration, Effect, Fiber, Layer, PubSub, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { INSTANCE_READ_DEADLINE, makeChangeFeed, makeLink } from "./changes";
-import { Connection } from "./connection";
+import { INSTANCE_READ_DEADLINE, makeChangeFeed, makeLink } from "./service";
+import { Connection } from "./service";
 import {
   boundedTransport,
   makeShellConnection,
@@ -21,7 +21,7 @@ import {
 } from "./shell";
 
 type Envelope = Parameters<MaiaTransport["request"]>[0];
-import { writeNode } from "./write";
+import { writeNode } from "./requests";
 
 type Call = {
   readonly command: string;

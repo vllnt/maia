@@ -7,7 +7,8 @@ import {
 } from "@maiaos/sdk";
 import { Effect } from "effect";
 
-import { Connection } from "./connection";
+import { Connection } from "../service";
+
 import { type NoRoom, noRoomOf, noRoomText } from "./room";
 
 /** What one request of a command carries to the SDK call: the command's identity and the request options. */

@@ -14,7 +14,10 @@ import {
   refused,
   type Sent,
   succeeded,
-} from "../testing/fake-page";
+} from "../../testing/fake-page";
+import type { ConnectionState } from "../link-state";
+import { writeNode } from "../requests";
+import { recheckSession } from "../sign-in";
 
 import {
   Connection,
@@ -22,9 +25,6 @@ import {
   makeConnection,
   type Rechecker,
 } from "./connection";
-import type { ConnectionState } from "./link-state";
-import { recheckSession } from "./recheck";
-import { writeNode } from "./write";
 
 /** The kinds the connection's state takes, in order, until `until` holds for the current one. */
 const kindsUntil = (
