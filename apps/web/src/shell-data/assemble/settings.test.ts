@@ -14,11 +14,7 @@ import {
   windowOf,
 } from "../../testing/usage-fixtures";
 
-import {
-  agentEntriesOf,
-  type LiveSnapshot,
-  routineEntriesOf,
-} from "./assemble";
+import { agentEntriesOf, routineEntriesOf } from "./assemble";
 import {
   cliChangeOf,
   concernsSettings,
@@ -29,6 +25,7 @@ import {
   settingsDataOf,
   type SettingsReading,
 } from "./settings";
+import type { LiveSnapshot } from "./snapshot";
 
 const BASE: SettingsBase = {
   counts: { agents: 2 },

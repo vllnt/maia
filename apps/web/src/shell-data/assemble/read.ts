@@ -23,7 +23,7 @@ import type {
   LiveMore,
   LiveSnapshot,
   LiveTranscript,
-} from "./assemble";
+} from "./snapshot";
 
 /** The largest page the Node serves for a list. */
 const PAGE_SIZE = 100;
