@@ -38,22 +38,18 @@ export {
   skillsSyncNodeOf,
 } from "../skills-sync/effect.js";
 export {
-  attachSessionEffect,
-  type SessionAttachEffectOptions,
-} from "./attach.js";
-export {
   BridgeError,
   type BridgeHello,
   type NodeBridge,
   openNodeBridge,
-} from "./bridge.js";
+} from "./bridge/index.js";
 export {
   decodeClientFrame,
   decodeServerFrame,
   encodeFrame,
   type FrameLine,
   splitFrameLines,
-} from "./bridge-frame.js";
+} from "./bridge/index.js";
 export {
   acknowledgeAttachedSessionDeliveryEffect,
   type AttachedLocalNodeEffectOptions,
@@ -70,7 +66,11 @@ export {
   readFileNoFollow,
   sendAttachedSessionMessageEffect,
   showAttachedCurrentContextEffect,
-} from "./discovery.js";
+} from "./discovery/index.js";
+export {
+  attachSessionEffect,
+  type SessionAttachEffectOptions,
+} from "./session/index.js";
 export {
   connectPairedNodeApiEffect,
   connectSessionNodeApiEffect,
@@ -82,7 +82,7 @@ export {
   redeemPairingToFileEffect,
   type SessionNodeApiEffectConnection,
   type SessionNodeApiEffectOptions,
-} from "./session.js";
+} from "./session/index.js";
 export {
   bootstrapArguments,
   bridgeScript,
@@ -100,9 +100,9 @@ export {
   sshCommandArguments,
   type SshFailure,
   type SshStderrReader,
-} from "./ssh.js";
+} from "./ssh/index.js";
 export {
   makeSessionAttachStream,
   type SessionAttachOptions,
   type SessionAttachRequest,
-} from "./transport.js";
+} from "./transport/index.js";

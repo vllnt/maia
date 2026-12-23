@@ -10,13 +10,10 @@ import {
 import { Cause, type Duration, Effect, Exit, Fiber, Queue } from "effect";
 import { TestClock } from "effect/testing";
 
-import { classifyClientError } from "../request/index.js";
+import { classifyClientError } from "../../request/index.js";
 
-import {
-  makeNodeApiEffectTransport,
-  makeNodeApiHttpRequest,
-  type NodeApiEffectCredential,
-} from "./http.js";
+import { makeNodeApiEffectTransport, makeNodeApiHttpRequest } from "./http.js";
+import type { NodeApiEffectCredential } from "./options.js";
 
 const origin = "http://127.0.0.1:9";
 

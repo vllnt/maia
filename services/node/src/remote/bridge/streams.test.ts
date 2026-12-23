@@ -653,7 +653,7 @@ describe("bridge streams", () => {
         const bridge = yield* start;
         yield* bridge.send(subscribeFrame("s1"));
         const socket = yield* bridge.socket("s1");
-        // The error the SDK reads from a 4401 close (packages/sdk/src/node/index.test.ts).
+        // The error the SDK reads from a 4401 close (packages/sdk/src/node/transport/observation.test.ts).
         yield* Queue.fail(
           socket.frames,
           new MaiaClientError(

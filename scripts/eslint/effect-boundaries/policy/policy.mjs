@@ -85,7 +85,7 @@ const boundaryAdapters = [
   {
     adapter: "SDK Promise facade",
     allows: ["raw-globals/fetch"],
-    files: ["packages/sdk/src/node/fetch.ts"],
+    files: ["packages/sdk/src/node/http/fetch.ts"],
     reason:
       "The public NodeApiTransportOptions.fetch option takes a WHATWG fetch and defaults to the platform's own; this module only reads that default, and the Effect transport lifts each call.",
   },
@@ -125,7 +125,9 @@ const boundaryAdapters = [
       "packages/agent/src/extensions/goal/extension.ts",
       "packages/agent/src/extensions/tasks/extension.ts",
       "packages/agent/src/resources/resources.ts",
-      "packages/sdk/src/node/discovery.ts",
+      "packages/sdk/src/node/discovery/credential.ts",
+      "packages/sdk/src/node/discovery/descriptor.ts",
+      "packages/sdk/src/node/discovery/private-files.ts",
       "services/node/src/configuration/filesystem.ts",
       "services/node/src/connection/gateway/key-read.ts",
       "services/node/src/connection/gateway/key-write.ts",
