@@ -11,7 +11,7 @@ import {
 
 const desktopReadme = "apps/desktop/README.md";
 const tauriHandlers = "apps/desktop/src-tauri/src/lib.rs";
-const desktopMethods = "apps/desktop/src-tauri/src/node_methods.rs";
+const desktopMethods = "apps/desktop/src-tauri/src/node/node_methods.rs";
 const requestMethods = "packages/protocol/src/local-node/node-api/methods.ts";
 const numberWords =
   "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(
@@ -34,7 +34,7 @@ const parseTauriCommands = (source) => {
   return [
     ...(block?.[1] ?? "")
       .replaceAll(/\/\/[^\n]*/gu, "")
-      .matchAll(/\b[a-z_]+::[a-z_]+\b/gu),
+      .matchAll(/\b[a-z_]+(?:::[a-z_]+)+\b/gu),
   ].map(([command]) => command);
 };
 
@@ -66,7 +66,7 @@ const countClaims = [
   {
     count: (source) =>
       parseTauriCommands(source).filter((command) =>
-        command.startsWith("dictation_bridge::"),
+        command.startsWith("voice::dictation_bridge::"),
       ).length,
     document: desktopReadme,
     pattern: /the\s+(\w+)\s+\[dictation\]\(#dictation\)\s+commands/u,

@@ -3227,7 +3227,7 @@ void test("the Desktop crate job requires each test of the profile config module
   );
   const source = readFileSync(
     new URL(
-      "../../apps/desktop/src-tauri/src/profile_config.rs",
+      "../../apps/desktop/src-tauri/src/profile/profile_config.rs",
       import.meta.url,
     ),
     "utf8",
@@ -3255,7 +3255,7 @@ void test("the Desktop crate job builds the real web export before Cargo and wri
 
 /** A cargo log line for each named profile config test that passed. @param {ReadonlyArray<string>} names */
 const passedTests = (names) =>
-  names.map((name) => `test profile_config::tests::${name} ... ok`);
+  names.map((name) => `test profile::profile_config::tests::${name} ... ok`);
 
 /** The Desktop test step's exit status with a stand-in `cargo` in `bin` that prints `output`. @param {string} bin @param {ReadonlyArray<string>} output */
 const desktopStepStatus = (bin, output) =>
@@ -3285,10 +3285,10 @@ void test("the Desktop crate job passes only when each listed test passed, and n
   assert.equal(status(passedTests(rest)), 1, "one listed test did not run");
   // The same count of passes, one from another test, still fails.
   assert.equal(status(passedTests([...rest, "another_test"])), 1);
-  const ignored = `test profile_config::tests::${first} ... ignored`;
+  const ignored = `test profile::profile_config::tests::${first} ... ignored`;
   assert.equal(status([...passedTests(rest), ignored]), 1);
   // Every listed test passed, and cargo ignored another, with or without a reason.
-  const extra = `test profile_config::tests::extra ... ignored`;
+  const extra = `test profile::profile_config::tests::extra ... ignored`;
   assert.equal(status([...passedTests(names), extra]), 1);
   assert.equal(status([...passedTests(names), `${extra}, later`]), 1);
 });

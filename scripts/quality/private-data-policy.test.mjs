@@ -300,11 +300,14 @@ void test("test files and test folders skip home paths and addresses alone", () 
 
 void test("a reviewed file skips its one reviewed class alone", () => {
   const text = `${fakeHome}\n${fakeRfc1918}\n${fakeZone}\n${fakeTerm}`;
-  assert.deepEqual(matches(text, "apps/desktop/src-tauri/src/node_setup.rs"), [
-    { kind: "private address", line: 2 },
-    { kind: "private hostname", line: 3 },
-    { kind: "private term", line: 4 },
-  ]);
+  assert.deepEqual(
+    matches(text, "apps/desktop/src-tauri/src/node/node_setup.rs"),
+    [
+      { kind: "private address", line: 2 },
+      { kind: "private hostname", line: 3 },
+      { kind: "private term", line: 4 },
+    ],
+  );
   assert.deepEqual(matches(text, "apps/cli/src/reach/commands.ts"), [
     { kind: "user-home path", line: 1 },
     { kind: "private hostname", line: 3 },

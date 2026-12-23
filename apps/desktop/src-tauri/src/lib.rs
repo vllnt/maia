@@ -1,26 +1,9 @@
-mod app_badge;
-mod desktop_ready;
-mod dictation_bridge;
-mod folder_picker;
-mod native_confirmation;
-mod node_bridge;
-mod node_lifecycle;
-mod node_methods;
-mod node_remote;
-mod node_setup;
-mod observation_bridge;
-mod os_microphone;
-mod profile_config;
-mod profile_setting;
-mod release_channel;
-mod renderer_origin;
-mod session_attach;
-mod shell_menu;
-mod shell_update;
-mod single_instance;
-#[cfg(all(feature = "dev-sync-probe", target_os = "macos"))]
-mod sync_probe;
-mod voice_bridge;
+mod dialogs;
+mod node;
+mod observation;
+mod profile;
+mod shell;
+mod voice;
 
 use tauri::Manager;
 
@@ -28,40 +11,42 @@ use tauri::Manager;
 /// Node command runs (`profile_config`). A failure is logged, never fatal:
 /// the Node then reports the missing file itself.
 fn provision_profile(
-    channel: &release_channel::Channel,
-    profile: &node_bridge::DesktopNodeProfile,
+    channel: &profile::release_channel::Channel,
+    profile: &node::node_bridge::DesktopNodeProfile,
     instance_profile: &str,
 ) {
     // The home Node setup uses, so a relative or empty `MAIA_HOME` names none.
     let Some(home) =
-        node_lifecycle::maia_home(std::env::var_os("MAIA_HOME"), std::env::var_os("HOME"))
+        node::node_lifecycle::maia_home(std::env::var_os("MAIA_HOME"), std::env::var_os("HOME"))
     else {
-        node_setup::log(
+        node::node_setup::log(
             instance_profile,
             "no absolute Maia home: the profile's config.toml was not checked",
         );
         return;
     };
-    match profile_config::ensure_channel_profile(
+    match profile::profile_config::ensure_channel_profile(
         &home,
         &channel.profile,
         profile.name.as_deref(),
         !channel.home.is_empty(),
     ) {
-        Ok(profile_config::ProfileFile::Created { path, copied }) => node_setup::log(
-            instance_profile,
-            &format!(
-                "created {} ({})",
-                path.display(),
-                if copied {
-                    "a copy of the home's config.toml"
-                } else {
-                    "empty"
-                }
-            ),
-        ),
+        Ok(profile::profile_config::ProfileFile::Created { path, copied }) => {
+            node::node_setup::log(
+                instance_profile,
+                &format!(
+                    "created {} ({})",
+                    path.display(),
+                    if copied {
+                        "a copy of the home's config.toml"
+                    } else {
+                        "empty"
+                    }
+                ),
+            )
+        }
         Ok(_) => {}
-        Err(error) => node_setup::log(
+        Err(error) => node::node_setup::log(
             instance_profile,
             &format!("could not create the profile's config.toml: {error}"),
         ),
@@ -75,14 +60,14 @@ pub fn run() {
     // An identifier channels.json does not list runs only on the profile and
     // Maia home it is given, never the Stable defaults: it refuses here,
     // before it touches any profile, lock or Node.
-    let channel = match release_channel::Channel::resolve(
+    let channel = match profile::release_channel::Channel::resolve(
         &identifier,
         std::env::var_os("MAIA_PROFILE").filter(|value| !value.is_empty()),
         std::env::var_os("MAIA_HOME"),
         &std::env::var_os("HOME")
             .map(std::path::PathBuf::from)
             .into_iter()
-            .chain(release_channel::account_home())
+            .chain(profile::release_channel::account_home())
             .collect::<Vec<_>>(),
     ) {
         Ok(channel) => channel,
@@ -99,7 +84,7 @@ pub fn run() {
     {
         std::env::set_var("MAIA_HOME", home);
     }
-    let profile = node_bridge::DesktopNodeProfile::resolve(&channel.profile);
+    let profile = node::node_bridge::DesktopNodeProfile::resolve(&channel.profile);
     let instance_profile = profile.name.clone().unwrap_or_default();
     let Some(instance) = claim_instance(&identifier, &instance_profile) else {
         return;
@@ -109,28 +94,31 @@ pub fn run() {
     // macOS: the native menu bar replaces the default one; the page adds its
     // commands when it binds (`shell_menu`). Other platforms keep none.
     #[cfg(target_os = "macos")]
-    let builder = builder.menu(shell_menu::startup_menu);
+    let builder = builder.menu(shell::shell_menu::startup_menu);
     #[cfg_attr(
         not(all(feature = "dev-sync-probe", target_os = "macos")),
         allow(unused_mut)
     )]
     let mut app = builder
-        .manage(node_bridge::DesktopNodeContext::new(&profile))
-        .manage(node_lifecycle::NodeLifecycle::new(
+        .manage(node::node_bridge::DesktopNodeContext::new(&profile))
+        .manage(node::node_lifecycle::NodeLifecycle::new(
             &profile,
             channel.channel,
         ))
-        .manage(node_remote::RemoteNodes::default())
-        .manage(voice_bridge::DesktopVoiceContext::discover())
-        .manage(observation_bridge::ObservationRegistry::default())
-        .manage(session_attach::AttachRegistry::default())
-        .manage(native_confirmation::NativeConfirmationGate::default())
-        .manage(dictation_bridge::DictationGate::default())
-        .manage(folder_picker::FolderPickerGate::default())
-        .manage(shell_update::ShellUpdates::default())
-        .manage(shell_menu::ShellMenu::default())
+        .manage(node::node_remote::RemoteNodes::default())
+        .manage(voice::voice_bridge::DesktopVoiceContext::discover())
+        .manage(observation::observation_bridge::ObservationRegistry::default())
+        .manage(observation::session_attach::AttachRegistry::default())
+        .manage(dialogs::native_confirmation::NativeConfirmationGate::default())
+        .manage(voice::dictation_bridge::DictationGate::default())
+        .manage(dialogs::folder_picker::FolderPickerGate::default())
+        .manage(shell::shell_update::ShellUpdates::default())
+        .manage(shell::shell_menu::ShellMenu::default())
         .on_menu_event(|app, event| {
-            shell_menu::clicked(&app.state::<shell_menu::ShellMenu>(), event.id().as_ref());
+            shell::shell_menu::clicked(
+                &app.state::<shell::shell_menu::ShellMenu>(),
+                event.id().as_ref(),
+            );
         })
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -138,24 +126,24 @@ pub fn run() {
                 let focus = handle.clone();
                 let woken = instance_profile.clone();
                 if !instance.wakeable() {
-                    node_setup::log(
+                    node::node_setup::log(
                         &woken,
                         "no wake socket: a later launch exits without bringing this window forward",
                     );
                 }
                 instance.keep(move || {
-                    node_setup::log(&woken, "a later launch asked this window forward");
+                    node::node_setup::log(&woken, "a later launch asked this window forward");
                     bring_forward(&focus);
                 });
             }
             if let Ok(resources) = handle.path().resource_dir() {
                 handle
-                    .state::<node_lifecycle::NodeLifecycle>()
+                    .state::<node::node_lifecycle::NodeLifecycle>()
                     .use_bundle(&resources.join("node-bundle"));
             }
             tauri::async_runtime::spawn(async move {
                 handle
-                    .state::<node_lifecycle::NodeLifecycle>()
+                    .state::<node::node_lifecycle::NodeLifecycle>()
                     .start()
                     .await;
             });
@@ -172,41 +160,42 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            node_bridge::node_request,
-            node_bridge::node_cancel,
-            node_bridge::node_status,
-            node_lifecycle::node_lifecycle_status,
-            node_lifecycle::node_lifecycle_start,
-            node_lifecycle::shell_capabilities,
-            observation_bridge::observation_subscribe,
-            observation_bridge::observation_cancel,
-            session_attach::session_attach,
-            session_attach::session_detach,
-            voice_bridge::voice_realtime_token,
-            os_microphone::microphone_permission,
-            dictation_bridge::dictation_start,
-            dictation_bridge::dictation_finish,
-            dictation_bridge::dictation_cancel,
-            folder_picker::folder_pick,
-            shell_update::shell_update_status,
-            shell_update::page_busy_set,
-            shell_update::shell_update_apply,
-            shell_menu::shell_menu_bind,
-            app_badge::shell_badge_set,
-            desktop_ready::shell_ready
+            node::node_bridge::node_request,
+            node::node_bridge::node_cancel,
+            node::node_bridge::node_status,
+            node::node_lifecycle::node_lifecycle_status,
+            node::node_lifecycle::node_lifecycle_start,
+            node::node_lifecycle::shell_capabilities,
+            observation::observation_bridge::observation_subscribe,
+            observation::observation_bridge::observation_cancel,
+            observation::session_attach::session_attach,
+            observation::session_attach::session_detach,
+            voice::voice_bridge::voice_realtime_token,
+            voice::os_microphone::microphone_permission,
+            voice::dictation_bridge::dictation_start,
+            voice::dictation_bridge::dictation_finish,
+            voice::dictation_bridge::dictation_cancel,
+            dialogs::folder_picker::folder_pick,
+            shell::shell_update::shell_update_status,
+            shell::shell_update::page_busy_set,
+            shell::shell_update::shell_update_apply,
+            shell::shell_menu::shell_menu_bind,
+            shell::app_badge::shell_badge_set,
+            shell::desktop_ready::shell_ready
         ])
         .build(context)
         .expect("failed to build Maia Desktop");
     #[cfg(all(feature = "dev-sync-probe", target_os = "macos"))]
-    let probe = sync_probe::Probe::from_env().inspect(|probe| probe.before_launch(&mut app));
+    let probe = shell::sync_probe::Probe::from_env().inspect(|probe| probe.before_launch(&mut app));
     app.run(move |app, event| {
         #[cfg(all(feature = "dev-sync-probe", target_os = "macos"))]
         if let Some(probe) = &probe {
             probe.on_event(app, &event);
         }
         if let tauri::RunEvent::Exit = event {
-            app.state::<node_remote::RemoteNodes>().shutdown();
-            app.state::<node_lifecycle::NodeLifecycle>().shutdown();
+            app.state::<node::node_remote::RemoteNodes>().shutdown();
+            app.state::<node::node_lifecycle::NodeLifecycle>()
+                .shutdown();
         }
     });
 }
@@ -215,16 +204,19 @@ pub fn run() {
 /// another process of this channel and profile runs: it was asked to come
 /// forward and this launch ends. A lock that cannot be taken (no data folder)
 /// lets the app run, as it did before the lock existed.
-fn claim_instance(identifier: &str, profile: &str) -> Option<Option<single_instance::Instance>> {
-    let directory = single_instance::data_directory(
+fn claim_instance(
+    identifier: &str,
+    profile: &str,
+) -> Option<Option<shell::single_instance::Instance>> {
+    let directory = shell::single_instance::data_directory(
         identifier,
         std::env::var_os("HOME"),
         std::env::var_os("XDG_DATA_HOME"),
     )?;
-    match single_instance::claim(&directory, profile) {
-        Ok(single_instance::Claim::First(instance)) => Some(Some(instance)),
-        Ok(single_instance::Claim::Running) => {
-            if single_instance::wake(&directory, profile) {
+    match shell::single_instance::claim(&directory, profile) {
+        Ok(shell::single_instance::Claim::First(instance)) => Some(Some(instance)),
+        Ok(shell::single_instance::Claim::Running) => {
+            if shell::single_instance::wake(&directory, profile) {
                 eprintln!("maia-desktop: this app already runs; it was brought forward.");
             } else {
                 eprintln!("maia-desktop: this app already runs and could not be woken.");
@@ -251,11 +243,11 @@ fn bring_forward(app: &tauri::AppHandle) {
 /// what the page before it opened: end its dictation, observations and
 /// attachments, so their slots free up.
 fn renderer_gone<R: tauri::Runtime>(manager: &impl Manager<R>) {
-    dictation_bridge::renderer_gone();
+    voice::dictation_bridge::renderer_gone();
     manager
-        .state::<observation_bridge::ObservationRegistry>()
+        .state::<observation::observation_bridge::ObservationRegistry>()
         .cancel_all();
     manager
-        .state::<session_attach::AttachRegistry>()
+        .state::<observation::session_attach::AttachRegistry>()
         .cancel_all();
 }

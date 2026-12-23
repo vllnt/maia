@@ -87,7 +87,7 @@ const DESKTOP_ONLY = new Map<string, string>(
 
 /**
  * Live web operations the Desktop bridge intentionally holds back today
- * (`apps/desktop/src-tauri/src/node_methods.rs`): task claim tokens (D-383),
+ * (`apps/desktop/src-tauri/src/node/node_methods.rs`): task claim tokens (D-383),
  * Node updater confirmations that can target a remote machine (D-387), pause
  * confirmations until the native sheet binds `validUntil` and shows stop
  * scope, skill sync confirmations whose base64 payload exceeds the native

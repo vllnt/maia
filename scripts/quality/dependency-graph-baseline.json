@@ -2,6 +2,17 @@
   "schemaVersion": 2,
   "pureSplitsJoinCyclesUntil": "2027-01-31",
   "splitParts": {
+    "apps/cli/src/session/commands/create/create.ts": "apps/cli/src/session/commands.ts",
+    "apps/cli/src/session/commands/create/index.ts": "apps/cli/src/session/commands.ts",
+    "apps/cli/src/session/commands/create/options.ts": "apps/cli/src/session/commands.ts",
+    "apps/cli/src/session/commands/create/task-file.ts": "apps/cli/src/session/commands.ts",
+    "apps/cli/src/session/commands/create/tasks.ts": "apps/cli/src/session/commands.ts",
+    "apps/cli/src/session/commands/inbox.ts": "apps/cli/src/session/commands.ts",
+    "apps/cli/src/session/commands/index.ts": "apps/cli/src/session/commands.ts",
+    "apps/cli/src/session/commands/lifecycle.ts": "apps/cli/src/session/commands.ts",
+    "apps/cli/src/session/commands/list.ts": "apps/cli/src/session/commands.ts",
+    "apps/cli/src/session/commands/show.ts": "apps/cli/src/session/commands.ts",
+    "apps/cli/src/session/commands/stop.ts": "apps/cli/src/session/commands.ts",
     "services/node/src/discovery/adoption/preview/index.ts": "services/node/src/discovery/adoption/preview.ts",
     "services/node/src/discovery/adoption/preview/placement.ts": "services/node/src/discovery/adoption/preview.ts",
     "services/node/src/harness/codex/session-launch/environment.ts": "services/node/src/harness/codex/session-launch.ts",
@@ -354,15 +365,7 @@
           "static apps/cli/src/address-space/index.ts",
           "static apps/cli/src/command-line/index.ts",
           "static apps/cli/src/fleet/index.ts",
-          "static apps/cli/src/session/create-tasks.ts",
-          "static apps/cli/src/session/output/index.ts",
-          "type apps/cli/src/session/client.ts"
-        ],
-        "apps/cli/src/session/create-tasks.ts": [
-          "static apps/cli/src/command-line/index.ts",
-          "static apps/cli/src/session/output/index.ts",
-          "static apps/cli/src/session/task-file.ts",
-          "type apps/cli/src/session/client.ts"
+          "static apps/cli/src/session/output/index.ts"
         ],
         "apps/cli/src/session/index.ts": [
           "static apps/cli/src/session/agent-permission.ts",
@@ -410,9 +413,6 @@
           "static apps/cli/src/address-space/index.ts",
           "static apps/cli/src/command-line/index.ts",
           "static apps/cli/src/session/output/failure.ts"
-        ],
-        "apps/cli/src/session/task-file.ts": [
-          "static apps/cli/src/command-line/index.ts"
         ],
         "apps/cli/src/session/turn/commands.ts": [
           "static apps/cli/src/command-line/index.ts",
