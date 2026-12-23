@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   PRESENTATION_CATALOG_DIGEST,
   PRESENTATION_CATALOG_VERSION,
-} from "./catalog.js";
+} from "./catalog/index.js";
 import {
   presentationCatalogParametersSchema,
   presentationCatalogResultSchema,

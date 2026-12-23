@@ -16,7 +16,7 @@ import {
   MAX_SESSION_DIFF_PATH_BYTES,
   MAX_SESSION_START_DIRECTORY_BYTES,
   MAX_SESSION_TRANSCRIPT_PATH_BYTES,
-} from "./policy.js";
+} from "./policy/index.js";
 
 const utf8 = new TextEncoder();
 

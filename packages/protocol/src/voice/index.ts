@@ -13,13 +13,14 @@ export type {
   VoiceManagedTurnConfirmParameters,
   VoiceManagedTurnPreviewParameters,
   VoiceManagedTurnPreviewResult,
-} from "./managed-turn-contract.js";
+} from "./managed-turn/index.js";
 export {
   MAX_VOICE_PI_RELAY_BODY_BYTES,
   VOICE_ORCHESTRATOR_ASK_AUTHORITY,
   VOICE_ORCHESTRATOR_OPERATION_BINDINGS,
   VOICE_PI_RELAY_PROOF_TTL_MS,
-} from "./policy.js";
+  VOICE_SCHEMA_VERSION,
+} from "./policy/index.js";
 export {
   type VoicePiRelayParameters,
   voicePiRelayParametersSchema,
@@ -33,5 +34,4 @@ export {
   voicePiRelayReconcileResultSchema,
   type VoicePiRelayResult,
   voicePiRelayResultSchema,
-} from "./relay-contract.js";
-export { VOICE_SCHEMA_VERSION } from "./version.js";
+} from "./relay/index.js";

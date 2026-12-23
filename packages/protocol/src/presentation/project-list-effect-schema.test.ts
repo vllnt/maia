@@ -5,7 +5,7 @@ import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import {
   PRESENTATION_CATALOG_DIGEST,
   PRESENTATION_CATALOG_VERSION,
-} from "./catalog.js";
+} from "./catalog/index.js";
 import {
   presentationProjectListParametersEffectSchema,
   presentationProjectListResultEffectSchema,
