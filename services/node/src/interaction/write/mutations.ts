@@ -5,24 +5,24 @@ import {
   interactionSchema,
 } from "@maiaos/protocol";
 
-import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/index.js";
-
+} from "../../storage/journal/index.js";
 import {
   INTERACTION_AGGREGATE_TYPE,
   type InteractionMutationRequest,
   type InteractionStoreContext,
   nullValue,
-} from "./contract.js";
+} from "../base/index.js";
+import { interactionCommandIdentity } from "../base/index.js";
+import { readInteractionDetail, readStoredInteraction } from "../base/index.js";
+
 import { prepareInteractionCreation } from "./create.js";
-import { interactionCommandIdentity } from "./identity.js";
-import { readInteractionDetail, readStoredInteraction } from "./records.js";
 import { prepareInteractionResolution } from "./resolve.js";
 
 type MutationContext = {

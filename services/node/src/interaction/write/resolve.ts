@@ -5,15 +5,14 @@ import {
   interactionSchema,
 } from "@maiaos/protocol";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   type InteractionMutationRequest,
   type InteractionStoreContext,
   nullValue,
-} from "./contract.js";
-import { interactionResponseDigest } from "./identity.js";
-import { readStoredInteraction } from "./records.js";
+} from "../base/index.js";
+import { interactionResponseDigest } from "../base/index.js";
+import { readStoredInteraction } from "../base/index.js";
 
 type ResolutionRequest = Exclude<
   InteractionMutationRequest,

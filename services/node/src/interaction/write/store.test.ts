@@ -11,7 +11,7 @@ import {
   interactionFixture,
   listRequest,
   showRequest,
-} from "../testing/interaction.js";
+} from "../../testing/interaction.js";
 
 it.effect(
   "records exact literal content without changing the Session or allocating an activation",

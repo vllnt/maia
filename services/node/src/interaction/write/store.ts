@@ -3,16 +3,16 @@ import { localNodeRequestPayloadSchema } from "@maiaos/protocol";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
-} from "../runtime/errors/index.js";
-
+} from "../../runtime/errors/index.js";
 import {
   type InteractionRequest,
   type InteractionResult,
   type InteractionStoreContext,
   isInteractionRequest,
-} from "./contract.js";
+} from "../base/index.js";
+import { listInteractions, showInteraction } from "../base/index.js";
+
 import { mutateInteraction } from "./mutations.js";
-import { listInteractions, showInteraction } from "./reads.js";
 
 const decodeRequest = (request: InteractionRequest): InteractionRequest => {
   try {

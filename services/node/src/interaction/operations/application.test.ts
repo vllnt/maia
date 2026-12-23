@@ -10,7 +10,7 @@ import {
   interactionFixture,
   listRequest,
   showRequest,
-} from "../testing/interaction.js";
+} from "../../testing/interaction.js";
 
 import { executeInteractionRequest } from "./application.js";
 

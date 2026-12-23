@@ -4,12 +4,11 @@ import {
   interactionSchema,
 } from "@maiaos/protocol";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-
-import { type InteractionStoreContext, nullValue } from "./contract.js";
-import { frozenAnswerSchemaDigest } from "./identity.js";
-import { requireInteractionCapacity } from "./policy.js";
-import { requireInteractionScope } from "./records.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { type InteractionStoreContext, nullValue } from "../base/index.js";
+import { frozenAnswerSchemaDigest } from "../base/index.js";
+import { requireInteractionCapacity } from "../base/index.js";
+import { requireInteractionScope } from "../base/index.js";
 
 const requireCreation = (
   context: InteractionStoreContext,
