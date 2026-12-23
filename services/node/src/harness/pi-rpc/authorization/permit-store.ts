@@ -12,7 +12,7 @@ import type {
   PiRpcPermitTerminalReason,
   PiRpcPolicyRevisionSnapshot,
   PiRpcReplayResult,
-} from "./contract.js";
+} from "./records/index.js";
 import {
   countPiRpcUnsettledPermits,
   type PiRpcAuthorizationRow,
@@ -20,8 +20,8 @@ import {
   readActivePiRpcAuthorization,
   readPiRpcAuthorizationRevision,
   readPiRpcPermitRow,
-} from "./database.js";
-import { compactPiRpcTerminalPermits } from "./permit-compaction-store.js";
+} from "./records/index.js";
+import { compactPiRpcTerminalPermits } from "./records/index.js";
 import {
   PI_RPC_MAX_UNSETTLED_PER_AUTHORIZATION,
   PI_RPC_PERMIT_TTL_MS,
@@ -30,9 +30,12 @@ import {
   requirePiRpcIdentifier,
   requirePiRpcRevision,
   requirePiRpcTimestampMs,
-} from "./policy.js";
-import { projectPiRpcAuthorization, projectPiRpcPermit } from "./projection.js";
-import { withPiRpcReplay } from "./replay-store.js";
+} from "./records/index.js";
+import {
+  projectPiRpcAuthorization,
+  projectPiRpcPermit,
+} from "./records/index.js";
+import { withPiRpcReplay } from "./records/index.js";
 
 const unsettledPermitRowSchema = Schema.Struct({ permitId: Schema.String });
 const decodeUnsettledPermitRow = storedRowDecoder(unsettledPermitRowSchema, {

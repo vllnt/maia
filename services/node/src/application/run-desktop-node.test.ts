@@ -37,6 +37,7 @@ import { PROCESS_HOST_PROTOCOL_VERSION } from "../runtime/process/resource/nativ
 import type { HostAuthoritySetting } from "../session/host-authority/index.js";
 import type { DatabaseHealth } from "../storage/database/index.js";
 
+import { runDesktopNode } from "./run-desktop-node.js";
 import {
   checkoutOf,
   createStatus,
@@ -45,8 +46,7 @@ import {
   nodeExecutorHost,
   readDevelopmentCheckout,
   statusReadDenials,
-} from "./node-status.js";
-import { runDesktopNode } from "./run-desktop-node.js";
+} from "./status/index.js";
 import { waitForStartupPath } from "./testing/startup-path.js";
 
 const roots = new Set<string>();

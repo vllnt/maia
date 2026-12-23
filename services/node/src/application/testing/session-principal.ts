@@ -16,8 +16,8 @@ import {
   NodeDatabase,
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
-import type { ControlServices } from "../control-request.js";
-import { sendingTurnServices } from "../feature-handlers.js";
+import { sendingTurnServices } from "../handlers/index.js";
+import type { ControlServices } from "../requests/index.js";
 
 import {
   type Credentials,

@@ -650,7 +650,7 @@ void test("a field present on listed platforms fails when it shows up on another
 
 void test("the node.status executor host is present on exactly the platforms whose Node sends it", () => {
   const source = readFileSync(
-    join(repositoryRoot, "services/node/src/application/node-status.ts"),
+    join(repositoryRoot, "services/node/src/application/status/node-status.ts"),
     "utf8",
   );
   const start = source.indexOf("export const nodeExecutorHost = (");

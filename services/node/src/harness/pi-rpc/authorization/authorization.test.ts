@@ -8,7 +8,6 @@ import {
   shadowTableWithLooseCopy,
 } from "../../../testing/database.js";
 
-import { readPiRpcManifestEntryRows } from "./database.js";
 import {
   applyPiRpcIntegrationAuthorization,
   beginPiRpcIntegrationRevocation,
@@ -25,11 +24,12 @@ import {
   showPiRpcIntegrationAuthorization,
   startPiRpcIntegrationPermit,
 } from "./index.js";
+import { readPiRpcManifestEntryRows } from "./records/index.js";
 import {
   PI_RPC_MAX_TERMINAL_PERMITS,
   PI_RPC_PLAN_TTL_MS,
   PI_RPC_TERMINAL_RETENTION_MS,
-} from "./policy.js";
+} from "./records/index.js";
 
 const databases: DatabaseSync[] = [];
 const recordedAt = "2026-08-17T18:00:00.000Z";
