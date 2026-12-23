@@ -11,13 +11,13 @@ import { DateTime, Effect } from "effect";
 import { asNodeRuntimeError } from "../../runtime/errors/index.js";
 import { makePreviewProofs } from "../../session/preview-proof/index.js";
 import { inImmediateTransaction } from "../../storage/transaction/index.js";
-import type { BoardCaller } from "../contract.js";
+import type { BoardCaller } from "../contract/index.js";
 import {
   type DelegateServices,
   type DelegateSessions,
   executeDelegateRequest,
 } from "../delegate/index.js";
-import type { BoardStore } from "../store.js";
+import type { BoardStore } from "../store/index.js";
 
 import { insertSession, OPERATOR } from "./store.js";
 import { command } from "./thread.js";

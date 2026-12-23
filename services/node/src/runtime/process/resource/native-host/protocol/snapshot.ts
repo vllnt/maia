@@ -5,13 +5,13 @@ import {
   type ProcessHostMetricValue,
   type ProcessHostResourceMetrics,
   type ProcessHostSnapshotPayload,
-} from "./contract.js";
+} from "../wire/index.js";
 import {
   failProcessHostProtocol,
   makeProcessHostEnumCodec,
   ProcessHostPayloadReader,
   processHostSafeNumber,
-} from "./frame.js";
+} from "../wire/index.js";
 
 const SNAPSHOT_METRIC_BITMAP = 511n;
 
