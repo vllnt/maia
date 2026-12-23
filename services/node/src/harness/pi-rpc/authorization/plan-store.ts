@@ -9,13 +9,13 @@ import type {
   PiRpcIntegrationPlanRecord,
   PiRpcIntegrationPlanTarget,
   PiRpcReplayResult,
-} from "./contract.js";
+} from "./records/index.js";
 import {
   type PiRpcManifestRow,
   type PiRpcPlanRow,
   readPiRpcManifestRow,
   readPiRpcPlanRow,
-} from "./database.js";
+} from "./records/index.js";
 import {
   PI_RPC_MAX_PLAN_BYTES,
   PI_RPC_PLAN_TTL_MS,
@@ -28,9 +28,9 @@ import {
   requirePiRpcPath,
   requirePiRpcRevision,
   requirePiRpcTimestampMs,
-} from "./policy.js";
-import { projectPiRpcPlan } from "./projection.js";
-import { withPiRpcReplay } from "./replay-store.js";
+} from "./records/index.js";
+import { projectPiRpcPlan } from "./records/index.js";
+import { withPiRpcReplay } from "./records/index.js";
 
 type ValidatedTarget = PiRpcIntegrationPlanTarget;
 

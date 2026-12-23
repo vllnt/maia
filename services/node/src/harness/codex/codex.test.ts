@@ -965,7 +965,7 @@ const sdkInterruptDeadline = async () => {
   const source = await readFile(
     fileURLToPath(
       new URL(
-        "../../../../../packages/sdk/src/node/deadlines.ts",
+        "../../../../../packages/sdk/src/node/deadlines/deadlines.ts",
         import.meta.url,
       ),
     ),
