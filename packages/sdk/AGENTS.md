@@ -13,7 +13,7 @@ point.
   calls of a page a shell hosts and hands `invoke` to) and
   `@maiaos/sdk/shell/effect` (its `NodeChangeSource`). The shell entry imports
   no webview framework: `invoke` and the channel opener are arguments, and the
-  one constant in `shell/lifecycle.ts` holds the native names that carry the
+  one constant in `shell/lifecycle/` holds the native names that carry the
   first host's name. Its public surface names no host, with one exception: the
   ready command's literal from that constant is a member of the command union of
   `ShellLifecycleInvoke`.

@@ -13,7 +13,7 @@ import {
   PresentationError,
   type PresentationService,
   type SessionListRequest,
-} from "./service.js";
+} from "./service/index.js";
 import {
   makeSessionListView,
   type SessionListState,

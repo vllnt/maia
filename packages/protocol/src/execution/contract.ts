@@ -17,7 +17,7 @@ import {
   workspaceExecutionShowResultEffectSchema,
 } from "./effect-schema.js";
 import type { ExecutionFileReadResult } from "./file-operation-contract.js";
-import type { ExecutionCommandRunResult } from "./operation-contract.js";
+import type { ExecutionCommandRunResult } from "./operation/index.js";
 import type {
   ExecutionPlacementCreateResult,
   ExecutionPlacementShowResult,

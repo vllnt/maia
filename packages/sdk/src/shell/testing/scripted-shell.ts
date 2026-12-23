@@ -1,5 +1,5 @@
 import type { StreamRelayEvent } from "../../stream/index.js";
-import type { ShellChannelOpener, ShellStreamInvoke } from "../relay.js";
+import type { ShellChannelOpener, ShellStreamInvoke } from "../relay/index.js";
 
 export type ShellCall = {
   readonly command: Parameters<ShellStreamInvoke>[0];

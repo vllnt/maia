@@ -33,7 +33,7 @@ private final class NoRedirectSessionDelegate: NSObject, URLSessionTaskDelegate 
 final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
   static let handlerName = "maiaShell"
 
-  /// The names the SDK reads (`packages/sdk/src/shell/lifecycle.ts`).
+  /// The names the SDK reads (`packages/sdk/src/shell/lifecycle/lifecycle.ts`).
   private static let capabilitiesVersion = "maia.shell/capabilities/v1"
   private static let operationPath = "/api/v1/operations"
   static let pairingScheme = "Maia-Pairing"
