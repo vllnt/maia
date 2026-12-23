@@ -20,8 +20,8 @@ import {
 import { liveTerminalCommandRequestDigest } from "../storage/commands/index.js";
 
 import { adoptKeptTerminals } from "./adoption.js";
-import { createLiveTerminal } from "./launch.js";
-import { performLiveTerminalNative } from "./native-control.js";
+import { createLiveTerminal } from "./launch/index.js";
+import { performLiveTerminalNative } from "./launch/index.js";
 import {
   type LiveTerminalMetadataReader,
   makeLiveTerminalOutput,
@@ -29,9 +29,9 @@ import {
 import {
   type LiveTerminalRuntimeState,
   signalLiveTerminalFatal,
-} from "./runtime-state.js";
-import { releaseLiveTerminals } from "./supervision.js";
-import { waitLiveTerminal } from "./wait.js";
+} from "./runtime-state/index.js";
+import { releaseLiveTerminals } from "./supervision/index.js";
+import { waitLiveTerminal } from "./wait/index.js";
 
 export type LiveTerminalRuntimeService = {
   readonly acquireController: (

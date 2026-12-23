@@ -22,39 +22,39 @@ import {
 } from "effect";
 import { afterEach, describe, expect } from "vitest";
 
-import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import { RepositoryInspector } from "../../../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
-import type { ResolvedProfilePaths } from "../../runtime/index.js";
+} from "../../../runtime/errors/index.js";
+import type { ResolvedProfilePaths } from "../../../runtime/index.js";
 import type {
   ManagedInteractiveTerminalProcess,
   ManagedProcessExit,
   ProcessResourceManagerService,
-} from "../../runtime/process/resource/contract/index.js";
+} from "../../../runtime/process/resource/contract/index.js";
 import {
   ProcessResourceManager,
   unavailableProcessResourceManagerHealth,
-} from "../../runtime/process/resource/index.js";
+} from "../../../runtime/process/resource/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../../storage/database/index.js";
-import { configureDatabase } from "../../storage/schema/index.js";
-import { seedSessionTestWorkspace } from "../../testing/database.js";
+} from "../../../storage/database/index.js";
+import { configureDatabase } from "../../../storage/schema/index.js";
+import { seedSessionTestWorkspace } from "../../../testing/database.js";
 import {
   keptTerminalAdoption,
   keptTerminalRecord,
-} from "../../testing/kept-terminal.js";
+} from "../../../testing/kept-terminal.js";
 import {
   prepareLiveTerminalOperation,
   seedRunningLiveTerminal,
-} from "../../testing/live-terminal.js";
+} from "../../../testing/live-terminal.js";
 import {
   databaseFilesHoldOutput,
   tablesHoldingOutput,
-} from "../../testing/stored-output.js";
+} from "../../../testing/stored-output.js";
 import {
   cleanTerminalExit,
   lostHelperTerminalProcess,
@@ -62,18 +62,18 @@ import {
   runningTerminalProcess,
   terminalControlUnavailable,
   terminalOutputMarker,
-} from "../../testing/terminal-process.js";
+} from "../../../testing/terminal-process.js";
 import {
   keptTerminalDirectory,
   type KeptTerminalRecords,
   makeKeptTerminalRecords,
-} from "../kept/index.js";
-
+} from "../../kept/index.js";
 import {
   liveTerminalOutputPolicy,
   makeLiveTerminalOutput,
-} from "./output/index.js";
-import type { LiveTerminalRuntimeState } from "./runtime-state.js";
+} from "../output/index.js";
+import type { LiveTerminalRuntimeState } from "../runtime-state/index.js";
+
 import {
   releaseLiveTerminals,
   superviseLiveTerminalProcess,

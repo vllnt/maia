@@ -40,7 +40,7 @@
     "services/node/src/runtime/node-api/server.ts: inline ESLint configuration comments are forbidden",
     "services/node/src/storage/database/node-database.test.ts: workspace source exceeds the 64 KiB policy limit",
     "services/node/src/storage/database/node-database.ts: workspace source exceeds the 64 KiB policy limit",
-    "services/node/src/terminal/live/launch.test.ts: tests run Git through runIsolatedGit or initializeFixtureRepository (scripts/lib/process.mjs), so a hook's GIT_* variables cannot reach another repository",
+    "services/node/src/terminal/live/launch/launch.test.ts: tests run Git through runIsolatedGit or initializeFixtureRepository (scripts/lib/process.mjs), so a hook's GIT_* variables cannot reach another repository",
     "services/node/src/voice/application.test.ts: workspace source exceeds the 64 KiB policy limit",
     "services/node/tsconfig.json: turns off exactOptionalPropertyTypes, which the shared TypeScript preset turns on"
   ],
@@ -147,7 +147,7 @@
       "services/node/src/telemetry/layer.ts": 2,
       "services/node/src/telemetry/physical-file-drop-buffer.ts": 1,
       "services/node/src/telemetry/rotating-file-writer.ts": 1,
-      "services/node/src/terminal/live/runtime-state.ts": 1,
+      "services/node/src/terminal/live/runtime-state/runtime-state.ts": 1,
       "services/node/src/terminal/storage/commands/create.ts": 1,
       "services/node/src/terminal/storage/commands/native.ts": 4,
       "services/node/src/terminal/storage/create.ts": 2,
