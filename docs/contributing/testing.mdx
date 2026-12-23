@@ -303,7 +303,7 @@ scripts and the protocol's location rule), or `ci.yml` change; the daily
 canary workflow (`canary-update.yml`) runs it whatever changed. arm64 Linux is
 not covered yet because no linux-arm64 process host ships. The suite finds the
 Node's connection file by the Node's own location rule
-(`packages/protocol/src/local-node/profile-location.ts`), so the same lookup
+(`packages/protocol/src/local-node/profile-location/profile-location.ts`), so the same lookup
 holds on Linux and macOS.
 
 ## Fixtures, snapshots and flakes

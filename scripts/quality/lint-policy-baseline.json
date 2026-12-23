@@ -58,7 +58,7 @@
       "packages/agent/src/resources/resources.ts": 1,
       "packages/agent/src/runner/runner.ts": 1,
       "packages/agent/src/runtime/startup-network-policy.ts": 2,
-      "packages/protocol/src/local-node/profile-location.ts": 2,
+      "packages/protocol/src/local-node/profile-location/profile-location.ts": 2,
       "services/node/src/admin-monitor/application-projection/projection.ts": 2,
       "services/node/src/admin-monitor/service/housekeeping.ts": 1,
       "services/node/src/admin-monitor/service/http.ts": 1,

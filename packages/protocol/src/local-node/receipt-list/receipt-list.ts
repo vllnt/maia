@@ -1,12 +1,11 @@
 import type {
   MaiaFeatureOperationMethod,
   MaiaRegisteredFeatureOperation,
-} from "../feature/index.js";
-
+} from "../../feature/index.js";
 import {
   LOCAL_NODE_REQUEST_METHODS,
   type LocalNodeRequestMethod,
-} from "./node-api/index.js";
+} from "../node-api/index.js";
 
 /**
  * The methods `receipt.list` filters on: every method that records a receipt
