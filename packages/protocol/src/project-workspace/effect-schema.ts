@@ -12,7 +12,7 @@ import {
 import {
   workspaceCodeHostRequestPayloadEffectSchemas,
   workspaceCodeHostSuccessResultEffectSchemas,
-} from "./code-host-effect-schema.js";
+} from "./code-host/effect-schema.js";
 import {
   projectDiscoverRequestPayloadEffectSchemas,
   projectDiscoverSuccessResultEffectSchemas,
@@ -20,26 +20,24 @@ import {
 import {
   workspaceGitRequestPayloadEffectSchemas,
   workspaceGitSuccessResultEffectSchemas,
-} from "./git-effect-schema.js";
+} from "./git/effect-schema.js";
 import {
   projectKnowledgeRequestPayloadEffectSchemas,
   projectKnowledgeSuccessResultEffectSchemas,
-} from "./knowledge-effect-schema.js";
+} from "./knowledge/effect-schema.js";
 import {
   MAX_PROJECT_CONTEXT_NOTE_BODY_BYTES,
   MAX_PROJECT_INSTRUCTIONS_BYTES,
   MAX_WORKSPACE_MEMBERSHIPS,
-  PROJECT_INSTRUCTIONS_AGGREGATE_TYPE,
-} from "./policy.js";
-import {
   PROJECT_CONTEXT_NOTE_SCHEMA_VERSION,
+  PROJECT_INSTRUCTIONS_AGGREGATE_TYPE,
   PROJECT_SCHEMA_VERSION,
   REPOSITORY_SCHEMA_VERSION,
   WORKSPACE_CHECKOUT_SCHEMA_VERSION,
   WORKSPACE_CONTEXT_SCHEMA_VERSION,
   WORKSPACE_SCHEMA_VERSION,
   WORKSPACE_SYSTEM_PROMPT_INPUT_SCHEMA_VERSION,
-} from "./version.js";
+} from "./policy/index.js";
 const MAX_PATH_CHARACTERS = 4096;
 const MAX_PAGE_SIZE = 100;
 const utf8 = new TextEncoder();

@@ -28,7 +28,7 @@ paths = [
   '''^apps/cli/src/github/commands\.test\.ts$''',
   '''^apps/cli/src/remote-node/connector\.test\.ts$''',
   '''^packages/client-core/src/single-session/single-session\.test\.ts$''',
-  '''^packages/protocol/src/connection/gateway-effect-schema\.test\.ts$''',
+  '''^packages/protocol/src/connection/gateway/contract\.test\.ts$''',
   '''^packages/sdk/src/connection/connection\.test\.ts$''',
   '''^scripts/dev/lab/nodes/ssh\.test\.mjs$''',
   '''^scripts/release/verify/installed-lifecycle\.test\.mjs$''',
