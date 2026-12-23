@@ -88,7 +88,7 @@
       "services/node/src/harness/claude/session/session.ts": 1,
       "services/node/src/harness/codex/service.ts": 5,
       "services/node/src/harness/codex/transport/transport.ts": 2,
-      "services/node/src/harness/pi-managed/jsonl.ts": 1,
+      "services/node/src/harness/pi-managed/jsonl/jsonl.ts": 1,
       "services/node/src/harness/pi-rpc/authorization/records/projection.ts": 2,
       "services/node/src/harness/pi-rpc/authorization/records/replay-store.ts": 1,
       "services/node/src/harness/pi-rpc/runtime-probe/jsonl.ts": 1,
@@ -171,7 +171,7 @@
       "services/node/src/harness/codex/transport/transport.ts": 2,
       "services/node/src/runtime/errors/errors.ts": 1,
       "services/node/src/runtime/instance-lock/instance-lock.ts": 2,
-      "services/node/src/runtime/process/resource/native-host/protocol/contract.ts": 1,
+      "services/node/src/runtime/process/resource/native-host/wire/contract.ts": 1,
       "services/node/src/runtime/process/resource/tree/ps-snapshot.ts": 1
     },
     "maia-effect/immediate-transaction": {
