@@ -3,7 +3,7 @@
 import { cn } from "@vllnt/ui";
 import { CircleDashed } from "lucide-react";
 
-import { MISSING } from "./gaps";
+import { MISSING } from "./model";
 
 const OPENS = /^[$/]\S*$/u;
 
