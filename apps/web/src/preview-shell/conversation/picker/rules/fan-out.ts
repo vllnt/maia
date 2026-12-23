@@ -2,12 +2,8 @@ import { sessionBranchNameSchema } from "@maiaos/protocol";
 
 import type { SessionCreateFields } from "../../../frame";
 
-import {
-  choose,
-  type PickerChoice,
-  type PickerOffer,
-  sessionCreateFieldsOf,
-} from "./rules";
+import { choose, sessionCreateFieldsOf } from "./choice";
+import type { PickerChoice, PickerOffer } from "./offer";
 
 export type { SessionStart } from "../../../frame";
 
