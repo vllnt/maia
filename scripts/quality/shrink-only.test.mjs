@@ -133,6 +133,92 @@ formats.forEach(({ added, base, baseline, message, name, removed }) => {
   });
 });
 
+/**
+ * @param {string} kind
+ * @param {string} message
+ */
+const cycleEntry = (kind, message) =>
+  `${graph.path}: "cycles › ${kind} › ${message}" is new since the base; ${fix}`;
+
+void test("a withTypes cycle edge matches by member and target: its kind may change", () => {
+  const base = {
+    cycles: {
+      withTypes: [{ "a.ts": ["type b.ts"], "b.ts": ["lazy a.ts"] }],
+    },
+  };
+  const flipped = {
+    cycles: {
+      withTypes: [{ "a.ts": ["static b.ts"], "b.ts": ["type a.ts"] }],
+    },
+  };
+  assert.deepEqual(growthOf(graph, base, flipped), []);
+  // A part's weaker import of the same file adds no edge beside the first.
+  const both = {
+    cycles: {
+      withTypes: [
+        { "a.ts": ["static b.ts", "type b.ts"], "b.ts": ["lazy a.ts"] },
+      ],
+    },
+  };
+  assert.deepEqual(growthOf(graph, base, both), []);
+});
+
+void test("a changed kind never hides a new withTypes target or member", () => {
+  const base = {
+    cycles: {
+      withTypes: [{ "a.ts": ["type b.ts"], "b.ts": ["static a.ts"] }],
+    },
+  };
+  const grown = {
+    cycles: {
+      withTypes: [
+        {
+          "a.ts": ["static b.ts", "type c.ts"],
+          "b.ts": ["type a.ts"],
+          "c.ts": ["static a.ts"],
+        },
+      ],
+    },
+  };
+  assert.deepEqual(growthOf(graph, base, grown), [
+    cycleEntry("withTypes", "a.ts › type c.ts"),
+    cycleEntry("withTypes", "c.ts › static a.ts"),
+  ]);
+});
+
+void test("a type import that turns static and closes a static cycle still fails, and so does a lazy one", () => {
+  const lazy = [{ "x.ts": ["lazy y.ts"], "y.ts": ["static x.ts"] }];
+  const base = {
+    cycles: {
+      static: [],
+      withLazy: lazy,
+      withTypes: [{ "a.ts": ["type b.ts"], "b.ts": ["static a.ts"] }],
+    },
+  };
+  const closed = {
+    cycles: {
+      static: [{ "a.ts": ["static b.ts"], "b.ts": ["static a.ts"] }],
+      withLazy: lazy,
+      withTypes: [{ "a.ts": ["static b.ts"], "b.ts": ["static a.ts"] }],
+    },
+  };
+  // The flip is free in withTypes; the static cycle it closes is the finding.
+  assert.deepEqual(growthOf(graph, base, closed), [
+    cycleEntry("static", "a.ts › static b.ts"),
+    cycleEntry("static", "b.ts › static a.ts"),
+  ]);
+  // The lazy cycle keeps each kind: a lazy edge that turns static fails.
+  const loaded = {
+    cycles: {
+      ...base.cycles,
+      withLazy: [{ "x.ts": ["static y.ts"], "y.ts": ["static x.ts"] }],
+    },
+  };
+  assert.deepEqual(growthOf(graph, base, loaded), [
+    cycleEntry("withLazy", "x.ts › static y.ts"),
+  ]);
+});
+
 void test("a test CI leaves out of the web E2E job is never added, and its cause may change", () => {
   const exclusions = covered("apps/web/playwright.ci-exclusions.json");
   const entry = { cause: "product", owner: "web app", why: "a reason" };
@@ -307,6 +393,22 @@ const inRepository = (files, check) => {
     rmSync(root, { force: true, recursive: true });
   }
 };
+
+/** A withTypes cycle of a.ts and b.ts, with the given edges out of a.ts. @param {ReadonlyArray<string>} edges */
+const cycleOf = (...edges) => ({
+  cycles: { withTypes: [{ "a.ts": edges, "b.ts": ["static a.ts"] }] },
+});
+
+void test("in a repository, a flipped withTypes kind passes and a new target fails", () => {
+  inRepository({ [graph.path]: cycleOf("type b.ts") }, (root, write) => {
+    write(graph.path, cycleOf("static b.ts"));
+    assert.deepEqual(checkShrinkOnly(root, "base"), []);
+    write(graph.path, cycleOf("static b.ts", "type c.ts"));
+    assert.deepEqual(checkShrinkOnly(root, "base"), [
+      cycleEntry("withTypes", "a.ts › type c.ts"),
+    ]);
+  });
+});
 
 const graphPath = graph.path;
 const splitBase = {

@@ -48,7 +48,11 @@ import { comparisonBase } from "./known-test-failures.mjs";
  *
  * `keysAt` names the folder the file's top-level keys count from, so a file
  * renamed under it carries its entries to its new key.
- * @typedef {Readonly<{ keysAt?: string; opens?: Opening; path: string; reseed?: Reseed; rules?: RuleLedger }>} Baseline
+ *
+ * `byTarget` names a section whose list items are `<kind> <target>`; its
+ * entries match by member and target, and a changed kind adds none, as in
+ * the dependency graph's own check. Every other section stays exact.
+ * @typedef {Readonly<{ byTarget?: string; keysAt?: string; opens?: Opening; path: string; reseed?: Reseed; rules?: RuleLedger }>} Baseline
  */
 
 /** @type {ReadonlyArray<Baseline>} */
@@ -61,6 +65,8 @@ export const baselines = [
     },
   },
   {
+    // A part that folds into its original may record another kind for an edge.
+    byTarget: "cycles › withTypes",
     // Split parts may join a recorded cycle until the size sprint ends.
     opens: { section: "splitParts", until: "pureSplitsJoinCyclesUntil" },
     path: "scripts/quality/dependency-graph-baseline.json",
@@ -200,6 +206,32 @@ const renamesFor = ({ keysAt }, renames) => {
 const valuedOf = ({ opens }) =>
   new Set(opens === undefined ? [] : [opens.section]);
 
+/**
+ * The identity of an entry: in the `byTarget` section,
+ * `<section> › <member> › <kind> <target>` without its kind; any other
+ * entry, whole.
+ * @param {Baseline} baseline @param {string} entry
+ */
+const identityOf = ({ byTarget }, entry) => {
+  if (byTarget === undefined || !entry.startsWith(`${byTarget} › `))
+    return entry;
+  const edge = entry.lastIndexOf(" › ") + " › ".length;
+  const target = entry.indexOf(" ", edge) + 1;
+  return target === 0 ? entry : `${entry.slice(0, edge)}${entry.slice(target)}`;
+};
+
+/**
+ * The base's entries by identity: a member's two kinds of one target count
+ * once, as a file pair is one edge.
+ * @param {Baseline} baseline @param {ReadonlyMap<string, number>} entries
+ * @returns {ReadonlyMap<string, number>}
+ */
+const byIdentity = (baseline, entries) =>
+  [...entries].reduce((known, [entry, count]) => {
+    const identity = identityOf(baseline, entry);
+    return known.set(identity, Math.max(known.get(identity) ?? 0, count));
+  }, /** @type {Map<string, number>} */ (new Map()));
+
 /** The fix every growth message names. */
 const fix =
   "fix the code instead; a baseline never grows (docs/contributing/development.mdx#baselines-never-grow)";
@@ -208,11 +240,12 @@ const fix =
  * Every way the working tree's document grew past the base's entries, as a
  * message that names the file, the entry and the fix.
  * @param {Baseline} baseline @param {ReadonlyMap<string, number>} old
+ * the base's entries by identity
  * @param {unknown} after @returns {ReadonlyArray<string>}
  */
 const growthPast = (baseline, old, after) =>
   [...entriesOf(after, valuedOf(baseline))].flatMap(([entry, count]) => {
-    const allowed = old.get(entry) ?? 0;
+    const allowed = old.get(identityOf(baseline, entry)) ?? 0;
     if (count <= allowed) return [];
     return [
       allowed === 0
@@ -257,7 +290,11 @@ export const dateMoves = ({ opens, path }, { after, before, introducible }) => {
  */
 export const growthOf = (baseline, before, after) => [
   ...dateMoves(baseline, { after, before, introducible: false }),
-  ...growthPast(baseline, entriesOf(before, valuedOf(baseline)), after),
+  ...growthPast(
+    baseline,
+    byIdentity(baseline, entriesOf(before, valuedOf(baseline))),
+    after,
+  ),
 ];
 
 /**
@@ -415,9 +452,12 @@ const findingsOf = (baseline, base, inTree) => {
     }),
     ...growthPast(
       baseline,
-      movedEntries(
-        entriesOf(without(old, skipped), valuedOf(baseline)),
-        renamesFor(baseline, base.renames),
+      byIdentity(
+        baseline,
+        movedEntries(
+          entriesOf(without(old, skipped), valuedOf(baseline)),
+          renamesFor(baseline, base.renames),
+        ),
       ),
       without(treeSide(baseline, { base, now, old }), skipped),
     ),
