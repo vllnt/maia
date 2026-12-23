@@ -18,7 +18,29 @@ export {
   writablePackageFolder,
   writablePackagesRefusal,
 } from "./artifacts/index.js";
-export { verifyProcessLaunchAuthority } from "./authority.js";
+export {
+  consumeInvocationAttachmentNativeLease,
+  type InvocationAttachmentNativeLease,
+  invocationAttachmentProcessOwnerId,
+  issueInvocationAttachmentLaunchAuthorization,
+  requireInvocationAttachmentLaunchAuthorization,
+} from "./attachment/index.js";
+export { openInvocationAttachmentNativeLease } from "./attachment/index.js";
+export { verifyProcessLaunchAuthority } from "./authority/index.js";
+export { type GatedProcess } from "./authority/index.js";
+export {
+  managedPiAuthorizationForRequest,
+  sameRequest,
+  soleManagedPiAuthorization,
+} from "./authority/index.js";
+export { piRpcAuthorizationForRequest } from "./authority/index.js";
+export {
+  suppliedVendorLaunchAuthorizations,
+  vendorIntegrationForOwner,
+  vendorLaunchAuthorization,
+  vendorLaunchAuthorizationGrant,
+  vendorLaunchIntegrations,
+} from "./authority/index.js";
 export {
   type DarwinVouchedAdapter,
   type DarwinVouchedTargetExpectation,
@@ -31,29 +53,7 @@ export {
   skillsVouchTarget,
   verifyRetainedDarwinVouchedTargetPath,
 } from "./darwin-vouch-policy.js";
-export { type GatedProcess } from "./gate.js";
-export {
-  consumeInvocationAttachmentNativeLease,
-  type InvocationAttachmentNativeLease,
-  invocationAttachmentProcessOwnerId,
-  issueInvocationAttachmentLaunchAuthorization,
-  requireInvocationAttachmentLaunchAuthorization,
-} from "./invocation-attachment.js";
-export { openInvocationAttachmentNativeLease } from "./invocation-attachment-lease.js";
-export {
-  managedPiAuthorizationForRequest,
-  sameRequest,
-  soleManagedPiAuthorization,
-} from "./managed-pi-authority.js";
-export { piRpcAuthorizationForRequest } from "./pi-rpc-authority.js";
 export {
   PRIVATE_GROUP_SHELL_FUNCTION,
   USER_WRITES_ONLY_SHELL_FUNCTION,
 } from "./private-group.js";
-export {
-  suppliedVendorLaunchAuthorizations,
-  vendorIntegrationForOwner,
-  vendorLaunchAuthorization,
-  vendorLaunchAuthorizationGrant,
-  vendorLaunchIntegrations,
-} from "./vendor.js";

@@ -9,8 +9,8 @@ import {
   noSignal,
   request,
   supportsDarwinHost,
-} from "../../../../testing/darwin-native-host.js";
-import { NativeProcessHostAdapter } from "../native-host/index.js";
+} from "../../../../../testing/darwin-native-host.js";
+import { NativeProcessHostAdapter } from "../../native-host/index.js";
 
 import { issueInvocationAttachmentLaunchAuthorization } from "./invocation-attachment.js";
 import { openInvocationAttachmentNativeLease } from "./invocation-attachment-lease.js";
