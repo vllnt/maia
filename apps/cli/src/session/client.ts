@@ -1,44 +1,36 @@
-import type {
-  Session,
-  SessionCreateParameters,
-  SessionCreateResult,
-  SessionCreationInput,
-  SessionCreationOutcome,
-  SessionCreationPlan,
-  SessionEventsListResult,
-  SessionInboxAckResult,
-  SessionInboxCheckResult,
-  SessionListParameters,
-  SessionListResult,
-  SessionMessageSendResult,
-  SessionObserveResult,
-  SessionResumeResult,
-  SessionShowResult,
-  SessionStartResult,
-  SessionStopResult,
-  SessionWaitResult,
-  SupervisedResumeClaim,
-} from "@maiaos/sdk";
 import {
   MAX_SESSION_WAIT_MILLISECONDS,
+  type Session,
   sessionCreateParametersSchema,
+  type SessionCreateResult,
+  type SessionCreationInput,
+  type SessionCreationOutcome,
+  type SessionCreationPlan,
   sessionEventsListParametersSchema,
+  type SessionEventsListResult,
   sessionInboxAckParametersSchema,
+  type SessionInboxAckResult,
   sessionInboxCheckParametersSchema,
+  type SessionInboxCheckResult,
   sessionListParametersSchema,
+  type SessionListResult,
   sessionMessageSendParametersSchema,
+  type SessionMessageSendResult,
   sessionObserveParametersSchema,
+  type SessionObserveResult,
   sessionResumeParametersSchema,
+  type SessionResumeResult,
   sessionShowParametersSchema,
+  type SessionShowResult,
   sessionStartParametersSchema,
+  type SessionStartResult,
   sessionStopParametersSchema,
+  type SessionStopResult,
   sessionWaitParametersSchema,
+  type SessionWaitResult,
 } from "@maiaos/sdk";
 import type * as NodeEffect from "@maiaos/sdk/node/effect";
-import type {
-  LocalNodeEffectClient,
-  SessionCreationEffectClient,
-} from "@maiaos/sdk/node/effect";
+import type { LocalNodeEffectClient } from "@maiaos/sdk/node/effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
@@ -47,144 +39,28 @@ import {
   type CliNodeEffect,
   type CliNodeOperations,
   commandIdentifier,
-  nodeAnswerOf,
   repeatBoundedWait,
 } from "../local-node/index.js";
 
 import { makeAgentPermissionCliClient } from "./agent-permission.js";
-import { makeAttachClient } from "./attach-client.js";
+import { makeAttachClient } from "./attach/index.js";
 import { makeSessionBackgroundClient } from "./background/index.js";
-import { makeCodingSessionClient } from "./coding-client.js";
+import {
+  type AcknowledgeAttachedSessionDeliveryInput,
+  type CreateSessionInput,
+  keepingWords,
+  type ListSessionsInput,
+  type ResumeSessionInput,
+  type SendAttachedSessionMessageInput,
+  type StartSessionInput,
+  type WaitSessionInput,
+  withWords,
+} from "./client/index.js";
+import { makeCodingSessionClient } from "./coding/index.js";
 import { toWorktreeRequest } from "./creation/index.js";
 import { makeSessionBranchingClient } from "./fork/index.js";
 import { makeSessionMarksClient } from "./marks/index.js";
 import { makeSessionNavigationClient } from "./search/index.js";
-
-export type WaitSessionInput = {
-  readonly activities?: readonly string[];
-  readonly sessionId: string;
-  readonly states?: readonly string[];
-  readonly timeoutMilliseconds: number;
-};
-
-export type CreateSessionInput = {
-  /** An Agent definition: it fixes the harness, Connection, model, effort and instruction. */
-  readonly agentId?: SessionCreateParameters["agentId"];
-  /** A coding Session: its own worktree from this branch, tag or commit. */
-  readonly baseRef?: string;
-  /** The new branch of that worktree, `maia/<name>`; the Node names it after the Workspace otherwise. */
-  readonly branch?: string;
-  readonly commandId?: string;
-  readonly connectionId?: string;
-  /** Where the Session starts, relative to the Workspace root (or its worktree) or absolute inside the root. */
-  readonly cwd?: string;
-  readonly definitionRef?: SessionCreateParameters["definitionRef"];
-  /** The reasoning effort the vendor executor runs at; the vendor default otherwise. */
-  readonly effort?: SessionCreateParameters["effort"];
-  /**
-   * Alone, the Node picks the account with the most usage left for this
-   * kind; with a gateway connection, the executor the gateway serves.
-   */
-  readonly executor?: SessionCreateParameters["executor"];
-  /** The Session's first goal and its definition of done, set with the Session. */
-  readonly goal?: SessionCreateParameters["goal"];
-  /** Opts the Session out of the Maia sandbox (D-198): it runs as the Node's user in an existing `cwd`. */
-  readonly hostAuthority?: SessionCreateParameters["hostAuthority"];
-  /** Up to 8 owner/lane/goal labels, shown in every Session list. */
-  readonly labels?: SessionCreateParameters["labels"];
-  /** Registered MCP servers a Claude Code or Codex Session launches with; the Agent's otherwise. */
-  readonly mcpServers?: SessionCreateParameters["mcpServers"];
-  /** The Session's model: one the gateway serves, or one the executor's CLI accepts. */
-  readonly model?: string;
-  /** The vendor permission mode or approval policy of a host-authority Session. */
-  readonly permission?: SessionCreateParameters["permission"];
-  /** What the Session's own credential reaches; without it the Node picks the role (D-480). */
-  readonly role?: SessionCreateParameters["role"];
-  /** Otherwise the Session takes the first line of its first turn. */
-  readonly title?: string;
-  /** The tool groups the Session starts with, beside `core`; the Agent's otherwise. The protocol schema checks each. */
-  readonly tools?: SessionCreateParameters["tools"];
-  /** Each ended turn of a child queues one turn on this Session naming the child, the turn and its state (SELF-3). */
-  readonly wakeOnChildSettle?: SessionCreateParameters["wakeOnChildSettle"];
-  readonly workspaceId: string;
-};
-
-/** `session.list` parameters; the protocol schema checks each state. */
-export type ListSessionsInput = Omit<SessionListParameters, "states"> & {
-  readonly states?: readonly string[];
-};
-
-export type StartSessionInput = {
-  readonly commandId?: string;
-  readonly expectedRevision: string;
-  readonly sessionId: string;
-};
-
-/** A resume carries the parent claim of a stopped or failed child (D-336), as the SDK's supervised path alone makes it. */
-export type ResumeSessionInput = StartSessionInput & {
-  readonly parent?: SupervisedResumeClaim;
-};
-
-type SendAttachedSessionMessageInput = {
-  readonly body: string;
-  readonly commandId?: string;
-  readonly recipientSessionId: string;
-  readonly subject: string;
-};
-
-type AcknowledgeAttachedSessionDeliveryInput = {
-  readonly commandId?: string;
-  readonly deliveryId: string;
-  readonly expectedMailboxRevision: string;
-};
-
-/**
- * The SDK's batch keeps a refused step's code and drops the Node's words,
- * which name the fix (SELF-FU1). This client of the batch keeps them, by the
- * command ID of each create, start and send.
- */
-const keepingWords = (
-  client: LocalNodeEffectClient,
-  said: Map<string, string>,
-): SessionCreationEffectClient => {
-  const keep = <TValue, TError>(
-    commandId: string,
-    step: Effect.Effect<TValue, TError>,
-  ) =>
-    Effect.tapError(step, (error) =>
-      Effect.sync(() => {
-        const answer = nodeAnswerOf(error);
-        if (answer !== undefined) said.set(commandId, answer.message);
-      }),
-    );
-  return {
-    createSession: (parameters, options) =>
-      keep(parameters.commandId, client.createSession(parameters, options)),
-    listWorkspaces: (parameters, options) =>
-      client.listWorkspaces(parameters, options),
-    sendTurn: (parameters, options) =>
-      keep(parameters.commandId, client.sendTurn(parameters, options)),
-    showSession: (parameters, options) =>
-      client.showSession(parameters, options),
-    startSession: (parameters, options) =>
-      keep(parameters.commandId, client.startSession(parameters, options)),
-  };
-};
-
-/** A refused outcome with the words the Node gave for its step, as `operationError` keeps them. */
-const withWords = (
-  outcome: SessionCreationOutcome,
-  said: ReadonlyMap<string, string>,
-): SessionCreationOutcome => {
-  const { error } = outcome;
-  const message =
-    error?.message === undefined && error?.commandId !== undefined
-      ? said.get(error.commandId)
-      : undefined;
-  return error === undefined || message === undefined
-    ? outcome
-    : { ...outcome, error: { ...error, message } };
-};
 
 // eslint-disable-next-line max-lines-per-function -- Mechanical binding keeps every Node operation on one explicit invocation connector.
 export const makeSessionClient = (node: CliNodeOperations) => {
