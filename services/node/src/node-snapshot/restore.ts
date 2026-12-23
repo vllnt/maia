@@ -1,26 +1,20 @@
-import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
-import {
-  type NodeSnapshotManifest,
-  type NodeSnapshotRestoreConfirmParameters,
-  type NodeSnapshotRestoreConfirmResult,
-  nodeSnapshotRestoreConfirmResultSchema,
+import type {
+  NodeSnapshotManifest,
+  NodeSnapshotRestoreConfirmParameters,
+  NodeSnapshotRestoreConfirmResult,
 } from "@maiaos/protocol";
-import { DateTime, Effect, FileSystem, Option, Schema } from "effect";
-import * as SecureRandom from "effect/crypto/SecureRandom";
+import { DateTime, Effect, FileSystem, Option } from "effect";
 
 import { canonicalJson, hash } from "../canonical-json/index.js";
 import {
-  asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 import { previewProofBinding } from "../session/preview-proof/index.js";
 import {
   copyPayload,
-  listSecretReferences,
   type NodeDatabaseResource,
   type PendingRestore,
-  readDatabaseFile,
   readPendingRestore,
   RESTORE_METHOD,
   stagedRestorePath,
@@ -28,6 +22,14 @@ import {
 } from "../storage/database/index.js";
 
 import { readSnapshotHead, requirePayload } from "./file.js";
+import {
+  appliedResult,
+  conflict,
+  digestMismatch,
+  newReceiptId,
+  secretsOf,
+  type StageInput,
+} from "./restore/index.js";
 
 /**
  * How long a restore preview's confirmation stays valid, so a person has
@@ -121,33 +123,6 @@ export const previewRestore = (
       revision,
     };
   });
-
-const conflict = (message: string) =>
-  makeNodeRuntimeError("storage_conflict", message);
-
-const decodeJson = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Unknown),
-);
-
-const invalidReceipt = () =>
-  makeNodeRuntimeError(
-    "storage_corrupt",
-    "The recorded restore receipt is invalid.",
-  );
-
-/** The applied result a restore receipt recorded, replayed. */
-const appliedResult = (
-  resultJson: string,
-): Effect.Effect<NodeSnapshotRestoreConfirmResult, NodeRuntimeError> =>
-  decodeJson(resultJson).pipe(
-    Effect.mapError(invalidReceipt),
-    Effect.flatMap((value) => {
-      const decoded = nodeSnapshotRestoreConfirmResultSchema.safeParse(value);
-      return decoded.success
-        ? Effect.succeed({ ...decoded.data, replayed: true })
-        : Effect.fail(invalidReceipt());
-    }),
-  );
 
 type Identity = {
   readonly actorId: string;
@@ -252,35 +227,6 @@ export const requireReadable = (
         ),
       )
     : Effect.void;
-
-/** A fresh receipt ID, kept in `pending.json` so the start records the receipt under it. */
-const newReceiptId = Effect.gen(function* () {
-  const random = yield* SecureRandom.SecureRandom;
-  return `receipt_${(yield* Effect.orDie(random.uuidV4())).replaceAll("-", "")}`;
-}).pipe(Effect.provide(NodeCrypto.layer));
-
-type StageInput = {
-  readonly actorId: string;
-  readonly parameters: NodeSnapshotRestoreConfirmParameters;
-  readonly requestDigest: string;
-};
-
-const digestMismatch = (expected: string, actual: string) =>
-  makeNodeRuntimeError(
-    "storage_corrupt",
-    `digest_mismatch: the confirmation names the snapshot ${expected}, but the file now holds ${actual}. Preview the restore again.`,
-  );
-
-const secretsOf = (staged: string) =>
-  readDatabaseFile(staged, listSecretReferences).pipe(
-    Effect.mapError((error) =>
-      asNodeRuntimeError(
-        error,
-        "storage_failed",
-        "The staged snapshot could not be read.",
-      ),
-    ),
-  );
 
 /**
  * Reads the manifest again, copies the payload to `staged` while hashing

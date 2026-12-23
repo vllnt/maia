@@ -9,25 +9,23 @@ import {
 import {
   voiceManagedTurnPreviewResultEffectSchema,
   voiceManagedTurnRequestPayloadEffectSchema,
-} from "./managed-turn-effect-schema.js";
+} from "./managed-turn/effect-schema.js";
 import {
   MAX_VOICE_ORCHESTRATOR_CONTEXT_BYTES,
   MAX_VOICE_ORCHESTRATOR_SAFE_MESSAGE_BYTES,
   MAX_VOICE_ORCHESTRATOR_TOOL_OUTPUT_BYTES,
   MAX_VOICE_ORCHESTRATOR_TOOL_REQUEST_BYTES,
+  VOICE_ORCHESTRATOR_CONTEXT_SCHEMA_VERSION,
+  VOICE_ORCHESTRATOR_TOOL_CALL_RESULT_SCHEMA_VERSION,
   VOICE_ORCHESTRATOR_TOOL_DESCRIPTION,
   VOICE_ORCHESTRATOR_TOOL_NAME,
-} from "./policy.js";
+  VOICE_ORCHESTRATOR_TOOL_RESULT_SCHEMA_VERSION,
+} from "./policy/index.js";
 import {
   voicePiRelayPreviewResultEffectSchema,
   voicePiRelayRequestPayloadEffectSchema,
   voicePiRelaySuccessResultEffectSchema,
-} from "./relay-effect-schema.js";
-import {
-  VOICE_ORCHESTRATOR_CONTEXT_SCHEMA_VERSION,
-  VOICE_ORCHESTRATOR_TOOL_CALL_RESULT_SCHEMA_VERSION,
-  VOICE_ORCHESTRATOR_TOOL_RESULT_SCHEMA_VERSION,
-} from "./version.js";
+} from "./relay/effect-schema.js";
 
 const utf8 = new TextEncoder();
 type ExactEmptyParameters = Readonly<Record<string, never>>;

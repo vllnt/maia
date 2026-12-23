@@ -1,7 +1,8 @@
 export {
   MAX_VOICE_PI_RELAY_BODY_BYTES,
   VOICE_PI_RELAY_PROOF_TTL_MS,
-} from "./policy.js";
+  VOICE_SCHEMA_VERSION,
+} from "./policy/index.js";
 export type {
   VoicePiRelayParameters,
   VoicePiRelayPreviewParameters,
@@ -9,7 +10,7 @@ export type {
   VoicePiRelayReconcileParameters,
   VoicePiRelayReconcileResult,
   VoicePiRelayResult,
-} from "./relay-contract.js";
+} from "./relay/index.js";
 export {
   voicePiRelayParametersSchema,
   voicePiRelayPreviewParametersSchema,
@@ -17,5 +18,4 @@ export {
   voicePiRelayReconcileParametersSchema,
   voicePiRelayReconcileResultSchema,
   voicePiRelayResultSchema,
-} from "./relay-contract.js";
-export { VOICE_SCHEMA_VERSION } from "./version.js";
+} from "./relay/index.js";

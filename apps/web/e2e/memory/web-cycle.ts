@@ -5,9 +5,9 @@
  */
 import { expect as expectNow, type Page } from "@playwright/test";
 
-import { idOf } from "../seed.ts";
-import { sessionWhen } from "../seed-sessions.ts";
-import { type Stack, workspaceUrl } from "../stack.ts";
+import { idOf } from "../seed/seed.ts";
+import { sessionWhen } from "../seed/seed-sessions.ts";
+import { type Stack, workspaceUrl } from "../stack/stack.ts";
 
 /** The host runs other work and is often loaded: a check waits up to 30 seconds. */
 export const expect = expectNow.configure({ timeout: 30_000 });

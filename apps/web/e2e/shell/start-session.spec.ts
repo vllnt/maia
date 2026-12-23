@@ -3,17 +3,17 @@ import { rm } from "node:fs/promises";
 import { EXECUTOR_IDS } from "@maiaos/sdk";
 import { expect, type Page, test } from "@playwright/test";
 
-import { CODEX_DRIVER_SOURCE } from "../codex-driver.ts";
-import { type ProjectKey, PROJECTS, replyTo } from "../fixture.ts";
-import { type NodeOptions, runCli } from "../node.ts";
-import type { BareProject } from "../seed.ts";
+import { CODEX_DRIVER_SOURCE } from "../codex/codex-driver.ts";
+import { type ProjectKey, PROJECTS, replyTo } from "../flows/fixture.ts";
+import type { BareProject } from "../seed/seed.ts";
+import { type NodeOptions, runCli } from "../stack/node.ts";
 import {
   freshCode,
   signInUrl,
   type StackOf,
   startBareStack,
   workspaceUrl,
-} from "../stack.ts";
+} from "../stack/stack.ts";
 
 import {
   composer,
@@ -24,7 +24,7 @@ import {
   sidebar,
   watchPage,
   whenHydrated,
-} from "./shell.ts";
+} from "./layout/shell.ts";
 
 /**
  * The owner's top journey, a regression gate that the required CI job runs:

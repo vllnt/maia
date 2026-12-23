@@ -86,7 +86,7 @@ const MAPS: readonly (readonly [
     SESSION_STATUS_TONE,
     () =>
       literalsAfter(
-        "event/session-activity-effect-schema.ts",
+        "event/session-activity/effect-schema.ts",
         "sessionStatusEffectSchema =",
       ),
   ],
@@ -184,9 +184,12 @@ MAPS.forEach(([name, tones, literals]) => {
 });
 
 void test("every Session attention flag of the protocol has a tone and a reason", () => {
-  const source = readFileSync(join(PROTOCOL, "session/policy.ts"), "utf8");
+  const source = readFileSync(
+    join(PROTOCOL, "session/policy/policy.ts"),
+    "utf8",
+  );
   const block = /SESSION_ATTENTION_VALUES = \[([^\]]*)\]/u.exec(source)?.[1];
-  assert.ok(block !== undefined, "session/policy.ts declares the flags");
+  assert.ok(block !== undefined, "session/policy/policy.ts declares the flags");
   assert.deepEqual(
     Object.keys(SESSION_ATTENTION).toSorted(),
     [...quoted(block)].toSorted(),

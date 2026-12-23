@@ -15,7 +15,7 @@ import {
 import {
   PRESENTATION_CATALOG_DIGEST,
   PRESENTATION_CATALOG_VERSION,
-} from "./catalog.js";
+} from "./catalog/index.js";
 
 const revision = aggregateRevisionEffectSchema.check(
   Schema.isPattern(/^[1-9][0-9]*$/u),

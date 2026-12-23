@@ -20,7 +20,7 @@ export {
   EVENT_SCHEMA_VERSION,
   FEDERATED_EVENT_CURSOR_PREFIX,
   MAX_EVENT_PAYLOAD_BYTES,
-} from "./format.js";
+} from "./format/index.js";
 
 export const eventEnvelopeSchema = makeEffectRuntimeSchema(
   eventEnvelopeEffectSchema,

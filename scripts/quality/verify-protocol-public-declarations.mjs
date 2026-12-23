@@ -88,14 +88,16 @@ const maximumGraphBytes = 2_497_985 + 8 * 1024;
  * stays private, so three parameter schemas spell out its shape as before.
  * The execution, orchestration and integration-authorization splits by
  * responsibility add their three entries and import headers to it, measured
- * 2,519,476 B (2,517,918 B before the split).
+ * 2,519,476 B (2,517,918 B before the split). The scope entries for the moved
+ * policy, format and contract files add their import headers to it too,
+ * measured 2,525,406 B.
  * The interaction, project-workspace and connection splits by responsibility
  * add the import headers of ten scope entries and seven scope contract files
- * to it, measured 2,528,725 B.
+ * to it, measured 2,534,655 B.
  */
 export const maximumGraphBytesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
-    Object.freeze({ ["."]: 2_528_725 })
+    Object.freeze({ ["."]: 2_534_655 })
   );
 /**
  * Declaration files that each package export may reach, measured after source
@@ -251,25 +253,30 @@ export const maximumGraphBytesByExport =
  * orchestration roll-up and the Claude Code contracts) adds three more to
  * both, and the execution candidate reaches the operation entry, measured
  * (313, 272 and 19).
+ * Moving the shared policy, version, format, catalog and contract files of
+ * the voice, Session, invocation-context, event, presentation and board task
+ * folders into their own scopes adds eleven entries to both, measured (324
+ * and 283). The voice orchestrator, the voice Pi relay and the invocation
+ * context candidate reach those entries too, measured (10, 8 and 10).
  * The interaction, project-workspace and connection scopes (an entry each
  * for ten scopes, and a contract file each for seven of them, carved from the
- * parent contract) add seventeen more to both, measured (330 and 289).
+ * parent contract) add seventeen more to both, measured (341 and 300).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 330,
+      ["."]: 341,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 19,
       ["./executor"]: 2,
       ["./extension"]: 5,
-      ["./feature-registry"]: 289,
-      ["./invocation-context-candidate"]: 6,
+      ["./feature-registry"]: 300,
+      ["./invocation-context-candidate"]: 10,
       ["./node-profile"]: 2,
-      ["./voice-orchestrator"]: 8,
-      ["./voice-pi-relay"]: 6,
+      ["./voice-orchestrator"]: 10,
+      ["./voice-pi-relay"]: 8,
     })
   );
 const forbiddenRuntimePattern = /^(?:(?:effect|zod)(?:\/|$)|@effect\/)/u;
