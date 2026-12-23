@@ -155,6 +155,33 @@ test.describe("a Session's page on the seeded Node", () => {
   );
 
   test(
+    "an answer picked before the transcript shows stays picked once it shows",
+    { tag: "@flow:session-answer" },
+    async ({ page }) => {
+      await openQuestion();
+      // The transcript's reads wait until the person has picked an answer.
+      const held = Promise.withResolvers<boolean>();
+      await page.route(OPERATIONS, async (route) => {
+        if (methodOf(route.request().postData()) === "session.history.read")
+          await held.promise;
+        await route.fallback();
+      });
+      await openSession(page, "docs", "question");
+      const card = page.getByRole("form", { name: "Question" });
+      await expect(card).toContainText("Ship the docs today?");
+      await expect(conversation(page)).toHaveCount(0);
+      await card.getByText("Yes", { exact: true }).click();
+      await expect(card.getByRole("radio", { name: "Yes" })).toBeChecked();
+      held.resolve(true);
+      await expect(conversation(page)).toBeVisible();
+      await expect(card.getByRole("radio", { name: "Yes" })).toBeChecked();
+      await expect(
+        card.getByRole("button", { name: "Send answer" }),
+      ).toBeEnabled();
+    },
+  );
+
+  test(
     "a failed Session says it failed and why",
     { tag: "@flow:session-failed" },
     async ({ page }) => {
