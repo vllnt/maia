@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
+import { MAIA_FEATURE_OPERATIONS } from "../../feature/index.js";
+import { LOCAL_NODE_REQUEST_METHODS } from "../node-api/index.js";
 
-import { LOCAL_NODE_REQUEST_METHODS } from "./node-api/index.js";
 import {
   RECEIPT_LIST_FILTER_METHODS,
   RECEIPT_LIST_NON_FILTER_METHODS,
