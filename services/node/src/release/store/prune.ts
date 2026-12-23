@@ -2,20 +2,15 @@ import { join } from "node:path";
 
 import { Effect, Exit, FileSystem, Option, Random } from "effect";
 
-import type { NodeRuntimeError } from "../runtime/errors/index.js";
-
-import {
-  commandLineOf,
-  literally,
-  matchingProcesses,
-} from "./child-process.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import { commandLineOf, literally, matchingProcesses } from "../base/index.js";
 import {
   channelOfVersion,
   compareVersions,
   type ReleaseLayout,
   type Selection,
   versionDirectory,
-} from "./layout.js";
+} from "../base/index.js";
 
 /**
  * A removed version moves under this prefix before its files go, so a crash

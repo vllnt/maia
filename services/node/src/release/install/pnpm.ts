@@ -3,11 +3,10 @@ import { join } from "node:path";
 import { Config, type Duration, Effect, FileSystem } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-
-import { literally, matchingProcesses, runProcess } from "./child-process.js";
-import { quoted, refuse } from "./layout.js";
-import { failedTo } from "./store.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { literally, matchingProcesses, runProcess } from "../base/index.js";
+import { quoted, refuse } from "../base/index.js";
+import { failedTo } from "../store/index.js";
 
 export const NPM_REGISTRY = "https://registry.npmjs.org/";
 

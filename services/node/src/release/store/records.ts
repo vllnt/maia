@@ -2,9 +2,13 @@ import { createHash } from "node:crypto";
 
 import { Effect, Schema } from "effect";
 
-import type { NodeRuntimeError } from "../runtime/errors/index.js";
-
-import { CHECKSUMS_ASSET, PROJECT_ASSET, quoted, refuse } from "./layout.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  CHECKSUMS_ASSET,
+  PROJECT_ASSET,
+  quoted,
+  refuse,
+} from "../base/index.js";
 
 const JOURNAL_FORMAT = "maia.release-journal/v1";
 const INSTALL_FORMAT = "maia.release-install/v1";

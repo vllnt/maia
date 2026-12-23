@@ -7,14 +7,14 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { expect } from "vitest";
 
-import { acquireProcessOwnedLock } from "../runtime/index.js";
-import { crashingFileSystem } from "../testing/crashing-file-system.js";
-import { leavingUntouched } from "../testing/database-files.js";
+import { acquireProcessOwnedLock } from "../../runtime/index.js";
+import { crashingFileSystem } from "../../testing/crashing-file-system.js";
+import { leavingUntouched } from "../../testing/database-files.js";
 import {
   faultyFileSystem,
   type FileSystemFault,
-} from "../testing/faulty-file-system.js";
-import { flushLedger } from "../testing/flush-ledger-file-system.js";
+} from "../../testing/faulty-file-system.js";
+import { flushLedger } from "../../testing/flush-ledger-file-system.js";
 import {
   CANARY_2,
   FAKE_PNPM_VERSION,
@@ -34,13 +34,17 @@ import {
   spawnerLayer,
   spawnerProbing,
   stopProcess,
-} from "../testing/release-fixture.js";
+} from "../../testing/release-fixture.js";
+import { runProcess } from "../base/index.js";
+import { layoutOf } from "../base/index.js";
+import {
+  decodeInstallRecord,
+  decodeProject,
+  sha256Hex,
+} from "../store/index.js";
+import { readInstalled } from "../store/index.js";
 
-import { runProcess } from "./child-process.js";
 import { installRelease, installReleaseFromArchive } from "./install.js";
-import { layoutOf } from "./layout.js";
-import { decodeInstallRecord, decodeProject, sha256Hex } from "./records.js";
-import { readInstalled } from "./store.js";
 
 const catalog = (
   edit?: (version: string, assets: Map<string, Uint8Array>) => void,

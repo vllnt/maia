@@ -4,21 +4,25 @@ import { layer } from "@effect/vitest";
 import { Effect, FileSystem } from "effect";
 import { expect } from "vitest";
 
-import { leavingUntouched } from "../testing/database-files.js";
+import { leavingUntouched } from "../../testing/database-files.js";
 import {
   faultyFileSystem,
   type FileSystemFault,
-} from "../testing/faulty-file-system.js";
-import { flushLedger } from "../testing/flush-ledger-file-system.js";
+} from "../../testing/faulty-file-system.js";
+import { flushLedger } from "../../testing/flush-ledger-file-system.js";
 import {
   CANARY_2,
   NIGHTLY_1,
   NIGHTLY_2,
   platformLayer,
   seeded,
-} from "../testing/release-fixture.js";
+} from "../../testing/release-fixture.js";
+import {
+  encodeSelection,
+  layoutOf,
+  type ReleaseLayout,
+} from "../base/index.js";
 
-import { encodeSelection, layoutOf, type ReleaseLayout } from "./layout.js";
 import { encodeInstallRecord, makeInstallRecord } from "./records.js";
 import {
   ensureHome,

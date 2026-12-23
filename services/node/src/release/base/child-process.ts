@@ -8,7 +8,7 @@ import {
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
 
 const MAX_KEPT_BYTES = 64 * 1024;
 
