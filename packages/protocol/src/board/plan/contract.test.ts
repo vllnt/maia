@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { MAIA_PROTOCOL_VERSION } from "../envelope/index.js";
+import { MAIA_PROTOCOL_VERSION } from "../../envelope/index.js";
 import {
   MAX_NODE_API_BODY_BYTES,
   nodeApiHttpRequestSchema,
-} from "../local-node/index.js";
-
+} from "../../local-node/index.js";
 import {
   BOARD_AGGREGATE_TYPE,
   boardPlanRefusal,
@@ -19,7 +18,7 @@ import {
   MAX_BOARD_PLAN_TASKS,
   MAX_BOARD_PLAN_TEXT_BYTES,
   MAX_BOARD_TASK_NEEDS,
-} from "./contract.js";
+} from "../index.js";
 
 const at = "2026-11-23T10:00:00.000Z";
 /** An Agent id: the one shape an assignee takes. */

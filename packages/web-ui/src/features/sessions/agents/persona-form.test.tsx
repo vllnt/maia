@@ -28,12 +28,11 @@ import {
 import {
   ActorFault,
   actorRead,
-  focusOnMount,
-  personaChangeRun,
   PersonaEditor,
   PersonaView,
   type PersonaViewProps,
 } from "./persona-form.js";
+import { focusOnMount, personaChangeRun } from "./persona-status.js";
 
 const ACTOR = "actor_local_user";
 const AT = "2026-10-02T12:00:00.000Z";

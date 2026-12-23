@@ -16,7 +16,7 @@ import {
 } from "../../../../command/index.js";
 import { useHost } from "../../../../host/index.js";
 
-import { SteerInput } from "./steer.js";
+import { SteerInput } from "./steer-view.js";
 
 /** One message to send: the text, and the Session revision the person saw. */
 export type Message = {

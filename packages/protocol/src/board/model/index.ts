@@ -1,0 +1,26 @@
+export type {
+  Board,
+  BoardActor,
+  BoardLimits,
+  BoardMessage,
+  BoardPath,
+  BoardTaskState,
+  BoardThread,
+} from "./contract.js";
+export {
+  BOARD_SCHEMA_VERSION,
+  BOARD_TASK_STATE_OF_LEDGER_STATE,
+  boardActorSchema,
+  boardLimitsSchema,
+  boardMessageLimitRefusal,
+  boardMessageSchema,
+  boardPathSchema,
+  boardSchema,
+  boardTaskStateSchema,
+  boardThreadSchema,
+  DEFAULT_BOARD_LIMITS,
+  MAX_BOARD_LABELS,
+  MAX_BOARD_LINKS,
+  MAX_BOARD_MESSAGE_BYTES,
+  MAX_BOARD_PATH_LENGTH,
+} from "./contract.js";

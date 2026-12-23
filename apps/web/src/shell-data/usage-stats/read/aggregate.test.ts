@@ -5,14 +5,13 @@ import { sessionOf } from "../../../testing/session-fixtures";
 import { eventsOf, historyOf, usageOf } from "../testing/events";
 
 import {
-  NO_TOKENS,
   rollUp,
   sessionUsageOf,
   toolsOf,
   turnsOf,
-  UNKNOWN_KEY,
   windowDays,
 } from "./aggregate";
+import { NO_TOKENS, UNKNOWN_KEY } from "./totals";
 
 const NOW = Date.parse("2026-11-23T12:00:00.000Z");
 
