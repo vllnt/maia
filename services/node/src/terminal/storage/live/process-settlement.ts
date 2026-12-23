@@ -15,8 +15,8 @@ import {
   readLiveTerminalSession,
 } from "../record/index.js";
 
-import { lifecycleEvent } from "./command-shared.js";
-import { transitionControllerLease } from "./lifecycle.js";
+import { lifecycleEvent } from "./controller/index.js";
+import { transitionControllerLease } from "./lifecycle/index.js";
 
 type LiveTerminalObservedExit =
   | { readonly code: null | number; readonly signal: null | string }

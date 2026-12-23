@@ -15,10 +15,9 @@ import {
 } from "@maiaos/protocol";
 import { Effect, Exit } from "effect";
 
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
-import { liveTerminalCommandRequestDigest } from "../storage/commands/index.js";
-import type { LiveTerminalMutationRecord } from "../storage/live/index.js";
-
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { liveTerminalCommandRequestDigest } from "../../storage/commands/index.js";
+import type { LiveTerminalMutationRecord } from "../../storage/live/index.js";
 import {
   type ActiveTerminal,
   type LiveTerminalRuntimeState,
@@ -28,7 +27,7 @@ import {
   recordLiveTerminalInterrupted,
   recordLiveTerminalUnknown,
   sha256,
-} from "./runtime-state.js";
+} from "../runtime-state/index.js";
 
 export type NativeResult =
   | LiveTerminalCloseResult

@@ -20,12 +20,12 @@ import {
 } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import { RepositoryInspector } from "../../../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
-import type { ResolvedProfilePaths } from "../../runtime/index.js";
+} from "../../../runtime/errors/index.js";
+import type { ResolvedProfilePaths } from "../../../runtime/index.js";
 import type {
   ManagedInteractiveTerminalProcess,
   ManagedProcessExit,
@@ -34,46 +34,46 @@ import type {
   ProcessCleanupOutcome,
   ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
-} from "../../runtime/process/resource/contract/index.js";
-import { TERMINAL_PATH } from "../../runtime/process/resource/contract/index.js";
+} from "../../../runtime/process/resource/contract/index.js";
+import { TERMINAL_PATH } from "../../../runtime/process/resource/contract/index.js";
 import {
   makeNativeProcessResourceManager,
   ProcessResourceManager,
   unavailableProcessResourceManagerHealth,
-} from "../../runtime/process/resource/index.js";
+} from "../../../runtime/process/resource/index.js";
 import {
   CgroupDelegation,
   LandlockAbi,
   nativeHostCapability,
   type NativeProcessHostAdapterService,
   type NativeProcessHostProcess,
-} from "../../runtime/process/resource/native-host/index.js";
-import { processHostCapabilityBit } from "../../runtime/process/resource/native-host/protocol/index.js";
+} from "../../../runtime/process/resource/native-host/index.js";
+import { processHostCapabilityBit } from "../../../runtime/process/resource/native-host/protocol/index.js";
 import {
   NodeDatabase,
   type NodeDatabaseResource,
-} from "../../storage/database/index.js";
-import { configureDatabase } from "../../storage/schema/index.js";
-import { seedSessionTestProject } from "../../testing/database.js";
-import { keptTerminalAdoption } from "../../testing/kept-terminal.js";
-import { lostHelperTerminalProcess } from "../../testing/terminal-process.js";
+} from "../../../storage/database/index.js";
+import { configureDatabase } from "../../../storage/schema/index.js";
+import { seedSessionTestProject } from "../../../testing/database.js";
+import { keptTerminalAdoption } from "../../../testing/kept-terminal.js";
+import { lostHelperTerminalProcess } from "../../../testing/terminal-process.js";
 import {
   keptTerminalDirectory,
   makeKeptTerminalRecords,
-} from "../kept/index.js";
-import { liveTerminalCommandRequestDigest } from "../storage/commands/index.js";
-
-import { liveTerminalLaunchInternals } from "./launch.js";
-import { performLiveTerminalNative } from "./native-control.js";
-import { makeLiveTerminalOutput } from "./output/index.js";
+} from "../../kept/index.js";
+import { liveTerminalCommandRequestDigest } from "../../storage/commands/index.js";
+import { makeLiveTerminalOutput } from "../output/index.js";
 import type {
   ActiveTerminal,
   LiveTerminalRuntimeState,
-} from "./runtime-state.js";
-import { superviseLiveTerminalProcess } from "./supervision.js";
+} from "../runtime-state/index.js";
+import { superviseLiveTerminalProcess } from "../supervision/index.js";
+
+import { liveTerminalLaunchInternals } from "./launch.js";
+import { performLiveTerminalNative } from "./native-control.js";
 
 const recordedAt = "2026-08-12T07:30:00.000Z";
-const repositoryRoot = resolve(import.meta.dirname, "../../../../..");
+const repositoryRoot = resolve(import.meta.dirname, "../../../../../..");
 const nullValue: null = JSON.parse("null");
 const cleanExit: ManagedProcessExit = {
   code: 0,

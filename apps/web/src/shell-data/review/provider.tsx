@@ -17,6 +17,7 @@ import {
   type LiveSource,
   useHost,
   useLiveSource,
+  useWatched,
 } from "../../host";
 import {
   type CodeHostConnection,
@@ -50,37 +51,6 @@ type Prs = ReadonlyMap<string, readonly PrBadge[]>;
 const NOTHING: Effect.Effect<ReadonlyMap<string, never>> = Effect.succeed(
   new Map<string, never>(),
 );
-
-/** The ids with `step` added to their counts; an id at 0 leaves. */
-const countedOf = (
-  counts: ReadonlyMap<string, number>,
-  ids: readonly string[],
-  step: -1 | 1,
-): ReadonlyMap<string, number> => {
-  const next = new Map(counts);
-  ids.forEach((id) => {
-    const count = (next.get(id) ?? 0) + step;
-    if (count > 0) next.set(id, count);
-    else next.delete(id);
-  });
-  return next;
-};
-
-/** The ids some surface shows, in a stable order, so the same set reads nothing again. */
-const useCounted = () => {
-  const [counts, setCounts] = useState<ReadonlyMap<string, number>>(
-    () => new Map(),
-  );
-  const watch = useCallback((ids: readonly string[]) => {
-    setCounts((current) => countedOf(current, ids, 1));
-    return () => {
-      setCounts((current) => countedOf(current, ids, -1));
-    };
-  }, []);
-  const key = [...counts.keys()].toSorted().join("\n");
-  const ids = useMemo(() => (key === "" ? [] : key.split("\n")), [key]);
-  return { ids, watch };
-};
 
 /** A followed read that keeps its last answer while a new set of ids reads, so the panes never blank, and forgets it once a read fails (`keptAfter`, `shownOf`). */
 const useKept = <TValue,>(source: LiveSource<TValue, Fault>) => {
@@ -323,8 +293,8 @@ const useRefresh = (reviews: () => void, rows: () => void) =>
   }, [reviews, rows]);
 
 const useBook = (): ReviewBook => {
-  const { ids: followedIds, watch: followIds } = useCounted();
-  const { ids: rowIds, watch: watchRows } = useCounted();
+  const { ids: followedIds, watch: followIds } = useWatched();
+  const { ids: rowIds, watch: watchRows } = useWatched();
   const reads = useReads(followedIds, rowIds);
   const follow = useCallback(
     (sessionId: string) => followIds([sessionId]),

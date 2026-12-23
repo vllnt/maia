@@ -6,13 +6,13 @@ import {
   claimPreparedExecutionWorktreeOperation,
   prepareExecutionWorktreeCreate,
   settleExecutionWorktreeOperation,
-} from "../../../execution/storage/index.js";
+} from "../../../../execution/storage/index.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,
   sessionTestRecordedAt,
   shadowTableWithLooseCopy,
-} from "../../../testing/database.js";
+} from "../../../../testing/database.js";
 
 import { readLiveTerminalLaunchContext } from "./launch-context.js";
 

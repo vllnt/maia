@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { makeConfirmLatch } from "../../host";
 
-import { confirmFlow, startFork } from "./provider";
+import { confirmFlow, startFork } from "./fork";
 
 /** A fork whose preview is ready, as the render that two presses share holds it. */
 const READY = {
