@@ -1,10 +1,4 @@
-import type {
-  Session,
-  SessionTurnStatus,
-  Turn,
-  TurnAttachmentMediaType,
-  TurnTokenUsage,
-} from "@maiaos/protocol";
+import type { SessionTurnStatus, Turn, TurnTokenUsage } from "@maiaos/protocol";
 import {
   Cause,
   Clock,
@@ -41,11 +35,6 @@ import type {
   SessionStreamIngest,
 } from "../../session/stream/index.js";
 import type { SessionSkill } from "../../skills-sync/index.js";
-import type {
-  ClaimedTurn,
-  PiManagedRuntimeService,
-  PiManagedSessionActivationInput,
-} from "../pi-managed/index.js";
 import {
   dueTurnContext,
   markTurnContextDelivered,
@@ -69,6 +58,13 @@ import {
   noticeCompaction,
   type TurnSignalSink,
 } from "./observation/index.js";
+import type {
+  ClaimedTurn,
+  ConversationAttachment,
+  ConversationTurnSettings,
+  PiManagedRuntimeService,
+  PiManagedSessionActivationInput,
+} from "./service.js";
 import {
   type ConversationWakeSink,
   makeWakeInbox,
@@ -157,23 +153,6 @@ export type ConversationPromptRun = {
    */
   readonly steer?: (message: string) => Effect.Effect<void, NodeRuntimeError>;
 };
-
-/** A file an executor takes with a prompt: its bytes, the media type its bytes show and its name. */
-export type ConversationAttachment = {
-  readonly content: Uint8Array;
-  readonly mediaType: TurnAttachmentMediaType;
-  readonly name: string;
-};
-
-/**
- * The model and effort the Session holds when a turn dispatches, which a
- * running Claude Code or Codex Session takes for that turn on
- * (`session.settings.set`).
- */
-export type ConversationTurnSettings = Pick<
-  NonNullable<Session["executor"]>,
-  "effort" | "model"
-> & { readonly useDefaultEffort?: true };
 
 /** The single port every Session runtime adapter implements. */
 export type SessionConversation = {
