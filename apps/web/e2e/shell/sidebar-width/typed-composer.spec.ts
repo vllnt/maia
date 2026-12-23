@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { idOf } from "../../seed/seed.ts";
 import { nodeClientOf, stopSession } from "../../stack/node.ts";
@@ -93,6 +93,12 @@ const expectSendFlushRight = async (page: Page, box: BoundingBox) => {
   expect(send.width).toBeGreaterThan(0);
   expect(box.x + box.width - (send.x + send.width)).toBeLessThanOrEqual(24);
 };
+
+/** The composer's box and its field, as the page holds them at this moment. */
+const boxesOf = async (page: Page, field: Locator) => ({
+  box: (await page.locator("[data-composer-box]").boundingBox()) ?? NONE,
+  text: (await field.boundingBox()) ?? NONE,
+});
 
 /** The field as the page holds it, and the box's height over three painted frames. */
 type FieldState = {
@@ -269,10 +275,16 @@ test(
       await before;
       await page.setViewportSize(size);
       await expect(field).toHaveValue(typed);
-      const box =
-        (await page.locator("[data-composer-box]").boundingBox()) ?? NONE;
-      const text = (await field.boundingBox()) ?? NONE;
-      expect(text.width).toBeGreaterThanOrEqual(0.88 * box.width);
+      await expect
+        .poll(
+          async () => {
+            const { box, text } = await boxesOf(page, field);
+            return text.width - 0.88 * box.width;
+          },
+          { message: "the field takes the box's width after the resize" },
+        )
+        .toBeGreaterThanOrEqual(0);
+      const { box, text } = await boxesOf(page, field);
       await expectControlsUnder(page, text);
       await expectSendFlushRight(page, box);
       await expectNoHorizontalOverflow(page);
