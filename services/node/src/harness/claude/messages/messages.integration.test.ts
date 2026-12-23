@@ -6,7 +6,7 @@ import {
   run,
   sdkMessage,
   useSessionFixture,
-} from "./testing/session-fixture.js";
+} from "../testing/session-fixture.js";
 
 useSessionFixture();
 

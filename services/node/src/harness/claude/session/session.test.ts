@@ -20,50 +20,40 @@ import { afterAll, describe, expect, it } from "vitest";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
 import {
   sandboxSocketBytes,
   sessionTemporaryRoot,
   UNIX_SOCKET_PATH_BYTES,
-} from "../../runtime/session-temporary/index.js";
-import type { LaunchDirectory } from "../../runtime/start-directory/index.js";
-import { gatewayKeyRef } from "../../secret-store/index.js";
+} from "../../../runtime/session-temporary/index.js";
+import type { LaunchDirectory } from "../../../runtime/start-directory/index.js";
+import { gatewayKeyRef } from "../../../secret-store/index.js";
 import {
   makeSessionStreamDatabaseOperations,
   makeSessionStreamHub,
-} from "../../session/stream/index.js";
-import { makeSessionTestDatabase } from "../../testing/database.js";
+} from "../../../session/stream/index.js";
+import { makeSessionTestDatabase } from "../../../testing/database.js";
 import {
   type FakeGateway,
   startFakeGateway,
-} from "../../testing/fake-gateway.js";
-import { passedVariables } from "../../testing/launcher-environment.js";
-import { makeLeakScan } from "../../testing/leak-scan.js";
-import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
-import { sessionStreamOrderingViolations } from "../../testing/session-stream-ordering.js";
-import { skillFolder, syncedSkillAt } from "../../testing/skills-sync.js";
-import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
+} from "../../../testing/fake-gateway.js";
+import { passedVariables } from "../../../testing/launcher-environment.js";
+import { makeLeakScan } from "../../../testing/leak-scan.js";
+import { makeMemorySecretStore } from "../../../testing/memory-secret-store.js";
+import { sessionStreamOrderingViolations } from "../../../testing/session-stream-ordering.js";
+import { skillFolder, syncedSkillAt } from "../../../testing/skills-sync.js";
+import { MAIA_WORKER_SKILL } from "../../../worker-skill/index.js";
 import type {
   ActivationPreparation,
   ExecutorSessionActivationInput,
-} from "../conversation/index.js";
+} from "../../conversation/index.js";
 import {
   makeInProcessGatewayProxy,
   tokenDigest,
-} from "../testing/gateway-proxy.js";
-import { WORKER_MCP_SERVER, WORKER_MCP_TOOLS } from "../worker-mcp/index.js";
-
-import { claudeTurnMessageId } from "./prompt-queue.js";
-import {
-  type ClaudeExecutorDependencies,
-  type ClaudeQueryFunction,
-  openClaudeConversation,
-} from "./session.js";
-import {
-  claudeSessionLaunchRequest,
-  requireExpectedClaudeSpawn,
-} from "./session-launch.js";
-import { loadClaudeRecording } from "./testing/agent-sdk.js";
+} from "../../testing/gateway-proxy.js";
+import { WORKER_MCP_SERVER, WORKER_MCP_TOOLS } from "../../worker-mcp/index.js";
+import { claudeTurnMessageId } from "../messages/index.js";
+import { loadClaudeRecording } from "../testing/agent-sdk.js";
 import {
   activation,
   connection,
@@ -78,7 +68,17 @@ import {
   setup,
   unrecognisedDriverPath,
   useSessionFixture,
-} from "./testing/session-fixture.js";
+} from "../testing/session-fixture.js";
+
+import {
+  claudeSessionLaunchRequest,
+  requireExpectedClaudeSpawn,
+} from "./launch.js";
+import {
+  type ClaudeExecutorDependencies,
+  type ClaudeQueryFunction,
+  openClaudeConversation,
+} from "./session.js";
 
 useSessionFixture();
 
@@ -673,7 +673,7 @@ describe("Claude Code Session conversation", () => {
           await realpath(process.execPath),
           fileURLToPath(
             new URL(
-              "../../../../../apps/cli/dist/bin/maia.mjs",
+              "../../../../../../apps/cli/dist/bin/maia.mjs",
               import.meta.url,
             ),
           ),

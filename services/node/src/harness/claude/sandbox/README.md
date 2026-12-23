@@ -2,7 +2,7 @@
 
 Decisions about Claude Code's own Bash sandbox on Linux that depend on the host
 and the installed Claude version, kept apart from the launch options in
-`session-launch.ts`.
+`session/launch.ts`.
 
 `procEnvironMitigation` decides whether a coding launch re-allows the
 per-process `environ` files and Claude's own per-thread ones with

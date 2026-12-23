@@ -44,7 +44,7 @@ import {
   type ClaudeExecutorDependencies,
   type ClaudeQueryFunction,
   openClaudeConversation,
-} from "./session.js";
+} from "./session/index.js";
 import { removeTestFolder } from "./testing/session-fixture.js";
 
 const DRIVER_SOURCE = `

@@ -26,7 +26,7 @@ import {
   type ClaudeExecutorDependencies,
   openClaudeConversation,
   sweepClaudeSettingsFiles,
-} from "./session.js";
+} from "./session/index.js";
 
 const turnRequestId = (turnId: string): string =>
   `claude.turn.${createHash("sha256").update(turnId).digest("hex").slice(0, 48)}`;

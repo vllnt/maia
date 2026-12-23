@@ -1,6 +1,6 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 
-import { sdkNull } from "../sdk-values.js";
+import { sdkNull } from "../messages/index.js";
 
 /** SDK messages use snake_case fields, so these frames come from entries. */
 const frame = (entries: readonly (readonly [string, unknown])[]): SDKMessage =>

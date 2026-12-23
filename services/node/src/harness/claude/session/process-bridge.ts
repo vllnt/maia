@@ -5,7 +5,7 @@ import type {
   SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
 
-import { sdkNull } from "./sdk-values.js";
+import { sdkNull } from "../messages/index.js";
 
 type ExitListener = (
   code: null | number,

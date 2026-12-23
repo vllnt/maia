@@ -6,10 +6,10 @@ import {
 import { Redacted } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { sessionTemporaryDirectory } from "../../runtime/session-temporary/index.js";
-import type { ExecutorSessionActivationInput } from "../conversation/index.js";
-import type { GatewayLaunch } from "../gateway/index.js";
-import { WORKER_MCP_SERVER } from "../worker-mcp/index.js";
+import { sessionTemporaryDirectory } from "../../../runtime/session-temporary/index.js";
+import type { ExecutorSessionActivationInput } from "../../conversation/index.js";
+import type { GatewayLaunch } from "../../gateway/index.js";
+import { WORKER_MCP_SERVER } from "../../worker-mcp/index.js";
 
 import {
   claudeEndpointSettings,
@@ -21,7 +21,7 @@ import {
   hostPermissionValid,
   requireExpectedClaudeHostSpawn,
   requireExpectedClaudeSpawn,
-} from "./session-launch.js";
+} from "./launch.js";
 
 const SESSION = "11111111-2222-4333-8444-555555555555";
 

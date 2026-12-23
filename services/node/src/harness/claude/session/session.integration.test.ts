@@ -18,27 +18,21 @@ import { Effect, FileSystem, Option, Redacted } from "effect";
 import { PlatformError, SystemError } from "effect/PlatformError";
 import { afterAll, describe, expect, it } from "vitest";
 
-import type { NodeRuntimeError } from "../../runtime/errors/index.js";
-import { sessionTemporaryRoot } from "../../runtime/session-temporary/index.js";
-import { gatewayKeyRef } from "../../secret-store/index.js";
+import type { NodeRuntimeError } from "../../../runtime/errors/index.js";
+import { sessionTemporaryRoot } from "../../../runtime/session-temporary/index.js";
+import { gatewayKeyRef } from "../../../secret-store/index.js";
 import {
   type FakeGateway,
   startFakeGateway,
-} from "../../testing/fake-gateway.js";
-import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
+} from "../../../testing/fake-gateway.js";
+import { makeMemorySecretStore } from "../../../testing/memory-secret-store.js";
 import type {
   ConversationPromptRun,
   ExecutorSessionActivationInput,
-} from "../conversation/index.js";
-import { makeInProcessGatewayProxy } from "../testing/gateway-proxy.js";
-
-import { PROC_ENVIRON_ALLOWS } from "./sandbox/index.js";
-import {
-  type ClaudeQueryFunction,
-  hardLinkedIn,
-  openClaudeConversation,
-} from "./session.js";
-import { successResult, toolResultFrame } from "./testing/sdk-frames.js";
+} from "../../conversation/index.js";
+import { makeInProcessGatewayProxy } from "../../testing/gateway-proxy.js";
+import { PROC_ENVIRON_ALLOWS } from "../sandbox/index.js";
+import { successResult, toolResultFrame } from "../testing/sdk-frames.js";
 import {
   activation,
   connection,
@@ -49,8 +43,14 @@ import {
   type Seen,
   setup,
   useSessionFixture,
-} from "./testing/session-fixture.js";
-import { ClaudeTurns } from "./turns.js";
+} from "../testing/session-fixture.js";
+import { ClaudeTurns } from "../turns/index.js";
+
+import {
+  type ClaudeQueryFunction,
+  hardLinkedIn,
+  openClaudeConversation,
+} from "./session.js";
 
 useSessionFixture();
 
