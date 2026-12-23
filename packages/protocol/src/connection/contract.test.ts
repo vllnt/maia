@@ -8,24 +8,26 @@ import {
 } from "../local-node/index.js";
 
 import {
-  connectionCapacitySetParametersSchema as capacitySet,
   connectionCapacitySetResultSchema as capacitySetResult,
-  connectionCreateParametersSchema as create,
   connectionCreateResultSchema as createResult,
-  connectionListParametersSchema as list,
   connectionListResultSchema as listResult,
-  connectionLoginCompleteParametersSchema as loginComplete,
   connectionLoginCompleteResultSchema as loginCompleteResult,
-  connectionLoginStartParametersSchema as loginStart,
   connectionLoginStartResultSchema as loginStartResult,
+  connectionStateSetResultSchema as stateSetResult,
+  connectionUsageShowResultSchema as usageShowResult,
+} from "./contract.js";
+import {
+  connectionCapacitySetParametersSchema as capacitySet,
+  connectionCreateParametersSchema as create,
+  connectionListParametersSchema as list,
+  connectionLoginCompleteParametersSchema as loginComplete,
+  connectionLoginStartParametersSchema as loginStart,
   connectionSchema,
   connectionShowParametersSchema as show,
   connectionStateSetParametersSchema as stateSet,
-  connectionStateSetResultSchema as stateSetResult,
   connectionUsageSchema as usage,
   connectionUsageShowParametersSchema as usageShow,
-  connectionUsageShowResultSchema as usageShowResult,
-} from "./contract.js";
+} from "./request/index.js";
 
 const nil: null = JSON.parse("null");
 const managed = {

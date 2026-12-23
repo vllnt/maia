@@ -162,7 +162,7 @@ screen shows `No Sessions in this Project yet.`
 
 A screen's spec builds on two conventions, so a new area edits no shared file:
 
-- `e2e/test-node/seed-<area>.ts` exports `seed: AreaSeed`
+- `e2e/test-node/seed/seed-<area>.ts` exports `seed: AreaSeed`
   (`(context) => Promise<void>`, in `areas.ts`). The harness runs each such file
   after the base seed, in name order, with the SDK `client`, the seeded
   `projectId` and the test Node's temporary `root`, and lists the areas that
@@ -189,5 +189,5 @@ the registry lacks: `e2e/probe/` is a test-only page, which the harness builds
 into a temporary folder and serves under `/probe/` when a spec starts it with
 `startHarness({ probe: true })`. Its screen sends `goal.show` through
 `host.request` over the real browser transport, and the spec answers it with
-`overrideMethod`. Name a new area's specs `e2e/<area>*.spec.ts`
-and do not edit the harness files: ask the app lead.
+`overrideMethod`. Name a new area's specs `e2e/<area>*.spec.ts`, or put them in an `e2e/<area>/`
+folder, and do not edit the harness files: ask the app lead.

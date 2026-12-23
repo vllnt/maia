@@ -6,14 +6,14 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { type Harness, startHarness, watchPage } from "./test-node/harness.js";
 import { overrideMethod } from "./test-node/relay.js";
-import { SEEDED } from "./test-node/seed.js";
+import { SEEDED } from "./test-node/seed/seed.js";
 import {
   chatSession,
   completedTurn,
   receiptOf,
   sessionPlaceOf,
   turnEvents,
-} from "./test-node/seed-sessions.js";
+} from "./test-node/seed/seed-sessions.js";
 
 const SHOTS = join(
   dirname(fileURLToPath(import.meta.url)),

@@ -1,7 +1,7 @@
 /**
  * Pure rules of Project Settings. The limits copy
- * `packages/protocol/src/project-workspace/policy.ts` (the preview imports
- * no protocol runtime); `rules.test.ts` holds each one at its edge.
+ * `packages/protocol/src/project-workspace/policy/policy.ts` (the preview
+ * imports no protocol runtime); `rules.test.ts` holds each one at its edge.
  */
 
 import type {

@@ -14,7 +14,7 @@ import process from "node:process";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-const SPEC = "e2e/shell/about.spec.ts";
+const SPEC = "e2e/shell/app/about.spec.ts";
 const READY_TIMEOUT_MS = 300_000;
 const SETTLE_TIMEOUT_MS = 20_000;
 
