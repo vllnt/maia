@@ -14,7 +14,7 @@ import {
   Semaphore,
 } from "effect";
 
-import type { SessionItemSink } from "./state/index.js";
+import type { SessionItemSink } from "../state/index.js";
 
 /** Pages the reader has not reached yet; a write past it waits for the page's next write. */
 const MAX_PENDING_PAGES = 32;
