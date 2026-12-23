@@ -630,22 +630,6 @@
         ]
       },
       {
-        "packages/sdk/src/node/discovery.ts": [
-          "type packages/sdk/src/node/local-node.ts"
-        ],
-        "packages/sdk/src/node/local-node.ts": [
-          "static packages/sdk/src/node/discovery.ts"
-        ]
-      },
-      {
-        "packages/sdk/src/node/http.ts": [
-          "type packages/sdk/src/node/transport.ts"
-        ],
-        "packages/sdk/src/node/transport.ts": [
-          "static packages/sdk/src/node/http.ts"
-        ]
-      },
-      {
         "packages/sdk/src/port-lease/effect.ts": [
           "type packages/sdk/src/port-lease/port-lease.ts"
         ],
