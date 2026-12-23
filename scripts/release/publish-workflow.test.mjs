@@ -24,20 +24,24 @@ import {
   runIsolatedGit,
 } from "../lib/process.mjs";
 
-import { checkChangelog, releaseNotes, renderChangelog } from "./changelog.mjs";
 import {
-  minimumNpm,
-  publishBudgetMilliseconds,
-  servedBudgetMilliseconds,
-} from "./publish-npm.mjs";
+  checkChangelog,
+  releaseNotes,
+  renderChangelog,
+} from "./notes/changelog.mjs";
 import {
   buildReferenceAssets,
   CHANGELOG_NAME,
   DOCS_BUNDLE_NAME,
   REFERENCE_INDEX_NAME,
-} from "./reference-assets.mjs";
-import { mayPublish } from "./release-plan.mjs";
-import { archiveOf } from "./web-release.mjs";
+} from "./notes/reference-assets.mjs";
+import {
+  minimumNpm,
+  publishBudgetMilliseconds,
+  servedBudgetMilliseconds,
+} from "./publish/publish-npm.mjs";
+import { mayPublish } from "./publish/release-plan.mjs";
+import { archiveOf } from "./publish/web-release.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const workflowPath = `${repositoryRoot}/.github/workflows/publish.yml`;
@@ -442,13 +446,13 @@ void test("covers the tarballs and the install lockfile by one digest list, afte
 });
 
 const WEB_PACK =
-  /^node scripts\/release\/web-release\.mjs pack --standalone apps\/web\/\.next\/standalone --version "\$VERSION" --directory "\$WEB"$/u;
+  /^node scripts\/release\/publish\/web-release\.mjs pack --standalone apps\/web\/\.next\/standalone --version "\$VERSION" --directory "\$WEB"$/u;
 const WEB_DIGEST_COPY =
   /^cp "\$WEB\/maia-web\.release\.digest\.json" services\/node\/dist\/bin\/$/u;
 const NODE_PACK =
   /pnpm --dir "\$DIRECTORY" pack --pack-destination "\$ARTIFACTS"/u;
 const WEB_VERIFY =
-  /^node scripts\/release\/web-release\.mjs verify --directory "\$WEB" --node-tarball "\$ARTIFACTS\/maiaos-node-\$VERSION\.tgz" --version "\$VERSION"$/u;
+  /^node scripts\/release\/publish\/web-release\.mjs verify --directory "\$WEB" --node-tarball "\$ARTIFACTS\/maiaos-node-\$VERSION\.tgz" --version "\$VERSION"$/u;
 const WEB_SUMS =
   /^\(cd "\$WEB" && sha256sum -- "maia-web-\$VERSION\.tgz" maia-web\.release\.digest\.json > maia-web\.SHA256SUMS\)$/u;
 
@@ -702,9 +706,9 @@ void test("moves canary, then latest, only after the release is recorded, then c
   assert.doesNotMatch(String(job.if), /vars\./u);
   assert.deepEqual(commandsOf("latest"), [
     PINNED_NPM,
-    'node scripts/release/publish-npm.mjs canary --version "$VERSION"',
-    'node scripts/release/publish-npm.mjs latest --version "$VERSION"',
-    "node scripts/release/publish-npm.mjs aligned",
+    'node scripts/release/publish/publish-npm.mjs canary --version "$VERSION"',
+    'node scripts/release/publish/publish-npm.mjs latest --version "$VERSION"',
+    "node scripts/release/publish/publish-npm.mjs aligned",
   ]);
   assert.equal(
     stepRunning("latest", /publish-npm\.mjs aligned/u),
@@ -819,8 +823,8 @@ void test("waits for npm, then installs the release, with no token and no id-tok
   assert.deepEqual(commandsOf("verify"), [
     LIST_CHECK,
     FILE_CHECK,
-    'node scripts/release/publish-npm.mjs served --directory "$ARTIFACTS" --version "$VERSION"',
-    'node scripts/release/installed-lifecycle.mjs --version "$VERSION"',
+    'node scripts/release/publish/publish-npm.mjs served --directory "$ARTIFACTS" --version "$VERSION"',
+    'node scripts/release/verify/installed-lifecycle.mjs --version "$VERSION"',
   ]);
   assert.doesNotMatch(commandsOf("publish").join("\n"), /served/u);
   assert.match(source, /No id-token here: the install runs/u);
@@ -1019,7 +1023,7 @@ void test("runs the publish steps in order: npm, digests, publish", () => {
     PINNED_NPM,
     LIST_CHECK,
     FILE_CHECK,
-    'node scripts/release/publish-npm.mjs publish --directory "$ARTIFACTS" --version "$VERSION"',
+    'node scripts/release/publish/publish-npm.mjs publish --directory "$ARTIFACTS" --version "$VERSION"',
   ]);
   // Nothing follows the publish, and a failed step stops the job.
   assert.equal(
@@ -1080,6 +1084,18 @@ void test("holds the OIDC token in the two jobs that write to npm alone", () => 
   assert.deepEqual(workflow.permissions, { contents: "read" });
 });
 
+/** The release scripts below scripts/release, as paths from it, without tests and the publisher. */
+const releaseScripts = () =>
+  readdirSync(`${repositoryRoot}/scripts/release`, {
+    encoding: "utf8",
+    recursive: true,
+  }).filter(
+    (file) =>
+      file.endsWith(".mjs") &&
+      !file.endsWith(".test.mjs") &&
+      file !== "publish/publish-npm.mjs",
+  );
+
 void test("uses pnpm everywhere but the npm registry writes", () => {
   const npmCommand = /(?<![\w-])np[mx](?![\w-])/u;
   Object.keys(requireRecord(workflow.jobs)).forEach((name) => {
@@ -1093,13 +1109,8 @@ void test("uses pnpm everywhere but the npm registry writes", () => {
       name,
     );
   });
-  const scripts = readdirSync(`${repositoryRoot}/scripts/release`).filter(
-    (file) =>
-      file.endsWith(".mjs") &&
-      !file.endsWith(".test.mjs") &&
-      file !== "publish-npm.mjs",
-  );
-  assert.ok(scripts.includes("installed-lifecycle.mjs"));
+  const scripts = releaseScripts();
+  assert.ok(scripts.includes("verify/installed-lifecycle.mjs"));
   scripts.forEach((file) => {
     assert.doesNotMatch(
       readFileSync(`${repositoryRoot}/scripts/release/${file}`, "utf8"),
@@ -1302,7 +1313,7 @@ const runReleaseStep = (input) => {
 };
 
 const webReleaseScript = fileURLToPath(
-  new URL("web-release.mjs", import.meta.url),
+  new URL("publish/web-release.mjs", import.meta.url),
 );
 
 /**
@@ -1353,7 +1364,7 @@ const runBuildStep = (checkout, pattern) =>
       "-e",
       "-c",
       String(stepRunning("build", pattern).run).replace(
-        "scripts/release/web-release.mjs",
+        "scripts/release/publish/web-release.mjs",
         webReleaseScript,
       ),
     ],
@@ -1578,7 +1589,7 @@ void test("notifies nobody and holds no extra authority for the references", () 
 
 const CHANGELOG_STEP = "Write the changelog entry and tag the release commit";
 const changelogScript = fileURLToPath(
-  new URL("changelog.mjs", import.meta.url),
+  new URL("notes/changelog.mjs", import.meta.url),
 );
 const mainChangelog = readFileSync(`${repositoryRoot}/CHANGELOG.md`, "utf8");
 
@@ -1675,7 +1686,7 @@ const runChangelogStep = (work, sha, version) => {
   );
   assert.equal(typeof step?.run, "string");
   const script = String(step?.run).replaceAll(
-    "scripts/release/changelog.mjs",
+    "scripts/release/notes/changelog.mjs",
     changelogScript,
   );
   git(repo, ["checkout", "--quiet", "--detach", sha]);
@@ -1905,7 +1916,7 @@ void test("refuses a rerun whose tag is on another commit or holds no entry for 
 const DOCS_STEP =
   "Build the docs bundle twice and check every asset against the index";
 const documentationBundleScript = fileURLToPath(
-  new URL("documentation-bundle.mjs", import.meta.url),
+  new URL("notes/documentation-bundle.mjs", import.meta.url),
 );
 
 void test("builds the docs bundle twice and checks every asset before the release is created", () => {
@@ -1971,7 +1982,7 @@ const documentationStepScript = () => {
   const step = stepsOf("release").find((found) => found.name === DOCS_STEP);
   assert.equal(typeof step?.run, "string");
   return String(step?.run).replaceAll(
-    "scripts/release/documentation-bundle.mjs",
+    "scripts/release/notes/documentation-bundle.mjs",
     documentationBundleScript,
   );
 };
@@ -2070,7 +2081,7 @@ void test("signs the macOS app ad hoc, then checks and smoke-tests the disk imag
     /pnpm --filter @maiaos\/node\.\.\. build/u,
     /build:nightly/u,
     /codesign --verify --deep --strict/u,
-    /^node scripts\/release\/desktop-smoke\.mjs --dmg "\$DMG"$/u,
+    /^node scripts\/release\/verify\/desktop-smoke\.mjs --dmg "\$DMG"$/u,
     /shasum -a 256/u,
   ].map((pattern) => stepIndex("desktop", pattern));
   assert.deepEqual(
@@ -2237,7 +2248,7 @@ void test("a release job runs no script that statically imports a package before
       ),
     ),
   );
-  assert.ok(scripts.includes("scripts/release/installed-lifecycle.mjs"));
+  assert.ok(scripts.includes("scripts/release/verify/installed-lifecycle.mjs"));
   assert.ok(scripts.includes("scripts/quality/genericity.mjs"));
   [...new Set(scripts)].forEach((script) => {
     assert.deepEqual(

@@ -22,7 +22,7 @@
     },
     "mergeToCanary": {
       "unit": "minutes",
-      "command": "local-canary path for a recorded commit, timed from build start to installed: node scripts/release/build-linux-process-host.mjs; pnpm --filter @maiaos/node... --filter @maiaos/client-core... --filter @maiaos/cli... build; node scripts/release/npm-packages.mjs prepare --version 0.0.0-canary.1; pnpm --dir <package> pack for the six public packages; node scripts/release/npm-packages.mjs verify; node scripts/release/installed-lifecycle.mjs --version 0.0.0-canary.1 --directory <artifacts> --lifecycle",
+      "command": "local-canary path for a recorded commit, timed from build start to installed: node scripts/release/build-linux-process-host.mjs; pnpm --filter @maiaos/node... --filter @maiaos/client-core... --filter @maiaos/cli... build; node scripts/release/npm-packages.mjs prepare --version 0.0.0-canary.1; pnpm --dir <package> pack for the six public packages; node scripts/release/npm-packages.mjs verify; node scripts/release/verify/installed-lifecycle.mjs --version 0.0.0-canary.1 --directory <artifacts> --lifecycle",
       "sha": "7e3dfde4f11f8af712deb0f3e38755294c012298",
       "window": "3 runs on 2026-11-18 on a Linux test host: 112.2, 117.4 and 68.0 seconds. Local build-to-installed, not npm-published merge-to-canary (CP1 holds publishing). The merge-to-green-CI part of that commit took 7.3 minutes (CI run 44375028838). Linux only: the macOS process host stood in by a copy, never run",
       "values": {

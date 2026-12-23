@@ -1,4 +1,9 @@
 export {
+  isInterruption,
+  throwIfInterrupted,
+  withInterruptCleanup,
+} from "./checks/interrupt.mjs";
+export {
   buildArguments,
   buildCheckout,
   collectMeasurements,
@@ -14,8 +19,3 @@ export {
   suiteCollectors,
   withThrowawayHome,
 } from "./collect.mjs";
-export {
-  isInterruption,
-  throwIfInterrupted,
-  withInterruptCleanup,
-} from "./interrupt.mjs";

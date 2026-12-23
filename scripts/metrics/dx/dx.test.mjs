@@ -16,7 +16,7 @@ import { runCommand } from "../../lib/process.mjs";
 
 import { run } from "./dx.mjs";
 import { failedCanaries } from "./fixtures/failed-canaries.mjs";
-import { canaryReportName, readJson, readReport } from "./report.mjs";
+import { canaryReportName, readJson, readReport } from "./report/report.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const entry = join(here, "dx.mjs");
@@ -238,7 +238,7 @@ void test("a phase-exit report with no loop time exits 1 naming it, even with an
  * @typedef {Readonly<{ after: object; before: object; node: string }>} Answer
  * @typedef {Readonly<{ install: Readonly<{ canary: string; reported: ReadonlyArray<Answer> }> }>} ShipFixture
  * @typedef {Readonly<{ steps: ReadonlyArray<Readonly<{ name: string; seconds: number }>> }>} TimingFixture
- * @typedef {import("./report.mjs").Report} Report
+ * @typedef {import("./report/report.mjs").Report} Report
  */
 
 /** The packed install of canary 0.0.0-canary.2 on 2 Nodes: 12.3 s for the updater run. */

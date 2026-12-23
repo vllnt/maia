@@ -16,9 +16,9 @@ import { runRepositoryGit } from "../../lib/process.mjs";
 import { foldersOf } from "../../quality/path-references.mjs";
 import { isDirectRun, repositoryRoot } from "../environment.mjs";
 
-import { rewriteImports } from "./imports.mjs";
-import { extendAllowList, pathRewriter } from "./paths.mjs";
 import { parsePlan, planMoves } from "./plan.mjs";
+import { rewriteImports } from "./rewrite/imports.mjs";
+import { extendAllowList, pathRewriter } from "./rewrite/paths.mjs";
 
 /**
  * The restructure codemod. It reads a move plan, moves every tracked file the
@@ -55,7 +55,7 @@ const staging = ".restructure-staging";
 /**
  * A plan's moves over the tracked files, and every reason it cannot run.
  * @param {import("./plan.mjs").Plan} plan @param {ReadonlyArray<string>} files
- * @returns {Readonly<{ errors: ReadonlyArray<string>; move: import("./imports.mjs").Move }>}
+ * @returns {Readonly<{ errors: ReadonlyArray<string>; move: import("./rewrite/imports.mjs").Move }>}
  */
 export const planMove = (plan, files) => {
   const { errors, map } = planMoves(plan, files);
@@ -109,7 +109,7 @@ export const restructure = ({ files, plan, read }) => {
 
 /**
  * One file's new text, with what it reports added to the lists.
- * @param {Readonly<{ file: string; move: import("./imports.mjs").Move; notices: Array<string>; text: string; unresolved: Array<string> }>} input
+ * @param {Readonly<{ file: string; move: import("./rewrite/imports.mjs").Move; notices: Array<string>; text: string; unresolved: Array<string> }>} input
  * @param {(file: string, text: string) => string} rewritePaths
  */
 const rewriteText = (
