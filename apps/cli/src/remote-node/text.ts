@@ -11,7 +11,7 @@ import { cell, formatRows } from "../command-line/index.js";
 import { pendingPhrases, repairLines } from "../node-update/index.js";
 
 import type { Reachability } from "./reachability.js";
-import type { NodeReading } from "./reading.js";
+import type { NodeReading } from "./reading/index.js";
 
 type Blocker = Extract<
   RemoteNodeInstallPreviewResult,
