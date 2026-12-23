@@ -13,12 +13,8 @@ import {
   readNode,
 } from "../../../connection";
 
-import {
-  type SessionUsage,
-  sessionUsageOf,
-  turnsOf,
-  type TurnUsage,
-} from "./aggregate";
+import { sessionUsageOf, turnsOf } from "./aggregate";
+import type { SessionUsage, TurnUsage } from "./totals";
 
 /** The most events one `session.events.list` page returns. */
 const EVENT_PAGE_SIZE = 32;

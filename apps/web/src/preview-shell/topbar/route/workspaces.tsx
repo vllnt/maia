@@ -1,7 +1,5 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
-
 import {
   cn,
   MenubarContent,
@@ -12,12 +10,9 @@ import {
   MenubarRadioItem,
   MenubarSeparator,
   MenubarTrigger,
-  Sheet,
-  SheetContent,
-  SheetTitle,
-  SheetTrigger,
 } from "@vllnt/ui";
 import { Check, ChevronsUpDown, Plus, Settings } from "lucide-react";
+import type { ReactNode } from "react";
 
 import type { Workspace } from "../..";
 import { ShellLink } from "../../navigation";
@@ -31,7 +26,6 @@ import type { TopBarUser } from "../model";
 import {
   CAPS,
   CHECK_ROW,
-  FOCUS,
   FONT,
   ITEM_ICON,
   MENU_TRIGGER,
@@ -72,10 +66,10 @@ export const splitWorkspaces = (workspaces: readonly Workspace[]) => ({
   teams: workspaces.filter(({ kind }) => kind !== "personal"),
 });
 
-const currentOf = ({ currentId, workspaces }: WorkspaceSwitcherProps) =>
+export const currentOf = ({ currentId, workspaces }: WorkspaceSwitcherProps) =>
   workspaces.find(({ id }) => id === currentId) ?? workspaces[0];
 
-const labelOf = (current: Workspace, elsewhere: number) => {
+export const labelOf = (current: Workspace, elsewhere: number) => {
   const here = current.needsYou ?? 0;
   return `Workspace: ${current.name}.${here > 0 ? ` ${here} need you here.` : ""}${elsewhere > 0 ? ` ${elsewhere} waiting in other Workspaces.` : ""} Switch Workspace`;
 };
@@ -101,7 +95,7 @@ const Tile = ({
  * The menu rows carry those other counts; a number beside the name always
  * belongs to the Workspace it names.
  */
-const TriggerBody = ({
+export const TriggerBody = ({
   current,
   elsewhere,
   named = true,
@@ -148,7 +142,7 @@ const TriggerBody = ({
 );
 
 /** One Workspace row: tile, name, what waits on the person there unless the row is the current Workspace, and the check. */
-const RowBody = ({
+export const RowBody = ({
   current,
   user,
   workspace,
@@ -180,7 +174,7 @@ export const CREATE_WORKSPACE_REASON =
   "Not offered here yet. Use the CLI: maia container create --input-stdin --dry-run";
 
 /** "Create Workspace…", with the reason under it while the page cannot create one. */
-const CreateLabel = ({ offered }: { readonly offered: boolean }) => (
+export const CreateLabel = ({ offered }: { readonly offered: boolean }) => (
   <span className="min-w-0">
     Create Workspace…
     {offered ? null : <span className={REASON}>{CREATE_WORKSPACE_REASON}</span>}
@@ -188,7 +182,7 @@ const CreateLabel = ({ offered }: { readonly offered: boolean }) => (
 );
 
 /** Personal first, the divider when teams follow it, then the teams. */
-const PersonalFirst = ({
+export const PersonalFirst = ({
   divider,
   render,
   workspaces,
@@ -269,145 +263,5 @@ export const WorkspaceMenu = (props: WorkspaceViewProps) => {
         </MenubarItem>
       </MenubarContent>
     </MenubarMenu>
-  );
-};
-
-const SHEET_ROW = cn(
-  FOCUS,
-  "flex h-11 w-full items-center rounded-lg px-3 text-left text-[length:var(--shell-fs-body)] hover:bg-[oklch(var(--shell-row-hover))] disabled:pointer-events-none disabled:h-auto disabled:min-h-11 disabled:items-start disabled:py-2 disabled:opacity-50",
-  TEXT_PRIMARY,
-);
-
-const SheetAction = ({
-  children,
-  onPick,
-}: {
-  readonly children: ReactNode;
-  readonly onPick?: () => void;
-}) => (
-  <button
-    className={SHEET_ROW}
-    disabled={onPick === undefined}
-    onClick={onPick}
-    type="button"
-  >
-    {children}
-  </button>
-);
-
-const SHEET_DIVIDER = (
-  <div className="my-1 h-px bg-[oklch(var(--shell-divider))]" />
-);
-
-/** The sheet's rows: the Workspaces, a divider and the two actions. */
-const SheetList = ({
-  current,
-  onDone,
-  switcher,
-}: {
-  readonly current: Workspace;
-  readonly onDone: () => void;
-  readonly switcher: WorkspaceViewProps;
-}) => {
-  const then = (action?: () => void) =>
-    action === undefined
-      ? undefined
-      : () => {
-          onDone();
-          action();
-        };
-  return (
-    <>
-      <PersonalFirst
-        divider={SHEET_DIVIDER}
-        render={(workspace) => (
-          <button
-            aria-current={workspace.id === current.id ? "true" : undefined}
-            className={SHEET_ROW}
-            key={workspace.id}
-            onClick={() => {
-              onDone();
-              switcher.onSelect(workspace.id);
-            }}
-            type="button"
-          >
-            <RowBody
-              current={workspace.id === current.id}
-              user={switcher.user}
-              workspace={workspace}
-            />
-          </button>
-        )}
-        workspaces={switcher.workspaces}
-      />
-      {SHEET_DIVIDER}
-      <SheetAction onPick={then(switcher.onCreate)}>
-        <Plus aria-hidden="true" className={ITEM_ICON} strokeWidth={1.5} />
-        <CreateLabel offered={switcher.onCreate !== undefined} />
-      </SheetAction>
-      <ShellLink
-        className={SHEET_ROW}
-        href={settingsHref("workspace")}
-        onClick={onDone}
-      >
-        <Settings aria-hidden="true" className={ITEM_ICON} strokeWidth={1.5} />
-        Workspace settings
-      </ShellLink>
-    </>
-  );
-};
-
-/** Below `md`: the compact name and chevron, and the bottom sheet they open. */
-export const WorkspaceSheet = ({
-  compact = false,
-  ...props
-}: WorkspaceViewProps & {
-  /**
-   * The page beside it shows a title of its own: the trigger shows the
-   * Workspace's tile alone, so the phone bar names one thing, and its
-   * label still names the Workspace.
-   */
-  readonly compact?: boolean;
-}) => {
-  const [open, setOpen] = useState(false);
-  const current = currentOf(props);
-  if (current === undefined) return null;
-  const elsewhere = elsewhereNeedingYouOf(props.workspaces, current.id);
-  return (
-    <Sheet onOpenChange={setOpen} open={open}>
-      <SheetTrigger asChild>
-        <button
-          aria-label={labelOf(current, elsewhere)}
-          className={cn(MENU_TRIGGER, "inline-flex items-center md:hidden")}
-          type="button"
-        >
-          <TriggerBody
-            current={current}
-            elsewhere={elsewhere}
-            named={!compact}
-            user={props.user}
-          />
-        </button>
-      </SheetTrigger>
-      <SheetContent
-        aria-describedby={undefined}
-        className={cn(
-          FONT,
-          "gap-0 rounded-t-xl border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-canvas))] p-2 pb-4",
-        )}
-        side="bottom"
-      >
-        <SheetTitle className={cn(CAPS, "px-3 pb-2 pt-3")}>
-          Workspaces
-        </SheetTitle>
-        <SheetList
-          current={current}
-          onDone={() => {
-            setOpen(false);
-          }}
-          switcher={props}
-        />
-      </SheetContent>
-    </Sheet>
   );
 };
