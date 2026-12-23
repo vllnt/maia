@@ -2,10 +2,11 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { Semaphore, SynchronizedRef } from "effect";
 
+import type { AdminMonitorSnapshotReader } from "../application-projection/index.js";
+
 import { send } from "./http.js";
 import type { AdminMonitorFork } from "./listener.js";
 import type { AdminMonitorPolicy, Listener, MonitorState } from "./model.js";
-import type { AdminMonitorSnapshotReader } from "./projection.js";
 
 export type AdminMonitorRouteContext = {
   readonly policy: AdminMonitorPolicy;

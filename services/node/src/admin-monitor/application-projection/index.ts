@@ -7,5 +7,12 @@ export {
   RUN_PAGE_LIMIT,
   TASK_PAGE_LIMIT,
 } from "./limits.js";
+export {
+  ADMIN_MONITOR_MAX_REQUEST_BYTES,
+  ADMIN_MONITOR_MAX_RESPONSE_BYTES,
+  type AdminMonitorSnapshotReader,
+  decodeAdminMonitorSnapshotRequest,
+  encodeAdminMonitorSnapshot,
+} from "./projection.js";
 export { collect } from "./reading.js";
 export { summary } from "./summary.js";

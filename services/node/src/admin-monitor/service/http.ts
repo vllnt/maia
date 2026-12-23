@@ -5,9 +5,10 @@ import { Effect, SynchronizedRef } from "effect";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
+import { ADMIN_MONITOR_MAX_REQUEST_BYTES } from "../application-projection/index.js";
+import { ADMIN_MONITOR_CONTENT_SECURITY_POLICY } from "../assets/index.js";
 
-import { ADMIN_MONITOR_CONTENT_SECURITY_POLICY } from "./assets.js";
 import {
   digest,
   type Listener,
@@ -18,7 +19,6 @@ import {
   type MonitorState,
   TOKEN_LENGTH,
 } from "./model.js";
-import { ADMIN_MONITOR_MAX_REQUEST_BYTES } from "./projection.js";
 
 export const failRequest = (
   code:
