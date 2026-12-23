@@ -18,14 +18,8 @@ import {
 } from "../../../../testing/scripted-transport.js";
 import { sendResult } from "../testing/transcript-fixtures.js";
 
-import {
-  SteerInput,
-  steerProblem,
-  steerRun,
-  steerTurn,
-  SteerView,
-  type SteerViewProps,
-} from "./steer.js";
+import { steerProblem, steerRun, steerTurn } from "./steer.js";
+import { SteerInput, SteerView, type SteerViewProps } from "./steer-view.js";
 
 type Preview = TurnSteerPreviewResult;
 
