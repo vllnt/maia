@@ -3,7 +3,7 @@ import { Effect, Option, Schema } from "effect";
 import { writeKey } from "../../../../browser-store";
 import { worktreeProblem } from "../worktree";
 
-import type { PickerChoice, PickerOffer } from "./rules";
+import type { PickerChoice, PickerOffer } from "./offer";
 
 /** Where this browser keeps the last choice for a Project's new Sessions. */
 export const rememberKey = (projectId: string) =>

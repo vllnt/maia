@@ -1,19 +1,17 @@
 export { PickerChip, PickerReadout } from "./chip";
+export type { SessionCreateFields } from "./choice";
+export {
+  choiceOf,
+  choose,
+  metaOf,
+  sessionCreateFieldsOf,
+  startProblemOf,
+  summaryOf,
+} from "./choice";
 export type { SessionStart } from "./fan-out";
 export { startsOf } from "./fan-out";
 export type { PickerColumn } from "./field-keys";
 export { fieldStepOf, pickerColumnOf } from "./field-keys";
-export type { Favorite } from "./remember";
-export {
-  decodeChoice,
-  encodeChoice,
-  favoriteId,
-  FAVORITES_KEY,
-  favoritesOf,
-  rememberChoice,
-  rememberFavorites,
-  rememberKey,
-} from "./remember";
 export type {
   Changeable,
   PickerChange,
@@ -25,26 +23,32 @@ export type {
   PickerPhase,
   PickerSection,
   PickerSummary,
-  SessionCreateFields,
-} from "./rules";
+} from "./offer";
 export {
-  choiceOf,
-  choose,
   DEFAULT_MODEL,
-  effortSection,
   executorIn,
-  metaOf,
   MODEL_DEFAULT_EFFORT,
   MODEL_SHAPE,
   modelAccountOf,
-  modelSection,
   NEW_SESSION_WITH,
   phaseOf,
-  pickerSections,
   SANDBOX,
-  sandboxExitOf,
-  sessionCreateFieldsOf,
-  startProblemOf,
-  summaryOf,
   TOOL_GROUPS,
-} from "./rules";
+} from "./offer";
+export type { Favorite } from "./remember";
+export {
+  decodeChoice,
+  encodeChoice,
+  favoriteId,
+  FAVORITES_KEY,
+  favoritesOf,
+  rememberChoice,
+  rememberFavorites,
+  rememberKey,
+} from "./remember";
+export {
+  effortSection,
+  modelSection,
+  pickerSections,
+  sandboxExitOf,
+} from "./sections";
