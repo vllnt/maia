@@ -9,14 +9,8 @@ import {
 import { Duration, Effect } from "effect";
 import { type ActorRefFrom, createActor } from "xstate";
 
-import { NodeRuntimeError } from "../../runtime/errors/index.js";
-import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
-
-import {
-  type CodexProbeLifecycleEvent,
-  codexProbeLifecycleMachine,
-} from "./lifecycle.js";
-import { recordProbeFailure, recordProbeResult } from "./observability.js";
+import { NodeRuntimeError } from "../../../runtime/errors/index.js";
+import type { ProcessResourceManagerService } from "../../../runtime/process/resource/contract/index.js";
 import {
   type CleanupFailureHandler,
   type CodexCommand,
@@ -25,7 +19,13 @@ import {
   codexProbePolicy,
   isCodexProbePlatformSupported,
   runCodexHandshake,
-} from "./transport/index.js";
+} from "../transport/index.js";
+
+import {
+  type CodexProbeLifecycleEvent,
+  codexProbeLifecycleMachine,
+} from "./lifecycle.js";
+import { recordProbeFailure, recordProbeResult } from "./observability.js";
 
 type ProbeActor = ActorRefFrom<typeof codexProbeLifecycleMachine>;
 

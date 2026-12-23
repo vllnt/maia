@@ -13,26 +13,28 @@ import type {
 import { Effect, FileSystem, type Scope, Semaphore } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
+import { makeTestProcessResourceManager } from "../../../runtime/process/resource/index.js";
 import {
   makeSessionStreamDatabaseOperations,
   makeSessionStreamHub,
   type SessionItemSink,
-} from "../../session/stream/index.js";
-import { makeSessionTestDatabase } from "../../testing/database.js";
-import { sessionStreamOrderingViolations } from "../../testing/session-stream-ordering.js";
-import { workspaceWorkerCli } from "../../testing/worker-cli.js";
-import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+} from "../../../session/stream/index.js";
+import { makeSessionTestDatabase } from "../../../testing/database.js";
+import { sessionStreamOrderingViolations } from "../../../testing/session-stream-ordering.js";
+import { workspaceWorkerCli } from "../../../testing/worker-cli.js";
+import type { ExecutorSessionActivationInput } from "../../conversation/index.js";
+import { openCodexConversation } from "../session/index.js";
+import { classifyCodexRecord } from "../session-channel/index.js";
 
 import { CodexItemStream, CodexTurnUsage } from "./items.js";
-import { openCodexConversation } from "./session.js";
-import { classifyCodexRecord } from "./session-channel.js";
 
 const fileSystem = Effect.runSync(
   FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
-const FIXTURES = fileURLToPath(new URL("testing/app-server/", import.meta.url));
+const FIXTURES = fileURLToPath(
+  new URL("../testing/app-server/", import.meta.url),
+);
 const SENTINELS = ["RAW-REASONING-SENTINEL", "ENCRYPTED-REASONING-SENTINEL"];
 
 type Recording = {

@@ -5,9 +5,9 @@ import { join } from "node:path";
 import type { Connection, McpServerSpec } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
-import { treeBytes } from "../../testing/tree-bytes.js";
-import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
-import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+import { treeBytes } from "../../../testing/tree-bytes.js";
+import { MAIA_WORKER_SKILL } from "../../../worker-skill/index.js";
+import type { ExecutorSessionActivationInput } from "../../conversation/index.js";
 
 import {
   codexAdmittedMcpServers,

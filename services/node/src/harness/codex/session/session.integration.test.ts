@@ -20,11 +20,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   failureDetailOf,
   NodeRuntimeError,
-} from "../../runtime/errors/index.js";
-import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
-import type { LaunchDirectory } from "../../runtime/start-directory/index.js";
-import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
-import { workspaceWorkerCli } from "../../testing/worker-cli.js";
+} from "../../../runtime/errors/index.js";
+import { makeTestProcessResourceManager } from "../../../runtime/process/resource/index.js";
+import type { LaunchDirectory } from "../../../runtime/start-directory/index.js";
+import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../../testing/fake-codex-app-server.js";
+import { workspaceWorkerCli } from "../../../testing/worker-cli.js";
 import {
   backgroundJobId,
   BackgroundJobs,
@@ -32,13 +32,11 @@ import {
   type ConversationWake,
   type ExecutorSessionActivationInput,
   type TurnSignalReport,
-} from "../conversation/index.js";
-
-import { openCodexConversation } from "./session.js";
+} from "../../conversation/index.js";
 import {
   codexSessionCacheDirectory,
   codexSessionGitConfigFile,
-} from "./session-launch.js";
+} from "../session-launch/index.js";
 import {
   askedTurn,
   askingConversation,
@@ -46,7 +44,7 @@ import {
   hostAsking,
   pendingIn,
   replyTo,
-} from "./testing/approval-fixture.js";
+} from "../testing/approval-fixture.js";
 import {
   activation,
   directory,
@@ -56,7 +54,9 @@ import {
   settledCode,
   setup,
   useSessionFixture,
-} from "./testing/session-fixture.js";
+} from "../testing/session-fixture.js";
+
+import { openCodexConversation } from "./session.js";
 
 const noQueuedTurns: Turn[] = [];
 let root = "";

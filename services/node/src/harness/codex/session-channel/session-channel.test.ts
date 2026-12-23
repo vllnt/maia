@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CodexJsonLineTransport,
+  CodexTransportFailure,
+} from "../transport/index.js";
+
+import {
   CodexSessionChannel,
   codexTransportError,
   codexTurnBudget,
 } from "./session-channel.js";
 import { isCodexMcpStartup } from "./session-mcp.js";
-import {
-  CodexJsonLineTransport,
-  CodexTransportFailure,
-} from "./transport/index.js";
 
 describe("Codex transport failures as Session errors", () => {
   it.each([

@@ -19,20 +19,20 @@ import {
   type Scope,
 } from "effect";
 
-import { readRepositoryInstructions } from "../../repository-files/index.js";
+import { readRepositoryInstructions } from "../../../repository-files/index.js";
 import {
   makeNodeRuntimeError,
   makeProviderUsageLimitError,
   NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
 import {
   type ProcessResourceManagerService,
   processResourcePolicy,
-} from "../../runtime/process/resource/contract/index.js";
-import { confirmLaunchDirectory } from "../../runtime/start-directory/index.js";
-import type { SecretStoreService } from "../../secret-store/index.js";
-import type { SessionItemSink } from "../../session/stream/index.js";
-import { workerSkillInjected } from "../../worker-skill/index.js";
+} from "../../../runtime/process/resource/contract/index.js";
+import { confirmLaunchDirectory } from "../../../runtime/start-directory/index.js";
+import type { SecretStoreService } from "../../../secret-store/index.js";
+import type { SessionItemSink } from "../../../session/stream/index.js";
+import { workerSkillInjected } from "../../../worker-skill/index.js";
 import {
   type ActivationPreparation,
   type BackgroundJobSink,
@@ -49,12 +49,12 @@ import {
   type WorkerApprovalAsk,
   type WorkerApprovalOutcome,
   type WorkerApprovals,
-} from "../conversation/index.js";
+} from "../../conversation/index.js";
 import {
   type GatewayProxy,
   resolveProxiedGatewayLaunch,
-} from "../gateway/index.js";
-import type { ExecutorHost } from "../sandbox-host/index.js";
+} from "../../gateway/index.js";
+import type { ExecutorHost } from "../../sandbox-host/index.js";
 import {
   type CheckedFolder,
   denialSpellings,
@@ -62,14 +62,13 @@ import {
   requireWorkerOutsideDenials,
   resolvedLocation,
   temporaryRootLocation,
-} from "../worker-folders/index.js";
+} from "../../worker-folders/index.js";
 import {
   prepareWorkerMcp,
   WORKER_MCP_SERVER,
   type WorkerCli,
   type WorkerMcpCredential,
-} from "../worker-mcp/index.js";
-
+} from "../../worker-mcp/index.js";
 import {
   CODEX_QUESTION_METHOD,
   CodexFileChanges,
@@ -78,14 +77,14 @@ import {
   codexQuestionAsk,
   codexQuestionResult,
   isCodexHostApprovalMethod,
-} from "./approvals/index.js";
+} from "../approvals/index.js";
 import {
   CodexBackgroundCommands,
   codexBackgroundWake,
-} from "./background-wake/index.js";
-import { CodexItemStream, CodexTurnUsage } from "./items.js";
-import { readCodexModelDefault } from "./models/index.js";
-import { codexRejection } from "./rejection/index.js";
+} from "../background-wake/index.js";
+import { CodexItemStream, CodexTurnUsage } from "../items/index.js";
+import { readCodexModelDefault } from "../models/index.js";
+import { codexRejection } from "../rejection/index.js";
 import {
   codexConfigBudget,
   type CodexRpcRecord,
@@ -93,7 +92,8 @@ import {
   CodexSessionChannel,
   codexThreadHistoryBudget,
   codexTurnBudget,
-} from "./session-channel.js";
+} from "../session-channel/index.js";
+import { codexMcpServerNames } from "../session-channel/index.js";
 import {
   CODEX_WORKER_GIT_CONFIG,
   CODEX_WORKER_SKILL_INSTRUCTIONS,
@@ -112,8 +112,7 @@ import {
   codexUntrustedFolders,
   type CodexWorkerProfile,
   type CodexWriteGrants,
-} from "./session-launch.js";
-import { codexMcpServerNames } from "./session-mcp.js";
+} from "../session-launch/index.js";
 import {
   codexErrorNotification,
   codexFailureDetail,
@@ -131,8 +130,8 @@ import {
   requireSupportedCodexVersion,
   startedCodexTurn,
   steeredCodexTurnId,
-} from "./session-protocol.js";
-import { acquireCodexSessionProcess } from "./transport/index.js";
+} from "../session-protocol/index.js";
+import { acquireCodexSessionProcess } from "../transport/index.js";
 
 export type CodexExecutorDependencies = {
   /**

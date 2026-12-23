@@ -23,33 +23,25 @@ import {
   failureDetailOf,
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
-import { gatewayKeyRef } from "../../secret-store/index.js";
+} from "../../../runtime/errors/index.js";
+import { gatewayKeyRef } from "../../../secret-store/index.js";
 import {
   type FakeGateway,
   startFakeGateway,
-} from "../../testing/fake-gateway.js";
-import { makeLeakScan } from "../../testing/leak-scan.js";
-import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
-import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
+} from "../../../testing/fake-gateway.js";
+import { makeLeakScan } from "../../../testing/leak-scan.js";
+import { makeMemorySecretStore } from "../../../testing/memory-secret-store.js";
+import { MAIA_WORKER_SKILL } from "../../../worker-skill/index.js";
 import type {
   ActivationPreparation,
   ExecutorSessionActivationInput,
-} from "../conversation/index.js";
-import type { GatewayLaunch } from "../gateway/index.js";
+} from "../../conversation/index.js";
+import type { GatewayLaunch } from "../../gateway/index.js";
 import {
   makeInProcessGatewayProxy,
   tokenDigest,
-} from "../testing/gateway-proxy.js";
-import { WORKER_MCP_SERVER, WORKER_MCP_TOOLS } from "../worker-mcp/index.js";
-
-import {
-  type CodexExecutorDependencies,
-  freshTurnState,
-  openCodexConversation,
-  STOP_WINDOW_MS,
-  whileHeld,
-} from "./session.js";
+} from "../../testing/gateway-proxy.js";
+import { WORKER_MCP_SERVER, WORKER_MCP_TOOLS } from "../../worker-mcp/index.js";
 import {
   CODEX_WORKER_GIT_CONFIG,
   codexHostLaunch,
@@ -58,9 +50,9 @@ import {
   codexSessionGitConfigFile,
   codexSessionLaunch,
   codexWriteProfileArguments,
-} from "./session-launch.js";
-import { askingConversation, pendingIn } from "./testing/approval-fixture.js";
-import { GATEWAY_DRIVER_SOURCE } from "./testing/gateway-driver-source.js";
+} from "../session-launch/index.js";
+import { askingConversation, pendingIn } from "../testing/approval-fixture.js";
+import { GATEWAY_DRIVER_SOURCE } from "../testing/gateway-driver-source.js";
 import {
   activation,
   connection,
@@ -75,7 +67,15 @@ import {
   setup,
   untilReceived,
   useSessionFixture,
-} from "./testing/session-fixture.js";
+} from "../testing/session-fixture.js";
+
+import {
+  type CodexExecutorDependencies,
+  freshTurnState,
+  openCodexConversation,
+  STOP_WINDOW_MS,
+  whileHeld,
+} from "./session.js";
 
 const GATEWAY_DRIVER_FILE = "gateway-driver.mjs";
 
