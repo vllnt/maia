@@ -3,19 +3,19 @@ import { Deferred, Effect, FiberSet, type Scope, Stream } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
 import {
   describeProcessExit,
   type ManagedOrdinaryProcess,
   type ManagedProcessExit,
   type ManagedProcessInput,
-} from "../../runtime/process/resource/contract/index.js";
+} from "../../../runtime/process/resource/contract/index.js";
+import { sdkNull } from "../messages/index.js";
 
 import type {
   ClaudeProcessBridge,
   ClaudeProcessControl,
 } from "./process-bridge.js";
-import { sdkNull } from "./sdk-values.js";
 
 /** The newest stderr bytes Maia holds in memory for its classifier. */
 const STDERR_TAIL_BYTES = 4096;

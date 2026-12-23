@@ -6,7 +6,6 @@ export {
   makeClaudeExecutorRegistration,
   makeClaudeExecutorRuntime,
 } from "./executor-runtime.js";
-export { ClaudeItemStream } from "./items.js";
 export {
   hostWithheldReason,
   makeExecutableVersionReader,
@@ -14,5 +13,6 @@ export {
 export {
   type ClaudeExecutorDependencies,
   type ClaudeQueryFunction,
-} from "./session.js";
-export { claudeHostPermission } from "./session-launch.js";
+} from "./session/index.js";
+export { claudeHostPermission } from "./session/index.js";
+export { ClaudeItemStream } from "./turns/index.js";

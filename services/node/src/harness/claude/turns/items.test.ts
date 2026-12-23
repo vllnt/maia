@@ -7,12 +7,22 @@ import {
   makeSessionStreamDatabaseOperations,
   makeSessionStreamHub,
   type SessionItemSink,
-} from "../../session/stream/index.js";
+} from "../../../session/stream/index.js";
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
-} from "../../testing/database.js";
-import { sessionStreamOrderingViolations } from "../../testing/session-stream-ordering.js";
+} from "../../../testing/database.js";
+import { sessionStreamOrderingViolations } from "../../../testing/session-stream-ordering.js";
+import {
+  type ClaudeRecording,
+  loadClaudeRecording as loadFixture,
+} from "../testing/agent-sdk.js";
+import {
+  failedToolResultFrame,
+  promptEcho,
+  successResult,
+  toolResultFrame,
+} from "../testing/sdk-frames.js";
 
 import {
   ClaudeItemStream,
@@ -21,16 +31,6 @@ import {
   sandboxRaceMessage,
   type SandboxRaceNote,
 } from "./items.js";
-import {
-  type ClaudeRecording,
-  loadClaudeRecording as loadFixture,
-} from "./testing/agent-sdk.js";
-import {
-  failedToolResultFrame,
-  promptEcho,
-  successResult,
-  toolResultFrame,
-} from "./testing/sdk-frames.js";
 import { ClaudeTurns } from "./turns.js";
 
 // A hang guard: a replay migrates a fresh SQLite database to the latest
