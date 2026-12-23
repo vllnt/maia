@@ -4,7 +4,7 @@ import test from "node:test";
 import { localNodeStatusResultSchema } from "@maiaos/sdk";
 import * as Duration from "effect/Duration";
 
-import { NODE_STATUS } from "../testing/node-status.js";
+import { NODE_STATUS } from "../../testing/node-status.js";
 
 import { READING_DEADLINE, readingOf, unknownReading } from "./reading.js";
 

@@ -54,9 +54,13 @@ import {
   LifecycleError,
   type LocalLifecycle,
   withoutHomeFolder,
-} from "./lifecycle.js";
+} from "./lifecycle/index.js";
 import { withReachability } from "./reachability.js";
-import { ACTIVE_SESSIONS_QUERY, readingOf, unknownReading } from "./reading.js";
+import {
+  ACTIVE_SESSIONS_QUERY,
+  readingOf,
+  unknownReading,
+} from "./reading/index.js";
 import {
   installedText,
   listText,

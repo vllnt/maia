@@ -12,8 +12,11 @@ import {
   discoveryFolderUnusable,
   discoveryReason,
   outcomeCanBeAmbiguous,
-} from "../local-node/index.js";
-import type { NodeExit, StartLocalNode } from "../local-node/launch/index.js";
+} from "../../local-node/index.js";
+import type {
+  NodeExit,
+  StartLocalNode,
+} from "../../local-node/launch/index.js";
 
 /**
  * What `node start` needs of this machine: its Node's status through the SDK
