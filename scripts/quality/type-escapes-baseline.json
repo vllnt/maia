@@ -16,7 +16,7 @@
     "apps/web/src/new-session/dialog.test.tsx": {
       "as unknown as": 1
     },
-    "packages/sdk/src/node/bridge.test.ts": {
+    "packages/sdk/src/node/bridge/bridge.test.ts": {
       "as unknown as": 1
     },
     "packages/sdk/src/session-supervision/session-supervision.test.ts": {

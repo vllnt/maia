@@ -18,17 +18,14 @@ import type { Scope } from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 
-import { classifyClientError, MaiaClientError } from "../request/index.js";
-import { statusResponse } from "../testing/node-status.js";
+import { classifyClientError, MaiaClientError } from "../../request/index.js";
+import { statusResponse } from "../../testing/node-status.js";
 
-import {
-  attachSessionOver,
-  endStream,
-  makeState,
-  type NodeBridge,
-  openNodeBridge,
-} from "./bridge.js";
-import { decodeClientFrame } from "./bridge-frame.js";
+import { openNodeBridge } from "./bridge.js";
+import { decodeClientFrame } from "./frame/index.js";
+import { endStream } from "./reader.js";
+import { makeState, type NodeBridge } from "./state.js";
+import { attachSessionOver } from "./subscription.js";
 
 type ClientFrame = NonNullable<ReturnType<typeof decodeClientFrame>>;
 

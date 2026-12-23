@@ -8,19 +8,18 @@ import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
-import type { MaiaClientError } from "../request/index.js";
-
+import type { MaiaClientError } from "../../request/index.js";
 import {
   connectDiscoveredNodeApi,
   discoveryFailure,
   newMessageId,
   type NodeApiEffectDiscoveryOptions,
-} from "./discovery.js";
-import { createNodeApiEffectClient } from "./http.js";
+} from "../discovery/index.js";
+import { createNodeApiEffectClient } from "../http/index.js";
 import {
   makeSessionAttachStream,
   type SessionAttachRequest,
-} from "./transport.js";
+} from "../transport/index.js";
 
 /** Options of a discovered attachment; `messageId` names its subscription. */
 export type SessionAttachEffectOptions = NodeApiEffectDiscoveryOptions & {
