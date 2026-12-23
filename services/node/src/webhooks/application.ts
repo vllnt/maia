@@ -6,8 +6,8 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 
-import type { WebhooksRequest, WebhooksResult } from "./contract.js";
 import type { WebhooksDatabaseOperations } from "./database-operations.js";
+import type { WebhooksRequest, WebhooksResult } from "./store/index.js";
 
 export type WebhooksRequestServices = {
   readonly database: WebhooksDatabaseOperations;
