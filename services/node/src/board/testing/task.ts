@@ -3,8 +3,8 @@ import type { DatabaseSync } from "node:sqlite";
 import type { BoardPlanTask } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import type { BoardCaller } from "../contract.js";
-import type { BoardStore } from "../store.js";
+import type { BoardCaller } from "../contract/index.js";
+import type { BoardStore } from "../store/index.js";
 
 import {
   claimResult,

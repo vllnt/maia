@@ -10,7 +10,7 @@ import {
   requirePositionals,
 } from "../command-line/index.js";
 
-import type { ArchiveSessionInput } from "./coding-client.js";
+import type { ArchiveSessionInput } from "./coding/index.js";
 import { writeSessionResult } from "./output/index.js";
 
 const requireSessionId = (positionals: readonly string[]): string => {

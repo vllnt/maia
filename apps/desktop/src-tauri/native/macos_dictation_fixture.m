@@ -1,5 +1,5 @@
 // Test-only fixture app for the ignored live dictation test in
-// src/dictation_live_fixture.rs. It feeds one audio file through the real
+// src/voice/dictation_live_fixture.rs. It feeds one audio file through the real
 // dictation shim, built with MAIA_DICTATION_FIXTURE, and prints timings.
 // Never part of the product build.
 #import <Foundation/Foundation.h>

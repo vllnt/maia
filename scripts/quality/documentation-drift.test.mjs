@@ -13,7 +13,7 @@ import {
 } from "./documentation-drift.mjs";
 
 const desktopReadmePath = "apps/desktop/README.md";
-const desktopMethodsPath = "apps/desktop/src-tauri/src/node_methods.rs";
+const desktopMethodsPath = "apps/desktop/src-tauri/src/node/node_methods.rs";
 const desktopHandlersPath = "apps/desktop/src-tauri/src/lib.rs";
 const interactionReadmePath = "packages/protocol/src/interaction/README.md";
 const presentationReadmePath = "packages/protocol/src/presentation/README.md";
@@ -50,9 +50,9 @@ const desktopReadme = (states) =>
 
 const desktopHandlers = text([
   "tauri::generate_handler![",
-  "    node_bridge::node_request,",
-  "    dictation_bridge::dictation_start,",
-  "    dictation_bridge::dictation_finish",
+  "    node::node_bridge::node_request,",
+  "    voice::dictation_bridge::dictation_start,",
+  "    voice::dictation_bridge::dictation_finish",
   "]",
 ]);
 
