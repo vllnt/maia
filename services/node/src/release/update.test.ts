@@ -31,11 +31,13 @@ import {
   spawnerLayer,
 } from "../testing/release-fixture.js";
 
+import type { ReleaseSource } from "./base/index.js";
+import { encodeSelection } from "./base/index.js";
 import { FreeSpace } from "./disk/index.js";
-import { encodeSelection } from "./layout.js";
-import { pruneVersions, REMOVING_PREFIX } from "./prune.js";
-import type { ReleaseSource } from "./source.js";
-import { homeFacts, STAGING_PREFIX, withInstallLock } from "./store.js";
+import { useRelease, withProfileLock } from "./install/index.js";
+import { pruneVersions, REMOVING_PREFIX } from "./store/index.js";
+import { homeFacts, STAGING_PREFIX, withInstallLock } from "./store/index.js";
+import { type Actor, listUpdates, writeUpdate } from "./store/index.js";
 import {
   COMMIT_BYTES,
   INSTALL_PEAK_BYTES,
@@ -43,8 +45,6 @@ import {
   type UpdateConfirmation,
   updateRelease,
 } from "./update.js";
-import { type Actor, listUpdates, writeUpdate } from "./update-record.js";
-import { useRelease, withProfileLock } from "./use.js";
 
 // Each test installs and selects releases through real child processes, so a test gets more time than the default before it counts as hung.
 vi.setConfig({ testTimeout: 40_000 });
