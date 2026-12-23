@@ -29,9 +29,9 @@ import { inspectManagedPiWorkerArtifact } from "../../runtime/process/resource/l
 import { makeSessionRuntimeAdmission } from "../../session/runtime/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import { sessionGrantFixture } from "../../testing/session-grants.js";
+import type { PiManagedSessionActivationInput } from "../conversation/index.js";
 import type { TurnContextSource } from "../turn-context/index.js";
 
-import type { PiManagedSessionActivationInput } from "./service.js";
 import type {
   ManagedPiWorkerRequest,
   ManagedPiWorkerSession,
