@@ -3,12 +3,12 @@ import type {
   WebhooksListResult,
 } from "@maiaos/protocol";
 
-import { decodeJsonObject } from "../canonical-json/index.js";
-import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
+import { decodeJsonObject } from "../../canonical-json/index.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
 import {
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/index.js";
+} from "../../storage/journal/index.js";
 
 import { commitChange, confirmIdentity } from "./confirm.js";
 import {

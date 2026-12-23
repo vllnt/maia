@@ -6,7 +6,7 @@
       "shell-data/skills/commands.ts"
     ],
     "agents.list": [
-      "shell-data/assemble/read.ts",
+      "shell-data/assemble/lists/lists.ts",
       "shell-data/skills/reads.ts"
     ],
     "agents.show": [
@@ -20,7 +20,7 @@
     "board.task.cancel": ["shell-data/goals/commands.ts"],
     "board.task.claim": ["shell-data/rows/commands.ts"],
     "board.task.create": ["shell-data/goals/commands.ts"],
-    "board.task.list": ["shell-data/assemble/read.ts"],
+    "board.task.list": ["shell-data/assemble/lists/lists.ts"],
     "board.task.release": ["shell-data/rows/commands.ts"],
     "board.task.reopen": ["shell-data/goals/commands.ts"],
     "board.task.show": ["shell-data/assemble/read.ts"],
@@ -48,7 +48,7 @@
     "connection.system.confirm": ["shell-data/onboarding/view/commands.ts"],
     "connection.system.preview": ["shell-data/onboarding/view/commands.ts"],
     "connection.usage.show": ["usage/usage.ts"],
-    "container.index.list": ["shell-data/assemble/read.ts"],
+    "container.index.list": ["shell-data/assemble/lists/lists.ts"],
     "context.show": [
       "shell-data/agents/commands.ts",
       "shell-data/assemble/settings.ts"
@@ -68,7 +68,7 @@
     ],
     "harness.update.confirm": ["shell-data/cli-change/commands.ts"],
     "harness.update.preview": ["shell-data/cli-change/commands.ts"],
-    "inbox.list": ["shell-data/assemble/read.ts"],
+    "inbox.list": ["shell-data/assemble/lists/lists.ts"],
     "inbox.respond": ["shell-data/confirmations/programs.ts"],
     "inbox.settle": ["shell-data/rows/commands.ts"],
     "inbox.show": [
@@ -76,7 +76,7 @@
       "shell-data/rows/commands.ts"
     ],
     "inbox.snooze": ["shell-data/rows/commands.ts"],
-    "mcp.servers.list": ["shell-data/assemble/read.ts"],
+    "mcp.servers.list": ["shell-data/assemble/lists/lists.ts"],
     "node.pairing.show": ["shell-data/assemble/settings.ts"],
     "node.reach.show": ["shell-data/assemble/settings.ts"],
     "node.remote.list": [
@@ -159,12 +159,12 @@
     "routine.create.preview": ["shell-data/routines/create.ts"],
     "routine.disable.confirm": ["shell-data/routines/commands.ts"],
     "routine.disable.preview": ["shell-data/routines/commands.ts"],
-    "routine.list": ["shell-data/assemble/read.ts"],
+    "routine.list": ["shell-data/assemble/lists/lists.ts"],
     "routine.pause": ["shell-data/routines/commands.ts"],
     "routine.resume": ["shell-data/routines/commands.ts"],
     "routine.run.confirm": ["shell-data/routines/commands.ts"],
     "routine.run.preview": ["shell-data/routines/commands.ts"],
-    "routine.runs": ["shell-data/assemble/read.ts"],
+    "routine.runs": ["shell-data/assemble/lists/lists.ts"],
     "routine.show": [
       "shell-data/opened/opened.ts",
       "shell-data/routines/commands.ts"
@@ -284,7 +284,7 @@
     ],
     "workspace.list": [
       "new-session/commands.ts",
-      "shell-data/assemble/read.ts",
+      "shell-data/assemble/lists/lists.ts",
       "shell-data/onboarding/view/commands.ts",
       "shell-data/project-github/programs.ts"
     ]

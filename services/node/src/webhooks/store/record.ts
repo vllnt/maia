@@ -9,8 +9,8 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { decodeJsonObject } from "../canonical-json/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { decodeJsonObject } from "../../canonical-json/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
 const webhookRowSchema = Schema.Struct({
   actorId: Schema.String,

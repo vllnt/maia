@@ -8,7 +8,6 @@ import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import { wrapStoreWriteAtLock } from "../storage/journal/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
 
-import type { WebhooksRequest, WebhooksResult } from "./contract.js";
 import { fenceOf, type IngestStore, isHookActive } from "./engine/index.js";
 import {
   appendAdmissionRefused,
@@ -18,7 +17,11 @@ import {
   appendUpdateDone,
   type MemoryChange,
 } from "./lifecycle.js";
-import { executeWebhooksStoreRequest } from "./store.js";
+import {
+  executeWebhooksStoreRequest,
+  type WebhooksRequest,
+  type WebhooksResult,
+} from "./store/index.js";
 
 /** One refusal per scope and minute reaches the journal, so a refused flood adds one row. */
 const REFUSAL_WINDOW_MILLISECONDS = 60_000;
