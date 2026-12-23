@@ -1,36 +1,36 @@
 import type { InstallableChannel } from "@maiaos/protocol";
-import {
-  Config,
-  Context,
-  Effect,
-  Layer,
-  Option,
-  Redacted,
-  Schema,
-  type Scope,
-  Stream,
-} from "effect";
+import { Config, Context, Effect, Layer, Option, type Redacted } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
-import { withTrustAdvice } from "../settings/index.js";
 
 import { quoted, refuse } from "./layout.js";
-
-const REPOSITORY = "vllnt/maia";
-const GITHUB_API = "https://api.github.com";
-/** The public address of a release's files: no API call, so no API rate limit. */
-const PUBLIC_DOWNLOAD = `https://github.com/${REPOSITORY}/releases/download`;
-const NPM_REGISTRY = "https://registry.npmjs.org";
-const MAX_JSON_BYTES = 1024 * 1024;
-const MAX_ASSET_BYTES = 256 * 1024 * 1024;
-const REQUEST_DEADLINE = "5 minutes";
+import {
+  decodeDistributionTags,
+  decodeRelease,
+  DOWNLOAD_HEADERS,
+  type Execute,
+  type FetchBytes,
+  GITHUB_API,
+  githubHeaders,
+  isAssetUrl,
+  MAX_ASSET_BYTES,
+  MAX_JSON_BYTES,
+  NPM_REGISTRY,
+  publicAsset,
+  readBounded,
+  REPOSITORY,
+  REQUEST_DEADLINE,
+  send,
+  type Transport,
+  trustedDownload,
+  unreachable,
+} from "./source/index.js";
 
 /** Where releases come from: npm names the version, a GitHub release holds its files. */
 export class ReleaseSource extends Context.Service<
@@ -47,89 +47,6 @@ export class ReleaseSource extends Context.Service<
     ) => Effect.Effect<string, NodeRuntimeError>;
   }
 >()("@maiaos/node/release/ReleaseSource") {}
-
-const distributionTagsSchema = Schema.Record(Schema.String, Schema.String);
-const releaseSchema = Schema.Struct({
-  assets: Schema.Array(
-    Schema.Struct({ name: Schema.String, url: Schema.String }),
-  ),
-});
-const decodeDistributionTags = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(distributionTagsSchema),
-);
-const decodeRelease = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(releaseSchema),
-);
-
-/**
- * Why a request got no answer, in words a person can act on: a timeout, a
- * cut-off body or a network error code. It never carries a URL, query,
- * header or token.
- */
-const unreachable = (
-  what: string,
-  reason?: string,
-  cause?: unknown,
-): NodeRuntimeError =>
-  makeNodeRuntimeError(
-    "release_failed",
-    withTrustAdvice(
-      `Could not fetch ${what}${reason === undefined ? "" : ` (${reason})`}.`,
-      cause,
-    ),
-  );
-
-/** A system error code such as ECONNRESET; the pattern admits no URL or token. */
-const ERROR_CODE = /^[A-Z][A-Z0-9_]{2,47}$/u;
-const MAXIMUM_CAUSE_DEPTH = 6;
-
-/** The first system error code in a failure's cause chain, if any. */
-const errorCode = (error: unknown, depth = 0): string | undefined => {
-  if (
-    depth >= MAXIMUM_CAUSE_DEPTH ||
-    typeof error !== "object" ||
-    error === null
-  )
-    return undefined;
-  const code: unknown = Reflect.get(error, "code");
-  return typeof code === "string" && ERROR_CODE.test(code)
-    ? code
-    : (errorCode(Reflect.get(error, "cause"), depth + 1) ??
-        errorCode(Reflect.get(error, "reason"), depth + 1));
-};
-
-const networkFailure = (what: string, cause: unknown): NodeRuntimeError =>
-  unreachable(what, errorCode(cause) ?? "network error", cause);
-
-type Received = {
-  readonly bytes: number;
-  readonly chunks: readonly Uint8Array[];
-};
-
-const readBounded = (
-  response: HttpClientResponse.HttpClientResponse,
-  limit: number,
-  what: string,
-) =>
-  response.stream.pipe(
-    Stream.mapError(() => unreachable(what, "the response stopped partway")),
-    Stream.runFoldEffect(
-      (): Received => ({ bytes: 0, chunks: [] }),
-      (state, chunk) =>
-        state.bytes + chunk.byteLength > limit
-          ? Effect.fail(
-              makeNodeRuntimeError(
-                "release_failed",
-                `${what} is larger than ${String(limit)} bytes.`,
-              ),
-            )
-          : Effect.succeed({
-              bytes: state.bytes + chunk.byteLength,
-              chunks: [...state.chunks, chunk],
-            }),
-    ),
-    Effect.map(({ chunks }) => Buffer.concat(chunks)),
-  );
 
 /** How a request reached GitHub: with `GH_TOKEN` through its API, or without one at the public address. */
 type Access = "public" | "token";
@@ -169,33 +86,6 @@ const statusFailure = (
     `${what} failed (status ${String(status)}).`,
   );
 
-type FetchBytes = (
-  request: HttpClientRequest.HttpClientRequest,
-  limit: number,
-  what: string,
-) => Effect.Effect<Buffer, NodeRuntimeError>;
-
-type Execute = (
-  request: HttpClientRequest.HttpClientRequest,
-  what: string,
-) => Effect.Effect<
-  HttpClientResponse.HttpClientResponse,
-  NodeRuntimeError,
-  Scope.Scope
->;
-
-type Transport = {
-  readonly fetchBytes: FetchBytes;
-  readonly headers: Readonly<Record<string, string>>;
-};
-
-const send =
-  (client: HttpClient.HttpClient): Execute =>
-  (request, what) =>
-    client
-      .execute(request)
-      .pipe(Effect.mapError((cause) => networkFailure(what, cause)));
-
 const bytesFetcher =
   (execute: Execute, access: Access): FetchBytes =>
   (request, limit, what) =>
@@ -217,56 +107,6 @@ const bytesFetcher =
 /** A size-bounded read of one public URL; it sends no credential. */
 export const publicBytesFetcher = (client: HttpClient.HttpClient): FetchBytes =>
   bytesFetcher(send(client), "public");
-
-const githubHeaders = (token: Option.Option<Redacted.Redacted>) => ({
-  ...Option.match(token, {
-    onNone: () => ({}),
-    onSome: (secret) => ({ authorization: `Bearer ${Redacted.value(secret)}` }),
-  }),
-  ["user-agent"]: "maia-node",
-  ["x-github-api-version"]: "2022-11-28",
-});
-
-const ASSET_URL_PREFIX = `${GITHUB_API}/repos/${REPOSITORY}/releases/assets/`;
-
-/**
- * The hosts GitHub serves a release file from after the asset endpoint
- * redirects. A redirect to any other host stops the download.
- */
-const DOWNLOAD_HOSTS: ReadonlySet<string> = new Set([
-  "github-releases.githubusercontent.com",
-  "objects.githubusercontent.com",
-  "release-assets.githubusercontent.com",
-]);
-
-const DOWNLOAD_HEADERS = {
-  accept: "application/octet-stream",
-  ["user-agent"]: "maia-node",
-};
-
-/** The asset endpoint of this repository and a number, with nothing before or after. */
-const isAssetUrl = (url: string): boolean =>
-  url.startsWith(ASSET_URL_PREFIX) &&
-  /^[0-9]+$/u.test(url.slice(ASSET_URL_PREFIX.length));
-
-/**
- * A redirect target on a download host over HTTPS, with no credentials and no
- * port but the default. The URL parser drops an explicit `:443`, so the
- * request goes to the address without it.
- */
-const trustedDownload = (location: string): Option.Option<string> =>
-  URL.canParse(location)
-    ? Option.some(new URL(location)).pipe(
-        Option.filter(
-          (url) =>
-            url.protocol === "https:" &&
-            DOWNLOAD_HOSTS.has(url.host) &&
-            url.username === "" &&
-            url.password === "",
-        ),
-        Option.map((url) => url.href),
-      )
-    : Option.none();
 
 /**
  * Sends a request and follows one redirect, to a download host and without
@@ -350,21 +190,6 @@ const channelVersion = (fetchBytes: FetchBytes, channel: InstallableChannel) =>
         ? Effect.fail(refuse(`No ${channel} build is published on npm.`))
         : Effect.succeed(version);
     }),
-  );
-
-/** One release file from the public address, following its one redirect to a download host. */
-const publicAsset = (
-  downloadBytes: FetchBytes,
-  version: string,
-  name: string,
-) =>
-  downloadBytes(
-    HttpClientRequest.get(
-      `${PUBLIC_DOWNLOAD}/v${version}/${encodeURIComponent(name)}`,
-      { headers: DOWNLOAD_HEADERS },
-    ),
-    MAX_ASSET_BYTES,
-    `${name} of v${version}`,
   );
 
 /**

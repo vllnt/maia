@@ -13,12 +13,21 @@ const RUNTIME: Readonly<Record<string, readonly RegExp[]>> = {
     /^@effect\/platform-node-shared\/NodeStream$/u,
     /^\.\/proxy\.js$/u,
   ],
-  /** The library runs on Effect alone. */
-  ["proxy.ts"]: [EFFECT],
+  /** The library runs on Effect alone and loads its parts through their folder. */
+  ["proxy.ts"]: [EFFECT, /^\.\/proxy\/index\.js$/u],
 };
+/** The parts of the library load Effect and each other, nothing else. */
+const SIBLING = /^\.\/(?:destination|exchange|forwarding)\.js$/u;
+const PARTS: Readonly<Record<string, readonly RegExp[]>> = {
+  ["destination.ts"]: [EFFECT, SIBLING],
+  ["exchange.ts"]: [EFFECT],
+  ["forwarding.ts"]: [EFFECT, SIBLING],
+  ["index.ts"]: [SIBLING],
+};
+/** The secret-store service, as `proxy.ts` and its parts name it. */
+const SECRET_STORE = /^(?:\.\.\/){1,2}secret-store\/index\.js$/u;
 /** The types the library names: the secret-store service's and the protocol's. */
-const TYPES = [/^\.\.\/secret-store\/index\.js$/u, /^@maiaos\/protocol$/u];
-const SECRET_STORE = "../secret-store/index.js";
+const TYPES = [SECRET_STORE, /^@maiaos\/protocol$/u];
 
 const IMPORT =
   /^(?:import|export)\s+(?<kind>type\s+)?(?<names>[^;]*?)\s*from\s+"(?<specifier>[^"]+)"/gmu;
@@ -53,6 +62,9 @@ const loadsOf = (source: string): Load[] => [
   ),
 ];
 
+const productionFiles = (names: string[]) =>
+  names.filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"));
+
 const outside = (specifiers: string[], allowed: readonly RegExp[]) =>
   specifiers.filter(
     (specifier) => !allowed.some((pattern) => pattern.test(specifier)),
@@ -73,19 +85,27 @@ describe("model proxy imports", () => {
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const directory = new URL(".", import.meta.url).pathname;
-        const files = (yield* fileSystem.readDirectory(directory)).filter(
-          (name) => name.endsWith(".ts") && !name.endsWith(".test.ts"),
+        const folder = `${directory}proxy/`;
+        const files = productionFiles(
+          yield* fileSystem.readDirectory(directory),
         );
+        const parts = productionFiles(yield* fileSystem.readDirectory(folder));
         const sources = yield* Effect.forEach(files, (name) =>
           fileSystem.readFileString(`${directory}${name}`),
+        );
+        const partSources = yield* Effect.forEach(parts, (name) =>
+          fileSystem.readFileString(`${folder}${name}`),
         );
         const service = yield* fileSystem.readFileString(
           `${directory}../secret-store/credentials/service.ts`,
         );
-        const proxy = loadsOf(sources[files.indexOf("proxy.ts")] ?? "");
-        const typeLoads = proxy.filter(({ runtime }) => !runtime);
+        const library = [
+          sources[files.indexOf("proxy.ts")] ?? "",
+          ...partSources,
+        ].flatMap((source) => loadsOf(source));
+        const typeLoads = library.filter(({ runtime }) => !runtime);
         const storeNames = typeLoads
-          .filter(({ specifier }) => specifier === SECRET_STORE)
+          .filter(({ specifier }) => SECRET_STORE.test(specifier))
           .flatMap(({ names }) =>
             names.map((name) => name.replace(/^type\s+/u, "")),
           );
@@ -96,6 +116,12 @@ describe("model proxy imports", () => {
             runtimeOutside(sources[index] ?? "", RUNTIME[name] ?? []),
           ),
         ).toEqual(files.map(() => []));
+        expect(parts.toSorted()).toEqual(Object.keys(PARTS).toSorted());
+        expect(
+          parts.map((name, index) =>
+            runtimeOutside(partSources[index] ?? "", PARTS[name] ?? []),
+          ),
+        ).toEqual(parts.map(() => []));
         expect(
           outside(
             typeLoads.map(({ specifier }) => specifier),

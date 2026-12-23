@@ -36,7 +36,7 @@ import {
   SESSION_SPAWN_CAP_BOUNDS,
   SESSION_SPAWN_CAP_ERROR_CODES,
   SESSION_SPAWN_CAPS_TARGET,
-} from "./policy.js";
+} from "./policy/index.js";
 
 /** The wire value that restores the model default. */
 const defaultEffort: null = JSON.parse("null");

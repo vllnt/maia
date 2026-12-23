@@ -9,7 +9,7 @@ export {
   agentPermissionPreviewParametersSchema,
   type AgentPermissionPreviewResult,
   agentPermissionPreviewResultSchema,
-} from "./agent-permission-contract.js";
+} from "./agent-permission/index.js";
 export {
   MAX_SESSION_BACKGROUND_JOBS,
   MAX_SESSION_BACKGROUND_LABEL_LENGTH,
@@ -185,7 +185,7 @@ export {
   sessionObserveParametersSchema,
   type SessionObserveResult,
   sessionObserveResultSchema,
-} from "./observation-contract.js";
+} from "./observation/index.js";
 export {
   type SessionPlacementShowParameters,
   sessionPlacementShowParametersSchema,
@@ -203,6 +203,7 @@ export {
   EXECUTOR_HOST_ERROR_CODES,
   goalBudgetWithin,
   HOST_AUTHORITY_DISABLED_ERROR_CODE,
+  LEGACY_SESSION_SCHEMA_VERSION,
   MANAGER_EXISTS_ERROR_CODE,
   MAX_SESSION_ARCHIVE_SUMMARY_BYTES,
   MAX_SESSION_BASE_REF_BYTES,
@@ -229,10 +230,12 @@ export {
   SESSION_CHILD_TARGET_TYPE,
   SESSION_DEFAULT_STALE_ERROR_CODE,
   SESSION_EFFORT_LEVELS,
+  SESSION_EVENT_SCHEMA_VERSION,
   SESSION_MESSAGE_CROSS_PROJECT_ERROR_CODE,
   SESSION_MODEL_PASSING,
   SESSION_PERMISSION_MODES,
   SESSION_RESUME_REFUSED_ERROR_CODES,
+  SESSION_SCHEMA_VERSION,
   SESSION_SETTINGS_IN_PLACE,
   SESSION_SPAWN_CAP_BOUNDS,
   SESSION_SPAWN_CAP_ERROR_CODES,
@@ -244,7 +247,7 @@ export {
   sessionGrantWithin,
   sessionPermissionModes,
   sessionSettingsChangeInPlace,
-} from "./policy.js";
+} from "./policy/index.js";
 export {
   DEFAULT_SESSION_SEARCH_PAGE_SIZE,
   MAX_SESSION_SEARCH_CURSOR_LENGTH,
@@ -289,7 +292,7 @@ export {
   sessionStopParametersSchema,
   type SessionStopResult,
   sessionStopResultSchema,
-} from "./stop-resume-contract.js";
+} from "./stop-resume/index.js";
 export {
   type SessionReadMarkParameters,
   sessionReadMarkParametersSchema,
@@ -312,8 +315,3 @@ export {
   type SessionUnarchiveResult,
   sessionUnarchiveResultSchema,
 } from "./unarchive/index.js";
-export {
-  LEGACY_SESSION_SCHEMA_VERSION,
-  SESSION_EVENT_SCHEMA_VERSION,
-  SESSION_SCHEMA_VERSION,
-} from "./version.js";

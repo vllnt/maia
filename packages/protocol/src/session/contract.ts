@@ -78,14 +78,14 @@ import {
   sessionToolsSetPreviewParametersEffectSchema,
   sessionToolsSetPreviewResultEffectSchema,
 } from "./fields/effect-schema.js";
-import type { SessionObserveResult } from "./observation-contract.js";
+import type { SessionObserveResult } from "./observation/index.js";
 import type { SessionPlacementShowResult } from "./placement/index.js";
 import type { SessionSearchResult } from "./search/index.js";
 import type {
   SessionRemoteChild,
   SessionResumeResult,
   SessionStopResult,
-} from "./stop-resume-contract.js";
+} from "./stop-resume/index.js";
 import type {
   SessionReadMarkResult,
   SessionSnoozeClearResult,

@@ -70,7 +70,7 @@ void test("admits the protocol file that defines the ids and no other protocol f
   );
   [
     "packages/protocol/src/executor/index.ts",
-    "packages/protocol/src/session/policy.ts",
+    "packages/protocol/src/session/policy/policy.ts",
     "packages/protocol/src/policy.ts",
     "services/node/src/session/policy.ts",
   ].forEach((path) => {
