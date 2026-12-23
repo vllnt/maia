@@ -20,7 +20,7 @@ import {
   MAX_INSTRUCTION_BYTES,
   type PersonaForm,
   type PersonaTarget,
-} from "./persona-draft.js";
+} from "./persona-draft/index.js";
 
 export type ChangeState = PreviewConfirmState<
   AgentsChangePreviewResult,

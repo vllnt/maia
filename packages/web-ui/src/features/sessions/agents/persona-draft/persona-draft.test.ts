@@ -6,7 +6,11 @@ import {
 } from "@maiaos/sdk";
 import { describe, expect, it } from "vitest";
 
-import { agentId, makeAgent, PROJECT } from "../../../testing/fixture-node.js";
+import {
+  agentId,
+  makeAgent,
+  PROJECT,
+} from "../../../../testing/fixture-node.js";
 
 import {
   changeRows,
