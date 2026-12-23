@@ -11,12 +11,12 @@ import { seedSessionTestWorkspace } from "../testing/database.js";
 import { makeMemorySecretStore } from "../testing/memory-secret-store.js";
 import { makeTriggerDatabaseOperations } from "../trigger/index.js";
 
-import { makeGithubClient } from "./client.js";
-import type { GithubRequest } from "./contract.js";
+import { makeGithubClient } from "./client/index.js";
+import { encodeAppKey } from "./client/index.js";
+import { MAX_HOST_WATCHED_LINKS } from "./client/index.js";
 import { makeGithubHostClient } from "./host/index.js";
-import { encodeAppKey } from "./key.js";
-import { MAX_HOST_WATCHED_LINKS } from "./policy.js";
-import { requirePullRequestTarget } from "./records.js";
+import type { GithubRequest } from "./records/index.js";
+import { requirePullRequestTarget } from "./records/index.js";
 import {
   checkRunPayload,
   commentPayload,
