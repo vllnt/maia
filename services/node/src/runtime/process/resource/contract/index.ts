@@ -4,6 +4,7 @@ export {
 } from "./bubblewrap-launch.js";
 export {
   type CodexLaunchAuthorization,
+  type InvocationAttachmentLaunchAuthorization,
   type ManagedAdoptedTerminalProcess,
   type ManagedInteractiveTerminalProcess,
   type ManagedOrdinaryProcess,
