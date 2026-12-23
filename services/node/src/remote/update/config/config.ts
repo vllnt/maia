@@ -8,10 +8,9 @@ import {
   parseRootSpec,
   PROFILE_PATTERN,
   SSH_HOST_PATTERN,
-} from "../host/index.js";
-import { RemoteInstallError } from "../install/index.js";
-
-import { REGISTRY_PATTERN } from "./fetch.js";
+} from "../../host/index.js";
+import { RemoteInstallError } from "../../install/index.js";
+import { REGISTRY_PATTERN } from "../fetch/index.js";
 
 const MAX_CONFIG_BYTES = 64 * 1024;
 const MAX_NODES = 16;

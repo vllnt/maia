@@ -14,7 +14,7 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect } from "vitest";
 
-import { platformLayer } from "../testing/host.js";
+import { platformLayer } from "../../testing/host.js";
 
 import { policyPathOf, readPolicy, writePolicy } from "./policy.js";
 

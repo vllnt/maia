@@ -638,7 +638,7 @@
       "services/node/src/execution/worktree-git-adapter.ts": 1,
       "services/node/src/harness/gateway/proxy.ts": 1,
       "services/node/src/harness/worker-mcp/launch.ts": 2,
-      "services/node/src/remote/update/lock.ts": 1,
+      "services/node/src/remote/update/state/lock.ts": 1,
       "services/node/src/runtime/process/resource/launch/managed-pi-artifact.ts": 2,
       "services/node/src/runtime/process/resource/launch/skills-package.ts": 1,
       "services/node/src/runtime/process/resource/native-host/artifact/artifact.ts": 1,

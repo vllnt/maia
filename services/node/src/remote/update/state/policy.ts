@@ -2,7 +2,7 @@ import { dirname, join } from "node:path";
 
 import { Effect, FileSystem, Schema } from "effect";
 
-import { RemoteInstallError, UPDATER_FILES } from "../install/index.js";
+import { RemoteInstallError, UPDATER_FILES } from "../../install/index.js";
 
 import { writePrivateFile } from "./state.js";
 

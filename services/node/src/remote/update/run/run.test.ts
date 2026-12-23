@@ -15,12 +15,10 @@ import { Clock, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect } from "vitest";
 
-import { RemoteInstallError } from "../install/index.js";
-import { platformLayer } from "../testing/host.js";
-
-import type { UpdaterConfig, UpdaterNode } from "./config.js";
-import { crashLoop, runUpdate, type UpdateOperations } from "./run.js";
-import { clearRepair, stateKey } from "./state.js";
+import { RemoteInstallError } from "../../install/index.js";
+import { platformLayer } from "../../testing/host.js";
+import type { UpdaterConfig, UpdaterNode } from "../config/index.js";
+import { clearRepair, stateKey } from "../state/index.js";
 import {
   fake,
   type Faults,
@@ -40,7 +38,9 @@ import {
   TARGET,
   tick,
   tickOn,
-} from "./testing/fake-updater.js";
+} from "../testing/fake-updater.js";
+
+import { crashLoop, runUpdate, type UpdateOperations } from "./run.js";
 
 beforeEach(async () => {
   scratch.directory = await mkdtemp(join(tmpdir(), "maia-run-"));

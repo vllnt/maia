@@ -26,7 +26,7 @@ import { inspectNpmTarball } from "../npm-packages.mjs";
  * has that size and digest.
  *
  * Every entry sits below one top folder, `package/`, as in an npm tarball,
- * because the Node's unpacker (`services/node/src/remote/update/archive.ts`)
+ * because the Node's unpacker (`services/node/src/remote/update/fetch/archive.ts`)
  * takes no other path. The folder `maia-web-swap` takes (the standalone files
  * plus `maia-web.release.json`) makes up the content of that folder.
  *

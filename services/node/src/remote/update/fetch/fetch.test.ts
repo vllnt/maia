@@ -11,10 +11,10 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { platformLayer } from "../testing/host.js";
+import { platformLayer } from "../../testing/host.js";
+import { type TarEntry, tarOf } from "../testing/tar.js";
 
 import { fetchVerifiedRelease, resolveChannelVersion } from "./fetch.js";
-import { type TarEntry, tarOf } from "./testing/tar.js";
 
 const VERSION = "1.0.0-canary.7";
 const NAMES = ["node", "agent"] as const;

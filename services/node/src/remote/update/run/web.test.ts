@@ -22,11 +22,9 @@ import { Effect, Fiber, FileSystem, Layer, PlatformError } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect } from "vitest";
 
-import { fakeSource } from "../../testing/release-fixture.js";
-import { platformLayer } from "../testing/host.js";
-
-import type { UpdaterConfig } from "./config.js";
-import { runUpdate } from "./run.js";
+import { fakeSource } from "../../../testing/release-fixture.js";
+import { platformLayer } from "../../testing/host.js";
+import type { UpdaterConfig } from "../config/index.js";
 import {
   type Fake,
   fake,
@@ -43,8 +41,8 @@ import {
   seedState,
   setPolicy,
   TARGET,
-} from "./testing/fake-updater.js";
-import { type TarEntry, tarOf } from "./testing/tar.js";
+} from "../testing/fake-updater.js";
+import { type TarEntry, tarOf } from "../testing/tar.js";
 import {
   arrange,
   assetOf,
@@ -58,7 +56,9 @@ import {
   swapMode,
   swapPath,
   type WebFileSystem,
-} from "./testing/web-fixture.js";
+} from "../testing/web-fixture.js";
+
+import { runUpdate } from "./run.js";
 
 beforeEach(async () => {
   scratch.directory = await mkdtemp(join(tmpdir(), "maia-web-step-"));

@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import { Deferred, Effect, Fiber, type FileSystem, Random } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { platformLayer } from "../testing/host.js";
+import { platformLayer } from "../../testing/host.js";
 
 import { lockPathOf, withUpdateLock } from "./lock.js";
 

@@ -14,7 +14,7 @@ import {
 } from "../../../testing/user-service.js";
 import { RemoteCommand } from "../../command/index.js";
 import { assertNotPaused } from "../../install/index.js";
-import type { UpdaterNode } from "../config.js";
+import type { UpdaterNode } from "../config/index.js";
 import {
   crashesOnMac,
   installOnMac,
@@ -26,7 +26,7 @@ import {
   rollBackOnMac,
   selectedOnMac,
 } from "../macos/index.js";
-import type { UpdateOperations } from "../run.js";
+import type { UpdateOperations } from "../run/index.js";
 
 /** The version the macOS Node runs at the start. */
 export { SERVICE_VERSION as MAC_FROM } from "../../../testing/user-service.js";

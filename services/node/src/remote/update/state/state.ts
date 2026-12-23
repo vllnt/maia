@@ -2,14 +2,14 @@ import { dirname, join } from "node:path";
 
 import { Effect, FileSystem, Option, type PlatformError, Schema } from "effect";
 
-import { DEFAULT_INSTALL_ROOT } from "../host/index.js";
+import { DEFAULT_INSTALL_ROOT } from "../../host/index.js";
 import {
   RemoteInstallError,
   UPDATER_FILES,
   updaterDirectoryOf,
-} from "../install/index.js";
+} from "../../install/index.js";
+import { nodeProfile, type UpdaterNode } from "../config/index.js";
 
-import { nodeProfile, type UpdaterNode } from "./config.js";
 import { requireTrustedPath } from "./lock.js";
 
 const MAX_STATE_BYTES = 64 * 1024;

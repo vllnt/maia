@@ -18,11 +18,11 @@ import { gzipSync } from "node:zlib";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { platformLayer } from "../testing/host.js";
+import { platformLayer } from "../../testing/host.js";
+import { GOOD, link, WITH_LINKS } from "../testing/archive-entries.js";
+import { paxRecord, type TarEntry, tarOf } from "../testing/tar.js";
 
 import { unpackArchive } from "./archive.js";
-import { GOOD, link, WITH_LINKS } from "./testing/archive-entries.js";
-import { paxRecord, type TarEntry, tarOf } from "./testing/tar.js";
 
 let root: string;
 

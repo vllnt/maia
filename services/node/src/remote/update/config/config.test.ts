@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { platformLayer } from "../testing/host.js";
+import { platformLayer } from "../../testing/host.js";
 
 import {
   DEFAULT_BUSY_RESTART_MINUTES,

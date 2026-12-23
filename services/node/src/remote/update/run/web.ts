@@ -4,14 +4,13 @@ import { Effect, FileSystem, Option, type Scope } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
-import { type ReleaseSource, runProcess } from "../../release/index.js";
-import { localEnvironment } from "../command/index.js";
-import type { RemoteInstallError } from "../install/index.js";
-
-import { type ArchiveLimits, unpackArchive } from "./archive.js";
-import type { UpdaterWeb } from "./config.js";
-import { requireTrustedPath, type TrustedPath } from "./lock.js";
-import type { WebState } from "./state.js";
+import { type ReleaseSource, runProcess } from "../../../release/index.js";
+import { localEnvironment } from "../../command/index.js";
+import type { RemoteInstallError } from "../../install/index.js";
+import type { UpdaterWeb } from "../config/index.js";
+import { type ArchiveLimits, unpackArchive } from "../fetch/index.js";
+import type { WebState } from "../state/index.js";
+import { requireTrustedPath, type TrustedPath } from "../state/index.js";
 import {
   bounded,
   BUSY_EXIT,
@@ -30,12 +29,12 @@ import {
   SWAP_DEADLINE,
   tidy,
   type WebReport,
-} from "./web/index.js";
+} from "../web/index.js";
 export {
   MAX_WEB_ATTEMPTS,
   type WebOutcome,
   type WebReport,
-} from "./web/index.js";
+} from "../web/index.js";
 
 /**
  * The limits for unpacking the web archive, about twice what the web release
