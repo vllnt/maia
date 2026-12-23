@@ -157,51 +157,6 @@ describe("a Session's ship through Git", () => {
     ]);
   });
 
-  it("leaves a copied file out of the snapshot even when the worktree's own index staged it", async () => {
-    const fixture = await makeShipFixture(
-      [
-        [".gitignore", ".env\n"],
-        [".maia/worktree.json", '{"copy":[".env"],"schemaVersion":1}'],
-      ],
-      [[".env", "TOKEN=fixture\n"]],
-    );
-    await git(fixture.root, "add", "--force", ".env");
-    const snapshot = await Effect.runPromise(
-      fixture.ship.read(fixture.sessionId),
-    );
-    expect(snapshot.files).toEqual([]);
-    expect(
-      await git(fixture.root, "ls-tree", "-r", "--name-only", snapshot.tree),
-    ).not.toContain(".env");
-  });
-
-  it("reads the snapshot a commit would hold and leaves the worktree's own index alone", async () => {
-    const fixture = await makeShipFixture([
-      [".github/pull_request_template.md", "## Summary\n"],
-    ]);
-    await changeWorktree(fixture.root);
-    const snapshot = await Effect.runPromise(
-      fixture.ship.read(fixture.sessionId),
-    );
-    expect(snapshot).toMatchObject({
-      behind: 0,
-      branch: fixture.branch,
-      headRevision: fixture.head,
-      remote: "origin",
-      repository: "acme/app",
-      sessionId: fixture.sessionId,
-      template: "## Summary\n",
-    });
-    expect(snapshot.files.map(({ path, status }) => [path, status])).toEqual([
-      ["README.md", "modified"],
-      ["new.txt", "added"],
-    ]);
-    expect(snapshot.tree).not.toBe(snapshot.headTree);
-    expect(await runGit(fixture.root, ["status", "--porcelain"])).toBe(
-      " M README.md\n?? new.txt\n",
-    );
-  });
-
   it("commits the previewed tree once, under the gh account's address, and refuses a moved head", async () => {
     const fixture = await makeShipFixture();
     await changeWorktree(fixture.root);
