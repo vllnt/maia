@@ -2,7 +2,15 @@ import { access, readFile } from "node:fs/promises";
 
 import { expect, type Page, test } from "@playwright/test";
 
-import { fakeReads, operationOf } from "./faked.ts";
+import { fakeReads, operationOf } from "./codex/faked.ts";
+import {
+  pauseFileOf,
+  policyFileText,
+  runningVersion,
+  seedUpdater,
+  setPolicyElsewhere,
+  UPDATER_NODE,
+} from "./flows/updater.ts";
 import {
   chooseTheme,
   closeSidebar,
@@ -13,16 +21,8 @@ import {
   shot,
   sidebarOf,
   signIn,
-} from "./page.ts";
-import { type Stack, startStack, stopStack } from "./stack.ts";
-import {
-  pauseFileOf,
-  policyFileText,
-  runningVersion,
-  seedUpdater,
-  setPolicyElsewhere,
-  UPDATER_NODE,
-} from "./updater.ts";
+} from "./stack/page.ts";
+import { type Stack, startStack, stopStack } from "./stack/stack.ts";
 
 /**
  * The Updates page against the test Node. The Node answers every

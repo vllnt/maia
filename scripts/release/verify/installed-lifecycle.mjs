@@ -22,7 +22,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { isDirectRun } from "../../dev/environment.mjs";
-import { findSecrets } from "../../hooks/staged-guard.mjs";
+import { findSecrets } from "../../hooks/staged-files/staged-guard.mjs";
 import {
   ambientCredentials,
   RELEASE_PACKAGES,

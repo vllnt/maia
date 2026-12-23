@@ -13,7 +13,7 @@ import {
   test,
 } from "@playwright/test";
 
-import { appUrl, freshCode, signInUrl, type StackOf } from "../stack.ts";
+import { appUrl, freshCode, signInUrl, type StackOf } from "../stack/stack.ts";
 
 import {
   domOf,

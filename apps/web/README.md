@@ -619,7 +619,7 @@ What an opened page can still do:
   web view runs the frame in the app's process, so the same limit applies
   there when a shell offers the preview.
 
-What was measured, and where: `e2e/shell/html-preview.spec.ts` is the escape
+What was measured, and where: `e2e/shell/html-preview-pages/html-preview.spec.ts` is the escape
 suite, in Chromium at four widths against the standalone server, and
 `e2e/export/export.spec.ts` repeats the navigation cases on the static export,
 whose host sends no header. Each claim above is a check there: pages that
@@ -740,26 +740,26 @@ does, with no app server:
 pnpm --filter @maiaos/web test:e2e:export
 ```
 
-`e2e/stack.ts` starts `services/node/dist/bin/maia-node.mjs` in test mode in a
+`e2e/stack/stack.ts` starts `services/node/dist/bin/maia-node.mjs` in test mode in a
 fresh temporary root with `panel_origin` set to the front's origin, registers
-two Projects and creates ten Sessions through the SDK (`e2e/seed.ts`), runs
+two Projects and creates ten Sessions through the SDK (`e2e/seed/seed.ts`), runs
 Next (the standalone server) and the front, and signs in with the link that
 the built `maia panel open --origin <front> --json` prints.
 
-- `e2e/shell.spec.ts`: sign-in with the printed code and the pasted link, the
+- `e2e/new-session/shell.spec.ts`: sign-in with the printed code and the pasted link, the
   Node status, the rows and icons that wait for a later version, the layout at
   each size, and sign out.
-- `e2e/panes.spec.ts`: the tree with marks and ages, a Project opening on its
+- `e2e/new-session/panes.spec.ts`: the tree with marks and ages, a Project opening on its
   major Session, Threads with its counts, a thread opening as `#project ›
 title`, the right-pane toggle, Details, the confirmations, the composer
   states and Rename that survives a reload. It also takes the screenshots.
-- `e2e/new-session.spec.ts`: New Session from the header's "+" with the
+- `e2e/new-session/new-session.spec.ts`: New Session from the header's "+" with the
   keyboard and from a row's "+", a refused create that keeps the input and
   gives focus back, a refused start that says the Session exists, links to it
   and makes no second one on Retry (the spec counts the Node's Sessions), and
   the selector without the harness list. It takes the dialog's screenshots
   (empty, filled, refused, Session exists).
-- `e2e/session-start.spec.ts`: on a Node that runs a stand-in Codex, Start
+- `e2e/new-session/session-start.spec.ts`: on a Node that runs a stand-in Codex, Start
   Session with a first message, the step shown while `session.start` waits,
   and the Session open in the centre with its first turn and the answer. It
   takes the screenshots of the running step and the landed Session.
@@ -779,15 +779,15 @@ Playwright output (`.artifacts/playwright/web`).
 starts no process, so every Session it holds is an idle record. The projects,
 the Sessions, their titles and revisions, and every command (Rename above all)
 are the Node's own.
-`e2e/faked.ts` lays the rest over what the page reads, so the panes show every
+`e2e/codex/faked.ts` lays the rest over what the page reads, so the panes show every
 state: the status, age, harness, model, effort and worktree of each Session in
 `session.list`, and the transcript and the running turn (`session.history.read`
 and `turn.queue.list`). Nothing else is changed, and every command reaches the
 Node.
 
 The session-start spec starts its own test Node with a stand-in for the Codex
-app-server (`e2e/codex-driver.ts`), through the Node's test hooks
-(`MAIA_NODE_TEST_CODEX_EXECUTABLE` and its digest and version). `e2e/codex.ts`
+app-server (`e2e/codex/codex-driver.ts`), through the Node's test hooks
+(`MAIA_NODE_TEST_CODEX_EXECUTABLE` and its digest and version). `e2e/codex/codex.ts`
 then applies the Codex integration, creates a Connection and grants it to the
 two Projects through the SDK, as a person does once. The Session, its start,
 its first turn and the transcript the centre shows are the Node's own. The
@@ -795,7 +795,7 @@ spec changes one thing on the way: the page's `session.create` names the
 harness `codex`, and the spec writes the executor kind `codex-cli` in its
 place (see [Limits](#limits)).
 
-The Updates spec lays nothing over `node.update.*`. `e2e/updater.ts` writes
+The Updates spec lays nothing over `node.update.*`. `e2e/flows/updater.ts` writes
 the updater's files (its pause flag and `update-state.json`, with the release
 its last run found) into the test Node's state home before each test and
 removes the policy file, and the Node reads them: the version, the check, the

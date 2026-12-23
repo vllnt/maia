@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
-import { FIXTURES, PROJECTS } from "../fixture.ts";
-import { idOf } from "../seed.ts";
+import { FIXTURES, PROJECTS } from "../flows/fixture.ts";
+import { idOf } from "../seed/seed.ts";
 
 import {
   expectQuiet,
@@ -19,7 +19,7 @@ import {
   sidebar,
   watchPage,
   whenHydrated,
-} from "./shell.ts";
+} from "./layout/shell.ts";
 
 /**
  * Back and Forward on the seeded Node: the browser's buttons, and the edge

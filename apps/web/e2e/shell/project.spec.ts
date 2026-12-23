@@ -1,10 +1,16 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { layFailure, laySession } from "../faked.ts";
-import { AGENTS, FIXTURES, PROJECTS, replyTo, ROUTINES } from "../fixture.ts";
-import { idOf } from "../seed.ts";
+import { layFailure, laySession } from "../codex/faked.ts";
+import {
+  AGENTS,
+  FIXTURES,
+  PROJECTS,
+  replyTo,
+  ROUTINES,
+} from "../flows/fixture.ts";
+import { idOf } from "../seed/seed.ts";
 
-import { expectLayoutHolds } from "./layout.ts";
+import { expectLayoutHolds } from "./layout/layout.ts";
 import {
   composer,
   expectQuiet,
@@ -19,7 +25,7 @@ import {
   showPanel,
   urlOf,
   watchPage,
-} from "./shell.ts";
+} from "./layout/shell.ts";
 
 /**
  * A Project's page on the seeded Node: the centre holds the Project chat,

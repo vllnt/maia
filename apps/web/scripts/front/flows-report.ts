@@ -1,5 +1,5 @@
 /**
- * "100% e2e" as a number: flows passed / flows registered (`e2e/flows.ts`),
+ * "100% e2e" as a number: flows passed / flows registered (`e2e/flows/flows.ts`),
  * per host and viewport, from Playwright's JSON report.
  *
  *   pnpm --filter @maiaos/web flows:report <report.json> [desktop=<report.json>] …
@@ -14,7 +14,12 @@
 
 import { readFileSync } from "node:fs";
 
-import { type Flow, FLOWS, type Host, type Viewport } from "../../e2e/flows.ts";
+import {
+  type Flow,
+  FLOWS,
+  type Host,
+  type Viewport,
+} from "../../e2e/flows/flows.ts";
 
 type JsonTest = { readonly projectName: string; readonly status: string };
 type JsonSpec = {

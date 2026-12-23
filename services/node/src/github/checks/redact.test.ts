@@ -19,7 +19,7 @@ const FAKE = {
 };
 
 const GUARD = new URL(
-  "../../../../../scripts/hooks/staged-guard.mjs",
+  "../../../../../scripts/hooks/staged-files/staged-guard.mjs",
   import.meta.url,
 );
 

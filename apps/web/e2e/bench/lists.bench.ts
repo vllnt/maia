@@ -18,9 +18,9 @@ import { fileURLToPath } from "node:url";
 
 import { type Browser, expect, test } from "@playwright/test";
 
-import { CODEX_DRIVER_SOURCE } from "../codex-driver.ts";
-import { inOrder } from "../seed-steps.ts";
-import { startSeeded, stopStack } from "../stack.ts";
+import { CODEX_DRIVER_SOURCE } from "../codex/codex-driver.ts";
+import { inOrder } from "../seed/seed-steps.ts";
+import { startSeeded, stopStack } from "../stack/stack.ts";
 
 import { BUDGETS, overBudget } from "./budgets.ts";
 import { cliRuns, nodeReads } from "./reads.ts";

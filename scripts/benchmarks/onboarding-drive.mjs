@@ -22,7 +22,7 @@ import { stripVTControlCharacters } from "node:util";
 import {
   CODEX_DRIVER_SOURCE,
   CODEX_DRIVER_VERSION,
-} from "../../apps/web/e2e/codex-driver.ts";
+} from "../../apps/web/e2e/codex/codex-driver.ts";
 import {
   initializeFixtureRepository,
   runIsolatedGit,
@@ -47,7 +47,7 @@ import { assertSandboxed } from "./sandbox.mjs";
  * start to the first answer on the Session's stream. The Node runs in test
  * mode on a fresh root: HOME, MAIA_HOME, XDG_STATE_HOME, XDG_RUNTIME_DIR and
  * TMPDIR all sit under one temporary folder, and the Codex it finds on its
- * PATH is the stand-in of `apps/web/e2e/codex-driver.ts`, with the probes
+ * PATH is the stand-in of `apps/web/e2e/codex/codex-driver.ts`, with the probes
  * `maia setup` makes and the host-authority posture added here.
  *
  * Each line runs on a pseudo-terminal from util-linux `script(1)`, the
@@ -204,7 +204,7 @@ export const onboardingCodex = () =>
   HOST_POSTURE.reduce((source, [from = "", to = ""]) => {
     if (!source.includes(from))
       throw new Error(
-        `apps/web/e2e/codex-driver.ts no longer holds '${from}'; update HOST_POSTURE in scripts/benchmarks/onboarding-drive.mjs`,
+        `apps/web/e2e/codex/codex-driver.ts no longer holds '${from}'; update HOST_POSTURE in scripts/benchmarks/onboarding-drive.mjs`,
       );
     return source.replace(from, to);
   }, CODEX_DRIVER_SOURCE);

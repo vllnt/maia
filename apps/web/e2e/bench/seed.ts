@@ -12,12 +12,12 @@
  */
 import { EXECUTOR_IDS } from "@maiaos/sdk";
 
-import { authorizeCodex } from "../codex.ts";
-import type { TestNode } from "../node.ts";
-import { createRepository } from "../seed.ts";
-import { homesOf } from "../seed-records.ts";
-import { runSession } from "../seed-sessions.ts";
-import { options, type SeedContext } from "../seed-steps.ts";
+import { authorizeCodex } from "../codex/codex.ts";
+import { createRepository } from "../seed/seed.ts";
+import { homesOf } from "../seed/seed-records.ts";
+import { runSession } from "../seed/seed-sessions.ts";
+import { options, type SeedContext } from "../seed/seed-steps.ts";
+import type { TestNode } from "../stack/node.ts";
 
 /** The counts the seed makes. */
 export const BENCH = {
