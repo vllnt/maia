@@ -59,11 +59,11 @@
       "packages/agent/src/runner/runner.ts": 1,
       "packages/agent/src/runtime/startup-network-policy.ts": 2,
       "packages/protocol/src/local-node/profile-location.ts": 2,
-      "services/node/src/admin-monitor/housekeeping.ts": 1,
-      "services/node/src/admin-monitor/http.ts": 1,
-      "services/node/src/admin-monitor/projection.ts": 2,
-      "services/node/src/admin-monitor/routes.ts": 1,
-      "services/node/src/admin-monitor/service.ts": 1,
+      "services/node/src/admin-monitor/application-projection/projection.ts": 2,
+      "services/node/src/admin-monitor/service/housekeeping.ts": 1,
+      "services/node/src/admin-monitor/service/http.ts": 1,
+      "services/node/src/admin-monitor/service/routes.ts": 1,
+      "services/node/src/admin-monitor/service/service.ts": 1,
       "services/node/src/agent/definition-resolver.ts": 1,
       "services/node/src/agent/permission-storage.ts": 2,
       "services/node/src/agent/worker-operation-receiver.ts": 1,
@@ -196,7 +196,7 @@
       "packages/agent/src/managed-worker/worker.ts": 44,
       "packages/agent/src/resources/resources.ts": 24,
       "packages/agent/src/runner/runner.ts": 16,
-      "services/node/src/admin-monitor/http.ts": 1,
+      "services/node/src/admin-monitor/service/http.ts": 1,
       "services/node/src/configuration/filesystem.ts": 45,
       "services/node/src/execution/file-reader.ts": 18,
       "services/node/src/harness/claude/messages/prompt-queue.ts": 1,
@@ -229,7 +229,7 @@
     },
     "maia-effect/raw-globals": {
       "packages/agent/src/extensions/process/manager.ts": 2,
-      "services/node/src/admin-monitor/listener.ts": 1,
+      "services/node/src/admin-monitor/service/listener.ts": 1,
       "services/node/src/runtime/process/resource/tree/owned-tree.ts": 2,
       "services/node/src/voice/pi-relay-http-adapter.ts": 1
     },
@@ -661,7 +661,7 @@
     },
     "maia-test/test-sleep": {
       "packages/agent/src/extensions/process/manager.test.ts": 1,
-      "services/node/src/admin-monitor/assets.test.ts": 2,
+      "services/node/src/admin-monitor/assets/assets.test.ts": 2,
       "services/node/src/execution/execution.integration.test.ts": 1,
       "services/node/src/harness/pi-rpc/runtime-probe/conversation.test.ts": 1,
       "services/node/src/project-workspace/repository/inspector.integration.test.ts": 1

@@ -199,7 +199,7 @@ const boundaryAdapters = [
     adapter: "Node API HTTP server",
     allows: ["restricted-imports/http"],
     files: [
-      "services/node/src/admin-monitor/listener.ts",
+      "services/node/src/admin-monitor/service/listener.ts",
       "services/node/src/runtime/node-api/server.ts",
     ],
     reason:
