@@ -14,7 +14,6 @@ import {
 } from "../../testing/fake-page";
 import { agentRecordOf, routineOf } from "../testing/records";
 
-import { standInPathOf, workspacesOf } from "./assemble";
 import {
   heldThroughBusy,
   isUnreachableRefresh,
@@ -23,6 +22,7 @@ import {
   type ReadTranscript,
   snapshotOf,
 } from "./read";
+import { standInPathOf, workspacesOf } from "./snapshot";
 
 const HELD: ReadTranscript = {
   messages: [{ index: 0, role: "user", text: "Fix it", truncated: false }],

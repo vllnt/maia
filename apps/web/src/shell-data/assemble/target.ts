@@ -2,7 +2,7 @@ import type { Route } from "../../preview-shell";
 import type { SessionEntry } from "../../session-state";
 import { managerOf } from "../rows";
 
-import type { LiveSnapshot } from "./assemble";
+import type { LiveSnapshot } from "./snapshot";
 
 /**
  * What a message on a route reaches on the Node: the Project's manager (to

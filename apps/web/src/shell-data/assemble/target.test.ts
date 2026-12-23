@@ -5,7 +5,7 @@ import { entryOf } from "../../testing/session-fixtures";
 import { OWNER_LABEL } from "../rows";
 import { agentRecordOf } from "../testing/records";
 
-import type { LiveSnapshot } from "./assemble";
+import type { LiveSnapshot } from "./snapshot";
 import { controlSessionOf, targetOf, transcriptIdOf } from "./target";
 
 const manager = entryOf({

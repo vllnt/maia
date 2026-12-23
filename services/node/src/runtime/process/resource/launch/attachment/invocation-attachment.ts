@@ -5,11 +5,11 @@ import { Effect } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../errors/index.js";
+} from "../../../../errors/index.js";
 import type {
   InvocationAttachmentLaunchAuthorization,
   ProcessResourceOwner,
-} from "../contract/index.js";
+} from "../../contract/index.js";
 
 export type InvocationAttachmentNativeLease = {
   readonly close: Effect.Effect<void, NodeRuntimeError>;

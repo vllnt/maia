@@ -1,11 +1,8 @@
-export type { LiveContainer, LiveSnapshot, LiveTranscript } from "./assemble";
 export {
   agentEntriesOf,
   attentionOf,
   routineEntriesOf,
   shellDataOf,
-  standInPathOf,
-  workspacesOf,
 } from "./assemble";
 export {
   isUnreachableRefresh,
@@ -25,6 +22,8 @@ export {
   SETTINGS_PACE,
   settingsDataOf,
 } from "./settings";
+export type { LiveContainer, LiveSnapshot, LiveTranscript } from "./snapshot";
+export { standInPathOf, workspacesOf } from "./snapshot";
 export type { Target } from "./target";
 export {
   controlSessionOf,
