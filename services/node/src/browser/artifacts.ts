@@ -11,7 +11,7 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 
-import { MAXIMUM_BROWSER_ARTIFACTS_PER_SESSION } from "./policy.js";
+import { MAXIMUM_BROWSER_ARTIFACTS_PER_SESSION } from "./host/index.js";
 
 export type BrowserArtifact = {
   readonly artifactId: string;

@@ -33,7 +33,7 @@
   "src/board/delegate/delegate.integration.test.ts": 13.5,
   "src/board/delegate/signals.test.ts": 2.1,
   "src/board/store/store.test.ts": 2.3,
-  "src/browser/host.test.ts": 4.1,
+  "src/browser/host/host.test.ts": 4.1,
   "src/browser/service.test.ts": 4.3,
   "src/command-line/command-line.integration.test.ts": 7.1,
   "src/command-line/node-cli.integration.test.ts": 11.5,

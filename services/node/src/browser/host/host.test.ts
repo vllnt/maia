@@ -13,12 +13,12 @@ import {
   smallBrowserMemory,
   testBrowserAutomation,
   testBrowserNetwork,
-} from "../testing/browser.js";
-
+} from "../../testing/browser.js";
 import type {
   BrowserAutomation,
   BrowserAutomationTarget,
-} from "./automation/index.js";
+} from "../automation/index.js";
+
 import {
   type BrowserHostOptions,
   launchFailure,
