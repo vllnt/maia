@@ -28,14 +28,14 @@ import {
   spawnerLayer,
   spawnerWithoutProcessList,
   stopProcess,
-} from "../testing/release-fixture.js";
+} from "../../testing/release-fixture.js";
+import { layoutOf, programPath, type ReleaseLayout } from "../base/index.js";
+import { installRelease } from "../install/index.js";
+import { useRelease } from "../install/index.js";
 
-import { installRelease } from "./install.js";
-import { layoutOf, programPath, type ReleaseLayout } from "./layout.js";
 import { keepersOf, pruneVersions, REMOVING_PREFIX } from "./prune.js";
 import { homeFacts } from "./store.js";
 import { listUpdates } from "./update-record.js";
-import { useRelease } from "./use.js";
 
 // Each test installs and selects up to four releases through real child processes: about 2 s idle, 10 s under gate load.
 vi.setConfig({ testTimeout: 40_000 });

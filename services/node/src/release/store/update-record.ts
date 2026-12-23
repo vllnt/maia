@@ -4,9 +4,9 @@ import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import { Effect, FileSystem, Schema } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import type { ReleaseLayout } from "../base/index.js";
 
-import type { ReleaseLayout } from "./layout.js";
 import { decoder } from "./records.js";
 import {
   ensureDirectory,

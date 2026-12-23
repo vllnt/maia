@@ -3,13 +3,13 @@ import { join } from "node:path";
 import { installableChannelOf } from "@maiaos/protocol";
 import { Effect, FileSystem, Option } from "effect";
 
-import { layoutOf, quoted, refuse, type ReleaseLayout } from "./layout.js";
+import { layoutOf, quoted, refuse, type ReleaseLayout } from "../base/index.js";
 import {
   failedTo,
   INSTALL_RECORD_FILE,
   isSymlink,
   readSelection,
-} from "./store.js";
+} from "../store/index.js";
 
 const installable = Option.liftThrowable(installableChannelOf);
 

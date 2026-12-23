@@ -10,9 +10,9 @@ import {
   runningInstallIn,
   spawnerWithoutProcessList,
   stopProcess,
-} from "../testing/release-fixture.js";
+} from "../../testing/release-fixture.js";
+import { runProcess } from "../base/index.js";
 
-import { runProcess } from "./child-process.js";
 import { requireNoLivePnpm, runPnpm, runPnpmInstall } from "./pnpm.js";
 
 const EMPTY_LOCKFILE = `lockfileVersion: '9.0'

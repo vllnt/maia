@@ -9,11 +9,11 @@ import {
 import { shellQuote } from "@maiaos/sdk/node/effect";
 import { Config, Effect, Option } from "effect";
 
-import { NODE_BUNDLE_FILES } from "../bundle/index.js";
+import { NODE_BUNDLE_FILES } from "../../bundle/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
 
 /** The first line of `current`; a build reads this format and refuses any other. */
 export const POINTER_FORMAT = "maia.release-current/v1";
