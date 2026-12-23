@@ -27,8 +27,8 @@ import {
   rollbackSource,
   type UpdaterFiles,
 } from "./control.js";
-import { lockPathOf, withUpdateLock } from "./lock.js";
-import { identityOfKey, stateKey } from "./state.js";
+import { lockPathOf, withUpdateLock } from "./state/index.js";
+import { identityOfKey, stateKey } from "./state/index.js";
 
 const VERSION = "1.0.0-canary.9";
 const KEY_A = "a|local|~/.maia|default";
