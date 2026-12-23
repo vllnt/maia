@@ -4,12 +4,15 @@ import {
 } from "@maiaos/sdk";
 import { Effect, Option } from "effect";
 
-import { type CollectionState, makeCollectionView } from "./collection-view.js";
+import {
+  type CollectionState,
+  makeCollectionView,
+} from "./collection-view/index.js";
 import {
   type DirectoryRequest,
   PresentationApi,
   PresentationError,
-} from "./service.js";
+} from "./service/index.js";
 
 export type DirectoryState = CollectionState<PresentationDirectoryResult>;
 export type DirectorySelection = {

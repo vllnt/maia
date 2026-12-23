@@ -1,13 +1,11 @@
 export {
   classifyClientError,
-  type MaiaError,
-  type MaiaErrorKind,
-} from "./classify.js";
-export {
   invalidRequestError,
   MaiaClientError,
   type MaiaClientErrorCode,
-} from "./client-error.js";
+  type MaiaError,
+  type MaiaErrorKind,
+} from "./client-error/index.js";
 export {
   type CancellationSignal,
   createMaiaClient,

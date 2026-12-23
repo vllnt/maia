@@ -17,7 +17,7 @@ import {
   PresentationApi,
   PresentationError,
   type SessionListRequest,
-} from "./service.js";
+} from "./service/index.js";
 import { makeSessionListView, type SessionListState } from "./session-view.js";
 
 const target = {

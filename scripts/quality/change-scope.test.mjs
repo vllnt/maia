@@ -184,7 +184,10 @@ void test("a change to the Node's pairing store or the SDK's shell runs the iOS 
   ];
   [
     { owner: "@maiaos/node", path: "services/node/src/pairing/store.ts" },
-    { owner: "@maiaos/sdk", path: "packages/sdk/src/shell/transport.ts" },
+    {
+      owner: "@maiaos/sdk",
+      path: "packages/sdk/src/shell/transport/transport.ts",
+    },
   ].forEach(({ owner, path }) => {
     const scope = classifyChanges({
       changedPaths: [path],

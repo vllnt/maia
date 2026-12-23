@@ -86,10 +86,13 @@ const maximumGraphBytes = 2_497_985 + 8 * 1024;
  * its public types name) adds their import headers to the package entry,
  * measured 2,517,918 B (2,504,400 B before the split). The controller fence
  * stays private, so three parameter schemas spell out its shape as before.
+ * The execution, orchestration and integration-authorization splits by
+ * responsibility add their three entries and import headers to it, measured
+ * 2,519,476 B (2,517,918 B before the split).
  */
 export const maximumGraphBytesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
-    Object.freeze({ ["."]: 2_517_918 })
+    Object.freeze({ ["."]: 2_519_476 })
   );
 /**
  * Declaration files that each package export may reach, measured after source
@@ -240,18 +243,23 @@ export const maximumGraphBytesByExport =
  * The terminal scope's split by responsibility (child-scope entries for the
  * live terminal and the wait pattern, and the model files its public types
  * name) adds seventeen more to both, measured (310 and 269).
+ * The execution, orchestration and integration-authorization scopes' split
+ * by responsibility (one child-scope entry each for the operation, the
+ * orchestration roll-up and the Claude Code contracts) adds three more to
+ * both, and the execution candidate reaches the operation entry, measured
+ * (313, 272 and 19).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 310,
+      ["."]: 313,
       ["./agent-definition"]: 8,
-      ["./execution-candidate"]: 18,
+      ["./execution-candidate"]: 19,
       ["./executor"]: 2,
       ["./extension"]: 5,
-      ["./feature-registry"]: 269,
+      ["./feature-registry"]: 272,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

@@ -9,8 +9,11 @@ import {
 } from "@maiaos/protocol";
 import * as Effect from "effect/Effect";
 
-import { platformStoppedBeforeDispatch } from "./classify.js";
-import { invalidRequestError, MaiaClientError } from "./client-error.js";
+import {
+  invalidRequestError,
+  MaiaClientError,
+  platformStoppedBeforeDispatch,
+} from "./client-error/index.js";
 import { localNodeRequestPayloadParser } from "./envelope-schema.js";
 import type {
   CancellationSignal,
