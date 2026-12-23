@@ -4,11 +4,11 @@ import { describe, expect, it } from "vitest";
 
 import type { Workspace } from "../..";
 
+import { WorkspaceSheet } from "./sheet";
 import {
   CREATE_WORKSPACE_REASON,
   splitWorkspaces,
   WorkspaceMenu,
-  WorkspaceSheet,
   type WorkspaceViewProps,
 } from "./workspaces";
 

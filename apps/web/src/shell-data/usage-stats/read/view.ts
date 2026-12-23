@@ -10,15 +10,14 @@ import {
   tokensText,
 } from "../../../preview-shell/stats";
 
+import { rollUp, turnsInWindow } from "./aggregate";
 import {
   type BreakdownRow,
-  rollUp,
   type SessionUsage,
-  turnsInWindow,
   type TurnUsage,
   UNKNOWN_KEY,
   type UsageRollup,
-} from "./aggregate";
+} from "./totals";
 
 /** The windows a usage panel offers: two spans of days, and every turn the page read. */
 export const WINDOWS: readonly StatsWindow[] = [

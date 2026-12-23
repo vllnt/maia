@@ -2,12 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { type CommandId, COMMANDS, goIds, NATIVE_MENU_IDS } from "../topbar";
 
+import { launcherItemsOf, projectPickItemsOf } from "./items";
 import {
   defaultPickOf,
   FRONT_DOOR_ID,
   GROUP_LIMIT,
-  launcherItemsOf,
-  projectPickItemsOf,
   pushRecent,
   rankLauncher,
   RECENT_LIMIT,
