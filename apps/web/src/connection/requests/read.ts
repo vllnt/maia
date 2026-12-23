@@ -6,7 +6,8 @@ import {
 } from "@maiaos/sdk";
 import { Effect } from "effect";
 
-import { Connection } from "./connection";
+import { Connection } from "../service";
+
 import { noRoomOf } from "./room";
 
 /**

@@ -3,9 +3,9 @@ import { Effect, Fiber, Layer, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
-import { failedWith, fakePage, type Sent } from "../testing/fake-page";
+import { failedWith, fakePage, type Sent } from "../../testing/fake-page";
+import { Connection, makeConnection } from "../service";
 
-import { Connection, makeConnection } from "./connection";
 import { failureText, writeNode } from "./write";
 
 const over = (answer: (sent: Sent) => Response) =>
