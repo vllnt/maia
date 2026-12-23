@@ -628,8 +628,8 @@
       "services/node/src/webhooks/engine/ingest.ts": 1,
       "services/node/src/webhooks/engine/queue.ts": 1,
       "services/node/src/webhooks/lifecycle.ts": 1,
-      "services/node/src/webhooks/preview.ts": 1,
-      "services/node/src/webhooks/record.ts": 1
+      "services/node/src/webhooks/store/preview.ts": 1,
+      "services/node/src/webhooks/store/record.ts": 1
     },
     "maia-effect/write-mask": {
       "services/node/src/execution/worktree-git-adapter.ts": 1,
