@@ -6,17 +6,16 @@ import {
 } from "@maiaos/protocol";
 import { Option, Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
-import { inImmediateTransaction } from "../../../storage/transaction/index.js";
+import { makeNodeRuntimeError } from "../../../../runtime/errors/index.js";
+import { inImmediateTransaction } from "../../../../storage/transaction/index.js";
 import {
   advanceLiveTerminalSqliteInteger,
   LIVE_TERMINAL_EXECUTION_CAPABILITY,
-} from "../record/index.js";
-
+} from "../../record/index.js";
 import {
   transitionControllerLease,
   transitionControllerRequest,
-} from "./lifecycle.js";
+} from "../lifecycle/index.js";
 
 /** Read SQLite integers as TEXT: an out-of-range value then fails to decode instead of throwing in the driver. */
 const safeInteger = Schema.NumberFromString.check(Schema.isInt());

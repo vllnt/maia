@@ -118,7 +118,7 @@
     "services/node/src/terminal/storage/commands/commands.test.ts": {
       "as unknown as": 1
     },
-    "services/node/src/terminal/storage/live/controller-policy.test.ts": {
+    "services/node/src/terminal/storage/live/controller/policy.test.ts": {
       "as unknown as": 2
     },
     "services/node/src/testing/fake-claude-query.ts": {

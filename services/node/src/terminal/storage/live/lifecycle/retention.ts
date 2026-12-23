@@ -2,8 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { TERMINAL_HISTORY_RETENTION_MS } from "@maiaos/protocol";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
-import { advanceLiveTerminalSqliteInteger } from "../record/index.js";
+import { makeNodeRuntimeError } from "../../../../runtime/errors/index.js";
+import { advanceLiveTerminalSqliteInteger } from "../../record/index.js";
 
 const MAX_TERMINAL_DURABLE_EVENTS = 50_000;
 

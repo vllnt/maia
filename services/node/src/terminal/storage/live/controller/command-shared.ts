@@ -9,23 +9,22 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../../../runtime/errors/index.js";
 import type {
   PersistedCommand,
   PersistedCommandResult,
-} from "../../../storage/journal/index.js";
+} from "../../../../storage/journal/index.js";
 import {
   advanceLiveTerminalSqliteInteger,
   LIVE_TERMINAL_EXECUTION_CAPABILITY,
   readLiveTerminalSession,
   TERMINAL_AGGREGATE_TYPE,
-} from "../record/index.js";
-
+} from "../../record/index.js";
 import {
   transitionLiveTerminalCreateFailureCleanup,
   transitionLiveTerminalSession,
-} from "./lifecycle.js";
-import { readLiveTerminalMutation } from "./mutations.js";
+} from "../lifecycle/index.js";
+import { readLiveTerminalMutation } from "../mutations/index.js";
 
 export const LOCAL_USER_ACTOR_ID = "actor_local_user";
 
