@@ -94,17 +94,8 @@
     "services/node/src/runtime/process/resource/native-manager.integration.test.ts": {
       "as unknown as": 1
     },
-    "services/node/src/runtime/process/resource/tree/cleanup.test.ts": {
-      "as unknown as": 1
-    },
     "services/node/src/runtime/process/resource/tree/process-identity.test.ts": {
       "as unknown as": 6
-    },
-    "services/node/src/runtime/process/resource/tree/sampling.test.ts": {
-      "as unknown as": 1
-    },
-    "services/node/src/runtime/process/resource/tree/snapshot.test.ts": {
-      "as unknown as": 1
     },
     "services/node/src/session/testing/built-session-node.test.ts": {
       "as unknown as": 1

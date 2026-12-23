@@ -131,7 +131,6 @@
       "services/node/src/runtime/process/resource/native-manager.ts": 1,
       "services/node/src/runtime/process/resource/test-runtime-layer.ts": 10,
       "services/node/src/runtime/process/resource/testing.ts": 1,
-      "services/node/src/runtime/process/resource/tree/managed-tree.ts": 1,
       "services/node/src/session/storage/activation-command.ts": 2,
       "services/node/src/session/storage/create.ts": 2,
       "services/node/src/session/storage/events.ts": 1,
@@ -171,8 +170,7 @@
       "services/node/src/harness/codex/transport/transport.ts": 2,
       "services/node/src/runtime/errors/errors.ts": 1,
       "services/node/src/runtime/instance-lock/instance-lock.ts": 2,
-      "services/node/src/runtime/process/resource/native-host/wire/contract.ts": 1,
-      "services/node/src/runtime/process/resource/tree/ps-snapshot.ts": 1
+      "services/node/src/runtime/process/resource/native-host/wire/contract.ts": 1
     },
     "maia-effect/immediate-transaction": {
       "services/node/src/connection/system/upkeep-store.ts": 1,
@@ -232,7 +230,6 @@
     "maia-effect/raw-globals": {
       "packages/agent/src/extensions/process/manager.ts": 2,
       "services/node/src/admin-monitor/listener.ts": 1,
-      "services/node/src/runtime/process/resource/tree/cleanup.ts": 1,
       "services/node/src/runtime/process/resource/tree/owned-tree.ts": 2,
       "services/node/src/voice/pi-relay-http-adapter.ts": 1
     },
@@ -667,8 +664,7 @@
       "services/node/src/admin-monitor/assets.test.ts": 2,
       "services/node/src/execution/execution.integration.test.ts": 1,
       "services/node/src/harness/pi-rpc/runtime-probe/conversation.test.ts": 1,
-      "services/node/src/project-workspace/repository/inspector.integration.test.ts": 1,
-      "services/node/src/runtime/process/resource/tree/cleanup.test.ts": 1
+      "services/node/src/project-workspace/repository/inspector.integration.test.ts": 1
     }
   }
 }
