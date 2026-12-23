@@ -745,6 +745,39 @@ void test("lists each operation file under a protocol scope's operations folder"
   );
 });
 
+/** A slice file of a command tree fragment holding `rows`. @param {string} rows */
+const treeSlice = (rows) =>
+  `export const NODE_LEAVES: TreeFragment["leaves"] = [\n${rows}];\n`;
+
+void test("reads the slice files of a command tree fragment in name order", () => {
+  withTemporary((root) => {
+    const tree = join(root, "apps/cli/src/feature/tree");
+    mkdirSync(join(tree, "tree/testing"), { recursive: true });
+    [
+      "tree.ts",
+      "tree/b.ts",
+      "tree/a.ts",
+      "tree/a.test.ts",
+      "tree/index.ts",
+      "tree/testing/fixture.ts",
+    ].forEach((path) => {
+      writeFileSync(join(tree, path), "export {};\n");
+    });
+    assert.deepEqual(listTreeSourcePaths(root), [
+      "apps/cli/src/feature/tree/tree.ts",
+      "apps/cli/src/feature/tree/tree/a.ts",
+      "apps/cli/src/feature/tree/tree/b.ts",
+      "apps/cli/src/command-tree/local.ts",
+    ]);
+  });
+  const row = `  ["status", 0, "node.status", "Show readiness.", { run: status }],\n`;
+  const skipped = `  [\n    \`monitor \${suffix}\`,\n    0,\n    "monitor.bootstrap.create",\n    "A template the parser cannot read.",\n    { run: monitor },\n  ],\n`;
+  assert.deepEqual(inspectTreeFragment("slice.ts", treeSlice(row + skipped)), [
+    "slice.ts: 1 command tree leaf rows could not be parsed",
+  ]);
+  assert.deepEqual(inspectTreeFragment("slice.ts", treeSlice(row)), []);
+});
+
 /** An operation file holding the fixture's descriptor under `name`. @param {string} name */
 const operationFile = (name) => {
   const entry = /\{\s*method:[\s\S]*\n {4}\},/u.exec(featureOperationFixture);
@@ -979,7 +1012,7 @@ const PARITY_FIXTURE_PATHS = [
   "README.md",
   "package.json",
   "apps/cli/src",
-  "apps/desktop/src-tauri/src/node_methods.rs",
+  "apps/desktop/src-tauri/src/node/node_methods.rs",
   "apps/web/src/surface/placements.generated.json",
   "packages/protocol/src",
   "packages/sdk/src",

@@ -25,63 +25,16 @@ import {
   SEARCH_PAUSE,
   SEARCH_ROWS,
 } from "./search";
-
-const AT = "2026-11-23T08:00:00.000Z";
-
-const payloadOf = (sent: Sent): Record<string, unknown> => {
-  const payload: unknown = Reflect.get(JSON.parse(sent.body), "payload");
-  if (typeof payload !== "object" || payload === null)
-    throw new Error("The page sent no payload.");
-  return Object.fromEntries(Object.entries(payload));
-};
-
-const MESSAGE_HIT = {
-  at: AT,
-  field: "message",
-  projectId: "project_one",
-  role: "user",
-  sessionId: "session_1",
-  snippet: { ranges: [{ end: 11, start: 4 }], text: "run rollout now" },
-  turnId: "turn_1",
-};
-const TITLE_HIT = {
-  at: AT,
-  field: "title",
-  projectId: "project_one",
-  sessionId: "session_2",
-  snippet: { ranges: [{ end: 6, start: 0 }], text: "Deploy" },
-  title: "Deploy",
-};
-
-/** Moves the test clock on, with the fibers settled before and after. */
-const pass = (duration: "100 millis" | "200 millis") =>
-  TestClock.withLive(Effect.sleep("10 millis")).pipe(
-    Effect.andThen(TestClock.adjust(duration)),
-    Effect.andThen(TestClock.withLive(Effect.sleep("10 millis"))),
-  );
-
-/** The program of one typed query against a Node that answers `answer`, with the requests it sent and its exit once the pause passed. */
-const searched = (
-  text: string,
-  answer: (sent: Sent) => Response,
-  projectIds: readonly string[] = ["project_one"],
-) => {
-  const node = fakePage(answer);
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const fiber = yield* Effect.forkChild(
-        readSessionSearch(text, projectIds).pipe(
-          Effect.provideService(Connection, makeConnection(node.platform)),
-        ),
-      );
-      yield* pass("100 millis");
-      const before = node.sent.length;
-      yield* pass("200 millis");
-      const exit = yield* Fiber.await(fiber);
-      return { before, exit, sent: node.sent.map(payloadOf) };
-    }).pipe(Effect.provide(TestClock.layer())),
-  );
-};
+import {
+  MESSAGE_HIT,
+  pass,
+  payloadOf,
+  remote,
+  searched,
+  STUDIO_FOUND,
+  STUDIO_HIT,
+  TITLE_HIT,
+} from "./testing/search-fixture";
 
 describe("the sidebar's search of what Sessions say", () => {
   it("waits out the pause before it asks the Node, so each typed letter sends no request", async () => {
@@ -194,30 +147,6 @@ describe("the sidebar's search of what Sessions say", () => {
     expect(exit).toStrictEqual(Exit.fail("denied"));
   });
 });
-
-/** A Node the host's registry lists, as the shell names it. */
-const remote = (name: string, reachable = true): NodeEntry => ({
-  key: `remote:${name}`,
-  label: name,
-  live: false,
-  reachable,
-  route: { kind: "shell", target: `remote:${name}` },
-});
-
-const STUDIO_HIT = {
-  ...TITLE_HIT,
-  projectId: "project_b",
-  sessionId: "session_b",
-  snippet: { ranges: [{ end: 5, start: 0 }], text: "lemur only on b" },
-  title: "lemur only on b",
-};
-
-const STUDIO_FOUND = {
-  node: { key: "remote:studio", label: "studio" },
-  sessionId: "session_b",
-  snippet: STUDIO_HIT.snippet,
-  title: "lemur only on b",
-};
 
 /**
  * A search from the page's own Node with the host's other Nodes: each

@@ -1,7 +1,6 @@
 import { initialTransition, type SnapshotFrom, transition } from "xstate";
 
 import type { ProcessContainmentTier } from "../../contract/index.js";
-
 import {
   PROCESS_HOST_MAX_CONTROL_MESSAGES,
   PROCESS_HOST_NONCE_BYTES,
@@ -14,7 +13,7 @@ import {
   type ProcessHostTargetTriple,
   type ProcessHostTerminalAcknowledgement,
   type ProcessHostTerminalIdentity,
-} from "./contract.js";
+} from "../wire/index.js";
 import {
   copyBoundedProcessHostBytes,
   decodeOwnedProcessHostFrame,
@@ -22,7 +21,8 @@ import {
   decodeProcessHostFrame,
   failProcessHostProtocol,
   processHostBytesEqual,
-} from "./frame.js";
+} from "../wire/index.js";
+
 import {
   isLinuxProcessHostTarget,
   maximumProcessHostDataChunkBytes,
