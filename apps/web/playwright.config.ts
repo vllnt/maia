@@ -132,7 +132,7 @@ export default defineConfig({
       name: "mobile-webkit",
       testMatch: [
         "shell/resume-on-send/scroll-anchor.spec.ts",
-        "shell/fork.spec.ts",
+        "shell/session-commands/fork.spec.ts",
       ],
       use: {
         ...devices["iPhone 13"],

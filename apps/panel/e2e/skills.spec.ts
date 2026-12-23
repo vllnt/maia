@@ -15,7 +15,7 @@ import {
   SET_B,
   setOf,
   SKILLS_SEEDED,
-} from "./test-node/seed-skills.js";
+} from "./test-node/seed/seed-skills.js";
 
 const SHOTS = join(
   dirname(fileURLToPath(import.meta.url)),

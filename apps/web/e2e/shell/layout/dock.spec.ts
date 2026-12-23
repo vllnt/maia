@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { idOf } from "../seed/seed.ts";
+import { idOf } from "../../seed/seed.ts";
 
 import {
   composer,
@@ -11,7 +11,7 @@ import {
   seededOf,
   showPanel,
   watchPage,
-} from "./layout/shell.ts";
+} from "./shell.ts";
 
 const right = rightPanel;
 

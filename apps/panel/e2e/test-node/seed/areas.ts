@@ -32,6 +32,12 @@ const seedOf = async (file: string): Promise<AreaSeed> => {
   return exported.seed;
 };
 
+/** The `seed-<area>.ts` files in this folder, in name order. */
+export const areaSeedFiles = async (): Promise<readonly string[]> => {
+  const names = await readdir(HERE);
+  return names.filter((name) => AREA_SEED.test(name)).sort();
+};
+
 /**
  * Runs the seed of every `seed-<area>.ts` in this folder, one after another
  * in name order, after the base seed, and names the areas that seeded. A new
@@ -40,8 +46,7 @@ const seedOf = async (file: string): Promise<AreaSeed> => {
 export const seedAreas = async (
   context: SeedContext,
 ): Promise<readonly string[]> => {
-  const names = await readdir(HERE);
-  const files = names.filter((name) => AREA_SEED.test(name)).sort();
+  const files = await areaSeedFiles();
   return files.reduce<Promise<readonly string[]>>(
     (previous, file) =>
       previous.then(async (seeded) => {

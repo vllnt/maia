@@ -11,9 +11,9 @@ import {
   type TestInfo,
 } from "@playwright/test";
 
-import { collectErrors } from "./test-node/harness.js";
-import { SEEDED } from "./test-node/seed.js";
-import { type ServedNode, startServedNode } from "./test-node/served.js";
+import { collectErrors } from "../test-node/harness.js";
+import { SEEDED } from "../test-node/seed/seed.js";
+import { type ServedNode, startServedNode } from "../test-node/served.js";
 
 /*
  * APP-2.3 on a real Node: a Routine created in the panel fires on the Node,
@@ -33,6 +33,7 @@ import { type ServedNode, startServedNode } from "./test-node/served.js";
 
 const SHOTS = join(
   dirname(fileURLToPath(import.meta.url)),
+  "..",
   "..",
   ".artifacts",
   "app-2-3-live",
