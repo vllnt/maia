@@ -19,7 +19,7 @@ import {
   sibling,
   two,
   twoMoved,
-} from "./baseline-splits-fixture.mjs";
+} from "./testing/fixture.mjs";
 
 void test("a split hands the original's entries to its new part", () => {
   assert.deepEqual(

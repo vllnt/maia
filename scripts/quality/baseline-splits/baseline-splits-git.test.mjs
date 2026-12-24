@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { runIsolatedGit } from "../lib/process.mjs";
+import { runIsolatedGit } from "../../lib/process.mjs";
+import { runGit } from "../change-scope.mjs";
+import { checkShrinkOnly } from "../shrink-only.mjs";
 
 import { splitsSince } from "./baseline-splits.mjs";
 import {
@@ -21,11 +23,9 @@ import {
   part,
   two,
   twoMoved,
-} from "./baseline-splits-fixture.mjs";
-import { runGit } from "./change-scope.mjs";
-import { checkShrinkOnly } from "./shrink-only.mjs";
+} from "./testing/fixture.mjs";
 
-/** @typedef {import("./baseline-splits-fixture.mjs").Counts} Counts */
+/** @typedef {import("./testing/fixture.mjs").Counts} Counts */
 
 void test("git that cannot list the change finds no split", () => {
   const root = mkdtempSync(join(tmpdir(), "maia-split-carry-"));

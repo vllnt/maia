@@ -13,7 +13,7 @@ import {
   original,
   part,
   peer,
-} from "./baseline-splits-fixture.mjs";
+} from "./testing/fixture.mjs";
 
 void test("a cycle edge moves to a part with its original", () => {
   assert.deepEqual(

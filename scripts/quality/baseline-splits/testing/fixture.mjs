@@ -5,9 +5,8 @@ import { dirname, join } from "node:path";
 import {
   initializeFixtureRepository,
   runIsolatedGit,
-} from "../lib/process.mjs";
-
-import { checkShrinkOnly } from "./shrink-only.mjs";
+} from "../../../lib/process.mjs";
+import { checkShrinkOnly } from "../../shrink-only.mjs";
 
 export const fix =
   "fix the code instead; a baseline never grows (docs/contributing/development.mdx#baselines-never-grow)";

@@ -9,7 +9,7 @@ import {
   carriedAcrossSplits,
   renameDiff,
   splitsSince,
-} from "./baseline-splits.mjs";
+} from "./baseline-splits/baseline-splits.mjs";
 import { runGit } from "./change-scope.mjs";
 import { isCalendarDate } from "./dependency-graph.mjs";
 import { comparisonBase } from "./known-test-failures.mjs";
@@ -440,7 +440,7 @@ const treeSide = ({ rules }, { base, now, old }) =>
  * before the split, because an edge that changes kind frees nothing. The
  * entries of a valued section link files and stay where they are.
  * @param {Baseline} baseline
- * @param {Readonly<{ renames: ReadonlyMap<string, string>; splits: import("./baseline-splits.mjs").Splits }>} base
+ * @param {Readonly<{ renames: ReadonlyMap<string, string>; splits: import("./baseline-splits/baseline-splits.mjs").Splits }>} base
  * @param {Readonly<{ old: unknown; tree: unknown }>} documents
  * @returns {ReadonlyMap<string, number>}
  */
@@ -474,7 +474,7 @@ const allowedEntries = (baseline, base, { old, tree }) => {
  * One baseline's growth between its two versions; a file missing from
  * either side gives none.
  * @param {Baseline} baseline
- * @param {Readonly<{ defines: (sources: string, rule: string) => boolean; names: (text: string) => boolean; read: (path: string) => string | undefined; renames: ReadonlyMap<string, string>; splits: import("./baseline-splits.mjs").Splits; today: string }>} base
+ * @param {Readonly<{ defines: (sources: string, rule: string) => boolean; names: (text: string) => boolean; read: (path: string) => string | undefined; renames: ReadonlyMap<string, string>; splits: import("./baseline-splits/baseline-splits.mjs").Splits; today: string }>} base
  * @param {(path: string) => string | undefined} inTree
  * @returns {ReadonlyArray<string>}
  */
@@ -551,7 +551,7 @@ const holdsAt = (root, since) => (path, text) => {
 
 /**
  * How the working tree moved files since the commit `since`: the renames
- * git sees, and the splits ([baseline-splits.mjs](./baseline-splits.mjs)).
+ * git sees, and the splits ([baseline-splits.mjs](./baseline-splits/baseline-splits.mjs)).
  * @param {string} root @param {string} since
  */
 const movesSince = (root, since) => ({
