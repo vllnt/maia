@@ -19,7 +19,7 @@ import { clearTimeout, setTimeout } from "node:timers";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-import { resolveLocalNodeProfileLocation } from "../../packages/protocol/src/local-node/profile-location.ts";
+import { resolveLocalNodeProfileLocation } from "../../packages/protocol/src/local-node/profile-location/profile-location.ts";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import {
   initializeFixtureRepository,
