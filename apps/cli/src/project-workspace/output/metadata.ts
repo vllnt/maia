@@ -9,7 +9,7 @@ import type {
   ProjectRestorePreviewResult,
 } from "@maiaos/sdk";
 
-import { cell } from "../../command-line/index.js";
+import { cell } from "../../command-line/emit/index.js";
 
 export type ProjectMetadataResult =
   | ProjectArchiveConfirmResult

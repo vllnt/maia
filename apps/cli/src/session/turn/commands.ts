@@ -40,7 +40,7 @@ import {
 } from "../../local-node/index.js";
 
 import { readTurnAttachments } from "./attachments.js";
-import type { TurnSteer, WaitTurnsInput } from "./client.js";
+import type { TurnSteer, WaitTurnsInput } from "./client/index.js";
 import type {
   CliTurnAttachmentRead,
   CliTurnAttachments,
