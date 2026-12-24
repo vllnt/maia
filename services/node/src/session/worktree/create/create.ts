@@ -5,29 +5,28 @@ import { Effect, FileSystem } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
 import type {
   CreateSessionWorktree,
   SessionWorktreeSource,
-} from "../storage/index.js";
-
+} from "../../storage/index.js";
 import {
   readSessionWorktreeConfig,
   type SessionWorktreeConfig,
-} from "./config/index.js";
+} from "../config/index.js";
 import {
   derivedCommandId,
   gitFor,
   requireLiveWorktree,
   requireRecord,
   type SessionWorktreeServiceInput,
-} from "./context/index.js";
-import { readCopySources, writeCopies } from "./copies/index.js";
+} from "../context/index.js";
+import { readCopySources, writeCopies } from "../copies/index.js";
 import {
   existsAtRevision,
   resolveBaseRevision,
   type SessionGit,
-} from "./git/index.js";
+} from "../git/index.js";
 
 export type CodingSessionParameters = SessionCreateParameters & {
   readonly worktree: { readonly baseRef: string; readonly branch?: string };

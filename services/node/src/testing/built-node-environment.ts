@@ -46,6 +46,14 @@ export const builtNodeHomeEnvironment = (home: string, runtimeRoot?: string) =>
   ({ ["MAIA_HOME"]: writeBuiltNodeHome(home, runtimeRoot) }) as const;
 
 /**
+ * How a test reads a built Node's database: a connection that cannot write
+ * and waits up to 10 seconds while the Node starts, stops or recovers its log
+ * after a kill. Without the wait, a read that opens in that window fails at
+ * once with a lock error.
+ */
+export const builtNodeReader = { readOnly: true, timeout: 10_000 } as const;
+
+/**
  * A Maia home in a new temporary folder, written by `writeBuiltNodeHome`, with
  * the environment that points a built Node at it.
  */

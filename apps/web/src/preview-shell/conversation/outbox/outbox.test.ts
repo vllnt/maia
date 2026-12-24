@@ -4,7 +4,10 @@ import type { ConversationMessage } from "../..";
 
 import {
   draftAfter,
+  editedOf,
   isSending,
+  landedOf,
+  type Outgoing,
   outgoingOf,
   pendingOf,
   restoresDraft,
@@ -199,5 +202,99 @@ describe("the composer's text around a send", () => {
       status: "accepted",
       text: "Fix it",
     });
+  });
+});
+
+const unansweredOf = (text: string, restored: boolean): Outgoing[] => {
+  const bubble = settledOf(
+    outgoingOf("out:1", text, []),
+    { ...FAILED, unanswered: true },
+    restored,
+  );
+  return bubble === undefined ? [] : [bubble];
+};
+
+describe("a send the client gave up on and the Node took", () => {
+  it("leaves once the transcript holds its text, so no Not sent bubble outlives the message", () => {
+    const outbox = unansweredOf("Fix it", true);
+    expect(withOutbox([], outbox)).toHaveLength(1);
+    const read = [person("msg-1", "Fix it")];
+    expect(withOutbox(read, outbox)).toEqual(read);
+  });
+
+  it("keeps a refusal as Not sent with its Retry, even when the transcript holds its text", () => {
+    const refused = settledOf(outgoingOf("out:1", "Fix it", []), FAILED, true);
+    const outbox = refused === undefined ? [] : [refused];
+    const read = [person("msg-1", "Fix it")];
+    expect(withOutbox(read, outbox)).toHaveLength(2);
+    expect(pendingOf(outbox, read)).toEqual([refused]);
+  });
+
+  it("lands once the transcript holds the text, and only where the text went back in the composer", () => {
+    const read = [person("msg-1", "Fix it")];
+    expect(landedOf(unansweredOf("Fix it", true), [])).toEqual([]);
+    expect(landedOf(unansweredOf("Fix it", true), read)).toEqual(
+      unansweredOf("Fix it", true),
+    );
+    expect(landedOf(unansweredOf("Fix it", false), read)).toEqual([]);
+    const refused = settledOf(outgoingOf("out:1", "Fix it", []), FAILED, true);
+    expect(landedOf(refused === undefined ? [] : [refused], read)).toEqual([]);
+  });
+
+  it("does not land while a Retry of it is on its way", () => {
+    const [bubble] = unansweredOf("Fix it", true);
+    if (bubble === undefined)
+      throw new Error("An unanswered send keeps its bubble.");
+    const retrying: Outgoing[] = [{ ...bubble, status: "sending" }];
+    expect(landedOf(retrying, [person("msg-1", "Fix it")])).toEqual([]);
+  });
+
+  it("clears the text it put back in the composer unless the person changed it", () => {
+    const [landed] = landedOf(unansweredOf("Fix it", true), [
+      person("msg-1", "Fix it"),
+    ]);
+    if (landed === undefined) throw new Error("The transcript holds the text.");
+    expect(draftAfter("Fix it", landed.text, STARTED)).toBe("");
+    expect(draftAfter("Fix it, then run the tests", landed.text, STARTED)).toBe(
+      "Fix it, then run the tests",
+    );
+  });
+
+  it("never lands a bubble once the person has typed in the composer, even the same words again", () => {
+    const read = [person("msg-1", "Fix it")];
+    const [bubble] = unansweredOf("Fix it", true);
+    if (bubble === undefined)
+      throw new Error("An unanswered send keeps its bubble.");
+    const typed: Outgoing[] = [{ ...bubble, edited: true }];
+    expect(landedOf(typed, read)).toEqual([]);
+    // The transcript holds the message, so the bubble leaves all the same.
+    expect(withOutbox(read, typed)).toEqual(read);
+  });
+
+  it("marks the put-back text as typed over once the person types, and only that", () => {
+    const untouched = unansweredOf("Fix it", true);
+    const typed = editedOf(untouched);
+    expect(typed).toEqual([{ ...untouched[0], edited: true }]);
+    expect(landedOf(typed, [person("msg-1", "Fix it")])).toEqual([]);
+    expect(editedOf(typed)).toBe(typed);
+    const elsewhere = unansweredOf("Fix it", false);
+    expect(editedOf(elsewhere)).toBe(elsewhere);
+    expect(editedOf([])).toEqual([]);
+  });
+
+  it("starts clean when the same bubble settles again after a Retry", () => {
+    const [typed] = editedOf(unansweredOf("Fix it", true));
+    if (typed === undefined)
+      throw new Error("An unanswered send keeps its bubble.");
+    const again = settledOf(
+      { ...typed, status: "sending" },
+      { ...FAILED, unanswered: true },
+      true,
+    );
+    expect(again).not.toHaveProperty("edited");
+    expect(landedOf(again === undefined ? [] : [again], [])).toEqual([]);
+    expect(
+      landedOf(again === undefined ? [] : [again], [person("msg-1", "Fix it")]),
+    ).toHaveLength(1);
   });
 });
