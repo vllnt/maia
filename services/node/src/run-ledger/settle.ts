@@ -18,7 +18,7 @@ import {
   type LedgerRecords,
   projectTask,
   readLedgerRecords,
-} from "./records.js";
+} from "./records/index.js";
 
 type SettleRequest = Extract<
   RunLedgerMutationRequest,

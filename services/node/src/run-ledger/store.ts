@@ -6,7 +6,7 @@ import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import type { SessionAttentionFacts } from "../session/index.js";
 import { wrapStoreRead, wrapStoreWrite } from "../storage/journal/index.js";
 
-import { readSessionAttentionFacts } from "./attention.js";
+import { readSessionAttentionFacts } from "./attention/index.js";
 import {
   runLedgerCommandIdentity,
   type RunLedgerMutationRequest,
