@@ -12,7 +12,8 @@ import type { Effect } from "effect";
 
 import type { PiManagedRuntimeService } from "../../harness/conversation/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
-import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import type { NodeDatabaseOperations } from "../../storage/database/operations/index.js";
+import type { VoicePiRelayDatabaseOperations } from "../storage/index.js";
 
 export const LOCAL_USER_ACTOR_ID = "actor_local_user";
 
@@ -21,12 +22,10 @@ export const MAX_ACTIVE_VOICE_CONTEXTS = 4;
 export const utf8 = new TextEncoder();
 
 export type VoiceOrchestratorDatabase = Pick<
-  NodeDatabaseResource,
-  | "dispatchManagedVoiceTurn"
-  | "previewManagedVoiceTurn"
-  | "previewVoicePiRelay"
-  | "showActiveWorkspaceContext"
->;
+  VoicePiRelayDatabaseOperations,
+  "dispatchManagedVoiceTurn" | "previewManagedVoiceTurn" | "previewVoicePiRelay"
+> &
+  Pick<NodeDatabaseOperations, "showActiveWorkspaceContext">;
 
 export type VoiceOrchestratorDependencies = {
   readonly database: VoiceOrchestratorDatabase;

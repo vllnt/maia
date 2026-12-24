@@ -17,32 +17,33 @@ import {
 } from "@maiaos/protocol/voice-pi-relay";
 import { type Effect, Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
 import {
   readWorkspaceContext,
   showActiveWorkspaceContext,
-} from "../project-workspace/storage/index.js";
+} from "../../project-workspace/storage/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
 import {
   readSession,
   requireSessionAdmission,
-} from "../session/storage/record/index.js";
+} from "../../session/storage/record/index.js";
 import {
   sendAuthorizedTurn,
   turnSendRequestDigest,
-} from "../session/turn/storage/index.js";
+} from "../../session/turn/storage/index.js";
 import {
   commitCommandWithMutation,
   getPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/index.js";
-import { inImmediateTransaction } from "../storage/transaction/index.js";
+} from "../../storage/journal/index.js";
+import { inImmediateTransaction } from "../../storage/transaction/index.js";
 
-import { voicePiRelayBodyIntentDigest } from "./request-digest.js";
+const voicePiRelayBodyIntentDigest = (body: string): string =>
+  createHash("sha256").update(body).digest("hex");
 
 export const VOICE_PI_RELAY_METHOD = "voice.pi.relay" as const;
 export const VOICE_PI_RELAY_AGGREGATE_TYPE = "voice-pi-relay" as const;
