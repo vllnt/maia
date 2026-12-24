@@ -38,7 +38,7 @@ import {
   readClaudeEndpoint,
   readCodexEndpoint,
   type VendorAuth,
-} from "./parse.js";
+} from "./parse/index.js";
 
 /** What the Node sees of one installed CLI, before Maia's own records join it. */
 export type VendorCliProbe = Pick<
