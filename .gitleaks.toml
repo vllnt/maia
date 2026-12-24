@@ -41,7 +41,7 @@ paths = [
   '''^services/node/src/secret-store/keychain/keychain\.integration\.test\.ts$''',
   '''^services/node/src/secret-store/keychain/keychain\.test\.ts$''',
   '''^services/node/src/secret-store/systemd/creds\.integration\.test\.ts$''',
-  '''^services/node/src/session/worktree/diff\.integration\.test\.ts$''',
+  '''^services/node/src/session/worktree/diff/index\.integration\.test\.ts$''',
 ]
 
 # Test support that no shipped code path runs: a stand-in executor server,
