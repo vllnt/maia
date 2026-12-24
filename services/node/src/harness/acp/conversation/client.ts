@@ -13,8 +13,8 @@ import { Effect, FiberSet, type Scope, Stream } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
-import type { ManagedProcessInput } from "../../runtime/process/resource/index.js";
+} from "../../../runtime/errors/index.js";
+import type { ManagedProcessInput } from "../../../runtime/process/resource/index.js";
 
 /** The JSON-RPC code an ACP agent answers with when it has no sign-in. */
 const AUTH_REQUIRED = -32_000;

@@ -5,7 +5,7 @@ import {
   configFileReason,
   gitConfigCredential,
   repositoryConfigEntries,
-} from "./lifecycle.js";
+} from "./credentials.js";
 
 const entry = (key: string, value = "") => ({ key, value });
 

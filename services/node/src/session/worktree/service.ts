@@ -29,14 +29,14 @@ import {
   type CodingSessionParameters,
   createSessionWorktree,
   sessionCheckpoint,
-} from "./create.js";
+} from "./create/index.js";
 import {
   diffSessionWorktree,
   listWorkspaceBranches,
   sessionGitStatus,
   shipWorktreeAccess,
   showWorkspaceCodeHost,
-} from "./diff.js";
+} from "./diff/index.js";
 import {
   approveSessionSetup,
   prepareSessionWorktree,
@@ -45,9 +45,13 @@ import {
   type SetupReview,
   snapshotSessionWorktree,
   startSessionPreviewServer,
+} from "./lifecycle/index.js";
+import {
+  discardUnownedWorktree,
+  pruneAfter,
+  pruneDue,
   teardownBeforeRemoval,
-} from "./lifecycle.js";
-import { discardUnownedWorktree, pruneAfter, pruneDue } from "./prune.js";
+} from "./prune/index.js";
 import type { ContainedProcess } from "./setup/index.js";
 import { makeSessionShipGit, type SessionShipGit } from "./ship-git/index.js";
 

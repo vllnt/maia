@@ -1,8 +1,9 @@
 import { Option } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { removeRoot } from "../testing/fixture.js";
+
 import { boundedPatch } from "./diff.js";
-import { removeRoot } from "./testing/fixture.js";
 
 const roots: string[] = [];
 

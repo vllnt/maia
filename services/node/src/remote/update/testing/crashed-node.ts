@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { Effect } from "effect";
 
+import { builtNodeReader } from "../../../testing/built-node-environment.js";
 import { RemoteCommand } from "../../command/index.js";
 import {
   type HostFacts,
@@ -220,7 +221,7 @@ export const updateIntoCrashLoop = async (
 
 /** The schema version of a database. */
 export const schemaVersionOf = (path: string): unknown => {
-  const database = new DatabaseSync(path, { readOnly: true });
+  const database = new DatabaseSync(path, builtNodeReader);
   const row = database.prepare("PRAGMA user_version").get();
   database.close();
   return row?.user_version;

@@ -11,7 +11,10 @@ import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-pr
 import { connectNodeApi } from "@maiaos/sdk/node";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { builtNodeHomeEnvironment } from "../../../testing/built-node-environment.js";
+import {
+  builtNodeHomeEnvironment,
+  builtNodeReader,
+} from "../../../testing/built-node-environment.js";
 import {
   type PiRpcAuthorizationProjection,
   projectPiRpcAuthorization,
@@ -236,9 +239,10 @@ const runtimeDirectoryFor = (root: string): string =>
   }).runtimeDirectory;
 
 const readPermits = (runtimeDirectory: string): readonly PermitRow[] => {
-  const database = new DatabaseSync(join(runtimeDirectory, "maia.sqlite"), {
-    readOnly: true,
-  });
+  const database = new DatabaseSync(
+    join(runtimeDirectory, "maia.sqlite"),
+    builtNodeReader,
+  );
   try {
     return database
       .prepare(
@@ -255,9 +259,10 @@ const readPermits = (runtimeDirectory: string): readonly PermitRow[] => {
 const readActiveAuthorization = (
   runtimeDirectory: string,
 ): PiRpcAuthorizationProjection => {
-  const database = new DatabaseSync(join(runtimeDirectory, "maia.sqlite"), {
-    readOnly: true,
-  });
+  const database = new DatabaseSync(
+    join(runtimeDirectory, "maia.sqlite"),
+    builtNodeReader,
+  );
   try {
     const row = readActivePiRpcAuthorization(database);
     if (row === undefined) {
