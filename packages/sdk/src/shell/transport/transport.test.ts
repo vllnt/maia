@@ -134,7 +134,7 @@ void test("detailed status never falls back after a mismatched response", async 
   assert.equal(calls.length, 1);
 });
 
-void test("a request goes to node_request with the shell's deadline, the host's ID and no target, and its answer comes back", async () => {
+void test("a request goes to node_request with its operation's deadline, the host's ID and no target, and its answer comes back", async () => {
   const { calls, invoke } = standIn(() => Promise.resolve(answered));
   const transport = createShellTransport(invoke, { newId: numbered() });
   assert.deepEqual(await transport.request(ENVELOPE), answered);
@@ -142,13 +142,40 @@ void test("a request goes to node_request with the shell's deadline, the host's 
     {
       command: "node_request",
       parameters: {
-        deadlineMs: shellBridgePolicy.deadlineMs,
+        deadlineMs: 5000,
         envelope: ENVELOPE,
         requestId: "renderer_1",
       },
     },
   ]);
-  assert.equal(shellBridgePolicy.deadlineMs, 5000);
+});
+
+/** The deadline the shell gets for a request of `method`. */
+const deadlineFor = async (method: string): Promise<unknown> => {
+  const { calls, invoke } = standIn(() => Promise.resolve(answered));
+  await createShellTransport(invoke, { newId: numbered() }).request({
+    ...ENVELOPE,
+    payload: { method, parameters: {} },
+  });
+  return calls[0]?.parameters.deadlineMs;
+};
+
+void test("a read gets the deadline of its operation, so a slow history read is not cut at 5 s", async () => {
+  assert.equal(await deadlineFor("node.status"), 5000);
+  assert.equal(await deadlineFor("session.search"), 5000);
+  assert.equal(await deadlineFor("session.history.read"), 15_000);
+});
+
+void test("a write gets the shell's longest deadline, so a slow send is not reported as unsent", async () => {
+  assert.equal(await deadlineFor("turn.send"), 30_000);
+  assert.equal(await deadlineFor("session.create"), 30_000);
+});
+
+void test("no request asks for more than the shells allow", async () => {
+  // The iOS shell clamps a deadline to 30 s and the Desktop refuses a longer one.
+  assert.equal(await deadlineFor("connection.usage.show"), 30_000);
+  assert.equal(await deadlineFor("harness.update.confirm"), 30_000);
+  assert.equal(await deadlineFor("node.snapshot.create"), 30_000);
 });
 
 void test("the SDK client reads the Node's refusal through the shell transport", async () => {
