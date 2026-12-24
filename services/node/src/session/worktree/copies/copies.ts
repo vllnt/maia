@@ -5,44 +5,49 @@ import { Effect, FileSystem, Option } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
 import {
   readSessionSkillFiles,
   type SessionSkill,
   type SessionSkills,
-} from "../../skills-sync/index.js";
+} from "../../../skills-sync/index.js";
 import {
   MAIA_WORKER_SKILL,
   WORKER_SKILL_WORKTREE_PATH,
-} from "../../worker-skill/index.js";
-import type { InjectedSkill, SessionWorktreeRecord } from "../storage/index.js";
-
+} from "../../../worker-skill/index.js";
+import type {
+  InjectedSkill,
+  SessionWorktreeRecord,
+} from "../../storage/index.js";
+import { sessionWorktreePolicy } from "../config/index.js";
 import {
   gitFor,
   requireLiveWorktree,
   type SessionWorktreeServiceInput,
-} from "./context.js";
+} from "../context/index.js";
+import { pathKind, readRegularFile, writeNewFile } from "../files/index.js";
+import { isIgnoredPath, type SessionGit } from "../git/index.js";
+
 import {
   COPIED_FILE_MODE,
+  invalidCopy,
+  makeRealFolders,
+  requireRealFolders,
+  sameBytes,
+} from "./folders.js";
+import {
   described,
   ensureExcluded,
-  invalidCopy,
   isDelivered,
   isMaiaFolder,
   isSkipped,
-  makeRealFolders,
   notWritten,
-  requireRealFolders,
-  sameBytes,
   SKILL_FILE_MODE,
   skipped,
   SYNCED_SKILLS_FOLDER,
   syncedIgnore,
   writeSkill,
-} from "./copies/index.js";
-import { pathKind, readRegularFile, writeNewFile } from "./files/index.js";
-import { isIgnoredPath, type SessionGit } from "./git/index.js";
-import { sessionWorktreePolicy } from "./policy.js";
+} from "./skills.js";
 
 /** The source bytes of one listed file, checked against the policy. */
 const readSource = Effect.fn("SessionWorktree.readCopySource")(function* (

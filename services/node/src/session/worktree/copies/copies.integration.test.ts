@@ -10,18 +10,17 @@ import {
   type ActivationPreparation,
   type ExecutorSessionActivationInput,
   makeConversationRuntimeService,
-} from "../../harness/conversation/index.js";
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
-import { readSessionSkills } from "../../skills-sync/index.js";
-import { grantConnectionToProject } from "../../testing/connection-access.js";
-import { vendorExecutorRegistry } from "../../testing/executor-registry.js";
+} from "../../../harness/conversation/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { readSessionSkills } from "../../../skills-sync/index.js";
+import { grantConnectionToProject } from "../../../testing/connection-access.js";
+import { vendorExecutorRegistry } from "../../../testing/executor-registry.js";
 import {
   skillDigestOfFolder,
   skillFolder,
   writeSyncedSkill,
-} from "../../testing/skills-sync.js";
-import { executeSessionRequest } from "../application/index.js";
-
+} from "../../../testing/skills-sync.js";
+import { executeSessionRequest } from "../../application/index.js";
 import {
   actorId,
   makeCodingFixture,
@@ -29,7 +28,7 @@ import {
   removeRoot,
   type RepositoryFiles,
   runGit,
-} from "./testing/fixture.js";
+} from "../testing/fixture.js";
 
 // Each test runs real Git processes in a fixture repository.
 vi.setConfig({ testTimeout: 20_000 });
