@@ -16,8 +16,8 @@ import { canonicalJson, hash } from "../../canonical-json/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { executeSessionRequest } from "../application/index.js";
 
-import { sessionWorktreePolicy } from "./policy.js";
-import type { SetupContainment } from "./setup.js";
+import { sessionWorktreePolicy } from "./config/index.js";
+import type { SetupContainment } from "./setup/index.js";
 import {
   makeCodingFixture,
   makeRoot,

@@ -6,18 +6,20 @@ import { Effect } from "effect";
 import {
   type ExecutionWorktreeGitAdapter,
   requireWorktreeGitPointer,
-} from "../../execution/index.js";
-import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
+} from "../../../execution/index.js";
+import type { RepositoryInspector } from "../../../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
-import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
-import type { NodeDatabaseOperations } from "../../storage/database/operations/index.js";
-import type { SessionWorktreeRecord } from "../storage/index.js";
-
-import type { SessionGit } from "./git/index.js";
-import type { ContainedServer, SessionWorktreeSetupRunner } from "./setup.js";
+} from "../../../runtime/errors/index.js";
+import type { ProcessResourceManagerService } from "../../../runtime/process/resource/contract/index.js";
+import type { NodeDatabaseOperations } from "../../../storage/database/operations/index.js";
+import type { SessionWorktreeRecord } from "../../storage/index.js";
+import type { SessionGit } from "../git/index.js";
+import type {
+  ContainedServer,
+  SessionWorktreeSetupRunner,
+} from "../setup/index.js";
 
 export type SessionWorktreeServiceInput = {
   readonly database: Pick<

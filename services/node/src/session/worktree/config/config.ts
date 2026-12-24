@@ -5,9 +5,9 @@ import { Effect, Option, Schema } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
+import { pathKind, readRegularFile } from "../files/index.js";
 
-import { pathKind, readRegularFile } from "./files/index.js";
 import { sessionWorktreePolicy } from "./policy.js";
 
 /**

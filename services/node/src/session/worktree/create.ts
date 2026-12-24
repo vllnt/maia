@@ -14,15 +14,15 @@ import type {
 import {
   readSessionWorktreeConfig,
   type SessionWorktreeConfig,
-} from "./config.js";
+} from "./config/index.js";
 import {
   derivedCommandId,
   gitFor,
   requireLiveWorktree,
   requireRecord,
   type SessionWorktreeServiceInput,
-} from "./context.js";
-import { readCopySources, writeCopies } from "./copies.js";
+} from "./context/index.js";
+import { readCopySources, writeCopies } from "./copies/index.js";
 import {
   existsAtRevision,
   resolveBaseRevision,
