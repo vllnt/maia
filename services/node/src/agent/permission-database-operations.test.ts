@@ -19,9 +19,9 @@ import {
   sessionTestRecordedAt,
 } from "../testing/database.js";
 
-import { AgentDefinitionResolver } from "./definition-resolver.js";
+import { AgentDefinitionResolver } from "./definition-resolver/index.js";
 import { makeAgentPermissionDatabaseOperations } from "./permission-database-operations.js";
-import { SHIPPED_AGENT_DEFINITIONS } from "./shipped-definitions.js";
+import { SHIPPED_AGENT_DEFINITIONS } from "./shipped-definitions/index.js";
 
 const inaccessible = (): never => {
   throw new Error("Unrelated service accessed");

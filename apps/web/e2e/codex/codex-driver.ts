@@ -163,6 +163,17 @@ const nextId = (prefix) => {
   writeFileSync(counterFile, String(next));
   return prefix + "_" + String(next).padStart(4, "0");
 };
+/** A thread id no earlier thread used: its file is made only when it is new, so a counter another process reset or raced never gives a thread the history of one before it. */
+const newThread = () => {
+  const id = nextId("thread");
+  try {
+    writeFileSync(fileOf(id), JSON.stringify({ items: [], total: 0, turnOf: [] }), { flag: "wx" });
+    return id;
+  } catch (error) {
+    if (error.code === "EEXIST") return newThread();
+    throw error;
+  }
+};
 const textsOf = (params) => (params.input ?? []).filter((part) => part.type === "text" && typeof part.text === "string");
 const wordsOf = (params) => (textsOf(params)[0]?.text ?? "").trim();
 const filesOf = (params) => textsOf(params).slice(1).map(({ text }) => /^Attached file "([^"]*)"/u.exec(text)?.[1]).filter((name) => name !== undefined);
@@ -192,7 +203,7 @@ const answers = {
     return { data: turns.slice(from, next), nextCursor: next < turns.length ? String(next) : null };
   },
   "thread/resume": ({ threadId }) => open(threadId),
-  "thread/start": () => open(nextId("thread")),
+  "thread/start": () => open(newThread()),
   "turn/interrupt": () => ({}),
 };
 const TWO_QUESTIONS = [
