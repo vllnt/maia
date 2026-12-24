@@ -27,7 +27,7 @@ import {
   SENTINEL_SKILL,
   SENTINEL_SKILL_NAME,
   type WorkerPromptCheck,
-} from "./codex-prompt.js";
+} from "./codex-prompt/index.js";
 import { readCliConfigFile } from "./config-file.js";
 import {
   type EndpointReading,
