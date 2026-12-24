@@ -1,15 +1,9 @@
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { makeTemporaryDirectory } from "../../../lib/temporary-directory.mjs";
 import { changedIn } from "../verifier-cases.mjs";
 
 /**
@@ -51,10 +45,9 @@ export const failures = [
  * scratch folder this process removes when it exits.
  */
 const scratch = (() => {
-  const folder = mkdtempSync(join(tmpdir(), "maia-update-keeps-two-cases-"));
-  process.once("exit", () => {
-    rmSync(folder, { force: true, recursive: true });
-  });
+  const { path: folder } = makeTemporaryDirectory(
+    join(tmpdir(), "maia-update-keeps-two-cases-"),
+  );
   const { oldest, target } = recorded.after.record.releases;
   [oldest, target].forEach((version) => {
     mkdirSync(join(folder, "maia-home", "versions", version), {

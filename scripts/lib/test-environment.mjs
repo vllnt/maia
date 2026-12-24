@@ -1,9 +1,13 @@
+import { readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 
 import { isBlockedGitFixtureVariable } from "./git-fixture-environment.mjs";
-import { makeTemporaryDirectory } from "./temporary-directory.mjs";
+import {
+  isTemporaryDirectoryOwned,
+  makeTemporaryDirectory,
+} from "./temporary-directory.mjs";
 
 /**
  * The hermetic environment of every `node:test` suite: `pnpm test:tooling`
@@ -17,6 +21,10 @@ import { makeTemporaryDirectory } from "./temporary-directory.mjs";
  *   a pre-commit hook must read the index Git hands it.
  * - MAIA_HOME points at a new temporary directory, removed when the process
  *   exits or a signal ends it, so no test reads or writes a real `~/.maia`.
+ * - TMPDIR points at a new temporary directory too, and a process that
+ *   leaves an entry there fails and names it: a test removes the folders it
+ *   makes. The directory still goes when the process exits, so a leak never
+ *   fills the host's /tmp, whose inodes a stream of leaked folders used up.
  */
 
 /**
@@ -43,5 +51,41 @@ export const useThrowawayMaiaHome = (environment) => {
   return home;
 };
 
+/**
+ * Caches that tools keep in TMPDIR under one name and reuse, so a test that
+ * ran them did not leave one by mistake: Node's compile cache, which every
+ * `npm` call makes, and the cache of jiti, the TypeScript loader of the Pi
+ * kernel (`@earendil-works/pi-coding-agent`).
+ */
+const SHARED_CACHES = new Set(["jiti", "node-compile-cache"]);
+
+/**
+ * Points TMPDIR at a new temporary directory. At exit the process fails when
+ * it left anything there other than a shared cache or a
+ * `makeTemporaryDirectory` folder, which already has its removal registered.
+ * The check runs before the directory goes, so a leak shows once and does not
+ * outlive the process.
+ * @param {NodeJS.ProcessEnv} environment
+ */
+const useCheckedTemporaryDirectory = (environment) => {
+  const directory = makeTemporaryDirectory(join(tmpdir(), "maia-test-tmp-"));
+  environment.TMPDIR = directory.path;
+  process.prependOnceListener("exit", () => {
+    const left = readdirSync(directory.path).filter(
+      (name) =>
+        !SHARED_CACHES.has(name) &&
+        !isTemporaryDirectoryOwned(join(directory.path, name)),
+    );
+    if (left.length === 0) return;
+    process.stderr.write(
+      `${process.argv[1] ?? "A test process"} left ${String(left.length)} ` +
+        `entries in TMPDIR: ${left.join(", ")}\n`,
+    );
+    process.exitCode = 1;
+  });
+};
+
 dropGitEnvironment(process.env);
+// MAIA_HOME first: it lives beside the checked directory, not inside it.
 useThrowawayMaiaHome(process.env);
+useCheckedTemporaryDirectory(process.env);
