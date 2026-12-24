@@ -5,7 +5,7 @@ import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
-import { runGit } from "./change-scope.mjs";
+import { matchesRootInput, parseScopeLists, runGit } from "./change-scope.mjs";
 
 /**
  * Path references in configuration and tooling: CI path filters, turbo
@@ -13,7 +13,9 @@ import { runGit } from "./change-scope.mjs";
  * shard weights name source paths as plain strings. When a file moves,
  * nothing fails: the filter, exclusion or glob stops matching in silence. This
  * check reads every such string that names a workspace source path and fails
- * when it matches no tracked file or folder.
+ * when it matches no tracked file or folder. It also reads every glob of the
+ * change-scope path lists, whatever its shape, and fails when it matches no
+ * tracked file.
  *
  * It reads three shapes: a repository path (`services/node/src/x.ts`,
  * `scripts/lib/x.mjs`, also after `./` or `$TURBO_ROOT$/`) anywhere in a
@@ -38,6 +40,9 @@ const isTooling = (path) =>
 
 const testFile = /\.test\.[cm]?[jt]sx?$/u;
 
+/** The globs of the path plans of the scope job, which `checkScopeLists` reads whole. */
+const scopeListsFile = "scripts/quality/change-scope-paths.json";
+
 // Tests whose lists of source paths are guardrails that pass in silence
 // once a path goes stale. Other tests name made-up paths as fixtures.
 const guardrailTests = new Set([
@@ -51,7 +56,9 @@ const guardrailTests = new Set([
  * @param {string} path
  */
 export const isScanned = (path) =>
-  isTooling(path) && (!testFile.test(path) || guardrailTests.has(path));
+  path !== scopeListsFile &&
+  isTooling(path) &&
+  (!testFile.test(path) || guardrailTests.has(path));
 
 /**
  * Files whose workspace-relative paths the restructure codemod rewrites:
@@ -155,23 +162,50 @@ export const foldersOf = (files) =>
   );
 
 /**
+ * Pure: every glob of the path plan lists that no tracked file matches, as
+ * `file:line: message`. The plan would never run for it, in silence.
+ * @param {Readonly<{ files: ReadonlyArray<string>; read: (file: string) => string }>} input
+ * @returns {ReadonlyArray<string>}
+ */
+export const checkScopeLists = ({ files, read }) => {
+  if (!files.includes(scopeListsFile)) return [];
+  const text = read(scopeListsFile);
+  const rows = text.split("\n");
+  return Object.entries(parseScopeLists(text)).flatMap(([output, globs]) => {
+    const start = rows.findIndex((row) => row.includes(`"${output}":`));
+    return globs
+      .filter((glob) => !files.some((file) => matchesRootInput(file, glob)))
+      .map((glob) => {
+        const line =
+          rows.findIndex(
+            (row, index) => index >= start && row.includes(`"${glob}"`),
+          ) + 1;
+        return `${scopeListsFile}:${String(line)}: "${glob}" in the ${output} list matches no tracked file. If it moved, write its new path; if it is gone, delete the entry.`;
+      });
+  });
+};
+
+/**
  * Pure: every reference that names nothing, as `file:line: message`.
  * @param {Readonly<{ files: ReadonlyArray<string>; read: (file: string) => string }>} input
  * @returns {ReadonlyArray<string>}
  */
 export const checkPathReferences = ({ files, read }) => {
   const tree = { files: new Set(files), folders: foldersOf(files) };
-  return files
-    .filter((file) => isScanned(file))
-    .toSorted()
-    .flatMap((file) =>
-      referencesIn(file, read(file))
-        .filter(({ path }) => !isNamed(path, tree))
-        .map(
-          ({ line, reference }) =>
-            `${file}:${String(line)}: "${reference}" matches no tracked file or folder. If it moved, write its new path; if it is gone, delete the reference.`,
-        ),
-    );
+  return [
+    ...files
+      .filter((file) => isScanned(file))
+      .toSorted()
+      .flatMap((file) =>
+        referencesIn(file, read(file))
+          .filter(({ path }) => !isNamed(path, tree))
+          .map(
+            ({ line, reference }) =>
+              `${file}:${String(line)}: "${reference}" matches no tracked file or folder. If it moved, write its new path; if it is gone, delete the reference.`,
+          ),
+      ),
+    ...checkScopeLists({ files, read }),
+  ];
 };
 
 if (isDirectRun(import.meta.url)) {
