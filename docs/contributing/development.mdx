@@ -197,8 +197,10 @@ moves entries too: an entry may take the path of a file the change adds,
 which the base lacks, when a file of the same package is smaller in the
 same change, in place or renamed, and the entries of that rule at it
 shrank by as much. Smaller means fewer net lines. A package is the nearest
-folder with a `package.json`, at the merge base or now, and a renamed file
-counts for the package it came from. Per rule and per package the total
+folder with a `package.json`, at the merge base or now, but a renamed file
+counts for the package it had at the base alone, so a `package.json` the change
+adds never moves it. Both files must be regular: a symlink or a submodule
+takes no entries and frees none. Per rule and per package the total
 never grows, so a path that exists at the base (a renamed file is not new),
 a renamed file that is not smaller, another package and a rule the
 original lacked fail as new, and entries past what the original freed fail
