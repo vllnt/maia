@@ -588,7 +588,7 @@ describe("remote install and a named profile's config.toml", () => {
           "ln",
           `#!/bin/sh
 for last; do :; done
-case "$*" in --version|*-s*) exec /bin/ln "$@" ;; esac
+case "$1" in --version|-s*) exec /bin/ln "$@" ;; esac
 case "$last" in */config.toml) ;; *) exec /bin/ln "$@" ;; esac
 /bin/ln "$@"; linked=$?
 /bin/mv "$last.maia-new" "$last.aside"; printf 'theirs\\n' > "$last.maia-new"

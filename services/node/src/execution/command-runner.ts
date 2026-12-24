@@ -20,11 +20,11 @@ import type {
   ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
 } from "../runtime/process/resource/contract/index.js";
-import type { NodeDatabaseResource } from "../storage/database/index.js";
 
 import { executionCommandRunRequestDigest } from "./request-digest.js";
 import type {
   ExecutionCommandClaim,
+  ExecutionDatabaseOperations,
   ExecutionInstanceLaunchIdentity,
 } from "./storage/index.js";
 
@@ -55,7 +55,7 @@ const executionCommandEnvironment = (): NodeJS.ProcessEnv => {
 
 type ExecutionCommandServices = {
   readonly database: Pick<
-    NodeDatabaseResource,
+    ExecutionDatabaseOperations,
     | "claimPreparedExecutionCommand"
     | "prepareExecutionCommand"
     | "readExecutionInstanceLaunchIdentity"

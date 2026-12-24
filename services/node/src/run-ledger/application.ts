@@ -1,7 +1,9 @@
 import { Effect, Option, Random } from "effect";
 
-import type { ExecutorRegistry } from "../harness/conversation/index.js";
-import type { PiManagedRuntimeService } from "../harness/pi-managed/index.js";
+import type {
+  ExecutorRegistry,
+  PiManagedRuntimeService,
+} from "../harness/conversation/index.js";
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import {
   makeNodeRuntimeError,
