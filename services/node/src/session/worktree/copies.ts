@@ -17,11 +17,12 @@ import {
 } from "../../worker-skill/index.js";
 import type { InjectedSkill, SessionWorktreeRecord } from "../storage/index.js";
 
+import { sessionWorktreePolicy } from "./config/index.js";
 import {
   gitFor,
   requireLiveWorktree,
   type SessionWorktreeServiceInput,
-} from "./context.js";
+} from "./context/index.js";
 import {
   COPIED_FILE_MODE,
   described,
@@ -42,7 +43,6 @@ import {
 } from "./copies/index.js";
 import { pathKind, readRegularFile, writeNewFile } from "./files/index.js";
 import { isIgnoredPath, type SessionGit } from "./git/index.js";
-import { sessionWorktreePolicy } from "./policy.js";
 
 /** The source bytes of one listed file, checked against the policy. */
 const readSource = Effect.fn("SessionWorktree.readCopySource")(function* (

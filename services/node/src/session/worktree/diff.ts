@@ -23,13 +23,14 @@ import {
   parseBranchReferences,
   parseRemoteUrls,
 } from "./checkout/index.js";
+import { sessionWorktreePolicy } from "./config/index.js";
 import {
   checkoutOf,
   gitFor,
   requireLiveWorktree,
   requireRecord,
   type SessionWorktreeServiceInput,
-} from "./context.js";
+} from "./context/index.js";
 import { excludedFromGit } from "./copies.js";
 import {
   countAgainstBase,
@@ -42,7 +43,6 @@ import {
   requireSessionBranch,
   statusSnapshot,
 } from "./git/index.js";
-import { sessionWorktreePolicy } from "./policy.js";
 import type { ShipWorktree, ShipWorktreeAccess } from "./ship-git.js";
 
 /**

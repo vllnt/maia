@@ -15,7 +15,7 @@ import {
 } from "../../runtime/errors/index.js";
 import { executeSessionRequest } from "../application/index.js";
 
-import type { SetupContainment } from "./setup.js";
+import type { SetupContainment } from "./setup/index.js";
 import {
   makeCodingFixture,
   makeRoot,

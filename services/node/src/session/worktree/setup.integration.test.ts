@@ -37,8 +37,9 @@ import {
 } from "../../testing/linux-native-host.js";
 import { executeSessionRequest } from "../application/index.js";
 
-import { sessionWorktreePolicy } from "./policy.js";
-import { type SetupContainment, setupHiddenFolders } from "./setup.js";
+import { sessionWorktreePolicy } from "./config/index.js";
+import { setupHiddenFolders } from "./setup.js";
+import type { SetupContainment } from "./setup/index.js";
 import {
   bubblewrap,
   bubblewrapHiding,

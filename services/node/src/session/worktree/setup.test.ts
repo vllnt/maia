@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -25,12 +23,7 @@ import {
   type ProcessResourceLaunchRequest,
 } from "../../runtime/process/resource/contract/index.js";
 
-import { sessionWorktreePolicy } from "./policy.js";
-import {
-  bubblewrapContainment,
-  readSetupScript,
-  setupHiddenFolders,
-} from "./setup.js";
+import { bubblewrapContainment, setupHiddenFolders } from "./setup.js";
 
 const fileSystem = Effect.runSync(
   FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
@@ -75,6 +68,30 @@ const pathFolder = (withBwrap: boolean) =>
       return folder;
     }),
     (folder) =>
+      Effect.promise(() => rm(folder, { force: true, recursive: true })),
+  );
+
+/** A sysctl file and a profiles folder, as the kernel shows them. */
+const kernelWith = (restrict: string, profiles: readonly string[]) =>
+  Effect.acquireRelease(
+    Effect.promise(async () => {
+      const folder = await mkdtemp(join(tmpdir(), "maia-userns-"));
+      await writeFile(join(folder, "restrict"), restrict);
+      await Promise.all(
+        profiles.map((name) =>
+          mkdir(join(folder, "profiles", name), { recursive: true }),
+        ),
+      );
+      await mkdir(join(folder, "profiles"), { recursive: true });
+      return {
+        folder,
+        sources: {
+          profiles: join(folder, "profiles"),
+          restrictSysctl: join(folder, "restrict"),
+        },
+      };
+    }),
+    ({ folder }) =>
       Effect.promise(() => rm(folder, { force: true, recursive: true })),
   );
 
@@ -276,306 +293,6 @@ it.effect(
     }),
 );
 
-const sha256 = (content: string): string =>
-  createHash("sha256").update(content).digest("hex");
-
-/** A worktree folder and a folder beside it that the worktree does not own. */
-const worktreeFolders = Effect.acquireRelease(
-  Effect.promise(async () => {
-    const base = await realpath(await mkdtemp(join(tmpdir(), "maia-ss-")));
-    const worktree = join(base, "worktree");
-    await mkdir(join(worktree, "scripts"), { recursive: true });
-    await writeFile(join(worktree, "setup.sh"), "echo setup\n");
-    await writeFile(join(base, "outside.sh"), "echo outside\n");
-    return { base, worktree };
-  }),
-  ({ base }) =>
-    Effect.promise(() => rm(base, { force: true, recursive: true })),
-);
-
-const review = (worktree: string, command: readonly string[]) =>
-  readSetupScript(fileSystem, { command, rootPath: worktree });
-
-/** The review's refusal of the command. */
-const refusal = (worktree: string, command: readonly string[]) =>
-  Effect.flip(review(worktree, command));
-
-it.effect(
-  "hashes the content a link resolves to, so editing the file behind the link changes the digest",
-  () =>
-    Effect.gen(function* () {
-      const { worktree } = yield* worktreeFolders;
-      yield* Effect.promise(async () => {
-        await writeFile(join(worktree, "real.sh"), "echo one\n");
-        await symlink("real.sh", join(worktree, "linked.sh"));
-      });
-      const command = ["/bin/sh", "linked.sh"];
-
-      const before = yield* review(worktree, command);
-      yield* Effect.promise(() =>
-        writeFile(join(worktree, "real.sh"), "echo two\n"),
-      );
-      const after = yield* review(worktree, command);
-
-      expect(before.files).toEqual([
-        { path: "linked.sh", sha256: sha256("echo one\n") },
-      ]);
-      expect(after.files).toEqual([
-        { path: "linked.sh", sha256: sha256("echo two\n") },
-      ]);
-      expect(after.digest).not.toBe(before.digest);
-    }),
-);
-
-it.effect(
-  "hashes an absolute path inside the worktree like the relative one",
-  () =>
-    Effect.gen(function* () {
-      const { worktree } = yield* worktreeFolders;
-
-      const relative = yield* review(worktree, ["/bin/sh", "setup.sh"]);
-      const absolute = yield* review(worktree, [
-        "/bin/sh",
-        join(worktree, "setup.sh"),
-      ]);
-      yield* Effect.promise(() =>
-        writeFile(join(worktree, "setup.sh"), "echo changed\n"),
-      );
-      const changed = yield* review(worktree, [
-        "/bin/sh",
-        join(worktree, "setup.sh"),
-      ]);
-
-      expect(absolute.files).toEqual(relative.files);
-      expect(absolute.files).toEqual([
-        { path: "setup.sh", sha256: sha256("echo setup\n") },
-      ]);
-      expect(changed.files[0]?.sha256).toBe(sha256("echo changed\n"));
-    }),
-);
-
-it.effect(
-  "names only files: a flag, a word, a folder, a device, a missing path and a system tool as the program name nothing",
-  () =>
-    Effect.gen(function* () {
-      const { base, worktree } = yield* worktreeFolders;
-
-      const script = yield* review(worktree, [
-        "/bin/sh",
-        "setup.sh",
-        "-C",
-        "scripts",
-        ".",
-        "--frozen-lockfile",
-        "missing.sh",
-        "/usr",
-        "/dev/null",
-        join(base, "not-there.sh"),
-      ]);
-
-      expect(script.files.map(({ path }) => path)).toEqual(["setup.sh"]);
-    }),
-);
-
-it.effect(
-  "refuses an absolute path to a file outside the worktree after the program, and takes the program from anywhere",
-  () =>
-    Effect.gen(function* () {
-      const { base, worktree } = yield* worktreeFolders;
-      yield* Effect.promise(() =>
-        symlink(join(base, "outside.sh"), join(base, "alias.sh")),
-      );
-
-      const refusals = yield* Effect.forEach(
-        [join(base, "outside.sh"), join(base, "alias.sh"), "/bin/sh"],
-        (path) => refusal(worktree, ["/bin/sh", "setup.sh", path]),
-      );
-      const outsideProgram = yield* review(worktree, [
-        join(base, "outside.sh"),
-        "setup.sh",
-      ]);
-
-      refusals.forEach((refused) => {
-        expect(refused.code).toBe("configuration_invalid");
-        expect(refused.message).toContain(
-          "a file outside the worktree, which a confirmation does not cover",
-        );
-      });
-      expect(outsideProgram.files.map(({ path }) => path)).toEqual([
-        "setup.sh",
-      ]);
-    }),
-);
-
-it.effect(
-  "fails when a link leaves the worktree, to a file or to a system tool",
-  () =>
-    Effect.gen(function* () {
-      const { base, worktree } = yield* worktreeFolders;
-      yield* Effect.promise(async () => {
-        await symlink(join(base, "outside.sh"), join(worktree, "out.sh"));
-        await symlink("/bin/sh", join(worktree, "tool"));
-        await symlink("scripts/../../outside.sh", join(worktree, "up.sh"));
-      });
-
-      const refusals = yield* Effect.forEach(
-        ["out.sh", "tool", "up.sh"],
-        (name) => refusal(worktree, ["/bin/sh", name]),
-      );
-
-      refusals.forEach((refused) => {
-        expect(refused.code).toBe("configuration_invalid");
-        expect(refused.message).toContain("outside the worktree");
-      });
-    }),
-);
-
-it.effect("fails when a link leads nowhere, or loops", () =>
-  Effect.gen(function* () {
-    const { worktree } = yield* worktreeFolders;
-    yield* Effect.promise(async () => {
-      await symlink("nowhere.sh", join(worktree, "dangling.sh"));
-      await symlink("loop-b", join(worktree, "loop-a"));
-      await symlink("loop-a", join(worktree, "loop-b"));
-    });
-
-    const refusals = yield* Effect.forEach(["dangling.sh", "loop-a"], (name) =>
-      refusal(worktree, ["/bin/sh", name]),
-    );
-
-    refusals.forEach((refused) => {
-      expect(refused.code).toBe("configuration_invalid");
-      expect(refused.message).toContain("a link that leads nowhere");
-    });
-  }),
-);
-
-it.effect(
-  "fails when a folder link leaves the worktree, even to a file that is not there",
-  () =>
-    Effect.gen(function* () {
-      const { base, worktree } = yield* worktreeFolders;
-      yield* Effect.promise(() => symlink(base, join(worktree, "folder")));
-
-      const refusals = yield* Effect.forEach(
-        ["folder/outside.sh", "folder/not-there.sh"],
-        (name) => refusal(worktree, ["/bin/sh", name]),
-      );
-
-      refusals.forEach((refused) => {
-        expect(refused.message).toContain("a link that leaves the worktree");
-      });
-    }),
-);
-
-it.effect(
-  "refuses a /proc path: inside the sandbox it is not the file the Node reads",
-  () =>
-    Effect.gen(function* () {
-      const { worktree } = yield* worktreeFolders;
-      const spellings = [
-        "/proc/self/cwd/setup.sh",
-        "//proc/self/cwd/setup.sh",
-        "/./proc/self/cwd/setup.sh",
-        "/proc/thread-self/cwd/setup.sh",
-        "/proc/1/root/etc/hostname",
-        "/proc",
-      ];
-
-      const refusals = yield* Effect.forEach(spellings, (path) =>
-        refusal(worktree, ["/bin/sh", path, "setup.sh"]),
-      );
-
-      refusals.forEach((refused) => {
-        expect(refused.code).toBe("configuration_invalid");
-        expect(refused.message).toContain("a /proc path");
-      });
-    }),
-);
-
-/** Linux's /proc, whose links lead out of the worktree; macOS has none, so a link there names nothing. */
-const procLinks = existsSync("/proc/self/cwd");
-
-it.effect.skipIf(!procLinks)(
-  "refuses a link into /proc, a folder link into /proc, and a path through .. that reaches it",
-  () =>
-    Effect.gen(function* () {
-      const { worktree } = yield* worktreeFolders;
-      yield* Effect.promise(async () => {
-        await symlink("/proc/self/cwd/setup.sh", join(worktree, "cwd.sh"));
-        await symlink("/proc/self/cwd", join(worktree, "cwd"));
-        await symlink("/", join(worktree, "root"));
-      });
-
-      const refusals = yield* Effect.forEach(
-        ["cwd.sh", "cwd/setup.sh", "root/../proc/self/cwd/setup.sh"],
-        (name) => refusal(worktree, ["/bin/sh", name, "setup.sh"]),
-      );
-
-      refusals.forEach((refused) => {
-        expect(refused.code).toBe("configuration_invalid");
-      });
-      expect(refusals[0]?.message).toContain("a link into /proc");
-      expect(refusals[1]?.message).toContain("a link that leaves the worktree");
-      expect(refusals[2]?.message).toContain("goes through ..");
-    }),
-);
-
-it.effect(
-  "refuses a path through .. even when it stays inside the worktree",
-  () =>
-    Effect.gen(function* () {
-      const { worktree } = yield* worktreeFolders;
-
-      const refused = yield* refusal(worktree, [
-        "/bin/sh",
-        "scripts/../setup.sh",
-      ]);
-
-      expect(refused.message).toContain("goes through ..");
-    }),
-);
-
-it.effect(
-  "refuses a command that names no script file inside the worktree, and says to wrap it in one",
-  () =>
-    Effect.gen(function* () {
-      const { worktree } = yield* worktreeFolders;
-      const commands = [
-        ["/bin/sh", "-c", "sh setup.sh"],
-        ["pnpm", "install", "--frozen-lockfile"],
-        ["make"],
-        [],
-      ];
-
-      const refusals = yield* Effect.forEach(commands, (command) =>
-        refusal(worktree, command),
-      );
-
-      refusals.forEach((refused) => {
-        expect(refused.code).toBe("configuration_invalid");
-        expect(refused.message).toContain("names no script file");
-        expect(refused.message).toContain("Put the commands in a script file");
-      });
-    }),
-);
-
-it.effect("refuses a file over the size the confirmation hashes whole", () =>
-  Effect.gen(function* () {
-    const { worktree } = yield* worktreeFolders;
-    yield* Effect.promise(() =>
-      writeFile(
-        join(worktree, "big.sh"),
-        "x".repeat(sessionWorktreePolicy.maximumSetupFileBytes + 1),
-      ),
-    );
-
-    const refused = yield* refusal(worktree, ["/bin/sh", "big.sh"]);
-
-    expect(refused.code).toBe("path_invalid");
-  }),
-);
-
 it.effect(
   "refuses a bubblewrap root does not own, or that another user can write, naming the fix",
   () =>
@@ -606,30 +323,6 @@ it.effect(
       });
     }),
 );
-
-/** A sysctl file and a profiles folder, as the kernel shows them. */
-const kernelWith = (restrict: string, profiles: readonly string[]) =>
-  Effect.acquireRelease(
-    Effect.promise(async () => {
-      const folder = await mkdtemp(join(tmpdir(), "maia-userns-"));
-      await writeFile(join(folder, "restrict"), restrict);
-      await Promise.all(
-        profiles.map((name) =>
-          mkdir(join(folder, "profiles", name), { recursive: true }),
-        ),
-      );
-      await mkdir(join(folder, "profiles"), { recursive: true });
-      return {
-        folder,
-        sources: {
-          profiles: join(folder, "profiles"),
-          restrictSysctl: join(folder, "restrict"),
-        },
-      };
-    }),
-    ({ folder }) =>
-      Effect.promise(() => rm(folder, { force: true, recursive: true })),
-  );
 
 it.effect(
   "refuses where the kernel withholds user namespaces from bubblewrap, naming the sysctl, and runs where a profile grants them",

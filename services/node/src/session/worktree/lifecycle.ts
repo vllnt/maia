@@ -13,7 +13,8 @@ import type {
   SessionWorktreeTeardown,
 } from "../storage/index.js";
 
-import { readSessionWorktreeConfig } from "./config.js";
+import { readSessionWorktreeConfig } from "./config/index.js";
+import { sessionWorktreePolicy } from "./config/index.js";
 import {
   checkoutOf,
   derivedCommandId,
@@ -21,7 +22,7 @@ import {
   requireLiveWorktree,
   requireRecord,
   type SessionWorktreeServiceInput,
-} from "./context.js";
+} from "./context/index.js";
 import {
   excludedFromGit,
   injectSyncedSkills,
@@ -34,13 +35,12 @@ import {
   type SessionGit,
   snapshotWorktree,
 } from "./git/index.js";
-import { sessionWorktreePolicy } from "./policy.js";
 import {
   type ProjectScriptRole,
   readSetupScript,
   type SessionWorktreeSetupInput,
   type SetupScript,
-} from "./setup.js";
+} from "./setup/index.js";
 
 const setupTemporaryDirectory = (
   input: SessionWorktreeServiceInput,

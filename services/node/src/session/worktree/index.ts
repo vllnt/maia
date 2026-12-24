@@ -1,7 +1,7 @@
 export {
   derivedCommandId,
   type SessionWorktreeServiceInput,
-} from "./context.js";
+} from "./context/index.js";
 export { type InsideFile, readFileInside } from "./files/index.js";
 export {
   makeSessionWorktreeService,
@@ -10,11 +10,13 @@ export {
 export {
   bubblewrapContainment,
   bubblewrapReady,
+  makeBubblewrapScriptRunner,
+  makeBubblewrapServer,
+} from "./setup.js";
+export {
   type ContainedProcess,
   type ContainedScriptRunner,
   type ContainedServer,
-  makeBubblewrapScriptRunner,
-  makeBubblewrapServer,
   makeContainedScriptRunner,
   makeContainedServer,
   makeSessionWorktreeSetupRunner,
@@ -23,5 +25,5 @@ export {
   type SetupContainment,
   setupRunnerOver,
   type SetupWorktree,
-} from "./setup.js";
+} from "./setup/index.js";
 export { type SessionShipGit, type ShipSnapshot } from "./ship-git.js";
