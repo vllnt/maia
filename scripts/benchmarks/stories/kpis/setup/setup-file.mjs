@@ -1,5 +1,5 @@
-import { MS, p95Of } from "../../kpi-result.mjs";
-import { setupFile } from "../../setup-file.mjs";
+import { MS, p95Of } from "../../../kpi-result.mjs";
+import { setupFile } from "../../../setup-file.mjs";
 
 /** The setup-file story's KPI: its p95 wall time judged by its budget. */
 export const kpi = {

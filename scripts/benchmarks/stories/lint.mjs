@@ -1,6 +1,6 @@
 import console from "node:console";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
@@ -136,21 +136,21 @@ const checkStory = (story, id, directory) => [
 ];
 
 /**
- * The findings for the stories' own KPI modules (`kpis/<id>.mjs`): each
- * needs its story's YAML, and none imports `measure.mjs`, which loads them
- * and would wait on itself.
+ * The findings for the stories' own KPI modules (`kpis/<folder>/<id>.mjs`):
+ * each needs its story's YAML, and none imports `measure.mjs`, which loads
+ * them and would wait on itself.
  * @param {string} directory @param {string} root
  * @returns {Problems}
  */
 const checkKpiModules = (directory, root) => {
   const kpis = join(directory, "kpis");
   if (!existsSync(kpis)) return [];
-  return readdirSync(kpis)
+  return readdirSync(kpis, { encoding: "utf8", recursive: true })
     .filter((name) => name.endsWith(".mjs") && !name.endsWith(".test.mjs"))
     .toSorted()
     .flatMap((file) => {
       const path = relative(root, join(kpis, file));
-      const id = file.slice(0, -".mjs".length);
+      const id = basename(file, ".mjs");
       const source = readFileSync(join(kpis, file), "utf8");
       return [
         ...(existsSync(join(directory, `${id}.yaml`))
