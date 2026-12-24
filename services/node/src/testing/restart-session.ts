@@ -28,6 +28,7 @@ import {
   interactionTestProfile,
   runInteractionTestCli,
 } from "./built-interaction.js";
+import { builtNodeReader } from "./built-node-environment.js";
 import { setUpAsPerson } from "./fake-executor-node.js";
 import { FAKE_EXECUTOR_RUNTIME_NAME } from "./fake-executors.js";
 
@@ -160,7 +161,7 @@ export const readNodeDatabase = <TValue>(
         }).runtimeDirectory,
         "maia.sqlite",
       ),
-      { readOnly: true },
+      builtNodeReader,
     );
     try {
       return read(reader);
