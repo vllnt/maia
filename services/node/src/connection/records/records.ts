@@ -13,7 +13,7 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
 import { nullValue } from "./contract.js";
 

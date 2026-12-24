@@ -37,7 +37,6 @@ import { type FakeGateway, startFakeGateway } from "../testing/fake-gateway.js";
 import { makeMemorySecretStore } from "../testing/memory-secret-store.js";
 
 import { executeConnectionRequest } from "./application.js";
-import type { ConnectionRequest } from "./contract.js";
 import { makeConnectionDatabaseOperations } from "./database-operations.js";
 import {
   GATEWAY_KEY_FILE_NAME,
@@ -45,6 +44,7 @@ import {
   makeGatewayFileSecretStore,
   makeGatewayModelsService,
 } from "./gateway/index.js";
+import type { ConnectionRequest } from "./records/index.js";
 import { seedEndedTurn } from "./testing/ended-turn.js";
 import type { ConnectionUsageService } from "./usage/index.js";
 

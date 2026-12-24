@@ -8,4 +8,5 @@ export {
   createShellTransport,
   isShellRefusal,
   shellBridgePolicy,
+  shellDeadlineMs,
 } from "./transport.js";

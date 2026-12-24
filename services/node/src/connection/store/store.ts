@@ -3,15 +3,15 @@ import { localNodeRequestPayloadSchema } from "@maiaos/protocol";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
-} from "../runtime/errors/index.js";
-
-import { executeAccessStoreRequest, isAccessRequest } from "./access/index.js";
+} from "../../runtime/errors/index.js";
+import { executeAccessStoreRequest, isAccessRequest } from "../access/index.js";
 import {
   type ConnectionRequest,
   type ConnectionResult,
   type ConnectionStoreContext,
   isConnectionRequest,
-} from "./contract.js";
+} from "../records/index.js";
+
 import { type ConnectionLogin, mutateConnection } from "./mutations.js";
 import {
   listConnections,

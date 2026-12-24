@@ -20,24 +20,24 @@ import {
   EXECUTOR_IDS,
 } from "@maiaos/protocol";
 
-import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
-import { defaultAdmissionCaps } from "../configuration/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { defaultAdmissionCaps } from "../../configuration/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/index.js";
-
+} from "../../storage/journal/index.js";
 import {
   CONNECTION_AGGREGATE_TYPE,
   type ConnectionMutationRequest,
   type ConnectionStoreContext,
   nullValue,
-} from "./contract.js";
+} from "../records/index.js";
+import { requireStoredConnection } from "../records/index.js";
+
 import { connectionCommandIdentity } from "./identity.js";
-import { requireStoredConnection } from "./records.js";
 
 /** A small default keeps subscription accounts within ordinary usage. */
 export const DEFAULT_CONNECTION_SESSIONS =

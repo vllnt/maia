@@ -40,7 +40,7 @@ export const REFUSAL_LIFE = Duration.seconds(60);
 /** The wait before the first retry of a read the Node refused as busy; each next wait doubles. */
 export const BUSY_FIRST_WAIT = Duration.millis(100);
 
-/** The retries of a busy read before its answer goes to the caller: about 3 s in all, inside the read's 5.5 s deadline. */
+/** The retries of a busy read before its answer goes to the caller: about 3 s in all, inside the read's wait. */
 export const BUSY_RETRIES = 5;
 
 /** The Node's code for a request it turned away for lack of room. */

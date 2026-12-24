@@ -132,7 +132,28 @@ void test("a refused show is an error, not an absent record", async () => {
   assert.equal(reason, "denied");
 });
 
-void test("a read that the Node never answers is offline after 5.5 seconds", () => {
+void test("a read the Node answers after 7 seconds still succeeds", () => {
+  const node = makeRecordsNode();
+  const answer = Promise.withResolvers<boolean>();
+  const client: RecordsClient = {
+    ...node.client,
+    listAgents: (input, options) =>
+      answer.promise.then(() => node.client.listAgents(input, options)),
+  };
+  return withApi(
+    node,
+    (api) =>
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(api.listAgents(listAgents));
+        yield* advance(7000);
+        answer.resolve(true);
+        yield* Fiber.join(fiber);
+      }),
+    client,
+  );
+});
+
+void test("a read that the Node never answers is offline after 30.5 seconds", () => {
   const node = makeRecordsNode();
   const client: RecordsClient = {
     ...node.client,
@@ -153,7 +174,7 @@ void test("a read that the Node never answers is offline after 5.5 seconds", () 
             ),
           ),
         );
-        yield* advance(5000);
+        yield* advance(30_000);
         assert.equal(answered.value, false);
         yield* advance(1000);
         const error = yield* Fiber.join(fiber);
