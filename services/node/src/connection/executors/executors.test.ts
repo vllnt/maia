@@ -9,8 +9,8 @@ import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { declareCapabilities } from "../harness/registry/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { declareCapabilities } from "../../harness/registry/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
 import {
   type ExecutorsReportServices,

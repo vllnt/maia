@@ -15,7 +15,7 @@ import type {
   ConnectionRequest,
   ConnectionResult,
   ConnectionStoreContext,
-} from "../index.js";
+} from "../records/index.js";
 
 import {
   commitGrant,

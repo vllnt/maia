@@ -5,13 +5,13 @@ import {
   connectionUsageShowResultSchema,
 } from "@maiaos/protocol";
 
-import type { ConnectionStoreContext } from "./contract.js";
+import type { ConnectionStoreContext } from "../records/index.js";
 import {
   connectionColumns,
   connectionTable,
   decodeStoredConnection,
   requireStoredConnection,
-} from "./records.js";
+} from "../records/index.js";
 
 /** Fails with resource_not_found when no stored connection has this identifier. */
 export const requireConnection = (
