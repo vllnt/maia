@@ -3,7 +3,7 @@ import { Effect, Schema } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
 
 const MAX_MCP_SERVERS = 64;
 

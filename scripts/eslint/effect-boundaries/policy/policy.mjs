@@ -135,7 +135,7 @@ const boundaryAdapters = [
       "services/node/src/events/cursor/key.ts",
       "services/node/src/execution/file-reader.ts",
       "services/node/src/execution/worktree-git-adapter.ts",
-      "services/node/src/harness/codex/probe.ts",
+      "services/node/src/harness/codex/probe/probe.ts",
       "services/node/src/harness/installed/resolver.ts",
       "services/node/src/harness/pi-managed/session-launch.ts",
       "services/node/src/harness/pi-rpc/contract/artifact.ts",

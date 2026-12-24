@@ -18,14 +18,14 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { Effect, FileSystem } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
+import { makeTestProcessResourceManager } from "../../../runtime/process/resource/index.js";
+import { openCodexConversation } from "../session/index.js";
+import { activation, connection } from "../testing/session-fixture.js";
 
-import { openCodexConversation } from "./session.js";
 import {
   CODEX_WORKER_GIT_CONFIG,
   codexWorkerArguments,
 } from "./session-launch.js";
-import { activation, connection } from "./testing/session-fixture.js";
 
 const execFile = promisify(execFileCallback);
 

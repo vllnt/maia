@@ -6,12 +6,11 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { Effect, FileSystem } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
-import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
-import { workspaceWorkerCli } from "../../testing/worker-cli.js";
-import type { ExecutorSessionActivationInput } from "../conversation/index.js";
-
-import { openCodexConversation } from "./session.js";
+import { makeTestProcessResourceManager } from "../../../runtime/process/resource/index.js";
+import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../../testing/fake-codex-app-server.js";
+import { workspaceWorkerCli } from "../../../testing/worker-cli.js";
+import type { ExecutorSessionActivationInput } from "../../conversation/index.js";
+import { openCodexConversation } from "../session/index.js";
 
 let root = "";
 let driver = "";

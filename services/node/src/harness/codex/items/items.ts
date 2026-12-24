@@ -1,26 +1,26 @@
 import type { SessionItem, TurnTokenUsage } from "@maiaos/protocol";
 
-import type { SessionItemSink } from "../../session/stream/index.js";
+import type { SessionItemSink } from "../../../session/stream/index.js";
+import type { CodexRpcRecord } from "../session-channel/index.js";
+import { codexErrorNotification } from "../session-protocol/index.js";
 
+import { codexSessionItem, extension, itemStatus } from "./convert.js";
 import {
-  codexSessionItem,
-  type Context,
-  contextOf,
   decodeDelta,
   decodeError,
   decodeItemParameters,
   decodeSummaryPart,
   decodeThreadItem,
+} from "./schema.js";
+import {
+  type Context,
+  contextOf,
   decodeTokenUsage,
   difference,
-  extension,
-  itemStatus,
   subtract,
   type TokenBreakdown,
-} from "./items/index.js";
-import type { CodexRpcRecord } from "./session-channel.js";
-import { codexErrorNotification } from "./session-protocol.js";
-export { codexSessionItem } from "./items/index.js";
+} from "./usage.js";
+export { codexSessionItem } from "./convert.js";
 
 /**
  * One Codex thread's token usage per turn, from its
