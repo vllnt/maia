@@ -4,7 +4,7 @@
   "src/admin-monitor/service/service.test.ts": 2.3,
   "src/agent/agent.integration.test.ts": 10.4,
   "src/agent/permission-storage.test.ts": 2.2,
-  "src/agent/shipped-definitions.integration.test.ts": 6.4,
+  "src/agent/shipped-definitions/shipped-definitions.integration.test.ts": 6.4,
   "src/agents/detection/skills-list.test.ts": 13.9,
   "src/application/application.integration.test.ts": 20.8,
   "src/application/application.test.ts": 52.1,

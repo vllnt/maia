@@ -4,7 +4,8 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { expect } from "vitest";
 
-import { AgentDefinitionResolver } from "./definition-resolver.js";
+import { AgentDefinitionResolver } from "../definition-resolver/index.js";
+
 import {
   SHIPPED_AGENT_DEFINITIONS,
   SHIPPED_MAIA,

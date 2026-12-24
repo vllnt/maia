@@ -22,7 +22,7 @@
     "packages/sdk/src/session-supervision/session-supervision.test.ts": {
       "@ts-expect-error": 5
     },
-    "services/node/src/agent/definition-resolver.test.ts": {
+    "services/node/src/agent/definition-resolver/definition-resolver.test.ts": {
       "as unknown as": 1
     },
     "services/node/src/application/requests/control-request.test.ts": {

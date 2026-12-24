@@ -64,7 +64,7 @@
       "services/node/src/admin-monitor/service/http.ts": 1,
       "services/node/src/admin-monitor/service/routes.ts": 1,
       "services/node/src/admin-monitor/service/service.ts": 1,
-      "services/node/src/agent/definition-resolver.ts": 1,
+      "services/node/src/agent/definition-resolver/definition-resolver.ts": 1,
       "services/node/src/agent/permission-storage.ts": 2,
       "services/node/src/agent/worker-operation-receiver.ts": 1,
       "services/node/src/application/handlers/feature-handlers.ts": 1,
@@ -646,7 +646,7 @@
   },
   "testQuality": {
     "maia-test/owned-double-cast": {
-      "services/node/src/agent/definition-resolver.test.ts": 1,
+      "services/node/src/agent/definition-resolver/definition-resolver.test.ts": 1,
       "services/node/src/application/requests/control-request.test.ts": 3,
       "services/node/src/harness/application/requests.test.ts": 2,
       "services/node/src/harness/conversation/observation/observation.test.ts": 1,
