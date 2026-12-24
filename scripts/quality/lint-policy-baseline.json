@@ -305,7 +305,7 @@
       "services/node/src/terminal/storage/live/mutations/mutations.ts": 1,
       "services/node/src/terminal/storage/live/recovery.ts": 2,
       "services/node/src/terminal/storage/record/record.ts": 1,
-      "services/node/src/voice/storage.ts": 3
+      "services/node/src/voice/storage/storage.ts": 3
     },
     "maia-effect/sqlite-import": {
       "services/node/src/application/testing/session-principal.ts": 1,
@@ -621,7 +621,7 @@
       "services/node/src/trigger/storage/commands.ts": 1,
       "services/node/src/trigger/storage/fire.ts": 1,
       "services/node/src/trigger/storage/records.ts": 1,
-      "services/node/src/voice/storage.ts": 1,
+      "services/node/src/voice/storage/storage.ts": 1,
       "services/node/src/webhooks/database-operations.ts": 1,
       "services/node/src/webhooks/engine/engine.ts": 1,
       "services/node/src/webhooks/engine/fence.ts": 1,

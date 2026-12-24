@@ -65,7 +65,7 @@ import {
   previewManagedVoiceTurn,
   previewVoicePiRelay as previewVoicePiRelayAt,
   reconcileVoicePiRelay,
-} from "./storage.js";
+} from "./storage/index.js";
 import { voiceTestLeases, voiceTestWorker } from "./testing/managed-worker.js";
 
 const actorId = "actor_local_user";

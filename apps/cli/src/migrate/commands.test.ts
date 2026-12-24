@@ -6,9 +6,9 @@ import test from "node:test";
 import * as Effect from "effect/Effect";
 
 import type { CliNodeConnector } from "../local-node/index.js";
-import { MIGRATION } from "../testing/migration-file.js";
 import { NODE_STATUS } from "../testing/node-status.js";
 
+import { MIGRATION } from "./testing/migration-file.js";
 import {
   ACCOUNTABLE,
   adoption,

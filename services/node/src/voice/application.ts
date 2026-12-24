@@ -20,7 +20,7 @@ import type { NodeDatabaseOperations } from "../storage/database/operations/inde
 import type { VoicePiRelayEffect } from "./effect.js";
 import type { VoiceOrchestratorService } from "./orchestrator.js";
 import { voicePiRelayRequestDigest } from "./request-digest.js";
-import type { VoicePiRelayDatabaseOperations } from "./storage.js";
+import type { VoicePiRelayDatabaseOperations } from "./storage/index.js";
 
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
 
