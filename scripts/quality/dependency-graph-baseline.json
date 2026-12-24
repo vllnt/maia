@@ -18,7 +18,12 @@
     "apps/cli/src/session/commands/lifecycle.ts": "apps/cli/src/session/commands.ts",
     "apps/cli/src/session/commands/list.ts": "apps/cli/src/session/commands.ts",
     "apps/cli/src/session/commands/show.ts": "apps/cli/src/session/commands.ts",
-    "apps/cli/src/session/commands/stop.ts": "apps/cli/src/session/commands.ts"
+    "apps/cli/src/session/commands/stop.ts": "apps/cli/src/session/commands.ts",
+    "services/node/src/connection/system/setup/approve.ts": "services/node/src/connection/system/setup.ts",
+    "services/node/src/connection/system/setup/detect.ts": "services/node/src/connection/system/setup.ts",
+    "services/node/src/connection/system/setup/index.ts": "services/node/src/connection/system/setup.ts",
+    "services/node/src/connection/system/setup/plan.ts": "services/node/src/connection/system/setup.ts",
+    "services/node/src/connection/system/setup/services.ts": "services/node/src/connection/system/setup.ts"
   },
   "cycles": {
     "static": [],
