@@ -279,7 +279,7 @@ const ACCEPTED_NAMED_RUN = observe(["--node", NODE_NAME, "--json"], accept);
 void test("derives the leaves --node applies to from the command tree, as pinned", (context) => {
   const labels = REMOTE_LEAVES.map(label);
   assert.equal(new Set(labels).size, labels.length);
-  assertPinned(context, labels, "testing/remote-leaves.pin.txt");
+  assertPinned(context, labels, "testing/pinned/remote-leaves.pin.txt");
 });
 
 void test("every Node-backed leaf binds the Node --node names, and the local Node without it", async () => {
@@ -309,7 +309,7 @@ void test("a pinned leaf that reaches this machine's Node sends the same operati
   assertPinned(
     context,
     routed.map(({ leaf }) => label(leaf)),
-    "testing/reaching-leaves.pin.txt",
+    "testing/pinned/reaching-leaves.pin.txt",
   );
   assert.deepEqual(
     routed.flatMap(({ leaf, observed }) => {
