@@ -1,11 +1,9 @@
 import {
   DateTime,
   Effect,
-  type Exit,
   Layer,
   Logger,
   Metric,
-  Option,
   Queue,
   type Scope,
   Tracer,
@@ -19,23 +17,17 @@ import {
   DEFAULT_METRIC_WINDOW,
   type DeliveryPriority,
   formatLogSpans,
-  formatTimestamp,
   makeBufferOffer,
   makeSanitizationBudget,
-  MAX_ARRAY_ITEMS,
   MAX_OBJECT_ENTRIES,
   MAX_RECORD_BYTES,
-  MAX_STRING_LENGTH,
   metricSnapshotRecord,
   RECORD_TYPES,
+  RecordingSpan,
   resolveBufferLimits,
   safeWrite,
   sanitize,
-  sanitizeSpanValue,
-  sanitizeString,
   SCHEMA_VERSION,
-  SENSITIVE_KEY,
-  spanOutcome,
   takeAvailable,
   type TelemetryLayerOptions,
   textEncoder,
@@ -181,153 +173,6 @@ const makeLogLayer = (options: TelemetryLayerOptions) => {
   return Logger.layer([logger]);
 };
 
-type TraceRecordInput = {
-  readonly component: string;
-  readonly endTime: bigint;
-  readonly exit: Exit.Exit<unknown, unknown>;
-  readonly span: RecordingSpan;
-};
-
-const traceRecord = (input: TraceRecordInput) =>
-  new Map<string, unknown>([
-    ["attributes", input.span.attributes],
-    ["component", input.component],
-    ["droppedAttributes", input.span.droppedAttributes],
-    ["droppedEvents", input.span.droppedEvents],
-    ["droppedLinks", input.span.droppedLinks],
-    ["durationMs", Number(input.endTime - input.span.startTime) / 1_000_000],
-    [
-      "events",
-      input.span.recordedEvents.map(
-        ([name, startTime, attributes]) =>
-          new Map<string, unknown>([
-            ["attributes", attributes],
-            ["name", name],
-            ["offsetMs", Number(startTime - input.span.startTime) / 1_000_000],
-          ]),
-      ),
-    ],
-    ["kind", input.span.kind],
-    ["name", input.span.name],
-    ["outcome", spanOutcome(input.exit)],
-    ["parentSpanId", Option.getOrUndefined(input.span.parent)?.spanId],
-    ["recordType", "trace"],
-    ["schemaVersion", SCHEMA_VERSION],
-    ["spanId", input.span.spanId],
-    ["timestamp", formatTimestamp(input.endTime)],
-    ["traceId", input.span.traceId],
-  ]);
-
-class RecordingSpan extends Tracer.NativeSpan {
-  readonly #budget = makeSanitizationBudget();
-  readonly #onEnd: (line: string) => void;
-  readonly #component: string;
-  #droppedAttributes = 0;
-  #droppedEvents = 0;
-  #droppedLinks = 0;
-  readonly #recordedEvents: (readonly [
-    name: string,
-    startTime: bigint,
-    attributes: unknown,
-  ])[] = [];
-
-  constructor(
-    options: ConstructorParameters<typeof Tracer.NativeSpan>[0],
-    component: string,
-    onEnd: (line: string) => void,
-  ) {
-    super({ ...options, links: [], name: truncate(options.name) });
-    this.#component = component;
-    this.#onEnd = onEnd;
-    this.#droppedLinks = options.links.length;
-  }
-
-  get droppedAttributes(): number {
-    return this.#droppedAttributes;
-  }
-
-  get droppedEvents(): number {
-    return this.#droppedEvents;
-  }
-
-  get droppedLinks(): number {
-    return this.#droppedLinks;
-  }
-
-  get recordedEvents(): readonly (readonly [
-    name: string,
-    startTime: bigint,
-    attributes: unknown,
-  ])[] {
-    return this.#recordedEvents;
-  }
-
-  override attribute(key: string, value: unknown): void {
-    if (
-      key.length > MAX_STRING_LENGTH ||
-      (this.attributes.size >= MAX_OBJECT_ENTRIES && !this.attributes.has(key))
-    ) {
-      this.#droppedAttributes += 1;
-      return;
-    }
-    const safeKey = sanitizeString(key, this.#budget);
-    const normalized = SENSITIVE_KEY.test(key)
-      ? {
-          ...sanitizeSpanValue("[REDACTED]", this.#budget),
-          normalized: true,
-        }
-      : sanitizeSpanValue(value, this.#budget);
-    if (safeKey !== key || normalized.normalized) {
-      this.#droppedAttributes += 1;
-    }
-    super.attribute(safeKey, normalized.value);
-  }
-
-  override event(
-    name: string,
-    startTime: bigint,
-    attributes?: Record<string, unknown>,
-  ): void {
-    if (this.#recordedEvents.length >= MAX_ARRAY_ITEMS) {
-      this.#droppedEvents += 1;
-      return;
-    }
-    const safeName = sanitizeString(name, this.#budget);
-    const normalizedAttributes =
-      attributes === undefined
-        ? { normalized: false, value: undefined }
-        : sanitizeSpanValue(attributes, this.#budget);
-    if (safeName !== name || normalizedAttributes.normalized) {
-      this.#droppedEvents += 1;
-    }
-    this.#recordedEvents.push([
-      safeName,
-      startTime,
-      normalizedAttributes.value,
-    ]);
-  }
-
-  override addLinks(links: readonly Tracer.SpanLink[]): void {
-    this.#droppedLinks += links.length;
-  }
-
-  override end(endTime: bigint, exit: Exit.Exit<unknown, unknown>): void {
-    super.end(endTime, exit);
-    if (this.sampled) {
-      this.#onEnd(
-        stringifyRecord(
-          traceRecord({
-            component: this.#component,
-            endTime,
-            exit,
-            span: this,
-          }),
-        ),
-      );
-    }
-  }
-}
-
 const makeTraceLayer = (options: TelemetryLayerOptions) =>
   Layer.effect(
     Tracer.Tracer,
@@ -336,8 +181,8 @@ const makeTraceLayer = (options: TelemetryLayerOptions) =>
 
       return Tracer.make({
         span: (spanOptions) =>
-          new RecordingSpan(spanOptions, options.component, (line) => {
-            sink.offer(line);
+          new RecordingSpan(spanOptions, options.component, (record) => {
+            sink.offer(stringifyRecord(record));
           }),
       });
     }),

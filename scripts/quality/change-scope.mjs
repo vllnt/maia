@@ -96,6 +96,7 @@ const usage = `Usage:
   change-scope.mjs [--base <ref>] [--include <package>]... [--exclude <package>]... turbo <turbo arguments>
   change-scope.mjs [--base <ref>] [--include <package>]... [--exclude <package>]... [--github-output <name>] plan
   change-scope.mjs [--base <ref>] [--include <package>]... --path <glob>... [--github-output <name>] plan
+    (without --path, an output named in change-scope-paths.json takes its globs from there)
   change-scope.mjs [--github-output <name>] base
   change-scope.mjs [--github-output <name>] tested`;
 
@@ -411,6 +412,62 @@ export const parseScopeArguments = (arguments_) =>
   validateCombination(
     parseTokens(arguments_, { exclude: [], include: [], paths: [] }),
   );
+
+const scopeListsFile = join(
+  repositoryRoot,
+  "scripts",
+  "quality",
+  "change-scope-paths.json",
+);
+
+/** @param {unknown} value @returns {value is ReadonlyArray<string>} */
+const isGlobList = (value) =>
+  Array.isArray(value) && value.every((glob) => typeof glob === "string");
+
+/**
+ * The globs of each path plan output, by output name, from the text of
+ * `change-scope-paths.json`.
+ * @param {string} text
+ * @returns {Readonly<Record<string, ReadonlyArray<string>>>}
+ */
+export const parseScopeLists = (text) => {
+  const lists = /** @type {unknown} */ (JSON.parse(text));
+  if (!isRecord(lists)) {
+    throw new TypeError("change-scope-paths.json must be an object.");
+  }
+  return Object.fromEntries(
+    Object.entries(lists).map(([name, globs]) => {
+      if (!isGlobList(globs)) {
+        throw new TypeError(
+          `change-scope-paths.json: ${name} must list globs as strings.`,
+        );
+      }
+      return [name, globs];
+    }),
+  );
+};
+
+/**
+ * A path plan reads its globs by output name from `change-scope-paths.json`; a
+ * `--path` on the command line replaces that list, and an output the file
+ * does not name keeps none.
+ * @param {ScopeOptions} options
+ * @returns {ScopeOptions}
+ */
+export const withListedPaths = (options) =>
+  options.mode === "plan" &&
+  options.paths.length === 0 &&
+  options.githubOutput !== undefined
+    ? validateCombination({
+        ...options,
+        paths:
+          new Map(
+            Object.entries(
+              parseScopeLists(readFileSync(scopeListsFile, "utf8")),
+            ),
+          ).get(options.githubOutput) ?? [],
+      })
+    : options;
 
 /** @param {string} root @param {ReadonlyArray<string>} arguments_ */
 export const runGit = (root, arguments_) =>
@@ -1046,7 +1103,7 @@ export const jobScope = ({ changes, environment, root }) =>
  * @returns {number} the exit code
  */
 export const runChangeScope = ({ arguments_, environment, root }) => {
-  const options = parseScopeArguments(arguments_);
+  const options = withListedPaths(parseScopeArguments(arguments_));
   if (options.mode === "base" || options.mode === "tested") {
     throw new Error(usage);
   }
