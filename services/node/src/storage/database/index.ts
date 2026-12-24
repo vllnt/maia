@@ -2,7 +2,7 @@ export {
   makeEventJournalDatabaseOperations,
   makeEventJournalStatus,
 } from "./event-journal-operations.js";
-export { inspectDatabaseFile, readDatabaseFile } from "./inspect.js";
+export { inspectDatabaseFile, readDatabaseFile } from "./file/index.js";
 export {
   type DatabaseHealth,
   NodeDatabase,
@@ -11,21 +11,19 @@ export {
   type PersistedCommand,
 } from "./node-database.js";
 export {
-  countTableRows,
-  finishSnapshotCopy,
-  type SnapshotCopy,
-  type SnapshotDatabaseOperations,
-  type TableRowCounts,
-} from "./snapshot.js";
-export {
   copyPayload,
+  countTableRows,
   digestFile,
+  finishSnapshotCopy,
   listSecretReferences,
   type PayloadDigest,
   type PendingRestore,
   readPendingRestore,
   RESTORE_METHOD,
   RESTORE_STREAM,
+  type SnapshotCopy,
+  type SnapshotDatabaseOperations,
   stagedRestorePath,
+  type TableRowCounts,
   writePendingRestore,
-} from "./snapshot-restore.js";
+} from "./restore/index.js";

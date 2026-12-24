@@ -8,17 +8,16 @@ import { it as effectIt } from "@effect/vitest";
 import { Effect, FileSystem } from "effect";
 import { describe, expect } from "vitest";
 
-import type { ResolvedProfilePaths } from "../../runtime/index.js";
-import { seedSessionTestWorkspace } from "../../testing/database.js";
-import { scopedDirectory } from "../../testing/database-files.js";
-import { seedRunningLiveTerminal } from "../../testing/live-terminal.js";
+import type { ResolvedProfilePaths } from "../../../runtime/index.js";
+import { seedSessionTestWorkspace } from "../../../testing/database.js";
+import { scopedDirectory } from "../../../testing/database-files.js";
+import { seedRunningLiveTerminal } from "../../../testing/live-terminal.js";
 import {
   databaseFilesHoldOutput,
   tablesHoldingOutput,
-} from "../../testing/stored-output.js";
-import { applyMigrations, configureDatabase } from "../schema/index.js";
-
-import { nodeDatabaseInternals } from "./node-database.js";
+} from "../../../testing/stored-output.js";
+import { applyMigrations, configureDatabase } from "../../schema/index.js";
+import { nodeDatabaseInternals } from "../index.js";
 
 const now = "2026-10-28T10:00:00.000Z";
 const terminalId = "terminal_backup_scrub";

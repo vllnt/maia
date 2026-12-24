@@ -494,9 +494,9 @@ describe("observation commit writers", () => {
           // Writes integration authorization tables alone; checked below.
           "runtime/process/resource/integration-authorization-manager.ts",
           // Opens a migration backup without write access to verify it.
-          "storage/database/files.ts",
+          "storage/database/file/files.ts",
           // Opens the database file without write access to report compatibility.
-          "storage/database/inspect.ts",
+          "storage/database/file/inspect.ts",
           // The Node resource connection; acquires the commit signal.
           "storage/database/node-database.ts",
         ]);
@@ -529,7 +529,7 @@ describe("observation commit writers", () => {
             .map(({ path }) => path),
         ).toEqual([]);
         const backup = sources.find(
-          ({ path }) => path === "storage/database/files.ts",
+          ({ path }) => path === "storage/database/file/files.ts",
         );
         expect(backup?.text).toMatch(/readOnly:\s*true/u);
         const resource = sources.find(
