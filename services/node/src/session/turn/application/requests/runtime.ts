@@ -14,7 +14,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../../../runtime/errors/index.js";
-import type { NodeDatabaseResource } from "../../../../storage/database/index.js";
+import type { NodeDatabaseOperations } from "../../../../storage/database/operations/index.js";
 import { denyHostSession } from "../../../host-authority/index.js";
 import {
   type CheckedTurnSendParameters,
@@ -24,7 +24,7 @@ import {
 export const LOCAL_USER_ACTOR_ID = "actor_local_user";
 
 export type TurnQueueDatabase = Pick<
-  NodeDatabaseResource,
+  NodeDatabaseOperations,
   "cancelTurn" | "editTurn" | "promoteTurn" | "readTurnQueue"
 >;
 
@@ -48,7 +48,7 @@ export type TurnRequest = Extract<
 >;
 
 export type TurnRequestDatabase = Pick<
-  NodeDatabaseResource,
+  NodeDatabaseOperations,
   | "acknowledgeTurnInterrupt"
   | "claimPreparedTurnInterrupt"
   | "commit"
@@ -64,7 +64,7 @@ export type TurnRequestDatabase = Pick<
 > &
   Partial<
     Pick<
-      NodeDatabaseResource,
+      NodeDatabaseOperations,
       | "approvals"
       | "checkTurnSend"
       | "launches"

@@ -11,7 +11,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
-import type { NodeDatabaseResource } from "../storage/database/index.js";
+import type { NodeDatabaseOperations } from "../storage/database/operations/index.js";
 
 /** The local-v1 terminal Run; the Run ledger has its own scope. */
 type OrchestrationRequest = Exclude<
@@ -27,14 +27,14 @@ const requestDigest = (request: OrchestrationRequest): string =>
     .digest("hex");
 
 const listRuns = Effect.fn("Orchestration.listRuns")(function* (
-  database: NodeDatabaseResource,
+  database: NodeDatabaseOperations,
   request: Extract<OrchestrationRequest, { readonly method: "run.list" }>,
 ) {
   return yield* database.listOrchestrationRuns(request.parameters);
 });
 
 const listTasks = Effect.fn("Orchestration.listTasks")(function* (
-  database: NodeDatabaseResource,
+  database: NodeDatabaseOperations,
   request: Extract<OrchestrationRequest, { readonly method: "run.task.list" }>,
 ): Effect.fn.Return<
   Extract<OrchestrationResult, { readonly method: "run.task.list" }>,
@@ -44,7 +44,7 @@ const listTasks = Effect.fn("Orchestration.listTasks")(function* (
 });
 
 const showTask = Effect.fn("Orchestration.showTask")(function* (
-  database: NodeDatabaseResource,
+  database: NodeDatabaseOperations,
   request: Extract<OrchestrationRequest, { readonly method: "run.task.show" }>,
 ): Effect.fn.Return<
   Extract<OrchestrationResult, { readonly method: "run.task.show" }>,
@@ -54,7 +54,7 @@ const showTask = Effect.fn("Orchestration.showTask")(function* (
 });
 
 const showDispatch = Effect.fn("Orchestration.showDispatch")(function* (
-  database: NodeDatabaseResource,
+  database: NodeDatabaseOperations,
   request: Extract<
     OrchestrationRequest,
     { readonly method: "run.dispatch.show" }
@@ -67,7 +67,7 @@ const showDispatch = Effect.fn("Orchestration.showDispatch")(function* (
 });
 
 const createRun = Effect.fn("Orchestration.createRun")(function* (
-  database: NodeDatabaseResource,
+  database: NodeDatabaseOperations,
   request: Extract<OrchestrationRequest, { readonly method: "run.create" }>,
 ) {
   const admission = yield* Effect.try({
@@ -95,7 +95,7 @@ type QuestionRequest = Extract<
 
 const acknowledgeDelivery = Effect.fn("Orchestration.acknowledgeDelivery")(
   function* (
-    database: NodeDatabaseResource,
+    database: NodeDatabaseOperations,
     request: Extract<
       OrchestrationRequest,
       { readonly method: "run.inbox.ack" }
@@ -110,7 +110,7 @@ const acknowledgeDelivery = Effect.fn("Orchestration.acknowledgeDelivery")(
 );
 
 const settleDispatch = Effect.fn("Orchestration.settleDispatch")(function* (
-  database: NodeDatabaseResource,
+  database: NodeDatabaseOperations,
   request: Extract<
     OrchestrationRequest,
     { readonly method: "run.dispatch.settle-terminal" }
@@ -124,7 +124,7 @@ const settleDispatch = Effect.fn("Orchestration.settleDispatch")(function* (
 });
 
 const executeQuestionRequest = Effect.fn("Orchestration.executeQuestion")(
-  function* (database: NodeDatabaseResource, request: QuestionRequest) {
+  function* (database: NodeDatabaseOperations, request: QuestionRequest) {
     switch (request.method) {
       case "run.question.open":
         return yield* database.openOrchestrationQuestion({
@@ -151,7 +151,7 @@ const executeQuestionRequest = Effect.fn("Orchestration.executeQuestion")(
 export const executeOrchestrationRequest = Effect.fn(
   "Orchestration.executeRequest",
 )(function* (
-  database: NodeDatabaseResource,
+  database: NodeDatabaseOperations,
   request: OrchestrationRequest,
 ): Effect.fn.Return<OrchestrationResult, NodeRuntimeError> {
   switch (request.method) {

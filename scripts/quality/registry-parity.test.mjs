@@ -1854,7 +1854,7 @@ void test("the SDK resume path, a Node's own sources and a resume with no claim 
     ["packages/sdk/src/client/effect.ts", byHand],
     ["packages/sdk/src/session-supervision/effect.ts", forged],
     [
-      "apps/cli/src/testing/supervised-fleet.ts",
+      "apps/cli/src/session/spawn/testing/supervised-fleet.ts",
       'return { method: "session.resume", session };\n',
     ],
     ["services/node/src/routine/runner/launcher.ts", byHand],

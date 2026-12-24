@@ -1,4 +1,4 @@
-import type { TreeFragment } from "../../command-tree/index.js";
+import type { TreeFragment } from "../../command-tree/row/index.js";
 
 const execution = () => import("../../project-workspace/index.js");
 const relocation = () => import("../index.js");

@@ -44,6 +44,7 @@ const lint = (files, verifiers = ["install"]) => {
       writeFileSync(join(root, "verifiers", `${id}.mjs`), "");
     });
     files.forEach(([name, content]) => {
+      mkdirSync(dirname(join(root, name)), { recursive: true });
       writeFileSync(
         join(root, name),
         typeof content === "string" ? content : stringify(content),
@@ -234,6 +235,34 @@ void test("a story's cases module needs the story's YAML and verifier, and never
       "cases/gone.mjs: cases: no story gone.yaml",
       "cases/gone.mjs: cases: no verifier verifiers/gone.mjs",
       "cases/gone.mjs: cases: imports verifiers.test.mjs, which loads this module",
+    ],
+  );
+});
+
+void test("a story's cases may be a folder: its index.mjs is the module and no part imports the tests that load it", () => {
+  const cases = "export const world = [];\n";
+  assert.deepEqual(
+    lint([
+      ["install.yaml", story()],
+      ["cases/install/index.mjs", cases],
+      ["cases/install/part.mjs", cases],
+    ]).findings,
+    [],
+  );
+  assert.deepEqual(
+    lint(
+      [
+        ["install.yaml", story()],
+        ["cases/gone/index.mjs", cases],
+        ["cases/install/part.mjs", 'import "../../verifiers.test.mjs";\n'],
+      ],
+      ["install"],
+    ).findings,
+    [
+      "cases/gone/index.mjs: cases: no story gone.yaml",
+      "cases/gone/index.mjs: cases: no verifier verifiers/gone.mjs",
+      "cases/install/index.mjs: cases: the folder has no index.mjs",
+      "cases/install/part.mjs: cases: imports verifiers.test.mjs, which loads this module",
     ],
   );
 });

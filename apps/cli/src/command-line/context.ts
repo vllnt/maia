@@ -182,7 +182,7 @@ import type {
   SendTurnInput,
   TurnSteer,
   WaitTurnsInput,
-} from "../session/turn/index.js";
+} from "../session/turn/client/index.js";
 import type { SkillsSyncCliDependencies } from "../skills-sync/index.js";
 import type { BootstrapCliDependencies } from "../team-workspace/index.js";
 import type {
