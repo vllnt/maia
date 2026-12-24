@@ -289,7 +289,7 @@ import {
   NODE_API_OPERATION_PATH,
   NODE_API_SCHEMA_VERSION,
 } from "./node-api/index.js";
-import { RECEIPT_LIST_FILTER_METHODS } from "./receipt-list.js";
+import { RECEIPT_LIST_FILTER_METHODS } from "./receipt-list/index.js";
 
 export const localNodeLifecycleEffectSchema = Schema.Literals([
   "starting",

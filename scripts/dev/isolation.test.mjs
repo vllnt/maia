@@ -466,7 +466,7 @@ const protocolLocationResolver = async () => {
       pathToFileURL(
         join(
           repositoryRoot,
-          "packages/protocol/src/local-node/profile-location.ts",
+          "packages/protocol/src/local-node/profile-location/profile-location.ts",
         ),
       ).href
     )
@@ -514,7 +514,7 @@ void test("derives the state directories like the Node", () => {
   const stateRoot = readFileSync(
     join(
       repositoryRoot,
-      "packages/protocol/src/local-node/profile-location.ts",
+      "packages/protocol/src/local-node/profile-location/profile-location.ts",
     ),
     "utf8",
   );

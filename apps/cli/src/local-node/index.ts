@@ -1,34 +1,40 @@
 export { type CliNodeCall, makeCallClient } from "./call.js";
 export {
-  changeAtRevision,
+  type CliNodeOperations,
+  makeCliNodeOperations,
+  runLazyNodeDependency,
+} from "./client.js";
+export {
+  connectLocalNode,
+  discoveryOptionsFor,
+  holdsSessionCredential,
+  localNodeFoldersText,
+} from "./node-connection/index.js";
+export {
   CliLocalNodeError,
+  discoveryError,
+  discoveryFolderUnusable,
+  discoveryReason,
+  nodeAnswerOf,
+  operationError,
+  outcomeCanBeAmbiguous,
+  retryBriefSaturation,
+} from "./node-error/index.js";
+export {
+  changeAtRevision,
   type CliMutationRecovery,
   type CliNodeBinding,
   type CliNodeConnection,
   type CliNodeConnector,
   type CliNodeEffect,
-  type CliNodeOperations,
   type CliNodeOperationsOptions,
   type CliNodeResult,
   commandIdentifier,
-  connectLocalNode,
-  discoveryError,
-  discoveryFolderUnusable,
-  discoveryOptionsFor,
-  discoveryReason,
   fillCommandIdentifier,
-  holdsSessionCredential,
   invalidNodeInput,
-  localNodeFoldersText,
-  makeCliNodeOperations,
   newCliIdentifier,
-  nodeAnswerOf,
-  operationError,
-  outcomeCanBeAmbiguous,
   type ParameterSchema,
-  retryBriefSaturation,
   revisionOrCurrent,
-  runLazyNodeDependency,
   type SessionCredentialFile,
-} from "./client.js";
+} from "./node-operation/index.js";
 export { repeatBoundedWait } from "./wait.js";

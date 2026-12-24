@@ -75,8 +75,8 @@ import {
   openCodexConversation,
   STOP_TEARDOWN_MS,
   STOP_WINDOW_MS,
-} from "./session.js";
-import { codexHostLaunch } from "./session-launch.js";
+} from "./session/index.js";
+import { codexHostLaunch } from "./session-launch/index.js";
 import {
   activation,
   failureOf,

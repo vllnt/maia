@@ -25,8 +25,8 @@ import { requireExecutorHost } from "../sandbox-host/index.js";
 import {
   type CodexExecutorDependencies,
   openCodexConversation,
-} from "./session.js";
-import { MINIMUM_CODEX_SESSION_VERSION } from "./session-protocol.js";
+} from "./session/index.js";
+import { MINIMUM_CODEX_SESSION_VERSION } from "./session-protocol/index.js";
 
 const turnRequestId = (turnId: string): string =>
   `codex.turn.${createHash("sha256").update(turnId).digest("hex").slice(0, 48)}`;

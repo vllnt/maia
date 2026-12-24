@@ -15,7 +15,7 @@ import type {
   ExecutorSessionActivationInput,
 } from "../../conversation/index.js";
 import { forbiddenGatewayProxy } from "../../testing/gateway-proxy.js";
-import type { CodexExecutorDependencies } from "../session.js";
+import type { CodexExecutorDependencies } from "../session/index.js";
 
 const fileSystem = Effect.runSync(
   FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),

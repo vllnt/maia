@@ -1,8 +1,8 @@
-export { executeInteractionRequest } from "./application.js";
-export { type InteractionRequest, isInteractionRequest } from "./contract.js";
+export { type InteractionRequest, isInteractionRequest } from "./base/index.js";
 export {
   ensureInteractionCursorSecret,
+  executeInteractionRequest,
   type InteractionDatabaseOperations,
   keepMetadataCursorSecret,
   makeInteractionDatabaseOperations,
-} from "./database-operations.js";
+} from "./operations/index.js";
