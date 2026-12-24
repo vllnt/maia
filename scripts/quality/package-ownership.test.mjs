@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
 import { repositoryRoot } from "../dev/environment.mjs";
+import { makeTemporaryDirectory } from "../lib/temporary-directory.mjs";
 
 import { buildGraph } from "./dependency-graph.mjs";
 import {
@@ -248,7 +249,7 @@ void test("packages are discovered from pnpm-workspace.yaml", () => {
 });
 
 void test("a directory a `!dir` pattern leaves out of the workspace is still a package, listed once", () => {
-  const root = mkdtempSync(join(tmpdir(), "workspace-patterns-"));
+  const root = makeTemporaryDirectory(join(tmpdir(), "ws-patterns-")).path;
   ["apps/kept", "apps/left-out"].forEach((directory) => {
     mkdirSync(join(root, directory), { recursive: true });
     writeFileSync(join(root, directory, "package.json"), "{}\n");
@@ -261,7 +262,7 @@ void test("a directory a `!dir` pattern leaves out of the workspace is still a p
 });
 
 void test("an unsupported workspace pattern is an error that names it", () => {
-  const root = mkdtempSync(join(tmpdir(), "workspace-patterns-"));
+  const root = makeTemporaryDirectory(join(tmpdir(), "ws-patterns-")).path;
   mkdirSync(join(root, "apps"), { recursive: true });
   [
     "!apps/*",

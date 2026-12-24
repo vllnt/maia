@@ -134,6 +134,12 @@ export const makeTemporaryDirectory = (prefix) => {
   };
 };
 
+/**
+ * Whether a directory made here still waits for its removal on exit.
+ * @param {string} path
+ */
+export const isTemporaryDirectoryOwned = (path) => owned.has(path);
+
 /** @param {string | undefined} folder */
 const outsideTemporaryRoot = (folder) =>
   folder !== undefined &&

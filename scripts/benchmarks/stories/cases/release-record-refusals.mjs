@@ -1,16 +1,15 @@
 import {
   linkSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { makeTemporaryDirectory } from "../../../lib/temporary-directory.mjs";
 import { changedIn, copied } from "../verifier-cases.mjs";
 
 /**
@@ -295,10 +294,9 @@ export const writeHome = (home) => {
 
 /** The home the verifier passes on, written once into a scratch folder this process removes when it exits. */
 const passingHome = (() => {
-  const folder = mkdtempSync(join(tmpdir(), "maia-release-record-refusals-"));
-  process.once("exit", () => {
-    rmSync(folder, { force: true, recursive: true });
-  });
+  const { path: folder } = makeTemporaryDirectory(
+    join(tmpdir(), "maia-release-record-refusals-"),
+  );
   const home = join(folder, "maia-home");
   writeHome(home);
   return home;

@@ -25,6 +25,7 @@ import {
 } from "./test-environment.mjs";
 
 const preload = fileURLToPath(new URL("test-environment.mjs", import.meta.url));
+const helper = new URL("temporary-directory.mjs", import.meta.url).href;
 const stagedFiles = new URL(
   "../hooks/staged-files/staged-files.mjs",
   import.meta.url,
@@ -128,6 +129,64 @@ void test("gives each process a new MAIA_HOME and removes it", () => {
   home.remove();
   assert.equal(existsSync(home.path), false);
   assert.match(process.env.MAIA_HOME ?? "", /maia-test-home-/u);
+});
+
+/**
+ * Runs a script in a process that preloads the environment and reports its
+ * TMPDIR on the first line of stdout.
+ * @param {string} body
+ */
+const runPreloaded = (body) =>
+  runCommand({
+    arguments: [
+      "--import",
+      preload,
+      "-e",
+      `const fs = require("node:fs"); const os = require("node:os");
+       const path = require("node:path");
+       console.log(process.env.TMPDIR);
+       ${body}`,
+    ],
+    command: process.execPath,
+    cwd: tmpdir(),
+    maximumBufferBytes: 1024 * 1024,
+    timeoutMilliseconds: 30_000,
+  });
+
+void test("a process that leaves an entry in TMPDIR fails, names it and leaves no directory", () => {
+  const leaking = runPreloaded(
+    `fs.mkdtempSync(path.join(os.tmpdir(), "leaked-folder-"));`,
+  );
+  assert.equal(leaking.status, 1);
+  assert.match(
+    leaking.stderr,
+    /left 1 entries in TMPDIR: leaked-folder-[A-Za-z0-9]{6}\n/u,
+  );
+  const directory = leaking.stdout.split("\n")[0] ?? "";
+  assert.match(directory, /maia-test-tmp-/u);
+  assert.equal(existsSync(directory), false, "the leak does not outlive it");
+});
+
+void test("a process that removes what it makes in TMPDIR passes, and the shared caches are not a leak", () => {
+  const clean = runPreloaded(
+    `fs.rmSync(fs.mkdtempSync(path.join(os.tmpdir(), "made-")), { recursive: true });
+     for (const cache of ["jiti", "node-compile-cache"])
+       fs.mkdirSync(path.join(os.tmpdir(), cache));`,
+  );
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.equal(clean.stderr, "");
+  assert.equal(existsSync(clean.stdout.split("\n")[0] ?? ""), false);
+});
+
+void test("a folder made with makeTemporaryDirectory is not a leak: its removal is registered", () => {
+  const owned = runPreloaded(
+    `import(${JSON.stringify(helper)}).then(({ makeTemporaryDirectory }) => {
+       makeTemporaryDirectory(path.join(os.tmpdir(), "owned-"));
+     });`,
+  );
+  assert.equal(owned.status, 0, owned.stderr);
+  assert.equal(owned.stderr, "");
+  assert.equal(existsSync(owned.stdout.split("\n")[0] ?? ""), false);
 });
 
 void test("removes the throwaway MAIA_HOME when SIGTERM ends a test process mid-run", async () => {
