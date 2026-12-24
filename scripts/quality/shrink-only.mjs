@@ -5,11 +5,7 @@ import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
-import {
-  carriedAcrossSplits,
-  packageIn,
-  splitsSince,
-} from "./baseline-splits.mjs";
+import { carriedAcrossSplits, splitsSince } from "./baseline-splits.mjs";
 import { runGit } from "./change-scope.mjs";
 import { isCalendarDate } from "./dependency-graph.mjs";
 import { comparisonBase } from "./known-test-failures.mjs";
@@ -434,6 +430,41 @@ const treeSide = ({ rules }, { base, now, old }) =>
       });
 
 /**
+ * The entries the tree may hold, by identity. A renamed file's entries count
+ * at its new path and no longer at the old one, and a split's new files count
+ * up to what their originals freed. Both sides fold to one entry per edge
+ * before the split, because an edge that changes kind frees nothing. The
+ * entries of a valued section link files and stay where they are.
+ * @param {Baseline} baseline
+ * @param {Readonly<{ renames: ReadonlyMap<string, string>; splits: import("./baseline-splits.mjs").Splits }>} base
+ * @param {Readonly<{ old: unknown; tree: unknown }>} documents
+ * @returns {ReadonlyMap<string, number>}
+ */
+const allowedEntries = (baseline, base, { old, tree }) => {
+  const valued = valuedOf(baseline);
+  const moved = byIdentity(
+    baseline,
+    movedEntries(entriesOf(old, valued), renamesFor(baseline, base.renames)),
+  );
+  /** @param {ReadonlyMap<string, number>} entries */
+  const movable = (entries) =>
+    new Map(
+      [...entries].filter(
+        ([entry]) =>
+          ![...valued].some((section) => entry.startsWith(`${section} › `)),
+      ),
+    );
+  return new Map([
+    ...moved,
+    ...carriedAcrossSplits(
+      movable(moved),
+      movable(byIdentity(baseline, entriesOf(tree, valued))),
+      base.splits,
+    ),
+  ]);
+};
+
+/**
  * One baseline's growth between its two versions; a file missing from
  * either side gives none.
  * @param {Baseline} baseline
@@ -450,23 +481,17 @@ const findingsOf = (baseline, base, inTree) => {
   const skipped = skippedSections(baseline, { base, inTree, old });
   const now = /** @type {unknown} */ (JSON.parse(after));
   const tree = without(treeSide(baseline, { base, now, old }), skipped);
-  // A renamed file's entries count at its new path, and no longer at the old;
-  // a split's new files count up to what their originals freed.
-  const known = carriedAcrossSplits(
-    movedEntries(
-      entriesOf(without(old, skipped), valuedOf(baseline)),
-      renamesFor(baseline, base.renames),
-    ),
-    entriesOf(tree, valuedOf(baseline)),
-    base.splits,
-  );
+  const known = allowedEntries(baseline, base, {
+    old: without(old, skipped),
+    tree,
+  });
   return [
     ...dateMoves(baseline, {
       after: now,
       before: old,
       introducible: introducibleAt(baseline, base),
     }),
-    ...growthPast(baseline, byIdentity(baseline, known), tree),
+    ...growthPast(baseline, known, tree),
   ];
 };
 
@@ -524,16 +549,10 @@ const holdsAt = (root, since) => (path, text) => {
  * git sees, and the splits ([baseline-splits.mjs](./baseline-splits.mjs)).
  * @param {string} root @param {string} since
  */
-const movesSince = (root, since) => {
-  const renames = renamesSince(root, since);
-  return {
-    renames,
-    splits: {
-      ...splitsSince(root, since, renames),
-      packageOf: packageIn(root),
-    },
-  };
-};
+const movesSince = (root, since) => ({
+  renames: renamesSince(root, since),
+  splits: splitsSince(root, since),
+});
 
 /**
  * Every finding for the working tree against the merge base of `base`.

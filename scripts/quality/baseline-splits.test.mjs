@@ -16,11 +16,17 @@ const fix =
   "fix the code instead; a baseline never grows (docs/contributing/development.mdx#baselines-never-grow)";
 const lintPath = "scripts/quality/lint-policy-baseline.json";
 const escapesPath = "scripts/quality/type-escapes-baseline.json";
+const graphPath = "scripts/quality/dependency-graph-baseline.json";
 
 const original = "pkg/src/original.ts";
 const part = "pkg/src/original-part.ts";
 const sibling = "pkg/src/sibling.ts";
 const abroad = "other/src/original-part.ts";
+const peer = "pkg/src/peer.ts";
+const one = "pkg/src/one.ts";
+const two = "pkg/src/two.ts";
+const oneMoved = "pkg/src/one-moved.ts";
+const twoMoved = "pkg/src/two-moved.ts";
 
 /**
  * A source file of `count` lines, each named after `name`.
@@ -76,11 +82,12 @@ const commit = (root) => {
 };
 
 /**
- * Runs `check` in a repository whose `base` branch holds the base files;
- * `write` changes one file and `commit` records the change.
+ * Runs `check` in a repository whose `base` branch holds the base files and
+ * `more`; `write` changes one file and `commit` records the change.
  * @param {(root: string, write: (path: string, content: unknown) => void) => void} check
+ * @param {Readonly<Record<string, unknown>>} [more]
  */
-const inRepository = (check) => {
+const inRepository = (check, more = {}) => {
   const root = mkdtempSync(join(tmpdir(), "maia-split-carry-"));
   /** @param {string} path @param {unknown} content */
   const write = (path, content) => {
@@ -92,7 +99,7 @@ const inRepository = (check) => {
   };
   try {
     initializeFixtureRepository(root);
-    Object.entries(base).forEach(([path, content]) => {
+    Object.entries({ ...base, ...more }).forEach(([path, content]) => {
       write(path, content);
     });
     commit(root);
@@ -105,11 +112,12 @@ const inRepository = (check) => {
 
 /**
  * The findings of a change that writes `files` (`undefined` deletes one),
- * then commits it.
+ * then commits it, on a base that also holds `before`, as of `today`.
  * @param {Readonly<Record<string, unknown>>} files
+ * @param {Readonly<{ before?: Readonly<Record<string, unknown>>; today?: string }>} [options]
  * @returns {ReadonlyArray<string>}
  */
-const findingsAfter = (files) => {
+const findingsAfter = (files, { before, today } = {}) => {
   /** @type {ReadonlyArray<string>} */
   let findings = [];
   inRepository((root, write) => {
@@ -118,19 +126,31 @@ const findingsAfter = (files) => {
       else write(path, content);
     });
     commit(root);
-    findings = checkShrinkOnly(root, "base");
-  });
+    findings = checkShrinkOnly(root, "base", today);
+  }, before);
   return findings;
 };
 
 /** @param {string} rule @param {string} path */
 const lintEntry = (rule, path) => `effectBoundaries › ${rule} › ${path}`;
 
-/** @param {string} path @param {string} [rule] */
-const isNew = (path, rule = "maia-effect/kept") => [
-  `${lintPath}: "${lintEntry(rule, path)}" is new since the base; ${fix}`,
+/** @param {string} path */
+const lintNew = (path) =>
+  `${lintPath}: "${lintEntry("maia-effect/kept", path)}" is new since the base; ${fix}`;
+
+/** @param {string} path */
+const isNew = (path) => [
+  lintNew(path),
   `${escapesPath}: "files › ${path} › as unknown as" is new since the base; ${fix}`,
 ];
+
+/**
+ * A dependency-graph document whose one cycle lists `edges`.
+ * @param {Readonly<Record<string, ReadonlyArray<string>>>} edges
+ */
+const cycle = (edges) => ({
+  [graphPath]: { cycles: { withTypes: [edges] }, schemaVersion: 2 },
+});
 
 void test("a split hands the original's entries to its new part", () => {
   assert.deepEqual(
@@ -278,6 +298,254 @@ void test("a part cannot take a rule the original lacked", () => {
   );
 });
 
+void test("an existing file renamed under another name takes no entries", () => {
+  const moved = "pkg/src/sibling-moved.ts";
+  assert.deepEqual(
+    findingsAfter({
+      [moved]: lines(5, "sibling"),
+      [original]: lines(10),
+      [sibling]: undefined,
+      ...documents({
+        casts: { [moved]: 1, [original]: 1 },
+        rules: kept({ [moved]: 1, [original]: 2 }),
+      }),
+    }),
+    isNew(moved),
+  );
+});
+
+void test("two renamed files that grow cannot move budget between them", () => {
+  assert.deepEqual(
+    findingsAfter(
+      {
+        [one]: undefined,
+        [oneMoved]: lines(25, "one"),
+        [two]: undefined,
+        [twoMoved]: lines(25, "two"),
+        ...documents({
+          casts: { [original]: 2 },
+          rules: kept({ [oneMoved]: 4, [original]: 3 }),
+        }),
+      },
+      {
+        before: {
+          [one]: lines(20, "one"),
+          [two]: lines(20, "two"),
+          ...documents({
+            casts: { [original]: 2 },
+            rules: kept({ [one]: 2, [original]: 3, [two]: 2 }),
+          }),
+        },
+      },
+    ),
+    [
+      `${lintPath}: "${lintEntry("maia-effect/kept", oneMoved)}" grew from 2 to 4; ${fix}`,
+    ],
+  );
+});
+
+void test("an original renamed and grown hands nothing to a new part", () => {
+  const grown = "pkg/src/original-grown.ts";
+  assert.deepEqual(
+    findingsAfter({
+      [grown]: lines(25),
+      [original]: undefined,
+      [part]: lines(10, "part"),
+      ...documents({
+        casts: { [grown]: 1, [part]: 1 },
+        rules: kept({ [grown]: 2, [part]: 1 }),
+      }),
+    }),
+    isNew(part),
+  );
+});
+
+/**
+ * A file of `other` renamed into `pkg` at `size` lines, and a new `part`
+ * that takes its entries.
+ * @param {number} size @param {string} newPart
+ */
+const renamedAcross = (size, newPart) => {
+  const old = "other/src/old.ts";
+  return findingsAfter(
+    {
+      [newPart]: lines(10, "new"),
+      [old]: undefined,
+      "pkg/src/old.ts": lines(size, "old"),
+      ...documents({
+        casts: { [original]: 2 },
+        rules: kept({ [newPart]: 3, [original]: 3 }),
+      }),
+    },
+    {
+      before: {
+        [old]: lines(20, "old"),
+        ...documents({
+          casts: { [original]: 2 },
+          rules: kept({ [old]: 3, [original]: 3 }),
+        }),
+      },
+    },
+  );
+};
+
+void test("a file renamed into another package, as it was, hands nothing to a new file there", () => {
+  assert.deepEqual(renamedAcross(20, "pkg/src/brand-new.ts"), [
+    lintNew("pkg/src/brand-new.ts"),
+  ]);
+});
+
+void test("a file renamed into another package and smaller hands its entries to a new file of its old package", () => {
+  assert.deepEqual(renamedAcross(14, "other/src/brand-new.ts"), []);
+});
+
+void test("a file renamed into another package and smaller hands nothing to a new file of the package it moved to", () => {
+  assert.deepEqual(renamedAcross(14, "pkg/src/brand-new.ts"), [
+    lintNew("pkg/src/brand-new.ts"),
+  ]);
+});
+
+void test("a nested package whose package.json goes keeps its files out of the parent", () => {
+  const nested = "pkg/sub/original.ts";
+  assert.deepEqual(
+    findingsAfter(
+      {
+        [nested]: lines(10, "sub"),
+        [part]: lines(10, "part"),
+        "pkg/sub/package.json": undefined,
+        ...documents({
+          casts: { [original]: 2 },
+          rules: kept({ [nested]: 2, [original]: 3, [part]: 1 }),
+        }),
+      },
+      {
+        before: {
+          [nested]: lines(20, "sub"),
+          "pkg/sub/package.json": { name: "sub" },
+          ...documents({
+            casts: { [original]: 2 },
+            rules: kept({ [nested]: 3, [original]: 3 }),
+          }),
+        },
+      },
+    ),
+    [lintNew(part)],
+  );
+});
+
+void test("a new file whose package.json goes does not join the package of a smaller file", () => {
+  const smaller = "tools/original.ts";
+  const newPart = "other/src/original-part.ts";
+  assert.deepEqual(
+    findingsAfter(
+      {
+        [newPart]: lines(10, "part"),
+        "other/package.json": undefined,
+        [smaller]: lines(10, "tools"),
+        ...documents({
+          casts: { [original]: 2 },
+          rules: kept({ [newPart]: 1, [original]: 3, [smaller]: 2 }),
+        }),
+      },
+      {
+        before: {
+          [smaller]: lines(20, "tools"),
+          ...documents({
+            casts: { [original]: 2 },
+            rules: kept({ [original]: 3, [smaller]: 3 }),
+          }),
+        },
+      },
+    ),
+    [lintNew(newPart)],
+  );
+});
+
+void test("a cycle edge moves to a part with its original", () => {
+  assert.deepEqual(
+    findingsAfter(
+      {
+        [original]: lines(10),
+        [part]: lines(10, "part"),
+        ...cycle({ [part]: [`static ${peer}`] }),
+      },
+      {
+        before: {
+          [peer]: lines(5, "peer"),
+          ...cycle({ [original]: [`static ${peer}`] }),
+        },
+      },
+    ),
+    [],
+  );
+});
+
+void test("a cycle edge that changes kind frees nothing for a part", () => {
+  assert.deepEqual(
+    findingsAfter(
+      {
+        [original]: lines(19),
+        [part]: lines(5, "part"),
+        ...cycle({ [original]: [`type ${peer}`], [part]: [`static ${peer}`] }),
+      },
+      {
+        before: {
+          [peer]: lines(5, "peer"),
+          ...cycle({ [original]: [`static ${peer}`] }),
+        },
+      },
+    ),
+    [
+      `${graphPath}: "cycles › withTypes › ${part} › static ${peer}" is new since the base; ${fix}`,
+    ],
+  );
+});
+
+void test("a cycle edge to a smaller file that changes kind frees nothing for a new target", () => {
+  const added = "pkg/src/peer-part.ts";
+  assert.deepEqual(
+    findingsAfter(
+      {
+        [added]: lines(5, "added"),
+        [peer]: lines(19, "peer"),
+        ...cycle({ [original]: [`type ${peer}`, `static ${added}`] }),
+      },
+      {
+        before: {
+          [peer]: lines(20, "peer"),
+          ...cycle({ [original]: [`static ${peer}`] }),
+        },
+      },
+    ),
+    [
+      `${graphPath}: "cycles › withTypes › ${original} › static ${added}" is new since the base; ${fix}`,
+    ],
+  );
+});
+
+void test("a split part is never moved once its date has passed", () => {
+  const fake = "pkg/src/fake-original.ts";
+  const parts = (/** @type {string} */ from) => ({
+    [graphPath]: {
+      pureSplitsJoinCyclesUntil: "2026-01-01",
+      schemaVersion: 2,
+      splitParts: { [part]: from },
+    },
+  });
+  assert.deepEqual(
+    findingsAfter(
+      { [fake]: lines(10, "fake"), [original]: lines(10), ...parts(fake) },
+      {
+        before: { [part]: lines(10, "part"), ...parts(original) },
+        today: "2026-02-01",
+      },
+    ),
+    [
+      `${graphPath}: "splitParts › ${part} › ${fake}" is new since the base; ${fix}`,
+    ],
+  );
+});
+
 void test("two parts share what the original freed, in path order", () => {
   const before = new Map([[lintEntry("r", original), 3]]);
   const after = new Map([
@@ -300,7 +568,7 @@ void test("two parts share what the original freed, in path order", () => {
 });
 
 void test("an entry that names two new files carries nothing", () => {
-  const before = new Map([[`cycles › ${original}`, 2]]);
+  const before = new Map([[`cycles › ${original} › static pkg/b.ts`, 2]]);
   const after = new Map([["cycles › pkg/a.ts › static pkg/b.ts", 1]]);
   assert.deepEqual(
     carriedAcrossSplits(before, after, {
@@ -315,10 +583,8 @@ void test("an entry that names two new files carries nothing", () => {
 void test("git that cannot list the change finds no split", () => {
   const root = mkdtempSync(join(tmpdir(), "maia-split-carry-"));
   try {
-    assert.deepEqual(splitsSince(root, "base"), {
-      added: new Set(),
-      released: new Set(),
-    });
+    const { added, released } = splitsSince(root, "base");
+    assert.deepEqual([added, released], [new Set(), new Set()]);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { runGit } from "./change-scope.mjs";
 
@@ -7,9 +7,11 @@ import { runGit } from "./change-scope.mjs";
  * What a change did to its files, as the baseline check reads a split.
  * A split moves a baseline entry from an original file to a new one, so
  * the entry may change path when all three hold: the original is
- * `released` (renamed away or smaller in the same change), the new path is
- * `added` (a file the base lacks) in the same package, and the total of its
- * rule in that package does not grow.
+ * `released` (smaller in the same change, in place or renamed; smaller means
+ * fewer net lines), the new path is `added` (a file the base lacks) in the
+ * same package, and the total of its rule in that package does not grow.
+ * `packageOf` reads a released file's package at the base, where it came
+ * from, and a package never merges with another in the same change.
  * @typedef {Readonly<{ added: ReadonlySet<string>; packageOf: (path: string) => string; released: ReadonlySet<string> }>} Splits
  */
 
@@ -85,46 +87,82 @@ export const carriedAcrossSplits = (before, after, splits) => {
 };
 
 /**
- * The files the working tree added since the commit `since`, and those it
- * released: made smaller, or renamed to (`renames`' new paths, where an
- * original's entries now sit). A deleted file releases nothing: its entries
- * leave with it, and a new file does not inherit them unless git reads a
- * rename. A failed diff finds none, so no split carries and the check fails
- * closed.
- * @param {string} root @param {string} since
- * @param {ReadonlyMap<string, string>} [renames] each old path to its new one
- * @returns {Pick<Splits, "added" | "released">}
+ * One record of `git diff --numstat -z`: the lines gained and lost, then a
+ * path, or for a rename an empty path, the old path and the new one.
+ * Its groups are the lines gained, the lines lost, the old path of a rename
+ * and the path.
  */
-export const splitsSince = (root, since, renames = new Map()) => {
-  /** @param {...string} flags */
-  const diff = (...flags) =>
-    runGit(root, ["diff", "--no-renames", ...flags, "-z", since]);
-  const names = diff("--name-only", "--diff-filter=A");
-  const sizes = diff("--numstat", "--diff-filter=M");
-  if ([names, sizes].some((run) => run.signal !== null || run.status !== 0))
-    return { added: new Set(), released: new Set() };
-  // A modified file is smaller when it lost more lines than it gained.
-  const smaller = sizes.stdout.split("\0").flatMap((record) => {
-    const [gained, lost, ...path] = record.split("\t");
-    return Number(lost) > Number(gained) ? [path.join("\t")] : [];
-  });
-  return {
-    added: new Set(names.stdout.split("\0").filter(Boolean)),
-    released: new Set([...smaller, ...renames.values()]),
-  };
-};
+const NUMSTAT = /(\d+|-)\t(\d+|-)\t(?:\0([^\0]+)\0)?([^\0]+)\0/gu;
 
 /**
- * The package of a path: its nearest folder with a `package.json` in the
- * working tree at `root`, or `.` for none.
- * @param {string} root
+ * Each path a diff lists as smaller, with its path at the base: the same
+ * path, or the old one of a rename.
+ * @param {string} numstat `git diff --numstat -z`
+ * @returns {ReadonlyMap<string, string>}
+ */
+const shrunkFrom = (numstat) =>
+  new Map(
+    [...numstat.matchAll(NUMSTAT)]
+      .filter(([, gained, lost]) => Number(gained) < Number(lost))
+      .map(
+        ({ 3: from, 4: path = "" }) =>
+          /** @type {const} */ ([path, from ?? path]),
+      ),
+  );
+
+/**
+ * The package of a path: its nearest folder with a `package.json` at the
+ * base (`listing` names its files) or in the working tree at `root`, or `.`
+ * for none. Removing a `package.json` never joins two packages.
+ * @param {string} root @param {string} listing the base's file paths, NUL-separated
  * @returns {(path: string) => string}
  */
-export const packageIn = (root) => {
+const packageFinder = (root, listing) => {
+  const packages = new Set(
+    listing
+      .split("\0")
+      .filter((path) => basename(path) === "package.json")
+      .map((path) => dirname(path)),
+  );
   /** @param {string} folder @returns {string} */
   const nearest = (folder) =>
-    folder === "." || existsSync(join(root, folder, "package.json"))
+    folder === "." ||
+    packages.has(folder) ||
+    existsSync(join(root, folder, "package.json"))
       ? folder
       : nearest(dirname(folder));
   return (path) => nearest(dirname(path));
+};
+
+/**
+ * The files the working tree added since the commit `since`, those it
+ * released, and the package of a path. A file that shrinks in the same
+ * change, in place or renamed, releases its entries: they sit at its new
+ * path, and its package is the one it had at the base. A renamed file that
+ * does not shrink and a deleted file release nothing, and a rename's
+ * destination is no new file. A failed git call finds no file, so no split
+ * carries and the check fails closed.
+ * @param {string} root @param {string} since
+ * @returns {Splits}
+ */
+export const splitsSince = (root, since) => {
+  /** @param {...string} flags */
+  const diff = (...flags) =>
+    runGit(root, ["diff", "--find-renames", ...flags, "-z", since]);
+  const names = diff("--name-only", "--diff-filter=A");
+  const sizes = diff("--numstat", "--diff-filter=MR");
+  const listed = runGit(root, ["ls-tree", "-r", "--name-only", "-z", since]);
+  if (
+    [names, sizes, listed].some(
+      (run) => run.signal !== null || run.status !== 0,
+    )
+  )
+    return { added: new Set(), packageOf: () => ".", released: new Set() };
+  const origins = shrunkFrom(sizes.stdout);
+  const packageOf = packageFinder(root, listed.stdout);
+  return {
+    added: new Set(names.stdout.split("\0").filter(Boolean)),
+    packageOf: (path) => packageOf(origins.get(path) ?? path),
+    released: new Set(origins.keys()),
+  };
 };
