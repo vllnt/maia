@@ -454,7 +454,8 @@ const stories = "scripts/benchmarks/stories";
 
 /**
  * The stories a change touches: each with a changed benchmark file named
- * for it (its YAML, its verifier, `<id>.mjs` or `<id>-story.mjs`).
+ * for it (its YAML, its verifier, `<id>.mjs` or `<id>-story.mjs`) or in
+ * its cases folder (`cases/<id>/`).
  * @param {ReadonlyArray<string>} ids @param {ReadonlyArray<string>} paths
  * @returns {ReadonlyArray<string>}
  */
@@ -462,10 +463,12 @@ export const touchedStories = (ids, paths) => {
   const named = new Set(
     paths
       .filter((path) => path.startsWith("scripts/benchmarks/"))
-      .map((path) =>
-        path.endsWith(".yaml")
-          ? basename(path, ".yaml")
-          : basename(path).replace(/(?:-story)?(?:\.test)?\.mjs$/u, ""),
+      .map(
+        (path) =>
+          /^scripts\/benchmarks\/stories\/cases\/([^/]+)\//u.exec(path)?.[1] ??
+          (path.endsWith(".yaml")
+            ? basename(path, ".yaml")
+            : basename(path).replace(/(?:-story)?(?:\.test)?\.mjs$/u, "")),
       ),
   );
   return ids.filter((id) => named.has(id));
@@ -487,7 +490,7 @@ const plantedIn = ({ cases = false, id, source, tests }) => {
 /**
  * Whether canary verification runs a touched story's own verifier, and
  * whether the verifier tests plant a mistake it must catch: a test of its
- * own or a cases module (`stories/cases/<id>.mjs`), or the shared
+ * own or a cases module (`stories/cases/<id>.mjs` or `<id>/index.mjs`), or the shared
  * missing-outcome mutation alone.
  * @param {Readonly<{ cases?: boolean; id: string; planned: boolean; runsVerifier: boolean; source: string; tests: string }>} story
  */
@@ -525,7 +528,9 @@ const storyNotes = (root, base) => {
   return touchedStories(ids, "error" in changed ? [] : changed.paths).map(
     (id) =>
       storyNote({
-        cases: existsSync(join(root, stories, "cases", `${id}.mjs`)),
+        cases:
+          existsSync(join(root, stories, "cases", `${id}.mjs`)) ||
+          existsSync(join(root, stories, "cases", id, "index.mjs")),
         id,
         planned: id in CANARY_PLAN,
         runsVerifier: runsOwnVerifier(id),

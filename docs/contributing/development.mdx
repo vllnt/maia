@@ -192,14 +192,33 @@ renamed since the merge base keeps its entries at its new path, so a move
 adds none, and a spec renamed under `apps/web/e2e` keeps its key in the
 exclusions file, which writes its keys relative to that folder; a file
 deleted and added again without rename detection, or a copy, starts with
-none, and a failed rename lookup counts every moved entry as new. The
+none, and a failed rename lookup counts every moved entry as new. A split
+moves entries too: an entry may take the path of a file the change adds,
+which the base lacks, when a file of the same package is smaller in the
+same change, in place or renamed, and the entries of that rule at it
+shrank by as much. Smaller means fewer net lines. A package is the nearest
+folder with a `package.json`, at the merge base or now, but a renamed file
+counts for the package it had at the base alone, so a `package.json` the change
+adds never moves it. Both files must be regular: a symlink or a submodule
+takes no entries and frees none. Per rule and per package the total
+never grows, so a path that exists at the base (a renamed file is not new),
+a renamed file that is not smaller, another package and a rule the
+original lacked fail as new, and entries past what the original freed fail
+as `grew from <freed> to <count>`. A deleted file frees nothing, so leave
+the original smaller. A lookup of the changed files that fails or warns
+carries nothing, and the check lifts git's limit on the search for
+renames, so a low `diff.renameLimit` never turns a renamed file into a
+new one. The web exclusions, keyed from their folder, carry only by
+rename. The
 dependency graph's `splitParts` may grow while the merge base's
 `pureSplitsJoinCyclesUntil` date holds
 ([pure splits](./source-organization.mdx#dependency-graph-baseline)), and
-each of its entries names the part and its original; that date may stay,
+each of its entries names the part and its original, and never moves to a
+new path in a split; that date may stay,
 move earlier or go, never move later or come back. The `withTypes` cycles
 match an edge by member and target, as the graph check does, so an edge
-that changes kind (`static`, `type` or `lazy`) adds none; the `static` and
+that changes kind (`static`, `type` or `lazy`) adds none and frees none for a
+split; the `static` and
 `withLazy` cycles compare each kind exactly. When the scriptc version
 in `scripts/quality/native/package.json` changed since the merge base, the native
 program and package counts re-seed, as `pnpm native:gate --write` allows;

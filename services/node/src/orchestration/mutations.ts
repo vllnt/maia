@@ -60,7 +60,7 @@ import {
   type RunRow,
   statementWithBigInts,
   type TaskRow,
-} from "./storage.js";
+} from "./storage/index.js";
 
 const readQuestionById = (
   database: DatabaseSync,

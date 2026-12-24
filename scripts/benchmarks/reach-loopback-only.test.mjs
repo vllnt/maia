@@ -33,7 +33,7 @@ import {
   environment as caseEnvironment,
   record as healthyRecord,
   world,
-} from "./stories/cases/reach-loopback-only.mjs";
+} from "./stories/cases/reach-loopback-only/index.mjs";
 import { copied } from "./stories/verifier-cases.mjs";
 
 /**
@@ -825,7 +825,7 @@ void test("no run reaches the fixture mode: only the verifier, its cases and thi
     .toSorted();
   assert.deepEqual(naming, [
     "scripts/benchmarks/reach-loopback-only.test.mjs",
-    "scripts/benchmarks/stories/cases/reach-loopback-only.mjs",
+    "scripts/benchmarks/stories/cases/reach-loopback-only/fixture.mjs",
     "scripts/benchmarks/stories/verifiers/reach-loopback-only.mjs",
   ]);
 });

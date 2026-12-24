@@ -1,0 +1,396 @@
+import { execFile as execFileCallback } from "node:child_process";
+import { once } from "node:events";
+import { createReadStream } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { promisify } from "node:util";
+
+import { it } from "@effect/vitest";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
+import { expect } from "vitest";
+
+import { canonicalJson, hash } from "../../../canonical-json/index.js";
+import type { NodeRuntimeError } from "../../../runtime/errors/index.js";
+import { executeSessionRequest } from "../../application/index.js";
+import { sessionWorktreePolicy } from "../config/index.js";
+import type { SetupContainment } from "../setup/index.js";
+import {
+  makeCodingFixture,
+  makeRoot,
+  removeRoot,
+  runGit,
+} from "../testing/fixture.js";
+import {
+  type Launch,
+  marking,
+  present,
+  setupCommand,
+  teardownCommand,
+} from "../testing/prune-fixture.js";
+
+const failing = `${marking}exit 3\n`;
+
+/**
+ * A Node in miniature whose Project names `setup` and `teardown`; the
+ * containment records each launch and runs it as given.
+ */
+const openProject = (input: {
+  readonly dev?: readonly string[];
+  readonly teardown?: readonly string[];
+  /** The teardown script's text, given the fixture root. */
+  readonly teardownScript?: (root: string) => string;
+}) =>
+  Effect.acquireRelease(
+    Effect.promise(async () => {
+      const root = await makeRoot();
+      await mkdir(join(root, "outside"));
+      const launches: Launch[] = [];
+      const contain: SetupContainment = (launch) =>
+        Effect.sync(() => {
+          launches.push({
+            arguments_: launch.arguments_,
+            readOnly: launch.readOnlyWorktree === true,
+          });
+          return {
+            arguments_: launch.arguments_,
+            executable: launch.executable,
+          };
+        });
+      const fixture = await makeCodingFixture({
+        committed: [
+          ["README.md", "fixture\n"],
+          ["setup.sh", "printf one > setup-ran.txt\n"],
+          ["teardown.sh", input.teardownScript?.(root) ?? marking],
+          ["dev.sh", "true\n"],
+        ],
+        contain,
+        ignored: [
+          [
+            ".maia/worktree.json",
+            JSON.stringify({
+              schemaVersion: 1,
+              setup: setupCommand,
+              ...(input.teardown === undefined
+                ? {}
+                : { teardown: input.teardown }),
+              ...(input.dev === undefined ? {} : { dev: input.dev }),
+            }),
+          ],
+        ],
+        root,
+      });
+      return { ...fixture, launches, root };
+    }),
+    (fixture) =>
+      Effect.promise(async () => {
+        await fixture.release();
+        await removeRoot(fixture.root);
+      }),
+  );
+
+type Fixture = Effect.Success<ReturnType<typeof openProject>>;
+
+const start = (input: Parameters<typeof openProject>[0]) =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.now());
+    return yield* openProject(input);
+  });
+
+const withTeardown = (teardownScript?: (root: string) => string) =>
+  start({
+    teardown: teardownCommand,
+    ...(teardownScript === undefined ? {} : { teardownScript }),
+  });
+
+const services = (fixture: Fixture) => ({
+  database: fixture.database,
+  inspector: fixture.inspector,
+  runtime: { maiaVersion: "0", runtimeDirectory: fixture.root },
+  worktrees: fixture.service,
+});
+
+/** Runs a Node request on the real clock, as the Node does. */
+const live = <TValue>(effect: Effect.Effect<TValue, NodeRuntimeError>) =>
+  Effect.tryPromise({
+    catch: (error) => error as NodeRuntimeError,
+    try: () => Effect.runPromise(effect),
+  });
+
+const create = (fixture: Fixture) =>
+  live(
+    executeSessionRequest(services(fixture), {
+      method: "session.create",
+      parameters: {
+        commandId: "command_create_coder",
+        connectionId: fixture.connectionId,
+        expectedRevision: "0",
+        workspaceId: fixture.workspaceId,
+        worktree: { baseRef: "main" },
+      },
+    }),
+  ).pipe(
+    Effect.flatMap((result) =>
+      result.method === "session.create"
+        ? Effect.succeed(result.session)
+        : Effect.die("A create was expected."),
+    ),
+  );
+
+const preview = (fixture: Fixture, sessionId: string, commandId: string) =>
+  live(
+    executeSessionRequest(services(fixture), {
+      method: "session.setup.preview",
+      parameters: { commandId, sessionId },
+    }),
+  ).pipe(
+    Effect.flatMap((result) =>
+      result.method === "session.setup.preview"
+        ? Effect.succeed(result)
+        : Effect.die("A preview was expected."),
+    ),
+  );
+
+/** Previews the Session's scripts and confirms what the preview showed. */
+const confirm = Effect.fn("confirm")(function* (
+  fixture: Fixture,
+  sessionId: string,
+) {
+  const minted = yield* preview(fixture, sessionId, "command_setup");
+  yield* live(
+    executeSessionRequest(services(fixture), {
+      method: "session.setup.confirm",
+      parameters: {
+        commandId: minted.commandId,
+        expectedRevision: minted.expectedRevision,
+        inputDigest: minted.inputDigest,
+        proof: minted.proof,
+        sessionId: minted.sessionId,
+        setupDigest: minted.setupDigest,
+        validUntil: minted.validUntil,
+      },
+    }),
+  );
+  return minted;
+});
+
+const worktreeRoot = (fixture: Fixture, workspaceId: string) =>
+  fixture.database
+    .readExecutionWorktreeIdentity(workspaceId)
+    .pipe(Effect.map((identity) => identity.rootPath));
+
+/** Stops the Session with its archive, which commits the work to its branch. */
+const archive = Effect.fn("archive")(function* (
+  fixture: Fixture,
+  sessionId: string,
+) {
+  const { session } = yield* fixture.database.showSession(sessionId);
+  yield* live(
+    executeSessionRequest(services(fixture), {
+      method: "session.archive",
+      parameters: {
+        commandId: `command_archive_${sessionId}`,
+        expectedRevision: session.revision,
+        sessionId,
+      },
+    }),
+  );
+});
+
+const prune = (fixture: Fixture) => live(fixture.service.pruneDue);
+
+/** The mark the teardown leaves in the Session's scratch home, or `none`. */
+const teardownMark = (fixture: Fixture, sessionId: string) =>
+  Effect.promise(() =>
+    readFile(
+      join(
+        fixture.root,
+        "state",
+        "session-worktrees",
+        sessionId,
+        "tmp",
+        "teardown-ran.txt",
+      ),
+      "utf8",
+    ).catch(() => "none"),
+  );
+
+/** The teardown records the Session's journal holds, read apart from the Node's own queries. */
+const teardownEvents = (fixture: Fixture, sessionId: string) => {
+  const raw = new DatabaseSync(join(fixture.root, "maia.sqlite"), {
+    readOnly: true,
+  });
+  try {
+    return raw
+      .prepare(
+        `SELECT payload_json AS payload FROM domain_events
+         WHERE aggregate_type = 'session-worktree-teardown'
+           AND aggregate_id = ? AND event_type = 'session.teardown.completed'
+         ORDER BY global_sequence`,
+      )
+      .all(sessionId)
+      .map(({ payload }) => JSON.parse(String(payload)) as unknown);
+  } finally {
+    raw.close();
+  }
+};
+
+/** Writes the Session's work, archives it, then runs one prune sweep. */
+const workArchiveAndPrune = Effect.fn("workArchiveAndPrune")(function* (
+  fixture: Fixture,
+  session: { readonly id: string; readonly workspaceId: string },
+) {
+  const root = yield* worktreeRoot(fixture, session.workspaceId);
+  yield* Effect.promise(() => writeFile(join(root, "work.txt"), "done\n"));
+  yield* archive(fixture, session.id);
+  expect(yield* teardownMark(fixture, session.id)).toBe("none");
+  return { pruned: yield* prune(fixture), root };
+});
+
+/** The work the archive committed, read from the Session's kept branch. */
+const keptWork = (fixture: Fixture, branch: string) =>
+  Effect.promise(() =>
+    runGit(fixture.repository, ["show", `${branch}:work.txt`]),
+  );
+
+const execFile = promisify(execFileCallback);
+
+/** The teardown starts a sleeper that holds the named pipe open for writing, so the pipe ends when the sleeper dies. */
+const sleeperScript = (pipe: string) =>
+  `{ printf started; exec sleep 600; } > "${pipe}" &\nwait\n`;
+
+it.effect(
+  "stops a hung teardown at its own limit, shorter than setup's, and still removes the worktree",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* withTeardown((root) =>
+        sleeperScript(join(root, "outside", "sleeper")),
+      );
+      const pipe = join(fixture.root, "outside", "sleeper");
+      yield* Effect.promise(() => execFile("/usr/bin/mkfifo", [pipe]));
+      const session = yield* create(fixture);
+      yield* confirm(fixture, session.id);
+      yield* live(fixture.service.prepare(session.id));
+      const root = yield* worktreeRoot(fixture, session.workspaceId);
+      yield* archive(fixture, session.id);
+      const limit = sessionWorktreePolicy.teardownWallTimeMilliseconds;
+      expect(limit).toBeLessThan(
+        sessionWorktreePolicy.setupWallTimeMilliseconds,
+      );
+      const reader = createReadStream(pipe);
+      const started = once(reader, "data");
+      const ended = once(reader, "end");
+      yield* TestClock.setTime(Date.now());
+      const sweeping = yield* Effect.forkChild(fixture.service.pruneDue);
+      yield* Effect.promise(() => started);
+
+      yield* TestClock.adjust(limit - 1);
+      expect(sweeping.pollUnsafe()).toBeUndefined();
+      yield* TestClock.adjust(1);
+      const pruned = yield* Fiber.join(sweeping);
+      yield* Effect.promise(() => ended);
+
+      expect(pruned).toBe(1);
+      expect(yield* present(root)).toBe(false);
+      expect(teardownEvents(fixture, session.id)).toEqual([
+        expect.objectContaining({
+          reasonCode: "timed_out",
+          sessionId: session.id,
+          state: "failed",
+        }),
+      ]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a failing teardown still removes the worktree, keeps the work and reports its reason code",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* withTeardown(() => failing);
+      const session = yield* create(fixture);
+      const minted = yield* confirm(fixture, session.id);
+      yield* live(fixture.service.prepare(session.id));
+
+      const { pruned, root } = yield* workArchiveAndPrune(fixture, session);
+
+      expect(pruned).toBe(1);
+      expect(yield* teardownMark(fixture, session.id)).toBe("ran");
+      expect(yield* present(root)).toBe(false);
+      expect(yield* keptWork(fixture, session.worktree?.branch ?? "")).toBe(
+        "done\n",
+      );
+      expect(teardownEvents(fixture, session.id)).toEqual([
+        {
+          reasonCode: "script_failed",
+          sessionId: session.id,
+          state: "failed",
+          teardownDigest: minted.setupDigest,
+        },
+      ]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "keeps a setup-only digest byte-identical, so a confirmation made before teardowns still holds",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* start({});
+      const session = yield* create(fixture);
+
+      const minted = yield* preview(fixture, session.id, "command_setup");
+
+      expect(minted.teardown).toBeUndefined();
+      expect(minted.setupDigest).toBe(
+        hash(
+          canonicalJson({
+            command: minted.setup.command,
+            files: minted.setup.files,
+          }),
+        ),
+      );
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "keeps the setup and teardown digest byte-identical without a dev command, and folds a dev command into it",
+  () =>
+    Effect.gen(function* () {
+      const plain = yield* withTeardown();
+      const plainSession = yield* create(plain);
+      const without = yield* preview(plain, plainSession.id, "command_plain");
+      const developmentFixture = yield* start({
+        dev: ["/bin/sh", "dev.sh"],
+        teardown: teardownCommand,
+      });
+      const developmentSession = yield* create(developmentFixture);
+      const withDevelopment = yield* preview(
+        developmentFixture,
+        developmentSession.id,
+        "command_dev",
+      );
+
+      expect(without.dev).toBeUndefined();
+      expect(without.setupDigest).toBe(
+        hash(
+          canonicalJson({
+            command: without.setup.command,
+            files: without.setup.files,
+            teardown: without.teardown,
+          }),
+        ),
+      );
+      expect(withDevelopment.dev?.command).toEqual(["/bin/sh", "dev.sh"]);
+      expect(withDevelopment.setupDigest).toBe(
+        hash(
+          canonicalJson({
+            command: withDevelopment.setup.command,
+            dev: withDevelopment.dev,
+            files: withDevelopment.setup.files,
+            teardown: withDevelopment.teardown,
+          }),
+        ),
+      );
+      expect(withDevelopment.setupDigest).not.toBe(without.setupDigest);
+    }).pipe(Effect.scoped),
+);

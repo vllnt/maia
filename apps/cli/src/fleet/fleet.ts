@@ -18,7 +18,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 
-import { cell, LOCAL_NODE } from "../command-line/index.js";
+import { cell } from "../command-line/emit/index.js";
+import { LOCAL_NODE } from "../command-line/input/index.js";
 import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
 import { isExactId } from "../reference/index.js";
 

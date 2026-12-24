@@ -29,7 +29,7 @@ import {
 import { grantConnectionToProject } from "../../testing/connection-access.js";
 import { vendorExecutorRegistry } from "../../testing/executor-registry.js";
 import { executeRunLedgerRequest } from "../application.js";
-import type { RunLedgerRequest, RunLedgerResult } from "../contract.js";
+import type { RunLedgerRequest, RunLedgerResult } from "../store/index.js";
 
 const actorId = "actor_local_user";
 

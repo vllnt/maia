@@ -3,7 +3,7 @@ export {
   type AvailableVersion,
   makeUpdateAvailability,
   type UpdateAvailability,
-} from "./availability.js";
+} from "./availability/index.js";
 export {
   approve as approveExecutable,
   confirmSystemConnections,
@@ -19,7 +19,7 @@ export {
   recordSetupResult,
   type SetupBinding,
   type SetupPreviewState,
-} from "./store.js";
+} from "./store/index.js";
 export {
   confirmUpkeep,
   previewUpkeep,

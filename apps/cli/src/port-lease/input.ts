@@ -6,7 +6,7 @@ import {
   readExpectedRevision,
   readPageSize,
   requirePositionals,
-} from "../command-line/index.js";
+} from "../command-line/input/index.js";
 import { commandIdentifier } from "../local-node/index.js";
 
 /** The parsed input with its command ID first: the caller's, or a fresh one. */

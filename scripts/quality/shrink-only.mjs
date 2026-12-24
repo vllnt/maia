@@ -5,6 +5,11 @@ import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
+import {
+  carriedAcrossSplits,
+  renameDiff,
+  splitsSince,
+} from "./baseline-splits/baseline-splits.mjs";
 import { runGit } from "./change-scope.mjs";
 import { isCalendarDate } from "./dependency-graph.mjs";
 import { comparisonBase } from "./known-test-failures.mjs";
@@ -17,9 +22,10 @@ import { comparisonBase } from "./known-test-failures.mjs";
  * counts: a count, a list item, an object's key. An entry the base lacks,
  * or a count above the base's, fails. A file the base lacks is new and
  * passes. An entry on a file git sees as renamed since the base counts at
- * the file's new path, so a move carries its entries and adds none. The
- * known test failures and the instruction budgets have their
- * own base checks and are not listed here.
+ * the file's new path, so a move carries its entries and adds none. A
+ * split moves entries too: `baseline-splits.mjs` says when an entry may
+ * take a new file's path. The known test failures and the instruction
+ * budgets have their own base checks and are not listed here.
  */
 
 /**
@@ -428,10 +434,47 @@ const treeSide = ({ rules }, { base, now, old }) =>
       });
 
 /**
+ * The entries the tree may hold, by identity. A renamed file's entries count
+ * at its new path and no longer at the old one, and a split's new files count
+ * up to what their originals freed. Both sides fold to one entry per edge
+ * before the split, because an edge that changes kind frees nothing. The
+ * entries of a valued section link files and stay where they are.
+ * @param {Baseline} baseline
+ * @param {Readonly<{ renames: ReadonlyMap<string, string>; splits: import("./baseline-splits/baseline-splits.mjs").Splits }>} base
+ * @param {Readonly<{ old: unknown; tree: unknown }>} documents
+ * @returns {ReadonlyMap<string, number>}
+ */
+const allowedEntries = (baseline, base, { old, tree }) => {
+  const valued = valuedOf(baseline);
+  const moved = byIdentity(
+    baseline,
+    movedEntries(entriesOf(old, valued), renamesFor(baseline, base.renames)),
+  );
+  // Keys that count from a folder carry by rename alone, never by a split.
+  if (baseline.keysAt !== undefined) return moved;
+  /** @param {ReadonlyMap<string, number>} entries */
+  const movable = (entries) =>
+    new Map(
+      [...entries].filter(
+        ([entry]) =>
+          ![...valued].some((section) => entry.startsWith(`${section} › `)),
+      ),
+    );
+  return new Map([
+    ...moved,
+    ...carriedAcrossSplits(
+      movable(moved),
+      movable(byIdentity(baseline, entriesOf(tree, valued))),
+      base.splits,
+    ),
+  ]);
+};
+
+/**
  * One baseline's growth between its two versions; a file missing from
  * either side gives none.
  * @param {Baseline} baseline
- * @param {Readonly<{ defines: (sources: string, rule: string) => boolean; names: (text: string) => boolean; read: (path: string) => string | undefined; renames: ReadonlyMap<string, string>; today: string }>} base
+ * @param {Readonly<{ defines: (sources: string, rule: string) => boolean; names: (text: string) => boolean; read: (path: string) => string | undefined; renames: ReadonlyMap<string, string>; splits: import("./baseline-splits/baseline-splits.mjs").Splits; today: string }>} base
  * @param {(path: string) => string | undefined} inTree
  * @returns {ReadonlyArray<string>}
  */
@@ -443,46 +486,39 @@ const findingsOf = (baseline, base, inTree) => {
   const old = /** @type {unknown} */ (JSON.parse(before));
   const skipped = skippedSections(baseline, { base, inTree, old });
   const now = /** @type {unknown} */ (JSON.parse(after));
-  // A renamed file's entries count at its new path, and no longer at the old.
+  const tree = without(treeSide(baseline, { base, now, old }), skipped);
+  const known = allowedEntries(baseline, base, {
+    old: without(old, skipped),
+    tree,
+  });
   return [
     ...dateMoves(baseline, {
       after: now,
       before: old,
       introducible: introducibleAt(baseline, base),
     }),
-    ...growthPast(
-      baseline,
-      byIdentity(
-        baseline,
-        movedEntries(
-          entriesOf(without(old, skipped), valuedOf(baseline)),
-          renamesFor(baseline, base.renames),
-        ),
-      ),
-      without(treeSide(baseline, { base, now, old }), skipped),
-    ),
+    ...growthPast(baseline, known, tree),
   ];
 };
 
 /**
  * The files git sees as renamed between the commit `since` and the
- * working tree, each old path to its new one. A failed diff finds none,
- * so a moved file's entries count as new and the check fails closed.
+ * working tree, each old path to its new one. A failed or warned git
+ * call finds none, so a moved file's entries count as new and the check
+ * fails closed.
  * @param {string} root @param {string} since
  * @returns {ReadonlyMap<string, string>}
  */
 const renamesSince = (root, since) => {
-  const diff = runGit(root, [
-    "diff",
-    "--find-renames",
+  const diff = renameDiff(runGit, root, [
     "--diff-filter=R",
     "--name-status",
     "-z",
     since,
   ]);
-  if (diff.signal !== null || diff.status !== 0) return new Map();
+  if (diff === undefined) return new Map();
   // Each rename is three fields: its status, the old path and the new one.
-  const fields = diff.stdout.split("\0");
+  const fields = diff.split("\0");
   return new Map(
     Array.from({ length: Math.floor(fields.length / 3) }, (_, index) => [
       fields[index * 3 + 1] ?? "",
@@ -512,6 +548,16 @@ const holdsAt = (root, since) => (path, text) => {
   ]);
   return searched.signal !== null || searched.status !== 1;
 };
+
+/**
+ * How the working tree moved files since the commit `since`: the renames
+ * git sees, and the splits ([baseline-splits.mjs](./baseline-splits/baseline-splits.mjs)).
+ * @param {string} root @param {string} since
+ */
+const movesSince = (root, since) => ({
+  renames: renamesSince(root, since),
+  splits: splitsSince(root, since),
+});
 
 /**
  * Every finding for the working tree against the merge base of `base`.
@@ -546,7 +592,7 @@ export const checkShrinkOnly = (
     names: (/** @type {string} */ text) =>
       holds("scripts/quality/shrink-only.mjs", text),
     read: atBase,
-    renames: renamesSince(root, since),
+    ...movesSince(root, since),
     today,
   };
   return baselines.flatMap((baseline) => findingsOf(baseline, context, inTree));

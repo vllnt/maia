@@ -16,7 +16,7 @@ import {
 import { checkTurnText } from "../session/index.js";
 
 import { executeRunLedgerRequest } from "./application.js";
-import type { RunLedgerResult } from "./contract.js";
+import type { RunLedgerResult } from "./store/index.js";
 import {
   createConnection,
   FAIL_MARKER,

@@ -1,13 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type {
-  VoicePiRelayParameters,
-  VoicePiRelayPreviewResult,
-  VoicePiRelayReconcileResult,
-} from "@maiaos/protocol";
+import type { VoicePiRelayParameters } from "@maiaos/protocol";
 import { Effect, type Semaphore } from "effect";
 
-import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   acknowledgeVoicePiRelay,
   claimPreparedVoicePiRelay,
@@ -19,50 +14,9 @@ import {
   readVoicePiRelay,
   reconcileInFlightVoicePiRelays,
   reconcileVoicePiRelay,
-  type VoicePiRelayClaim,
-  type VoicePiRelayCommand,
+  type VoicePiRelayDatabaseOperations,
 } from "../../voice/index.js";
 import { wrapStoreRead, wrapStoreWrite } from "../journal/index.js";
-
-export type VoicePiRelayDatabaseOperations = {
-  readonly acknowledgeVoicePiRelay: (
-    commandId: string,
-  ) => Effect.Effect<VoicePiRelayCommand, NodeRuntimeError>;
-  readonly claimPreparedVoicePiRelay: (
-    parameters: VoicePiRelayParameters,
-  ) => Effect.Effect<VoicePiRelayClaim, NodeRuntimeError>;
-  readonly dispatchManagedVoiceTurn: (
-    input: Parameters<typeof dispatchManagedVoiceTurn>[1],
-  ) => Effect.Effect<
-    ReturnType<typeof dispatchManagedVoiceTurn>,
-    NodeRuntimeError
-  >;
-  readonly fenceVoicePiRelayOutcomeUnknown: (
-    commandId: string,
-  ) => Effect.Effect<VoicePiRelayCommand, NodeRuntimeError>;
-  readonly prepareVoicePiRelay: (
-    input: Parameters<typeof prepareVoicePiRelay>[1],
-  ) => Effect.Effect<VoicePiRelayCommand, NodeRuntimeError>;
-  readonly previewManagedVoiceTurn: (
-    input: Parameters<typeof previewManagedVoiceTurn>[1],
-  ) => Effect.Effect<
-    ReturnType<typeof previewManagedVoiceTurn>,
-    NodeRuntimeError
-  >;
-  readonly previewVoicePiRelay: (
-    input: Parameters<typeof previewVoicePiRelay>[1],
-  ) => Effect.Effect<VoicePiRelayPreviewResult, NodeRuntimeError>;
-  readonly readVoicePiRelay: (
-    commandId: string,
-  ) => Effect.Effect<VoicePiRelayCommand, NodeRuntimeError>;
-  readonly reconcileInFlightVoicePiRelays: () => Effect.Effect<
-    number,
-    NodeRuntimeError
-  >;
-  readonly reconcileVoicePiRelay: (
-    commandId: string,
-  ) => Effect.Effect<VoicePiRelayReconcileResult, NodeRuntimeError>;
-};
 
 const relayWrite = <TValue>(
   semaphore: Semaphore.Semaphore,
@@ -130,3 +84,5 @@ export const makeVoicePiRelayDatabaseOperations = (
   ...makeVoicePiRelayAuthorityOperations(database, semaphore),
   ...makeVoicePiRelayLifecycleWrites(database, semaphore),
 });
+
+export { type VoicePiRelayDatabaseOperations } from "../../voice/index.js";

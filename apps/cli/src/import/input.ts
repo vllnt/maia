@@ -19,7 +19,7 @@ import {
   readSessionRole,
   readSessionTitle,
   requirePositionals,
-} from "../command-line/index.js";
+} from "../command-line/input/index.js";
 
 import { SOURCES } from "./batch/index.js";
 

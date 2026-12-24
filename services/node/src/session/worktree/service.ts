@@ -20,10 +20,11 @@ import type {
   SessionWorktreeRecord,
 } from "../storage/index.js";
 
+import { sessionWorktreePolicy } from "./config/index.js";
 import {
   requireLiveWorktree,
   type SessionWorktreeServiceInput,
-} from "./context.js";
+} from "./context/index.js";
 import {
   type CodingSessionParameters,
   createSessionWorktree,
@@ -44,12 +45,15 @@ import {
   type SetupReview,
   snapshotSessionWorktree,
   startSessionPreviewServer,
+} from "./lifecycle/index.js";
+import {
+  discardUnownedWorktree,
+  pruneAfter,
+  pruneDue,
   teardownBeforeRemoval,
-} from "./lifecycle.js";
-import { sessionWorktreePolicy } from "./policy.js";
-import { discardUnownedWorktree, pruneAfter, pruneDue } from "./prune.js";
-import type { ContainedProcess } from "./setup.js";
-import { makeSessionShipGit, type SessionShipGit } from "./ship-git.js";
+} from "./prune/index.js";
+import type { ContainedProcess } from "./setup/index.js";
+import { makeSessionShipGit, type SessionShipGit } from "./ship-git/index.js";
 
 /** The Node-owned lifecycle of coding Session worktrees. */
 export type SessionWorktreeService = {

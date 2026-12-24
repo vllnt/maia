@@ -28,12 +28,14 @@ import {
 } from "../service.js";
 import {
   bubblewrapContainment,
-  makeContainedServer,
-  makeSessionWorktreeSetupRunner,
   type NodePrivatePaths,
-  type SetupContainment,
   setupHiddenFolders,
 } from "../setup.js";
+import {
+  makeContainedServer,
+  makeSessionWorktreeSetupRunner,
+  type SetupContainment,
+} from "../setup/index.js";
 
 const execFile = promisify(execFileCallback);
 

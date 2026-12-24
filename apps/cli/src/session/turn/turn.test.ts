@@ -24,7 +24,7 @@ import {
   scriptedTransport,
 } from "../../testing/scripted-node.js";
 
-import { makeTurnClient } from "./client.js";
+import { makeTurnClient } from "./client/index.js";
 import { formatTurnQueue, formatTurnShow } from "./output.js";
 
 const running: TurnWaitResult = {
