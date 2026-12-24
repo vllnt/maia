@@ -1,4 +1,4 @@
-import type { TreeFragment } from "./row.js";
+import type { TreeFragment } from "./row/index.js";
 
 const local = () => import("./commands.js");
 const doctor = () => import("../status/index.js");

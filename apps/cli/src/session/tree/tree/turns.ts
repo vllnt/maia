@@ -1,4 +1,4 @@
-import type { TreeFragment } from "../../../command-tree/index.js";
+import type { TreeFragment } from "../../../command-tree/row/index.js";
 
 const turn = () => import("../../turn/index.js");
 const approval = () => import("../../approval/index.js");
