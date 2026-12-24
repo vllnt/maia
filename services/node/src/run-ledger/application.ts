@@ -19,12 +19,12 @@ import type { NodeDatabaseOperations } from "../storage/database/operations/inde
 
 import {
   runLedgerCommandIdentity,
+  type RunLedgerIdentifiers,
   type RunLedgerMutationRequest,
   type RunLedgerRequest,
   type RunLedgerResult,
-} from "./contract.js";
-import type { RunLedgerIdentifiers } from "./journal.js";
-import type { RunLedgerStore } from "./store.js";
+  type RunLedgerStore,
+} from "./store/index.js";
 
 export type RunLedgerServices = {
   readonly database: NodeDatabaseOperations & {

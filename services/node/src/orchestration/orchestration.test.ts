@@ -14,8 +14,8 @@ import { makeSessionTestDatabase } from "../testing/database.js";
 import {
   acknowledgeOrchestrationDelivery,
   checkOrchestrationInbox,
-  createOrchestrationRun,
-} from "./storage/index.js";
+} from "./inbox/index.js";
+import { createOrchestrationRun } from "./run-create/index.js";
 
 const actorId = "actor_local_user";
 const recordedAt = "2026-08-11T20:00:00.000Z";
