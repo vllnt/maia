@@ -32,7 +32,7 @@ import {
   projectTaskSummaries,
   readLedgerRecords,
   type TaskRow,
-} from "./records.js";
+} from "./records/index.js";
 
 type DispatchRequest = Extract<
   RunLedgerMutationRequest,

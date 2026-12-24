@@ -9,7 +9,7 @@ import {
   type SessionAttentionFacts,
   settledUnreviewedSql,
   usageLimitSnoozedSql,
-} from "../session/index.js";
+} from "../../session/index.js";
 
 const factsRowSchema = Schema.Struct({
   lastTurnFailed: Schema.Number,

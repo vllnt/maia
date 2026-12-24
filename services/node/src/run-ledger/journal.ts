@@ -22,7 +22,7 @@ import type {
   RunLedgerMutationRequest,
   RunLedgerResult,
 } from "./contract.js";
-import type { LedgerRecords, TaskRow } from "./records.js";
+import type { LedgerRecords, TaskRow } from "./records/index.js";
 
 export type RunLedgerMutationContext = {
   readonly database: DatabaseSync;
