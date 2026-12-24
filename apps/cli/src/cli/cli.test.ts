@@ -28,7 +28,6 @@ import {
 } from "../command-line/index.js";
 import { createHelpTree, createTreeDigest } from "../command-tree/index.js";
 import { type CliIo, makeCli } from "../index.js";
-import { startAmbientNode } from "../testing/ambient-node.js";
 import {
   makeTestCli,
   runTestCli,
@@ -45,6 +44,8 @@ import {
   scriptedDependencies,
   scriptedTransport,
 } from "../testing/scripted-node.js";
+
+import { startAmbientNode } from "./testing/ambient-node.js";
 
 const CLI_BIN_PATH = fileURLToPath(
   new URL("../../dist/bin/maia.mjs", import.meta.url),
