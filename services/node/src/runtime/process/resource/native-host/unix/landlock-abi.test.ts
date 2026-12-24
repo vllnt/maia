@@ -6,7 +6,8 @@ import { Effect, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
-import type { NativeProcessHostArtifactLease } from "./artifact/index.js";
+import type { NativeProcessHostArtifactLease } from "../artifact/index.js";
+
 import {
   type LandlockScopedState,
   landlockScopedState,

@@ -7,17 +7,17 @@ import type {
   ProcessResourceSource,
   ProcessTreeSnapshot,
   ResourceValue,
-} from "../contract/index.js";
+} from "../../contract/index.js";
+import type {
+  ProcessHostMetricValue,
+  ProcessHostResourceMetrics,
+  ProcessHostSamplingMetrics,
+} from "../protocol/index.js";
 
 import type {
   NativeProcessHostObservedSnapshot,
   NativeProcessHostSamplingDiagnostics,
 } from "./contract.js";
-import type {
-  ProcessHostMetricValue,
-  ProcessHostResourceMetrics,
-  ProcessHostSamplingMetrics,
-} from "./protocol/index.js";
 
 export type NativeManagedLifecycle = {
   readonly cleanup: ProcessTreeSnapshot["cleanup"];

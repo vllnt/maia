@@ -17,13 +17,13 @@ import { it as effectIt } from "@effect/vitest";
 import { Effect, FileSystem, Layer, PlatformError } from "effect";
 import { describe, expect } from "vitest";
 
-import type { ResolvedProfilePaths } from "../../runtime/index.js";
-import { seedTestConnection } from "../../testing/connection-access.js";
-import { crashingFileSystem } from "../../testing/crashing-file-system.js";
-import { seedSessionTestWorkspace } from "../../testing/database.js";
-import { scopedDirectory } from "../../testing/database-files.js";
+import type { ResolvedProfilePaths } from "../../../runtime/index.js";
+import { seedTestConnection } from "../../../testing/connection-access.js";
+import { crashingFileSystem } from "../../../testing/crashing-file-system.js";
+import { seedSessionTestWorkspace } from "../../../testing/database.js";
+import { scopedDirectory } from "../../../testing/database-files.js";
+import { nodeDatabaseInternals } from "../index.js";
 
-import { nodeDatabaseInternals } from "./node-database.js";
 import {
   applyPendingRestore,
   listSecretReferences,

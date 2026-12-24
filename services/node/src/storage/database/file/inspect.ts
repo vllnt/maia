@@ -6,7 +6,7 @@ import {
   LATEST_SCHEMA_VERSION,
   type StorageCompatibility,
   storageCompatibilityOf,
-} from "../schema/index.js";
+} from "../../schema/index.js";
 
 const absent: StorageCompatibility = { verdict: "absent" };
 const unreadable: StorageCompatibility = { verdict: "unreadable" };
