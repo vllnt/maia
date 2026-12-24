@@ -1,4 +1,5 @@
 export { codexSessionItem, extension, itemStatus } from "./convert.js";
+export { CodexItemStream, CodexTurnUsage } from "./items.js";
 export {
   decodeDelta,
   decodeError,

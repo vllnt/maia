@@ -4,7 +4,8 @@ import type {
   LocalNodeCallResult,
 } from "@maiaos/sdk";
 
-import type { CliNodeEffect, CliNodeOperations } from "./client.js";
+import type { CliNodeOperations } from "./client.js";
+import type { CliNodeEffect } from "./node-operation/index.js";
 
 /** One typed call of a descriptor-bound Node operation. */
 export type CliNodeCall = <TMethod extends LocalNodeCallMethod>(

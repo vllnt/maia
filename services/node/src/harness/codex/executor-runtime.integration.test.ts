@@ -15,7 +15,7 @@ import { workspaceWorkerCli } from "../../testing/worker-cli.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 
 import { makeCodexExecutorRuntime } from "./executor-runtime.js";
-import type { CodexExecutorDependencies } from "./session.js";
+import type { CodexExecutorDependencies } from "./session/index.js";
 
 const fileSystem = Effect.runSync(
   FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
