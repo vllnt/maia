@@ -8,11 +8,14 @@
 # boot-not-paired needs no Node. With MAIA_NODE_URL and MAIA_PAIR_CODE it
 # also runs pair-and-list: boot-not-paired clears the Keychain first, so each
 # call needs a fresh code, which the first pair-and-list run redeems and later
-# runs reuse. MAIA_SESSION_TITLE
-# adds open-session, and MAIA_SEND_TEXT adds send-message, which starts a
-# real turn on that Session per run; each run appends its number to the text
-# so it can't match an earlier run's message. Screenshots and logs land in
-# .artifacts/maestro/<class>/<flow>-<n>/ at the repository root.
+# runs reuse. Only that first run may send the code: later runs get a
+# MAIA_PAIR_FORM_TEXT the form never shows, so one that finds the pairing form
+# again fails within seconds instead of sending a spent code (home.yaml).
+# MAIA_SESSION_TITLE adds open-session, and MAIA_SEND_TEXT adds send-message,
+# which starts a real turn on that Session per run; each run appends its
+# number to the text so it can't match an earlier run's message. Screenshots
+# and logs land in .artifacts/maestro/<class>/<flow>-<n>/ at the repository
+# root.
 set -eu
 
 if [ "${1:-}" = "--seeded" ]; then
@@ -64,8 +67,13 @@ else
   echo "maestro.sh: MAIA_NODE_URL or MAIA_PAIR_CODE unset; running the flows that need no Node"
 fi
 
+# The text the pairing form must show for a run to send the code (home.yaml):
+# its own label until a run that may pair has started, then a text it never
+# shows, because that run may have spent the code.
+form_text="Pairing code"
+
 # Runs one flow once (flow, output folder, run number), passing each MAIA_
-# value that is set.
+# value that is set, and the text the pairing form must show.
 run_flow() {
   file="$flows/$1.yaml"
   n="$3"
@@ -75,6 +83,7 @@ run_flow() {
     [ "$key" = MAIA_SEND_TEXT ] && [ -n "$value" ] && value="$value #$n"
     [ -n "$value" ] && set -- "$@" -e "$key=$value"
   done
+  set -- "$@" -e "MAIA_PAIR_FORM_TEXT=$form_text"
   [ -n "${MAIA_SEND_TEXT:-}" ] && set -- "$@" -e \
     "MAIA_EXPECT_REPLY=${MAIA_EXPECT_REPLY:-$MAIA_SEND_TEXT} #$n${MAIA_EXPECT_REPLY:+.*}"
   maestro "$@" "$file"
@@ -86,6 +95,7 @@ for flow in $selected; do
   while [ "$run" -le "$repeats" ]; do
     echo "== $flow, run $run of $repeats, on $name"
     run_flow "$flow" "$out/$flow-$run" "$run" || failed=$((failed + 1))
+    [ "$flow" = boot-not-paired ] || form_text="the code was sent by an earlier run"
     run=$((run + 1))
   done
 done
