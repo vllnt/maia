@@ -18,7 +18,7 @@ import {
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
 
-import { integrationOf } from "./upkeep-facts.js";
+import { integrationOf } from "./availability/index.js";
 
 const METHOD = "connection.upkeep.confirm";
 const AGGREGATE_TYPE = "integration-authorization";
