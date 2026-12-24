@@ -130,7 +130,7 @@
       "services/node/src/runtime/process/resource/layers/testing.ts": 1,
       "services/node/src/runtime/process/resource/manager/native-manager.ts": 1,
       "services/node/src/runtime/process/resource/native-host/protocol/message.ts": 1,
-      "services/node/src/runtime/process/resource/native-host/connection/state.ts": 1,
+      "services/node/src/runtime/process/resource/native-host/connection/inbound.ts": 1,
       "services/node/src/session/storage/activation-command.ts": 2,
       "services/node/src/session/storage/create.ts": 2,
       "services/node/src/session/storage/events.ts": 1,
