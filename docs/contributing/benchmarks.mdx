@@ -871,8 +871,9 @@ first; the other stories keep their built-in entries until a change
 moves them.
 
 A story owns its verifier cases the same way, in
-`scripts/benchmarks/stories/cases/<id>.mjs`. The module exports `world`,
-the fake CLI's replies its verifier passes on; `failures`, each a
+`scripts/benchmarks/stories/cases/<id>.mjs`, or, when the cases outgrow
+one file, `cases/<id>/index.mjs` with its parts beside it. The module
+exports `world`, the fake CLI's replies its verifier passes on; `failures`, each a
 pattern the verifier's reason must match, the replies that must fail it
 and, for a verifier that reads its runner's record, the record that
 must; when its verifier reads more, `environment({ cli })`, its
@@ -1543,7 +1544,7 @@ canary` installed; that each switch applied and `release status`
   seven queued turns, in the story's order, by their turn IDs; one
   succeeded resume of the story's Session under the send's command ID;
   an empty queue; and the story's Session alone.
-  Its cases (`stories/cases/session-queue.mjs`) replay a published
+  Its cases (`stories/cases/session-queue/index.mjs`) replay a published
   canary's record and plant a mistake for each check, and the Node's
   `storage_corrupt` answer to a read of the Session's events after a
   promote that steers, as it gave before #550. The clock
@@ -2119,7 +2120,7 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
   that status (`MAIA_BENCH_EXPECTED`); the verifier
   (`stories/verifiers/codex-version.mjs`) judges the record and reads
   the status again at the end. Its cases
-  (`stories/cases/codex-version.mjs`) run on the record and replies a
+  (`stories/cases/codex-version/index.mjs`) run on the record and replies a
   `canary-verify` run with `record` on took from 0.1.0-canary.441, the
   first canary with #610, and plant the run through a Node from before
   #600, which plans each Codex without reading its version, one through
@@ -2265,7 +2266,7 @@ list` shows; the reader's `node_update_pause` call fails with JSON-RPC
     each refused webhook's LAST ERROR cell and an empty one for the
     allowed webhook.
 
-  Its cases (`stories/cases/webhook-loopback.mjs`) replay the record of
+  Its cases (`stories/cases/webhook-loopback/index.mjs`) replay the record of
   0.1.0-canary.466 and plant the mistakes they list, including each input
   the reviews traced through the verifier, except the two inputs named
   below; they do not plant a change to every recorded field. They also
@@ -2470,7 +2471,7 @@ from the verifier fails a case. The story's own
 the canary right after reading the tags and then the canary before it,
 past a nightly published between them, against a registry that
 publishes the next canary as soon as anything installs.
-`cases/codex-version.mjs` holds the codex-version verifier's cases, on
+`cases/codex-version/index.mjs` holds the codex-version verifier's cases, on
 the record and replies in `scripts/fixtures/bench-stories/codex-version.json`.
 The verifier passes on them and fails, for its own reason, on a plan
 that approved a Codex it must refuse, or exited with another code, printed
@@ -2489,7 +2490,7 @@ that the swapped one appends its line to its own file, that each answers
 `login status` as the original does, and that the silent one names its
 process, prints no version and ends on SIGTERM while it waits; and that a
 recorded stream that is no JSON loses a bearer value and the home folder.
-`cases/gateway-account.mjs` holds the gateway-account verifier's cases,
+`cases/gateway-account/index.mjs` holds the gateway-account verifier's cases,
 on the record and replies in
 `scripts/fixtures/bench-stories/gateway-account.json`, which a
 `canary-verify` run with `record` on took from 0.1.0-canary.451. The
@@ -2567,7 +2568,7 @@ it against a stand-in CLI
 ends the server before it answers passes the verifier, and one that
 answers first and ends the server 5 seconds later fails it, and so
 does a stop that goes out once the start failed on its own.
-`cases/setup-confirm-scripts.mjs` holds the setup-confirm-scripts
+`cases/setup-confirm-scripts/index.mjs` holds the setup-confirm-scripts
 verifier's cases, on the record and replies in
 `scripts/fixtures/bench-stories/setup-confirm-scripts.json`, which a
 `canary-verify` run with `record` on took from 0.1.0-canary.453. That
@@ -2601,7 +2602,7 @@ the Node's stored receipt stays as it was, and a stored receipt under
 another command, of another method, in another state, on another
 target, storing another Session or digest, or not answering. Removing
 any one of the verifier's 40 checks fails a case.
-`cases/reach-loopback-only.mjs` holds the reach-loopback-only
+`cases/reach-loopback-only/index.mjs` holds the reach-loopback-only
 verifier's cases, on the record and replies in
 `scripts/fixtures/bench-stories/reach-loopback-only.json`, and on a
 stand-in `/proc` it writes. The record and every reply the verifier
