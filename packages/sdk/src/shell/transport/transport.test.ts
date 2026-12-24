@@ -171,7 +171,7 @@ void test("a write gets the shell's longest deadline, so a slow send is not repo
 });
 
 void test("no request asks for more than the shells allow", async () => {
-  // The shells clamp a deadline to 30 s, so a longer one buys nothing.
+  // The iOS shell clamps a deadline to 30 s and the Desktop refuses a longer one.
   assert.equal(await deadlineFor("connection.usage.show"), 30_000);
   assert.equal(await deadlineFor("harness.update.confirm"), 30_000);
   assert.equal(await deadlineFor("node.snapshot.create"), 30_000);

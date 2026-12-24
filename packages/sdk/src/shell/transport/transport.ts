@@ -12,8 +12,9 @@ import { MaiaClientError, type MaiaTransport } from "../../request/index.js";
 
 /**
  * The bounds of one request over the shell's bridge. `deadlineMs` is what a
- * quick shell command gets; a Node request gets `shellDeadlineMs`, which the
- * shells clamp to `maximumDeadlineMs` (iOS and Tauri both).
+ * quick shell command gets; a Node request gets `shellDeadlineMs`, which stays
+ * within `maximumDeadlineMs`: the iOS shell clamps a longer deadline and the
+ * Desktop bridge refuses it.
  */
 export const shellBridgePolicy = {
   cancellationDeadline: "1 second",
@@ -26,7 +27,7 @@ export const shellBridgePolicy = {
  * The deadline a request gets over the bridge. A read takes its operation's
  * (`requestDeadlineMs`). A write takes the longest the shells allow: a send
  * cut short reads as unsent while the Node may still commit it. No request
- * asks for more than the shells allow: they clamp it.
+ * asks for more than `maximumDeadlineMs`.
  */
 export const shellDeadlineMs = (
   envelope: Parameters<MaiaTransport["request"]>[0],
