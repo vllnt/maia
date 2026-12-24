@@ -10,8 +10,10 @@ import { runGit } from "../change-scope.mjs";
  * `released` (smaller in the same change, in place or renamed; smaller means
  * fewer net lines), the new path is `added` (a file the base lacks) in the
  * same package, and the total of its rule in that package does not grow.
- * `packageOf` reads a released file's package at the base, where it came
- * from, and a package never merges with another in the same change.
+ * Both are regular files: a symlink or a submodule is neither.
+ * `packageOf` reads a renamed file's package at the base alone, where it
+ * came from; any other path takes the nearest package of the base or the
+ * tree. A package never merges with another in the same change.
  * @typedef {Readonly<{ added: ReadonlySet<string>; packageOf: (path: string) => string; released: ReadonlySet<string> }>} Splits
  */
 
@@ -117,28 +119,68 @@ const shrunkFrom = (numstat) =>
   );
 
 /**
- * The package of a path: its nearest folder with a `package.json` at the
- * base (`listing` names its files) or in the working tree at `root`, or `.`
- * for none. Removing a `package.json` never joins two packages.
- * @param {string} root @param {string} listing the base's file paths, NUL-separated
+ * The package of a path: its nearest folder that `holds` a `package.json`,
+ * or `.` for none.
+ * @param {(folder: string) => boolean} holds
  * @returns {(path: string) => string}
  */
-const packageFinder = (root, listing) => {
-  const packages = new Set(
+const nearestPackage = (holds) => {
+  /** @param {string} folder @returns {string} */
+  const nearest = (folder) =>
+    folder === "." || holds(folder) ? folder : nearest(dirname(folder));
+  return (path) => nearest(dirname(path));
+};
+
+/**
+ * The package of a path, as a split reads it. A renamed file's is the one it
+ * had at the base, from the base's files alone: a `package.json` the change
+ * adds never moves it. Any other path takes the nearest package of the base
+ * or of the working tree at `root`, so removing a `package.json` never
+ * joins two packages.
+ * @param {string} root @param {string} listing the base's file paths, NUL-separated
+ * @param {ReadonlyMap<string, string>} origins each smaller path and its path at the base
+ * @returns {(path: string) => string}
+ */
+const packageReader = (root, listing, origins) => {
+  const folders = new Set(
     listing
       .split("\0")
       .filter((path) => basename(path) === "package.json")
       .map((path) => dirname(path)),
   );
-  /** @param {string} folder @returns {string} */
-  const nearest = (folder) =>
-    folder === "." ||
-    packages.has(folder) ||
-    existsSync(join(root, folder, "package.json"))
-      ? folder
-      : nearest(dirname(folder));
-  return (path) => nearest(dirname(path));
+  const atBase = nearestPackage((folder) => folders.has(folder));
+  const inTree = nearestPackage(
+    (folder) =>
+      folders.has(folder) || existsSync(join(root, folder, "package.json")),
+  );
+  return (path) => {
+    const from = origins.get(path);
+    return from === undefined || from === path ? inTree(path) : atBase(from);
+  };
 };
+
+/**
+ * One record of `git diff --raw -z`: the old and the new mode, the hashes, a
+ * status, then a path, or for a rename the old path and the new one. Its
+ * groups are the new mode and the path.
+ */
+const RAW = /:\d+ (\d+) \w+ \w+ (?:[CR]\d*\0[^\0]+|[A-Z]\d*)\0([^\0]+)\0/gu;
+
+/** The modes of a regular file, plain or executable. */
+const REGULAR = new Set(["100644", "100755"]);
+
+/**
+ * The paths a diff lists that are no regular file: a symlink or a submodule.
+ * A file that changes kind is a typechange, which the diff filter leaves out.
+ * @param {string} raw `git diff --raw -z`
+ * @returns {ReadonlySet<string>}
+ */
+const irregularIn = (raw) =>
+  new Set(
+    [...raw.matchAll(RAW)]
+      .filter(({ 1: mode = "" }) => !REGULAR.has(mode))
+      .map(({ 2: path = "" }) => path),
+  );
 
 /**
  * The output of a `git diff --find-renames` between `since` (the last of
@@ -160,10 +202,12 @@ export const renameDiff = (git, root, flags) => {
  * The files the working tree added since the commit `since`, those it
  * released, and the package of a path. A file that shrinks in the same
  * change, in place or renamed, releases its entries: they sit at its new
- * path, and its package is the one it had at the base. A renamed file that
- * does not shrink and a deleted file release nothing, and a rename's
- * destination is no new file. A failed or warned git call finds no file, so
- * no split carries and the check fails closed.
+ * path, and a renamed one's package is the one it had at the base, where a
+ * package.json the change adds does not count. A renamed file that does not
+ * shrink and a deleted file release nothing, and a rename's destination is
+ * no new file. A symlink or a submodule is neither added nor released. A
+ * failed or warned git call finds no file, so no split carries and the
+ * check fails closed.
  * @param {string} root @param {string} since
  * @param {Git} [git]
  * @returns {Splits}
@@ -173,19 +217,23 @@ export const splitsSince = (root, since, git = runGit) => {
   const diff = (...flags) => renameDiff(git, root, [...flags, "-z", since]);
   const names = diff("--name-only", "--diff-filter=A");
   const sizes = diff("--numstat", "--diff-filter=MR");
+  const modes = diff("--raw", "--diff-filter=AMR");
   const listed = git(root, ["ls-tree", "-r", "--name-only", "-z", since]);
   if (
     names === undefined ||
     sizes === undefined ||
+    modes === undefined ||
     listed.signal !== null ||
     listed.status !== 0
   )
     return { added: new Set(), packageOf: () => ".", released: new Set() };
+  const irregular = irregularIn(modes);
+  const regular = (/** @type {string} */ path) =>
+    path !== "" && !irregular.has(path);
   const origins = shrunkFrom(sizes);
-  const packageOf = packageFinder(root, listed.stdout);
   return {
-    added: new Set(names.split("\0").filter(Boolean)),
-    packageOf: (path) => packageOf(origins.get(path) ?? path),
-    released: new Set(origins.keys()),
+    added: new Set(names.split("\0").filter(regular)),
+    packageOf: packageReader(root, listed.stdout, origins),
+    released: new Set([...origins.keys()].filter(regular)),
   };
 };

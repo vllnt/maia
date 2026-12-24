@@ -329,3 +329,63 @@ void test("a new file whose package.json goes does not join the package of a sma
     [lintNew(newPart)],
   );
 });
+
+/**
+ * A file of `folder`, which holds no package at the base, renamed to `to`
+ * at 14 lines while `folder` gains a package.json, and a `newPart` that
+ * takes its entries.
+ * @param {string} folder @param {string} to @param {string} newPart
+ */
+const renamedOutOfNewPackage = (folder, to, newPart) => {
+  const old = `${folder}/original.ts`;
+  return findingsAfter(
+    {
+      [`${folder}/package.json`]: { name: "gained" },
+      [newPart]: lines(10, "new"),
+      [old]: undefined,
+      [to]: lines(14, "old"),
+      ...documents({
+        casts: { [original]: 2 },
+        rules: kept({ [newPart]: 3, [original]: 3 }),
+      }),
+    },
+    {
+      before: {
+        [old]: lines(20, "old"),
+        ...documents({
+          casts: { [original]: 2 },
+          rules: kept({ [old]: 3, [original]: 3 }),
+        }),
+      },
+    },
+  );
+};
+
+void test("a smaller file renamed out of a folder that gains a package keeps the package it had", () => {
+  assert.deepEqual(
+    renamedOutOfNewPackage(
+      "pkg/sub",
+      "pkg/src/moved.ts",
+      "pkg/src/brand-new.ts",
+    ),
+    [],
+  );
+});
+
+void test("a smaller file renamed to another package hands nothing to a new file of the package its old folder gains", () => {
+  assert.deepEqual(
+    renamedOutOfNewPackage(
+      "pkg/sub",
+      "other/src/moved.ts",
+      "pkg/sub/brand-new.ts",
+    ),
+    [lintNew("pkg/sub/brand-new.ts")],
+  );
+});
+
+void test("a smaller file renamed to the root package hands nothing to a new file of the package its old folder gains", () => {
+  assert.deepEqual(
+    renamedOutOfNewPackage("tools", "scripts/moved.ts", "tools/brand-new.ts"),
+    [lintNew("tools/brand-new.ts")],
+  );
+});
