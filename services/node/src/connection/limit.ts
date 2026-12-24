@@ -11,8 +11,8 @@ import {
 import {
   CONNECTION_AGGREGATE_TYPE,
   type ConnectionStoreContext,
-} from "./contract.js";
-import { requireStoredConnection } from "./records.js";
+} from "./records/index.js";
+import { requireStoredConnection } from "./records/index.js";
 
 /** The Node records vendor-reported limits as its own journaled observation. */
 export const NODE_OBSERVER_ACTOR_ID = "actor_maia_node";

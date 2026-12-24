@@ -15,7 +15,10 @@ import {
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
 import { inImmediateTransaction } from "../../storage/transaction/index.js";
-import type { ConnectionRequest, ConnectionStoreContext } from "../index.js";
+import type {
+  ConnectionRequest,
+  ConnectionStoreContext,
+} from "../records/index.js";
 
 import {
   accessConflict,

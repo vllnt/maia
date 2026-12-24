@@ -630,6 +630,7 @@ const discovered = async (files) => {
   const directory = mkdtempSync(join(tmpdir(), "maia-story-kpis-"));
   try {
     files.forEach(([name, source]) => {
+      mkdirSync(dirname(join(directory, name)), { recursive: true });
       writeFileSync(join(directory, name), source);
     });
     return await discoverKpis(directory);
@@ -650,6 +651,25 @@ void test("a story's own KPI module joins by its file name, with any canary argu
       ["demo", 2, ["--runs", "1"]],
       ["plain", 2, undefined],
     ],
+  );
+});
+
+void test("a KPI module in a folder under the KPI folder joins by its file name, in the order of the story IDs, and one story ID with two modules throws", async () => {
+  const stories = await discovered([
+    ["b-group/zeta.mjs", storyKpi],
+    ["a-group/mid.mjs", storyKpi],
+    ["alpha.mjs", storyKpi],
+  ]);
+  assert.deepEqual(
+    stories.map(({ id }) => id),
+    ["alpha", "mid", "zeta"],
+  );
+  await assert.rejects(
+    discovered([
+      ["one/demo.mjs", storyKpi],
+      ["two/demo.mjs", storyKpi],
+    ]),
+    /^Error: demo\.mjs: two KPI modules for one story$/u,
   );
 });
 

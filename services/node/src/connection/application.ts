@@ -18,13 +18,12 @@ import {
   type SecretStoreService,
 } from "../secret-store/index.js";
 
-import type { ConnectionRequest, ConnectionResult } from "./contract.js";
 import type { ConnectionDatabaseOperations } from "./database-operations.js";
 import {
   type ExecutorsReportServices,
   listExecutors,
   showExecutor,
-} from "./executors.js";
+} from "./executors/index.js";
 import {
   type GatewayModelsService,
   readGatewayAccess,
@@ -36,6 +35,7 @@ import {
   previewChange,
   startAutoUpdate,
 } from "./install/index.js";
+import type { ConnectionRequest, ConnectionResult } from "./records/index.js";
 import {
   approveExecutable,
   confirmSystemConnections,

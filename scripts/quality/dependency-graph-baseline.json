@@ -468,36 +468,17 @@
         ]
       },
       {
-        "services/node/src/connection/access/grant.ts": [
-          "type services/node/src/connection/index.ts"
-        ],
-        "services/node/src/connection/access/index.ts": [
-          "static services/node/src/connection/access/store.ts"
-        ],
-        "services/node/src/connection/access/pool.ts": [
-          "type services/node/src/connection/index.ts"
-        ],
-        "services/node/src/connection/access/store.ts": [
-          "static services/node/src/connection/access/grant.ts",
-          "static services/node/src/connection/access/pool.ts",
-          "type services/node/src/connection/index.ts"
-        ],
         "services/node/src/connection/application.ts": [
           "static services/node/src/connection/system/index.ts",
           "type services/node/src/connection/database-operations.ts"
         ],
         "services/node/src/connection/database-operations.ts": [
-          "static services/node/src/connection/store.ts",
           "static services/node/src/connection/system/index.ts"
         ],
         "services/node/src/connection/index.ts": [
-          "static services/node/src/connection/access/index.ts",
           "static services/node/src/connection/application.ts",
           "static services/node/src/connection/database-operations.ts",
           "static services/node/src/connection/system/index.ts"
-        ],
-        "services/node/src/connection/store.ts": [
-          "static services/node/src/connection/access/index.ts"
         ],
         "services/node/src/connection/system/index.ts": [
           "static services/node/src/connection/system/setup.ts",
