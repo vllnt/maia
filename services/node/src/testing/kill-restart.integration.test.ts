@@ -6,6 +6,7 @@ import { Effect, FileSystem, Metric, Schedule, Schema } from "effect";
 import { expect } from "vitest";
 
 import { interactionTestPlatform } from "./built-interaction.js";
+import { builtNodeReader } from "./built-node-environment.js";
 import {
   cli,
   createKillRestartRoot,
@@ -170,9 +171,10 @@ const readDatabase = <TValue>(
   Effect.sync(() => {
     const state = root.path("state/maia/state");
     const [profile = ""] = readdirSync(state);
-    const database = new DatabaseSync(`${state}/${profile}/maia.sqlite`, {
-      readOnly: true,
-    });
+    const database = new DatabaseSync(
+      `${state}/${profile}/maia.sqlite`,
+      builtNodeReader,
+    );
     try {
       return read(database);
     } finally {

@@ -8,6 +8,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import { describe, expect } from "vitest";
 
 import { nodeDatabaseInternals } from "../storage/database/index.js";
+import { builtNodeReader } from "../testing/built-node-environment.js";
 import {
   awaitExit,
   BUILT_NODE,
@@ -25,7 +26,7 @@ import {
 
 const verifyDatabase = (path: string) =>
   Effect.acquireUseRelease(
-    Effect.sync(() => new DatabaseSync(path, { readOnly: true })),
+    Effect.sync(() => new DatabaseSync(path, builtNodeReader)),
     (database) =>
       Effect.sync(() => {
         expect(database.prepare("PRAGMA quick_check").get()).toHaveProperty(
