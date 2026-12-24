@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { TestClock } from "effect/testing";
 
-import type { CliNodeEffect } from "./client.js";
+import type { CliNodeEffect } from "./node-operation/index.js";
 import { repeatBoundedWait } from "./wait.js";
 
 type Answer = { readonly done: boolean };

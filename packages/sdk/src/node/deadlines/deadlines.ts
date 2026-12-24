@@ -104,7 +104,7 @@ export const TERMINAL_WAIT_DEADLINE_MS = MAX_TERMINAL_OBSERVER_WAIT_MS + 5000;
 /**
  * A person's interrupt waits for the runtime to confirm it stopped the turn.
  * The Node bounds that wait at its 6.9 s stop window, then stops the worker
- * and waits up to 3.1 s for it to end (`services/node/src/harness/codex/session.ts`,
+ * and waits up to 3.1 s for it to end (`services/node/src/harness/codex/session/session.ts`,
  * `STOP_WINDOW_MS` and `STOP_TEARDOWN_MS`, whose test checks this stays at
  * least 5 s above both); the client outlasts it so the Node answers first.
  */

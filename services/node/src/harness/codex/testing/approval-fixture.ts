@@ -8,7 +8,7 @@ import {
   insertSession,
   openPortLeaseDatabase,
 } from "../../../testing/port-lease-database.js";
-import { openCodexConversation } from "../session.js";
+import { openCodexConversation } from "../session/index.js";
 
 import { activation, connection, received, setup } from "./session-fixture.js";
 

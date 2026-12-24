@@ -19,6 +19,14 @@ export {
   tomlPath,
 } from "./sandbox.js";
 export {
+  codexAdmittedMcpServers,
+  codexHostApprovalPolicy,
+  codexHostLaunch,
+  codexLaunchDirectory,
+  codexSessionLaunch,
+  codexUntrustedFolders,
+} from "./session-launch.js";
+export {
   CODEX_WORKER_DISABLED_FEATURES,
   CODEX_WORKER_ENABLED_FEATURES,
   CODEX_WORKER_PROMPT_ARGUMENTS,
