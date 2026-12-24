@@ -18,4 +18,4 @@ export {
   type VoicePiRelayClaim,
   type VoicePiRelayCommand,
   type VoicePiRelayDatabaseOperations,
-} from "./storage.js";
+} from "./storage/index.js";
