@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 
 /** A person reads the plan, then confirms; the proof lives one minute. */
 const PREVIEW_TTL_MS = 60_000;

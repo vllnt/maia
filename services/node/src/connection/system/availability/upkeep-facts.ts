@@ -1,12 +1,12 @@
 import type { ConnectionExecutor, DetectedExecutor } from "@maiaos/protocol";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
 
-import { VENDOR_FACTS } from "../../harness/registry/index.js";
+import { VENDOR_FACTS } from "../../../harness/registry/index.js";
 import type {
   UpdatePolicyState,
   VendorIntegration,
-} from "../../runtime/process/resource/integration-authorization/index.js";
-import { isNewer } from "../version/index.js";
+} from "../../../runtime/process/resource/integration-authorization/index.js";
+import { isNewer } from "../../version/index.js";
 
 import type { Availability } from "./availability.js";
 

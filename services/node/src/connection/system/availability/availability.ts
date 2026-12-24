@@ -4,8 +4,8 @@ import { DateTime, Effect, Option, Ref, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
-import { VENDOR_FACTS } from "../../harness/registry/index.js";
-import { publicBytesFetcher } from "../../release/index.js";
+import { VENDOR_FACTS } from "../../../harness/registry/index.js";
+import { publicBytesFetcher } from "../../../release/index.js";
 
 /** npm names the build a vendor publishes there; it stands in for the vendor's own channel. */
 const REGISTRY = "https://registry.npmjs.org";
