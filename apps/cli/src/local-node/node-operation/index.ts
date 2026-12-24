@@ -1,0 +1,17 @@
+export {
+  changeAtRevision,
+  type CliMutationRecovery,
+  type CliNodeBinding,
+  type CliNodeConnection,
+  type CliNodeConnector,
+  type CliNodeEffect,
+  type CliNodeOperationsOptions,
+  type CliNodeResult,
+  commandIdentifier,
+  fillCommandIdentifier,
+  invalidNodeInput,
+  newCliIdentifier,
+  type ParameterSchema,
+  revisionOrCurrent,
+  type SessionCredentialFile,
+} from "./node-operation.js";
