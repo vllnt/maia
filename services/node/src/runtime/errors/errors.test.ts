@@ -107,7 +107,7 @@ const REVIEWED_FAILURE_PRODUCERS = [
   "remote/update/control.ts: failure: {",
   "remote/update/run/web.ts: failure: {",
   // Not a producer: the routine fire read rebuilds the cause its turn holds.
-  "routine/fires.ts: ? { failure: { code: value.failureCode, message: value.failureMessage } }",
+  "routine/base/fires.ts: ? { failure: { code: value.failureCode, message: value.failureMessage } }",
   // Each usage-limit message is a fixed sentence selected by provider.
   "runtime/errors/errors.ts: new NodeRuntimeError({",
   // The fallback, and the factory that carries no failure.

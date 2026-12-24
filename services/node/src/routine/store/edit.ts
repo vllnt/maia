@@ -12,18 +12,17 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   advanceSignedSqliteInteger,
   commitCommandInCurrentTransaction,
   type PersistedCommandResult,
-} from "../storage/journal/index.js";
+} from "../../storage/journal/index.js";
 import {
   type StoreConnection,
   storeConnection,
-} from "../storage/transaction/index.js";
-
-import type { RoutineRequest } from "./contract.js";
+} from "../../storage/transaction/index.js";
+import type { RoutineRequest } from "../base/index.js";
 import {
   hash,
   issuance,
@@ -31,18 +30,18 @@ import {
   retainPreview,
   routineConflict,
   spendProof,
-} from "./proof.js";
+} from "../base/index.js";
 import {
   moveEventCursorToHead,
   readRoutine,
   type RoutineStoreContext,
   updateRoutineDefinition,
-} from "./record.js";
+} from "../base/index.js";
 import {
   admitSchedule,
   requirePrecheckOnTimeSchedule,
   scheduleBinding,
-} from "./schedule/index.js";
+} from "../schedule/index.js";
 
 /**
  * An edit's context: the store's, and the two checks a create applies to where

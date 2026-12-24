@@ -22,7 +22,7 @@ import type {
   RoutineKernelRequest,
   RoutineRequest,
   RoutineResult,
-} from "./contract.js";
+} from "./base/index.js";
 import {
   makeRoutineDatabaseOperations,
   type RoutineKernelOperation,

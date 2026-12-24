@@ -9,12 +9,12 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { journalHead } from "../events/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { journalHead } from "../../events/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   type StoreConnection,
   storeConnection,
-} from "../storage/transaction/index.js";
+} from "../../storage/transaction/index.js";
 
 import type { RoutineRequest } from "./contract.js";
 import { parseJsonObject } from "./proof.js";

@@ -3,28 +3,26 @@ import type { DatabaseSync } from "node:sqlite";
 import { MAX_LIVE_ROUTINES_PER_PROJECT, type Routine } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { appendAgentRevision, readAgent } from "../agents/index.js";
-import { listObservationRecords } from "../events/index.js";
-import { storeConnection } from "../storage/transaction/index.js";
+import { appendAgentRevision, readAgent } from "../../agents/index.js";
+import { listObservationRecords } from "../../events/index.js";
+import { storeConnection } from "../../storage/transaction/index.js";
 import {
   disableTestAgent,
   seedTestAgent,
   seedTestAgentSession,
-} from "../testing/agent.js";
+} from "../../testing/agent.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestProject,
-} from "../testing/database.js";
-
-import type { RoutineRequest } from "./contract.js";
+} from "../../testing/database.js";
+import type { RoutineRequest } from "../base/index.js";
 import {
   claimDueFires,
   finishedFireSessions,
   judgeClaimedFire,
   settleFire,
-} from "./fires.js";
-import { createBinding } from "./preview.js";
-import { digestOf } from "./proof.js";
+} from "../base/index.js";
+import { digestOf } from "../base/index.js";
 import {
   actorId,
   claimFirst,
@@ -43,7 +41,9 @@ import {
   tick,
   transition,
   type TransitionInput,
-} from "./testing/store-fixture.js";
+} from "../testing/store-fixture.js";
+
+import { createBinding } from "./preview.js";
 
 const previewDisable = (
   database: DatabaseSync,

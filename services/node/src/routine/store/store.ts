@@ -1,11 +1,40 @@
 import { MAX_ROUTINE_SHOWN_FIRES } from "@maiaos/protocol";
 
-import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
+import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
 import {
   commitCommandInCurrentTransaction,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../storage/journal/index.js";
+} from "../../storage/journal/index.js";
+import {
+  isRoutineKernelRequest,
+  parseRoutineRequest,
+  parseRoutineResult,
+  type RoutineKernelRequest,
+  type RoutineRequest,
+  type RoutineResult,
+} from "../base/index.js";
+import {
+  listFires,
+  manualFireIdOf,
+  recentFires,
+  recordRequestedFire,
+} from "../base/index.js";
+import { parseJsonObject } from "../base/index.js";
+import {
+  listRoutines,
+  readRoutine,
+  type RoutineStoreContext,
+} from "../base/index.js";
+import {
+  commitTriggerCreate,
+  commitTriggerDisable,
+  listTriggers,
+  previewTriggerCreate,
+  spendTriggerCreateProof,
+  triggerCreateIdentity,
+  triggerDisableIdentity,
+} from "../base/index.js";
 
 import {
   commitCreate,
@@ -17,14 +46,6 @@ import {
   transitionIdentity,
 } from "./confirm.js";
 import {
-  isRoutineKernelRequest,
-  parseRoutineRequest,
-  parseRoutineResult,
-  type RoutineKernelRequest,
-  type RoutineRequest,
-  type RoutineResult,
-} from "./contract.js";
-import {
   commitMove,
   commitUpdate,
   type EditContext,
@@ -35,32 +56,11 @@ import {
   type UpdateConfirmRequest,
 } from "./edit.js";
 import {
-  listFires,
-  manualFireIdOf,
-  recentFires,
-  recordRequestedFire,
-} from "./fires.js";
-import {
   type CreateConfirmRequest,
   previewCreate,
   requireLiveCapacity,
   requireTemplateTargets,
 } from "./preview.js";
-import { parseJsonObject } from "./proof.js";
-import {
-  listRoutines,
-  readRoutine,
-  type RoutineStoreContext,
-} from "./record.js";
-import {
-  commitTriggerCreate,
-  commitTriggerDisable,
-  listTriggers,
-  previewTriggerCreate,
-  spendTriggerCreateProof,
-  triggerCreateIdentity,
-  triggerDisableIdentity,
-} from "./trigger.js";
 
 /** The store's read of the executor a template names, for the check before a preview. */
 export {
@@ -68,7 +68,7 @@ export {
   requireRoutineCreate,
   templateExecutor,
 } from "./preview.js";
-import { storeConnection } from "../storage/transaction/index.js";
+import { storeConnection } from "../../storage/transaction/index.js";
 
 type ShowRequest = Extract<RoutineRequest, { method: "routine.show" }>;
 

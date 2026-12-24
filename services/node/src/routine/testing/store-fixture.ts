@@ -4,15 +4,15 @@ import type { RoutineSchedule } from "@maiaos/protocol";
 import { Cause, Clock, Effect, Exit, Semaphore } from "effect";
 import { expect } from "vitest";
 
+import type { RoutineStoreContext } from "../base/index.js";
 import {
   isRoutineKernelRequest,
   type RoutineRequest,
   type RoutineResult,
-} from "../contract.js";
+} from "../base/index.js";
+import { claimDueFires } from "../base/index.js";
 import { makeRoutineDatabaseOperations } from "../database-operations.js";
-import { claimDueFires } from "../fires.js";
-import type { RoutineStoreContext } from "../record.js";
-import { executeRoutineStoreRequest } from "../store.js";
+import { executeRoutineStoreRequest } from "../store/index.js";
 
 export const actorId = "actor_local_user";
 export const template = {

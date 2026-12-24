@@ -11,7 +11,7 @@ import {
   triggerSecretRef,
 } from "../secret-store/index.js";
 
-import type { RoutineRequest, RoutineResult } from "./contract.js";
+import type { RoutineRequest, RoutineResult } from "./base/index.js";
 import type { RoutineDatabaseOperations } from "./database-operations.js";
 
 const OPERATOR_ACTOR_ID = "actor_local_user";
