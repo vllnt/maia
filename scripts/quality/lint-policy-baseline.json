@@ -360,7 +360,7 @@
       "services/node/src/connection/install/store.ts": 1,
       "services/node/src/connection/records.ts": 1,
       "services/node/src/connection/refused-models.ts": 1,
-      "services/node/src/connection/system/store.ts": 1,
+      "services/node/src/connection/system/store/store.ts": 1,
       "services/node/src/connection/system/upkeep-store.ts": 1,
       "services/node/src/connection/testing/ended-turn.ts": 1,
       "services/node/src/connection/usage-store.ts": 1,
