@@ -138,7 +138,7 @@
   "src/routine/runner/runner.integration.test.ts": 40.1,
   "src/routine/runner/scheduler.test.ts": 7.5,
   "src/run-ledger/application.test.ts": 2.5,
-  "src/run-ledger/attention.test.ts": 10.1,
+  "src/run-ledger/attention/attention.test.ts": 10.1,
   "src/run-ledger/run-ledger.integration.test.ts": 9.8,
   "src/run-ledger/run-ledger.test.ts": 15.2,
   "src/runtime/instance-lock/connection-descriptor.integration.test.ts": 8.7,

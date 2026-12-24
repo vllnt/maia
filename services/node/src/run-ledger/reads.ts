@@ -20,7 +20,7 @@ import {
   projectTask,
   projectTaskSummaries,
   readLedgerRecords,
-} from "./records.js";
+} from "./records/index.js";
 
 const pageRowSchema = Schema.Struct({
   runId: Schema.String,

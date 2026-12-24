@@ -18,7 +18,7 @@ import {
   unique,
   waitAnyTurn,
   withSwarm,
-} from "./testing/swarm.js";
+} from "../testing/swarm.js";
 
 const observe = (swarm: Swarm, sessionIds: readonly string[]) =>
   Effect.flatMap(
