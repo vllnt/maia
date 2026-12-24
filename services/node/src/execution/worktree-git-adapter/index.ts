@@ -1,5 +1,5 @@
 export {
   ExecutionWorktreeGitAdapter,
   makeExecutionWorktreeGitAdapter,
-  requireWorktreeGitPointer,
-} from "./worktree-git-adapter.js";
+} from "./adapter.js";
+export { requireWorktreeGitPointer } from "./worktree-git-adapter.js";
