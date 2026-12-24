@@ -19,7 +19,6 @@ import {
 
 import { onSizeSettled, readStored, writeStored } from "./browser";
 import {
-  type DockSides,
   encodeLayout,
   isCollapsed,
   type Layout,
@@ -29,8 +28,8 @@ import {
   pinnedLayoutOf,
   pinnedPxOf,
   restoreLayout,
-  syncStepOf,
 } from "./layout";
+import { type DockSides, syncStepOf } from "./sync";
 
 /** The library's panel handle, as `panelRef` fills it. */
 type PanelHandle = {
