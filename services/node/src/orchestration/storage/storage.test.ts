@@ -17,28 +17,28 @@ import {
 } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, test } from "vitest";
 
-import { NodeRuntimeError } from "../runtime/errors/index.js";
-import { MAX_SIGNED_SQLITE_INTEGER } from "../storage/journal/index.js";
+import { NodeRuntimeError } from "../../runtime/errors/index.js";
+import { MAX_SIGNED_SQLITE_INTEGER } from "../../storage/journal/index.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../storage/schema/index.js";
+} from "../../storage/schema/index.js";
 import {
   createTerminal,
   terminalCreateRequestDigest,
-} from "../terminal/storage/index.js";
+} from "../../terminal/storage/index.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestWorkspace,
-} from "../testing/database.js";
-
+} from "../../testing/database.js";
 import {
   cancelOrchestrationQuestion,
   openOrchestrationQuestion,
   replyOrchestrationQuestion,
   settleOrchestrationDispatchTerminal,
-} from "./mutations.js";
+} from "../index.js";
+
 import {
   acknowledgeOrchestrationDelivery,
   checkOrchestrationInbox,

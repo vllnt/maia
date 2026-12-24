@@ -18,7 +18,7 @@ import {
   projectRun,
   projectTaskSummaries,
   readLedgerRecords,
-} from "./records.js";
+} from "./records/index.js";
 
 type CreateRequest = Extract<
   RunLedgerMutationRequest,
