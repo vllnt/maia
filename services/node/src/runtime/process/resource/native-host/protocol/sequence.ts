@@ -19,13 +19,6 @@ import {
   processHostBytesEqual,
 } from "../wire/index.js";
 
-import {
-  compiledLifecycleState,
-  compiledProcessHostLifecycle,
-  type CompiledProcessHostLifecycleKey,
-  lifecycleEvent,
-  runningLifecycle,
-} from "./compiled-lifecycle.js";
 import { maximumProcessHostDataChunkBytes } from "./launch.js";
 import type { ProcessHostLifecycleState } from "./lifecycle.js";
 import {
@@ -34,12 +27,17 @@ import {
   makeProcessHostPreparedReceipt,
 } from "./message.js";
 import {
+  compiledLifecycleState,
+  compiledProcessHostLifecycle,
+  type CompiledProcessHostLifecycleKey,
+  lifecycleEvent,
   type PendingTerminalRequest,
+  runningLifecycle,
   sameOptionalTerminalIdentity,
   sameTerminalAuthority,
   validCleanupProof,
   validTerminalAcknowledgementContext,
-} from "./proofs.js";
+} from "./rules.js";
 import {
   decodeStoredProcessHostSnapshotPayload,
   validateEncodedProcessHostSnapshotPayload,
