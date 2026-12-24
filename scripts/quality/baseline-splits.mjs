@@ -15,6 +15,12 @@ import { runGit } from "./change-scope.mjs";
  * @typedef {Readonly<{ added: ReadonlySet<string>; packageOf: (path: string) => string; released: ReadonlySet<string> }>} Splits
  */
 
+/**
+ * A git call, as `runGit` makes it: the folder, the arguments, and what the
+ * call returns.
+ * @typedef {(root: string, arguments_: ReadonlyArray<string>) => Readonly<{ signal: string | null; status: number; stderr: string; stdout: string }>} Git
+ */
+
 /** @param {string} word */
 const bare = (word) => (word.endsWith(":") ? word.slice(0, -1) : word);
 
@@ -135,33 +141,50 @@ const packageFinder = (root, listing) => {
 };
 
 /**
+ * The output of a `git diff --find-renames` between `since` (the last of
+ * `flags`) and the working tree, with the search for renames lifted of its
+ * limit; none when git fails or warns. Git warns when it skips the search,
+ * and then lists a renamed file as deleted and added.
+ * @param {Git} git @param {string} root
+ * @param {ReadonlyArray<string>} flags
+ * @returns {string | undefined}
+ */
+export const renameDiff = (git, root, flags) => {
+  const run = git(root, ["diff", "--find-renames", "-l0", ...flags]);
+  return run.signal === null && run.status === 0 && run.stderr === ""
+    ? run.stdout
+    : undefined;
+};
+
+/**
  * The files the working tree added since the commit `since`, those it
  * released, and the package of a path. A file that shrinks in the same
  * change, in place or renamed, releases its entries: they sit at its new
  * path, and its package is the one it had at the base. A renamed file that
  * does not shrink and a deleted file release nothing, and a rename's
- * destination is no new file. A failed git call finds no file, so no split
- * carries and the check fails closed.
+ * destination is no new file. A failed or warned git call finds no file, so
+ * no split carries and the check fails closed.
  * @param {string} root @param {string} since
+ * @param {Git} [git]
  * @returns {Splits}
  */
-export const splitsSince = (root, since) => {
+export const splitsSince = (root, since, git = runGit) => {
   /** @param {...string} flags */
-  const diff = (...flags) =>
-    runGit(root, ["diff", "--find-renames", ...flags, "-z", since]);
+  const diff = (...flags) => renameDiff(git, root, [...flags, "-z", since]);
   const names = diff("--name-only", "--diff-filter=A");
   const sizes = diff("--numstat", "--diff-filter=MR");
-  const listed = runGit(root, ["ls-tree", "-r", "--name-only", "-z", since]);
+  const listed = git(root, ["ls-tree", "-r", "--name-only", "-z", since]);
   if (
-    [names, sizes, listed].some(
-      (run) => run.signal !== null || run.status !== 0,
-    )
+    names === undefined ||
+    sizes === undefined ||
+    listed.signal !== null ||
+    listed.status !== 0
   )
     return { added: new Set(), packageOf: () => ".", released: new Set() };
-  const origins = shrunkFrom(sizes.stdout);
+  const origins = shrunkFrom(sizes);
   const packageOf = packageFinder(root, listed.stdout);
   return {
-    added: new Set(names.stdout.split("\0").filter(Boolean)),
+    added: new Set(names.split("\0").filter(Boolean)),
     packageOf: (path) => packageOf(origins.get(path) ?? path),
     released: new Set(origins.keys()),
   };

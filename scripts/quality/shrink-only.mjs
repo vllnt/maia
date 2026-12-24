@@ -5,7 +5,11 @@ import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
-import { carriedAcrossSplits, splitsSince } from "./baseline-splits.mjs";
+import {
+  carriedAcrossSplits,
+  renameDiff,
+  splitsSince,
+} from "./baseline-splits.mjs";
 import { runGit } from "./change-scope.mjs";
 import { isCalendarDate } from "./dependency-graph.mjs";
 import { comparisonBase } from "./known-test-failures.mjs";
@@ -446,6 +450,8 @@ const allowedEntries = (baseline, base, { old, tree }) => {
     baseline,
     movedEntries(entriesOf(old, valued), renamesFor(baseline, base.renames)),
   );
+  // Keys that count from a folder carry by rename alone, never by a split.
+  if (baseline.keysAt !== undefined) return moved;
   /** @param {ReadonlyMap<string, number>} entries */
   const movable = (entries) =>
     new Map(
@@ -503,17 +509,15 @@ const findingsOf = (baseline, base, inTree) => {
  * @returns {ReadonlyMap<string, string>}
  */
 const renamesSince = (root, since) => {
-  const diff = runGit(root, [
-    "diff",
-    "--find-renames",
+  const diff = renameDiff(runGit, root, [
     "--diff-filter=R",
     "--name-status",
     "-z",
     since,
   ]);
-  if (diff.signal !== null || diff.status !== 0) return new Map();
+  if (diff === undefined) return new Map();
   // Each rename is three fields: its status, the old path and the new one.
-  const fields = diff.stdout.split("\0");
+  const fields = diff.split("\0");
   return new Map(
     Array.from({ length: Math.floor(fields.length / 3) }, (_, index) => [
       fields[index * 3 + 1] ?? "",

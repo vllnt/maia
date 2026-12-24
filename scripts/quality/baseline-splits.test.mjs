@@ -10,6 +10,7 @@ import {
 } from "../lib/process.mjs";
 
 import { carriedAcrossSplits, splitsSince } from "./baseline-splits.mjs";
+import { runGit } from "./change-scope.mjs";
 import { checkShrinkOnly } from "./shrink-only.mjs";
 
 const fix =
@@ -17,6 +18,7 @@ const fix =
 const lintPath = "scripts/quality/lint-policy-baseline.json";
 const escapesPath = "scripts/quality/type-escapes-baseline.json";
 const graphPath = "scripts/quality/dependency-graph-baseline.json";
+const exclusionsPath = "apps/web/playwright.ci-exclusions.json";
 
 const original = "pkg/src/original.ts";
 const part = "pkg/src/original-part.ts";
@@ -588,4 +590,138 @@ void test("git that cannot list the change finds no split", () => {
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+});
+
+/**
+ * The findings of a change that splits the original into a part and renames
+ * `one` and `two` with a line changed, in a repository whose rename limit is 1: git
+ * skips the search for renames unless the check lifts the limit.
+ * @param {Readonly<{ after: Counts; before: Counts }>} rules
+ */
+const findingsUnderRenameLimit = ({ after, before }) => {
+  /** @type {ReadonlyArray<string>} */
+  let findings = [];
+  inRepository(
+    (root, write) => {
+      runIsolatedGit({
+        arguments: ["config", "diff.renameLimit", "1"],
+        cwd: root,
+      });
+      write(original, lines(10));
+      write(part, lines(10, "part"));
+      runIsolatedGit({ arguments: ["mv", one, oneMoved], cwd: root });
+      write(oneMoved, lines(19, "one"));
+      runIsolatedGit({ arguments: ["mv", two, twoMoved], cwd: root });
+      write(twoMoved, lines(19, "two"));
+      write(lintPath, { effectBoundaries: kept(after), schemaVersion: 2 });
+      commit(root);
+      findings = checkShrinkOnly(root, "base");
+    },
+    {
+      [one]: lines(20, "one"),
+      [two]: lines(20, "two"),
+      ...documents({ casts: { [original]: 2 }, rules: kept(before) }),
+    },
+  );
+  return findings;
+};
+
+void test("a low rename limit does not turn a renamed file into a new one that takes entries", () => {
+  assert.deepEqual(
+    findingsUnderRenameLimit({
+      after: { [oneMoved]: 1, [original]: 2 },
+      before: { [original]: 3 },
+    }),
+    [lintNew(oneMoved)],
+  );
+});
+
+void test("a low rename limit does not stop a split from carrying its entries", () => {
+  assert.deepEqual(
+    findingsUnderRenameLimit({
+      after: { [original]: 2, [part]: 1 },
+      before: { [original]: 3 },
+    }),
+    [],
+  );
+});
+
+void test("a low rename limit keeps the entries of renamed files with them", () => {
+  assert.deepEqual(
+    findingsUnderRenameLimit({
+      after: { [oneMoved]: 1, [original]: 3, [twoMoved]: 1 },
+      before: { [one]: 1, [original]: 3, [two]: 1 },
+    }),
+    [],
+  );
+});
+
+void test("a diff that warns, as when git skips the search for renames, finds no split", () => {
+  /** @param {string} stderr */
+  const git = (stderr) => () => ({
+    ...runGit(tmpdir(), ["--version"]),
+    stderr,
+    stdout: `${part}\0`,
+  });
+  assert.deepEqual(
+    splitsSince("unused", "base", git("warning: rename detection skipped"))
+      .added,
+    new Set(),
+  );
+  assert.deepEqual(
+    splitsSince("unused", "base", git("")).added,
+    new Set([part]),
+  );
+});
+
+const excluded = { cause: "product", owner: "web app", why: "a reason" };
+
+/** @param {string} spec @param {string} title */
+const exclusion = (spec, title) => ({
+  [exclusionsPath]: { [spec]: { [title]: excluded } },
+});
+
+/** @param {string} spec @param {string} title */
+const exclusionNew = (spec, title) =>
+  ["cause", "owner", "why"].map(
+    (field) =>
+      `${exclusionsPath}: "${spec} › ${title} › ${field}" is new since the base; ${fix}`,
+  );
+
+/** @param {string} path */
+const titled = (path) => `renders ${path} without error`;
+
+void test("a web exclusion is not carried across a split by a path in its test title", () => {
+  const spec = "shell/about.spec.ts";
+  assert.deepEqual(
+    findingsAfter(
+      {
+        [original]: lines(10),
+        [part]: lines(10, "part"),
+        ...exclusion(spec, titled(part)),
+      },
+      { before: exclusion(spec, titled(original)) },
+    ),
+    exclusionNew(spec, titled(part)),
+  );
+});
+
+void test("a web exclusion is not carried to a new spec by a smaller file of the same name", () => {
+  const title = "checks updates";
+  assert.deepEqual(
+    findingsAfter(
+      {
+        "brand-new.spec.ts": lines(10, "fresh"),
+        "updates.spec.ts": lines(10, "root"),
+        ...exclusion("brand-new.spec.ts", title),
+      },
+      {
+        before: {
+          "updates.spec.ts": lines(20, "root"),
+          ...exclusion("updates.spec.ts", title),
+        },
+      },
+    ),
+    exclusionNew("brand-new.spec.ts", title),
+  );
 });
