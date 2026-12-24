@@ -13,8 +13,8 @@ import { AgentDefinitionResolver } from "../../agent/index.js";
 import type {
   ExecutorKind,
   ExecutorRegistry,
+  PiManagedRuntimeService,
 } from "../../harness/conversation/index.js";
-import type { PiManagedRuntimeService } from "../../harness/pi-managed/index.js";
 import { isVendorExecutor } from "../../harness/registry/index.js";
 import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import type { ProviderPoolService } from "../../provider/index.js";

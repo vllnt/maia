@@ -2,7 +2,7 @@ import type { VendorExecutorId } from "@maiaos/protocol";
 import type { Effect } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
-import type { AdoptSessionInput } from "../../session/index.js";
+import type { AdoptSessionInput } from "../../session/storage/index.js";
 import type { PersistedCommandResult } from "../../storage/journal/index.js";
 import type { ClaimDatabaseOperations } from "../claim/index.js";
 
