@@ -18,14 +18,14 @@ import type {
 import { Deferred, Effect, Fiber } from "effect";
 import { afterEach, expect, it } from "vitest";
 
-import type { RepositoryInspector } from "../project-workspace/repository/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-
-import { ExecutionFileReader } from "./file-reader.js";
+import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type {
   ExecutionFileReadSettlement,
   ExecutionInstanceLaunchIdentity,
-} from "./storage/index.js";
+} from "../storage/index.js";
+
+import { ExecutionFileReader } from "./file-reader.js";
 
 const roots: string[] = [];
 const parameters: ExecutionFileReadParameters = {

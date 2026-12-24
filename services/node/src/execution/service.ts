@@ -9,7 +9,7 @@ import { Context, Effect, Layer } from "effect";
 import type { RepositoryInspector } from "../project-workspace/repository/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 
-import { workspaceExecutionRequestDigest } from "./request-digest.js";
+import { workspaceExecutionRequestDigest } from "./request-digest/index.js";
 import type { ExecutionDatabaseOperations } from "./storage/index.js";
 
 type ExecutionSelectionDatabase = Pick<

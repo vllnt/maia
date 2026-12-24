@@ -14,18 +14,18 @@ import { promisify } from "node:util";
 import { Effect, Layer, Semaphore } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { RepositoryInspector } from "../project-workspace/repository/index.js";
-import type { ProcessResourceLaunchRequest } from "../runtime/process/resource/contract/index.js";
+import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import type { ProcessResourceLaunchRequest } from "../../runtime/process/resource/contract/index.js";
 import {
   makeTestProcessResourceManager,
   ProcessResourceManager,
-} from "../runtime/process/resource/index.js";
+} from "../../runtime/process/resource/index.js";
 import {
   makeMigratedTestDatabase,
   seedSessionTestProject,
-} from "../testing/database.js";
+} from "../../testing/database.js";
+import { makeExecutionDatabaseOperations } from "../storage/index.js";
 
-import { makeExecutionDatabaseOperations } from "./storage/index.js";
 import {
   executionWorktreeGitAdapterInternals,
   makeExecutionWorktreeGitAdapter,
