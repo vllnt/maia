@@ -19,22 +19,22 @@ import {
   wrapStoreWrite,
 } from "../storage/journal/index.js";
 
-import type { ConnectionRequest, ConnectionResult } from "./contract.js";
 import {
   commitChange,
   type HarnessChangeStore,
   replayChange,
 } from "./install/index.js";
 import { type ConnectionLimitInput, recordConnectionLimit } from "./limit.js";
-import { replayConnectionMutation } from "./mutations.js";
+import type { ConnectionRequest, ConnectionResult } from "./records/index.js";
 import {
   listStoredExecutorConnections,
   readSystemSetupState,
   requireStoredConnection,
   type SystemSetupState,
-} from "./records.js";
-import { readRefusedModels } from "./refused-models.js";
-import { executeConnectionStoreRequest } from "./store.js";
+} from "./records/index.js";
+import { readRefusedModels } from "./refused-models/index.js";
+import { replayConnectionMutation } from "./store/index.js";
+import { executeConnectionStoreRequest } from "./store/index.js";
 import {
   claimSetupPreview,
   commitUpkeep,

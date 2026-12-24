@@ -231,7 +231,7 @@ const creations = async (fixture, baseUrl) => {
  * The reads, then the state changes. The Node lists an enabled account's
  * models alone, so the models read comes first. A gateway record starts
  * at revision 1 and each state change advances it by one (`gatewayRecord`
- * and `revisedRecord` of the Node's `connection/mutations.ts`), so the
+ * and `revisedRecord` of the Node's `connection/store/mutations.ts`), so the
  * second disable names a revision the first one passed.
  * @param {Guarded} fixture
  */

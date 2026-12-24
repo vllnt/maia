@@ -2,11 +2,11 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { seedTestConnection } from "../testing/connection-access.js";
-import { makeMigratedTestDatabase } from "../testing/database.js";
+import { seedTestConnection } from "../../testing/connection-access.js";
+import { makeMigratedTestDatabase } from "../../testing/database.js";
+import { seedEndedTurn } from "../testing/ended-turn.js";
 
 import { readRefusedModels } from "./refused-models.js";
-import { seedEndedTurn } from "./testing/ended-turn.js";
 
 let database: DatabaseSync;
 let account = "";
