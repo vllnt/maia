@@ -1,5 +1,5 @@
-import { boardTaskText } from "../../board-task-text.mjs";
-import { MS, p95Of } from "../../kpi-result.mjs";
+import { boardTaskText } from "../../../board-task-text.mjs";
+import { MS, p95Of } from "../../../kpi-result.mjs";
 
 /** The board-task-text story's KPI: its p95 wall time judged by its budget. */
 export const kpi = {
