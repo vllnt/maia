@@ -9,7 +9,7 @@ import {
   type SessionStreamRecord,
 } from "@maiaos/sdk";
 
-import { block, cell } from "../command-line/index.js";
+import { block, cell } from "../command-line/emit/index.js";
 
 import { formatFailureCell } from "./output/index.js";
 

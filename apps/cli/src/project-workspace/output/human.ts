@@ -37,7 +37,7 @@ import {
   formatRows,
   withNextPage,
   writeNodeResult,
-} from "../../command-line/index.js";
+} from "../../command-line/emit/index.js";
 import type { CliNodeResult } from "../../local-node/index.js";
 
 /** The execution results the Project scope's leaves print. */
