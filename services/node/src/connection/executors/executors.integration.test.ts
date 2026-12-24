@@ -11,25 +11,25 @@ import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-pr
 import { Clock, Effect, FileSystem } from "effect";
 import { expect } from "vitest";
 
-import type { MakeExecutorRuntimes } from "../application/index.js";
-import type { ExecutorRuntimeService } from "../harness/conversation/index.js";
+import type { MakeExecutorRuntimes } from "../../application/index.js";
+import type { ExecutorRuntimeService } from "../../harness/conversation/index.js";
 import {
   interactionCliError,
   interactionCliResult,
   interactionTestPlatform,
   interactionTestProfile,
   runInteractionTestCli,
-} from "../testing/built-interaction.js";
+} from "../../testing/built-interaction.js";
 import {
   steerUnsupported,
   testRegistration,
-} from "../testing/executor-registry.js";
+} from "../../testing/executor-registry.js";
 import {
   grantToProject,
   setUpAsPerson,
   startFakeExecutorNode,
-} from "../testing/fake-executor-node.js";
-import { makeFakeExecutorRuntimes } from "../testing/fake-executors.js";
+} from "../../testing/fake-executor-node.js";
+import { makeFakeExecutorRuntimes } from "../../testing/fake-executors.js";
 
 // H6-CLI: the built CLI on two test Nodes. Node A runs the stock fake
 // executors and holds two accounts of one of them. Node B also declares an

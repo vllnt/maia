@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { type ConnectionMutationRequest, nullValue } from "./contract.js";
+import { type ConnectionMutationRequest, nullValue } from "../records/index.js";
 
 /**
  * A gateway creation without its API key: the journal keeps no derivative of
