@@ -131,7 +131,8 @@ removes its temporary root on exit. Screenshots and logs land in
 `.artifacts/maestro/<class>/` at the repository root. The
 [iOS Maestro workflow](../../.github/workflows/ios-maestro.yml) runs the
 seeded suite 3 times on iPhone and iPad for a pull request that touches
-the shell, the web UI or the SDK's shell bridge.
+the shell, the web UI or the SDK's shell bridge, but not for one that
+touches only the web e2e specs.
 
 ## Development
 
