@@ -279,7 +279,7 @@
       "services/node/src/runtime/process/resource/layers/test-runtime-layer.ts": 5,
       "services/node/src/runtime/process/resource/layers/testing.ts": 1,
       "services/node/src/runtime/process/resource/native-host/protocol/lifecycle.ts": 1,
-      "services/node/src/runtime/process/resource/native-host/protocol/sequence.ts": 1,
+      "services/node/src/runtime/process/resource/native-host/protocol/compiled-lifecycle.ts": 1,
       "services/node/src/runtime/process/resource/tree/process-identity.ts": 1,
       "services/node/src/storage/database/file/files.ts": 4,
       "services/node/src/telemetry/rotating-file-writer.ts": 2,
