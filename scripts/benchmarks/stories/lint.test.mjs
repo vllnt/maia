@@ -44,6 +44,7 @@ const lint = (files, verifiers = ["install"]) => {
       writeFileSync(join(root, "verifiers", `${id}.mjs`), "");
     });
     files.forEach(([name, content]) => {
+      mkdirSync(dirname(join(root, name)), { recursive: true });
       writeFileSync(
         join(root, name),
         typeof content === "string" ? content : stringify(content),
@@ -198,6 +199,24 @@ void test("a story's KPI module needs the story's YAML", () => {
       ["kpis/other.mjs", kpi],
     ]).findings,
     ["kpis/other.mjs: kpi: no story other.yaml"],
+  );
+});
+
+void test("a story's KPI module may sit in a folder under kpis and still needs the story's YAML", () => {
+  const kpi = "export const kpi = {};\n";
+  assert.deepEqual(
+    lint([
+      ["install.yaml", story()],
+      ["kpis/release/install.mjs", kpi],
+    ]).findings,
+    [],
+  );
+  assert.deepEqual(
+    lint([
+      ["install.yaml", story()],
+      ["kpis/release/other.mjs", kpi],
+    ]).findings,
+    ["kpis/release/other.mjs: kpi: no story other.yaml"],
   );
 });
 

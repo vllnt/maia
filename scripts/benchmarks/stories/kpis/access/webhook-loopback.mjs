@@ -1,5 +1,5 @@
-import { MS, p95Of } from "../../kpi-result.mjs";
-import { webhookLoopback } from "../../webhook-loopback.mjs";
+import { MS, p95Of } from "../../../kpi-result.mjs";
+import { webhookLoopback } from "../../../webhook-loopback.mjs";
 
 /** The webhook-loopback story's KPI: its p95 wall time judged by its budget. */
 export const kpi = {
