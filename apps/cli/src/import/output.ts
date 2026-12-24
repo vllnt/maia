@@ -9,7 +9,7 @@ import {
   type SessionHistorySearchResult,
 } from "@maiaos/sdk";
 
-import { cell } from "../command-line/index.js";
+import { cell } from "../command-line/emit/index.js";
 
 import type { ImportedEntry, ImportPlan, ImportResult } from "./batch/index.js";
 

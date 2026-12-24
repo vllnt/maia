@@ -8,7 +8,7 @@ import {
   labelCells,
   tab,
   withNextPage,
-} from "../../command-line/index.js";
+} from "../../command-line/emit/index.js";
 import type { CliSessionTaskItem } from "../creation/index.js";
 
 import { formatFailureCell } from "./failure.js";

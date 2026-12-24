@@ -5,13 +5,13 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import type { CliServices } from "../../command-line/index.js";
-import { makeCliNodeOperations } from "../../local-node/index.js";
+import type { CliServices } from "../../../command-line/index.js";
+import { makeCliNodeOperations } from "../../../local-node/index.js";
 import {
   runtimeRootHome,
   runWithCliServices,
   testEnvironment,
-} from "../../testing/cli.js";
+} from "../../../testing/cli.js";
 
 import { makeTurnClient } from "./client.js";
 

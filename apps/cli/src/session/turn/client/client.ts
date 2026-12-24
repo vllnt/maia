@@ -36,7 +36,7 @@ import {
   type CliNodeOperations,
   commandIdentifier,
   repeatBoundedWait,
-} from "../../local-node/index.js";
+} from "../../../local-node/index.js";
 
 export type InterruptTurnInput = {
   readonly commandId?: string;

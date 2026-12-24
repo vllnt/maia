@@ -6,7 +6,7 @@ export {
   type SendTurnInput,
   type TurnSteer,
   type WaitTurnsInput,
-} from "./client.js";
+} from "./client/index.js";
 export {
   runTurnAttachmentRead,
   runTurnAttachments,
