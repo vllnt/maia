@@ -76,8 +76,15 @@ void test(
   POSIX,
   () =>
     withStub({ node: "exit 75" }, async () => {
+      // Each launched stub outlives its call: wait for its end before the
+      // next launch and before `withStub` removes the folder.
       const node = await Effect.runPromise(
-        Effect.scoped(startLocalNode(undefined, CLI_VERSION)),
+        Effect.scoped(
+          Effect.tap(
+            startLocalNode(undefined, CLI_VERSION),
+            (started) => started.exited,
+          ),
+        ),
       );
       assert.equal(node.via, "process");
       const exit = await Effect.runPromise(
