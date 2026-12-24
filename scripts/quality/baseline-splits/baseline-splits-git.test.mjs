@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -116,5 +123,104 @@ void test("a diff that warns, as when git skips the search for renames, finds no
   assert.deepEqual(
     splitsSince("unused", "base", git("")).added,
     new Set([part]),
+  );
+});
+
+/**
+ * The findings of a change that shrinks the original and gives `entry`, a
+ * path that `add` fills, the entries it freed.
+ * @param {string} entry @param {(root: string) => void} add
+ */
+const findingsForEntryAt = (entry, add) => {
+  /** @type {ReadonlyArray<string>} */
+  let findings = [];
+  inRepository((root, write) => {
+    write(original, lines(10));
+    add(root);
+    write(lintPath, {
+      effectBoundaries: kept({ [entry]: 1, [original]: 2 }),
+      schemaVersion: 2,
+    });
+    commit(root);
+    findings = checkShrinkOnly(root, "base");
+  });
+  return findings;
+};
+
+void test("a new symlink takes no entries from a smaller file", () => {
+  const link = "pkg/src/link.ts";
+  assert.deepEqual(
+    findingsForEntryAt(link, (root) => {
+      symlinkSync("sibling.ts", join(root, link));
+    }),
+    [lintNew(link)],
+  );
+});
+
+void test("a new submodule takes no entries from a smaller file", () => {
+  const submodule = "pkg/submodule";
+  assert.deepEqual(
+    findingsForEntryAt(submodule, (root) => {
+      runIsolatedGit({
+        arguments: [
+          "update-index",
+          "--add",
+          "--cacheinfo",
+          `160000,${"a".repeat(40)},${submodule}`,
+        ],
+        cwd: root,
+      });
+      mkdirSync(join(root, submodule));
+    }),
+    [lintNew(submodule)],
+  );
+});
+
+void test("a new executable file takes the entries of a smaller file", () => {
+  assert.deepEqual(
+    findingsForEntryAt(part, (root) => {
+      writeFileSync(join(root, part), lines(10, "part"));
+      chmodSync(join(root, part), 0o755);
+    }),
+    [],
+  );
+});
+
+void test("a symlink that shrinks hands nothing to a new file", () => {
+  const link = "pkg/src/link.ts";
+  /** @type {ReadonlyArray<string>} */
+  let findings = [];
+  inRepository((root, write) => {
+    symlinkSync(lines(4, "target"), join(root, link));
+    write(lintPath, {
+      effectBoundaries: kept({ [link]: 3, [original]: 3 }),
+      schemaVersion: 2,
+    });
+    commit(root);
+    runIsolatedGit({ arguments: ["branch", "--force", "base"], cwd: root });
+    rmSync(join(root, link));
+    symlinkSync(lines(3, "target"), join(root, link));
+    write(part, lines(10, "part"));
+    write(lintPath, {
+      effectBoundaries: kept({ [link]: 1, [original]: 3, [part]: 2 }),
+      schemaVersion: 2,
+    });
+    commit(root);
+    findings = checkShrinkOnly(root, "base");
+  });
+  assert.deepEqual(findings, [lintNew(part)]);
+});
+
+/** A git whose call for the modes warns, and whose other calls list `part`. @type {import("./baseline-splits.mjs").Git} */
+const warnsOnModes = (_root, arguments_) => ({
+  ...runGit(tmpdir(), ["--version"]),
+  stderr: arguments_.includes("--raw") ? "warning: modes" : "",
+  stdout: `${part}\0`,
+});
+
+void test("a diff of the modes that warns finds no split", () => {
+  assert.deepEqual(
+    splitsSince("unused", "base", warnsOnModes).added,
+    new Set(),
   );
 });
