@@ -5,8 +5,9 @@ import { pathToFileURL } from "node:url";
 
 /**
  * The verifier tests' shared reply helpers, and each story's own cases
- * (`cases/<id>.mjs`), which `verifiers.test.mjs` finds by file name so a
- * story's cases edit no shared file. A cases module exports `world`, the
+ * (`cases/<id>.mjs`, or `cases/<id>/index.mjs` when the story's cases
+ * outgrow one file), which `verifiers.test.mjs` finds by name so
+ * a story's cases edit no shared file. A cases module exports `world`, the
  * fake CLI's replies its verifier passes on; `failures`, each a pattern
  * the verifier's reason must match, the replies that must fail it and,
  * for a verifier that reads its runner's record, the record that must;
@@ -91,26 +92,29 @@ const casesProblem = ({ environment, failures, world }) => {
 
 /**
  * Each story's own cases in `directory`, one module per story named for
- * it; a module whose exports lack a world or a failure throws, naming its
- * file.
+ * it (a file, or a folder with an `index.mjs`); a module whose exports
+ * lack a world or a failure throws, naming its file.
  * @param {string} directory @returns {Promise<ReadonlyArray<StoryCases>>}
  */
 export const discoverCases = async (directory) => {
-  const names = await readdir(directory);
-  const files = names
-    .filter((name) => name.endsWith(".mjs") && !name.endsWith(".test.mjs"))
-    .toSorted();
+  const names = await readdir(directory, { withFileTypes: true });
+  const modules = names
+    .flatMap((entry) => {
+      if (entry.isDirectory())
+        return [{ file: join(entry.name, "index.mjs"), id: entry.name }];
+      return entry.name.endsWith(".mjs") && !entry.name.endsWith(".test.mjs")
+        ? [{ file: entry.name, id: entry.name.slice(0, -".mjs".length) }]
+        : [];
+    })
+    .toSorted((a, b) => (a.id < b.id ? -1 : 1));
   return Promise.all(
-    files.map(async (file) => {
+    modules.map(async ({ file, id }) => {
       const module = /** @type {Record<string, unknown>} */ (
         await import(pathToFileURL(join(directory, file)).href)
       );
       const problem = casesProblem(module);
       if (problem !== undefined) throw new Error(`${file}: ${problem}`);
-      return /** @type {StoryCases} */ ({
-        ...module,
-        id: file.slice(0, -".mjs".length),
-      });
+      return /** @type {StoryCases} */ ({ ...module, id });
     }),
   );
 };
