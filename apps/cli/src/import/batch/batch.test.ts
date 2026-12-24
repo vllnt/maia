@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -399,8 +399,11 @@ void test("a manifest entry keeps its file order and index", () => {
   );
 });
 
-void test("reads the manifest file the leaf names", async () => {
+void test("reads the manifest file the leaf names", async (context) => {
   const directory = await mkdtemp(join(tmpdir(), "maia-import-"));
+  context.after(async () => {
+    await rm(directory, { force: true, recursive: true });
+  });
   const file = join(directory, "sessions.json");
   await writeFile(file, JSON.stringify({ entries: [entry(1)] }));
   const { readManifestFile } = await import("./manifest.js");
@@ -521,7 +524,7 @@ void test("measures the preview output with its envelope and newline", async () 
   assert.equal(previewOutputBytes(fits), MAX_IMPORT_BYTES);
 });
 
-void test("bounds the manifest and the artifact by UTF-8 bytes", async () => {
+void test("bounds the manifest and the artifact by UTF-8 bytes", async (context) => {
   const wide = "é".repeat(2000);
   const entries = manifestOf([entry(1)]);
   const crowded = previewing({
@@ -567,6 +570,9 @@ void test("bounds the manifest and the artifact by UTF-8 bytes", async () => {
   );
   await assert.rejects(run(previewImport(many, heavy)), /exceeds 65536 bytes/u);
   const directory = await mkdtemp(join(tmpdir(), "maia-import-"));
+  context.after(async () => {
+    await rm(directory, { force: true, recursive: true });
+  });
   const file = join(directory, "big.json");
   await writeFile(file, JSON.stringify({ pad: "é".repeat(33_000) }));
   const { readManifestFile } = await import("./manifest.js");

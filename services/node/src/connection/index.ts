@@ -5,24 +5,18 @@ export {
   resolveConnectionChoice,
 } from "./access/index.js";
 export {
-  ensureConnectionConfigRoot,
   executeConnectionRequest,
   startHarnessAutoUpdate,
 } from "./application.js";
-export {
-  type ConnectionRequest,
-  type ConnectionResult,
-  type ConnectionStoreContext,
-  isConnectionRequest,
-} from "./contract.js";
 export {
   connectionAccountsDirectory,
   type ConnectionDatabaseOperations,
   makeConnectionDatabaseOperations,
   type SystemSetupOperations,
 } from "./database-operations.js";
-export { loginState } from "./executors.js";
+export { loginState } from "./executors/index.js";
 export {
+  ensureConnectionConfigRoot,
   type GatewayAccess,
   gatewayHttpClientLayer,
   type GatewayModelsService,
@@ -35,14 +29,18 @@ export {
   makeHarnessInstaller,
 } from "./install/index.js";
 export {
+  type ConnectionRequest,
+  type ConnectionResult,
+  type ConnectionStoreContext,
   findStoredConnection,
+  isConnectionRequest,
   listStoredExecutorConnections,
   readStoredConnection,
   requireBindableAccount,
   requireStoredConnection,
   servedExecutor,
   type SystemSetupState,
-} from "./records.js";
+} from "./records/index.js";
 export {
   locateVendorCli,
   makeUpdateAvailability,

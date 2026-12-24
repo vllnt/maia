@@ -9,7 +9,11 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { URL } from "node:url";
 
-import { nodeRootFolder } from "./temporary-directory.mjs";
+import {
+  isTemporaryDirectoryOwned,
+  makeTemporaryDirectory,
+  nodeRootFolder,
+} from "./temporary-directory.mjs";
 
 const helper = new URL("temporary-directory.mjs", import.meta.url).href;
 
@@ -203,6 +207,17 @@ void test("stops an owned process when the process exits without stopping it", a
   } finally {
     rmSync(markers, { force: true, recursive: true });
   }
+});
+
+void test("a directory is owned from its making until its removal", () => {
+  const directory = makeTemporaryDirectory(join(tmpdir(), "maia-owned-"));
+  assert.equal(isTemporaryDirectoryOwned(directory.path), true);
+  directory.remove();
+  assert.equal(isTemporaryDirectoryOwned(directory.path), false);
+  assert.equal(
+    isTemporaryDirectoryOwned(join(tmpdir(), "made-elsewhere")),
+    false,
+  );
 });
 
 void test("a test Node's root stays out of /tmp on Linux, and keeps /tmp elsewhere", () => {

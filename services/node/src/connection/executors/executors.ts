@@ -7,13 +7,12 @@ import {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import type { ExecutorRegistry } from "../harness/registry/index.js";
+import type { ExecutorRegistry } from "../../harness/registry/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
-
-import type { ConnectionRequest } from "./contract.js";
+} from "../../runtime/errors/index.js";
+import type { ConnectionRequest } from "../records/index.js";
 
 type ExecutorEntry = ConnectionExecutorsListResult["executors"][number];
 

@@ -4,13 +4,17 @@ import {
   nodeApiEndpointSchema,
   type PairingRedeemResult,
 } from "@maiaos/protocol";
-import { Effect, Schema } from "effect";
+import { Duration, Effect, Schema } from "effect";
 
 import { createLocalNodeClient } from "../client/index.js";
 import { MaiaClientError, type MaiaTransport } from "../request/index.js";
 
 import { ANSWER_DEADLINE } from "./lifecycle/index.js";
-import { bridgeClientError, shellBridgePolicy } from "./transport/index.js";
+import {
+  bridgeClientError,
+  shellBridgePolicy,
+  shellDeadlineMs,
+} from "./transport/index.js";
 
 /**
  * The shell's pairing command, as the host's `invoke` offers it. The shell
@@ -82,13 +86,19 @@ const pairingTransport = (
         try: () =>
           invoke("shell_pair", {
             code: pairing.code,
-            deadlineMs: shellBridgePolicy.deadlineMs,
+            deadlineMs: shellDeadlineMs(envelope),
             envelope,
             origin: pairing.origin,
           }),
       }),
     ),
 });
+
+/** How long a redemption waits on the shell: its longest deadline, then its cancellation deadline, so a slow redeem never burns the one-time code. */
+const REDEEM_DEADLINE = Duration.sum(
+  Duration.millis(shellBridgePolicy.maximumDeadlineMs),
+  Duration.fromInputUnsafe(shellBridgePolicy.cancellationDeadline),
+);
 
 /** A shell that does not answer in time may have redeemed the code, so the outcome is unknown. */
 const unanswered = () =>
@@ -116,7 +126,7 @@ export const pairShellNodeEffect = (
             { messageId: pairing.messageId },
           ),
       }).pipe(
-        Effect.timeoutOrElse({ duration: ANSWER_DEADLINE, orElse: unanswered }),
+        Effect.timeoutOrElse({ duration: REDEEM_DEADLINE, orElse: unanswered }),
       ),
     ),
     Effect.map(({ credential: _credential, ...paired }) => paired),
@@ -128,7 +138,7 @@ export const pairShellNodeEffect = (
  * the shell sends it with the code, keeps the credential, and never hands it
  * to the page. The SDK drops a credential a shell passes on anyway. An
  * origin or code of the wrong form rejects with `invalid_request` before the
- * shell sees it; a shell that does not answer within 6 seconds rejects with
+ * shell sees it; a shell that does not answer within 31 seconds rejects with
  * `outcome_unknown`, since it may have redeemed the code.
  *
  * @param invoke - The host's command call.

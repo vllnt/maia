@@ -89,9 +89,17 @@ const isAbsent = (error: unknown): boolean =>
   classifyClientError(error, { mutation: false }).kind === "not_found";
 
 /**
- * One SDK read as an Effect: a fresh request identifier, a 5.5 s deadline
- * that fails as `offline`, and the failure the request raised. Interrupting
- * the Effect aborts the request's signal.
+ * How long a read waits: past the longest deadline a shell gives a request
+ * (`shellBridgePolicy.maximumDeadlineMs`, 30 s). The SDK and the shell cut a
+ * read at its operation's own deadline and name the failure, so this is a
+ * backstop; a shorter wait would cut a slow history read first.
+ */
+const READ_ANSWER_DEADLINE = "30500 millis";
+
+/**
+ * One SDK read as an Effect: a fresh request identifier, the wait of
+ * `READ_ANSWER_DEADLINE` that fails as `offline`, and the failure the
+ * request raised. Interrupting the Effect aborts the request's signal.
  */
 export const attemptRead = <TResult>(
   request: (options: ReadOptions) => Promise<TResult>,
@@ -103,7 +111,7 @@ export const attemptRead = <TResult>(
     }),
   ).pipe(
     Effect.timeoutOrElse({
-      duration: "5500 millis",
+      duration: READ_ANSWER_DEADLINE,
       orElse: () => Effect.fail(new PresentationError("offline")),
     }),
   );

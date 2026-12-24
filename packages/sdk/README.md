@@ -124,6 +124,9 @@ holds a credential: the shell adds it.
   the shell's `node_request` command and an abort to `node_cancel`. It
   refuses a request over 512 KiB or already cancelled before any native
   call, and turns the shell's typed refusals into `MaiaClientError` codes.
+  Each request carries its operation's deadline: a read the one the SDK
+  gives that operation (5 seconds, 15 for a history read), a write 30
+  seconds, the longest the shells allow.
 - `createShellStreamRelay(invoke, openChannel)` is the Node's change relay
   (`observe.events`) over `observation_subscribe` and `observation_cancel`;
   `openChannel` opens the channel the shell sends frames on. A subscription
@@ -180,7 +183,8 @@ openChannel, nextId)`, the same `NodeChangeSource` as the browser's, with
   shell sees them, builds the `node.pairing.redeem` request, and checks the
   answer; the shell sends it with the code, keeps the credential the Node
   returns, and answers without it. The SDK drops a credential a shell passes
-  on anyway. A shell that does not answer within 6 seconds rejects with
+  on anyway. A shell that does not answer within 31 seconds (the 30-second
+  deadline of a write plus its 1-second cancellation deadline) rejects with
   `outcome_unknown`.
 - `unpairShellNode(invoke)` asks a shell that reports `pairing` to forget
   its pairing, over `shell_unpair`: the shell deletes the credential it

@@ -6,11 +6,11 @@ import {
   type ProtocolError,
   type ProtocolRequestEnvelope,
 } from "@maiaos/protocol";
-import { MAIA_FEATURE_OPERATIONS } from "@maiaos/protocol/feature-registry";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { MaiaClientError } from "../../request/index.js";
+import { isReadRequest } from "../deadlines/index.js";
 
 import {
   dispatchFailure,
@@ -160,19 +160,6 @@ const uncorrelatedRejection = (
   return undefined;
 };
 
-const READ_METHODS: ReadonlySet<string> = new Set(
-  MAIA_FEATURE_OPERATIONS.filter(({ policy }) => policy.risk === "read").map(
-    ({ method }) => method,
-  ),
-);
-
-const isRead = ({ payload }: ProtocolRequestEnvelope<unknown>): boolean =>
-  typeof payload === "object" &&
-  payload !== null &&
-  "method" in payload &&
-  typeof payload.method === "string" &&
-  READ_METHODS.has(payload.method);
-
 /**
  * An answer the client cannot read: a read ran nothing to reconcile, so it
  * stays an invalid response, while a sent mutation may have committed.
@@ -180,7 +167,7 @@ const isRead = ({ payload }: ProtocolRequestEnvelope<unknown>): boolean =>
 const unreadableAnswer =
   (envelope: ProtocolRequestEnvelope<unknown>) =>
   (error: NodeApiTransportError): NodeApiTransportError =>
-    isRead(envelope) ? error : dispatchFailure(true);
+    isReadRequest(envelope) ? error : dispatchFailure(true);
 
 /**
  * A request this client built from its own contract and validated, which the
