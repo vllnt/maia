@@ -43,7 +43,7 @@
   "src/connection/access/access.integration.test.ts": 18.8,
   "src/connection/access/admission.test.ts": 4,
   "src/connection/application.test.ts": 2,
-  "src/connection/executors.integration.test.ts": 22.2,
+  "src/connection/executors/executors.integration.test.ts": 22.2,
   "src/connection/install/change.test.ts": 27.2,
   "src/connection/system/setup.integration.test.ts": 7.5,
   "src/connection/system/setup.test.ts": 7,

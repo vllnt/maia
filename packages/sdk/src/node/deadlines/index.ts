@@ -1,1 +1,5 @@
-export { bridgeDeadlineMs, requestDeadlineMs } from "./deadlines.js";
+export {
+  bridgeDeadlineMs,
+  isReadRequest,
+  requestDeadlineMs,
+} from "./deadlines.js";

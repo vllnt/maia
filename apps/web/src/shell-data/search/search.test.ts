@@ -149,28 +149,41 @@ describe("the sidebar's search of what Sessions say", () => {
 });
 
 /**
+ * How far the clock runs to make a read give up on a Node that never
+ * answers: a read waits 30.5 s for one. A real search read ends at 5 s,
+ * because the SDK and the shell cut it. The fake fetch of a silent Node has
+ * no such cut, so the wait alone ends the read.
+ */
+const PAST_THE_READ_WAIT = "31 seconds";
+
+/**
  * A search from the page's own Node with the host's other Nodes: each
  * other Node answers through its own fake page, by its name in `answers`;
- * one with none never answers, and the clock runs past the fleet deadline.
+ * one with none never answers. The page's own Node answers through `own`, or
+ * never: "silent" runs the clock 12 s, past the fleet deadline, and "silent
+ * past the read wait" runs it past the wait of a read.
  */
 const searchedAcross = (
   others: "list fails" | readonly NodeEntry[],
   answers: Readonly<Record<string, (sent: Sent) => Response>>,
-  own: "silent" | ((sent: Sent) => Response) = (request) =>
-    succeeded(request, { items: [], method: "session.search" }),
+  own: "silent" | "silent past the read wait" | ((sent: Sent) => Response) = (
+    request,
+  ) => succeeded(request, { items: [], method: "session.search" }),
 ) => {
-  const local = fakePage(own === "silent" ? refused : own);
+  const silent = typeof own === "string";
+  const runClock =
+    own === "silent past the read wait" ? PAST_THE_READ_WAIT : "12 seconds";
+  const local = fakePage(silent ? refused : own);
   // A Node that never answers: its fetch never settles.
-  const platform =
-    own === "silent"
-      ? {
-          ...local.platform,
-          fetch: () =>
-            new Promise<Response>(() => {
-              // Never settles.
-            }),
-        }
-      : local.platform;
+  const platform = silent
+    ? {
+        ...local.platform,
+        fetch: () =>
+          new Promise<Response>(() => {
+            // Never settles.
+          }),
+      }
+    : local.platform;
   const pages = Object.fromEntries(
     Object.entries(answers).map(([key, answer]) => [key, fakePage(answer)]),
   );
@@ -202,7 +215,7 @@ const searchedAcross = (
         ),
       );
       yield* pass("200 millis");
-      yield* TestClock.adjust("12 seconds");
+      yield* TestClock.adjust(runClock);
       yield* TestClock.withLive(Effect.sleep("10 millis"));
       const exit = yield* Fiber.await(fiber);
       return {
@@ -365,7 +378,7 @@ describe("the search across every Node the host reaches", () => {
     const { exit } = await searchedAcross(
       [remote("asleep", false)],
       {},
-      "silent",
+      "silent past the read wait",
     );
     expect(exit).toStrictEqual(Exit.fail("offline"));
   });

@@ -9,7 +9,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -1573,18 +1573,32 @@ const isKpi = (value) => {
 };
 
 /**
- * The KPIs that stories own, one module per story in `directory`: the
- * module's file name is the story ID, and it exports `kpi` and, when a
- * canary run proves the story by default, `canary` (its KPI arguments).
- * A module that exports no KPI throws, naming its file.
+ * Throws when two of the KPI modules `files`, sorted by file name, hold one
+ * story ID. @param {ReadonlyArray<string>} files
+ */
+const refuseTwins = (files) => {
+  const twice = files.find(
+    (file, index) => basename(files[index - 1] ?? "") === basename(file),
+  );
+  if (twice !== undefined)
+    throw new Error(`${basename(twice)}: two KPI modules for one story`);
+};
+
+/**
+ * The KPIs that stories own, one module per story in `directory` or in a
+ * folder under it: the module's file name is the story ID, and it exports
+ * `kpi` and, when a canary run proves the story by default, `canary` (its
+ * KPI arguments). A module that exports no KPI throws, naming its file, and
+ * so does a story ID with two modules.
  * @param {string} directory
  * @returns {Promise<ReadonlyArray<StoryKpi>>}
  */
 export const discoverKpis = async (directory) => {
-  const names = await readdir(directory);
+  const names = await readdir(directory, { recursive: true });
   const files = names
     .filter((name) => name.endsWith(".mjs") && !name.endsWith(".test.mjs"))
-    .toSorted();
+    .toSorted((left, right) => (basename(left) < basename(right) ? -1 : 1));
+  refuseTwins(files);
   return Promise.all(
     files.map(async (file) => {
       const module = /** @type {Record<string, unknown>} */ (
@@ -1595,7 +1609,7 @@ export const discoverKpis = async (directory) => {
         throw new Error(
           `${file}: exports no kpi with budgets, measure, runs and warmup`,
         );
-      const id = file.slice(0, -".mjs".length);
+      const id = basename(file, ".mjs");
       if (canary === undefined) return { id, kpi };
       if (
         !Array.isArray(canary) ||
@@ -1623,7 +1637,7 @@ export const withStories = (registry, entries) => {
   return { ...registry, ...Object.fromEntries(entries) };
 };
 
-/** The KPIs the stories own, from `stories/kpis/<id>.mjs`. */
+/** The KPIs the stories own, from `stories/kpis/<folder>/<id>.mjs`. */
 export const STORY_KPIS = await discoverKpis(
   join(dirname(fileURLToPath(import.meta.url)), "stories", "kpis"),
 );

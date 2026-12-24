@@ -4,7 +4,7 @@ import { type ConnectionUsage, connectionUsageSchema } from "@maiaos/protocol";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
-import { requireStoredConnection } from "./records.js";
+import { requireStoredConnection } from "./records/index.js";
 
 /**
  * Stores Node's latest observation of a vendor account beside the record.
