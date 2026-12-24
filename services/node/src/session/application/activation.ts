@@ -13,16 +13,14 @@ import { preflightAgentPermissions } from "../../agent/index.js";
 import { goalDeliveryFor } from "../../goal/index.js";
 import type {
   ActivationPreparation,
+  ClaimedTurn,
   ExecutorRegistry,
   ExecutorSessionActivationInput,
-  QueueConversationWake,
-} from "../../harness/conversation/index.js";
-import type {
-  ClaimedTurn,
   PiManagedRuntimeService,
   PiManagedSessionBinding,
   PiManagedTurnOperations,
-} from "../../harness/pi-managed/index.js";
+  QueueConversationWake,
+} from "../../harness/conversation/index.js";
 import { isDeclaredCommandLine } from "../../harness/registry/index.js";
 import {
   dueTurnContext,

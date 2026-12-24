@@ -16,10 +16,10 @@ import {
   fenceUnknownOutcome,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
-import type { NodeDatabaseResource } from "../storage/database/index.js";
 
 import { executionFileReadRequestDigest } from "./request-digest.js";
 import type {
+  ExecutionDatabaseOperations,
   ExecutionFileReadFailure,
   ExecutionFileReadSettlement,
   ExecutionInstanceLaunchIdentity,
@@ -206,7 +206,7 @@ const readStableFile = async (
 
 type ExecutionFileReaderServices = {
   readonly database: Pick<
-    NodeDatabaseResource,
+    ExecutionDatabaseOperations,
     | "claimPreparedExecutionFileRead"
     | "prepareExecutionFileRead"
     | "readExecutionInstanceLaunchIdentity"
