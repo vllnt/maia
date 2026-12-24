@@ -29,14 +29,14 @@ import {
   type CodingSessionParameters,
   createSessionWorktree,
   sessionCheckpoint,
-} from "./create.js";
+} from "./create/index.js";
 import {
   diffSessionWorktree,
   listWorkspaceBranches,
   sessionGitStatus,
   shipWorktreeAccess,
   showWorkspaceCodeHost,
-} from "./diff.js";
+} from "./diff/index.js";
 import {
   approveSessionSetup,
   prepareSessionWorktree,

@@ -13,25 +13,24 @@ import {
 } from "@maiaos/protocol";
 import { Clock, Effect, Option } from "effect";
 
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
-import type { SessionWorktreeRecord } from "../storage/index.js";
-
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import type { SessionWorktreeRecord } from "../../storage/index.js";
 import {
   BRANCH_PREFIXES,
   branchPage,
   detectCodeHost,
   parseBranchReferences,
   parseRemoteUrls,
-} from "./checkout/index.js";
-import { sessionWorktreePolicy } from "./config/index.js";
+} from "../checkout/index.js";
+import { sessionWorktreePolicy } from "../config/index.js";
 import {
   checkoutOf,
   gitFor,
   requireLiveWorktree,
   requireRecord,
   type SessionWorktreeServiceInput,
-} from "./context/index.js";
-import { excludedFromGit } from "./copies/index.js";
+} from "../context/index.js";
+import { excludedFromGit } from "../copies/index.js";
 import {
   countAgainstBase,
   type DiffFile,
@@ -42,8 +41,8 @@ import {
   remoteUrls,
   requireSessionBranch,
   statusSnapshot,
-} from "./git/index.js";
-import type { ShipWorktree, ShipWorktreeAccess } from "./ship-git/index.js";
+} from "../git/index.js";
+import type { ShipWorktree, ShipWorktreeAccess } from "../ship-git/index.js";
 
 /**
  * Starts the private index from the worktree's own, so Git rehashes the
