@@ -7,9 +7,9 @@ import { runGit } from "./change-scope.mjs";
  * What a change did to its files, as the baseline check reads a split.
  * A split moves a baseline entry from an original file to a new one, so
  * the entry may change path when all three hold: the original is
- * `released` (deleted, renamed away or smaller in the same change), the
- * new path is `added` (a file the base lacks) in the same package, and the
- * total of its rule in that package does not grow.
+ * `released` (renamed away or smaller in the same change), the new path is
+ * `added` (a file the base lacks) in the same package, and the total of its
+ * rule in that package does not grow.
  * @typedef {Readonly<{ added: ReadonlySet<string>; packageOf: (path: string) => string; released: ReadonlySet<string> }>} Splits
  */
 
@@ -86,9 +86,11 @@ export const carriedAcrossSplits = (before, after, splits) => {
 
 /**
  * The files the working tree added since the commit `since`, and those it
- * released: deleted, made smaller, or renamed to (`renames`' new paths,
- * where an original's entries now sit). A failed diff finds none, so no
- * split carries and the check fails closed.
+ * released: made smaller, or renamed to (`renames`' new paths, where an
+ * original's entries now sit). A deleted file releases nothing: its entries
+ * leave with it, and a new file does not inherit them unless git reads a
+ * rename. A failed diff finds none, so no split carries and the check fails
+ * closed.
  * @param {string} root @param {string} since
  * @param {ReadonlyMap<string, string>} [renames] each old path to its new one
  * @returns {Pick<Splits, "added" | "released">}
@@ -97,27 +99,18 @@ export const splitsSince = (root, since, renames = new Map()) => {
   /** @param {...string} flags */
   const diff = (...flags) =>
     runGit(root, ["diff", "--no-renames", ...flags, "-z", since]);
-  const names = diff("--name-status", "--diff-filter=AD");
+  const names = diff("--name-only", "--diff-filter=A");
   const sizes = diff("--numstat", "--diff-filter=M");
   if ([names, sizes].some((run) => run.signal !== null || run.status !== 0))
     return { added: new Set(), released: new Set() };
-  // Each change is two fields: its status and its path.
-  const fields = names.stdout.split("\0");
-  const changes = Array.from(
-    { length: Math.floor(fields.length / 2) },
-    (_, index) => [fields[index * 2], fields[index * 2 + 1] ?? ""],
-  );
-  /** @param {string} status */
-  const pathsOf = (status) =>
-    changes.filter(([found]) => found === status).map(([, path]) => path ?? "");
   // A modified file is smaller when it lost more lines than it gained.
   const smaller = sizes.stdout.split("\0").flatMap((record) => {
     const [gained, lost, ...path] = record.split("\t");
     return Number(lost) > Number(gained) ? [path.join("\t")] : [];
   });
   return {
-    added: new Set(pathsOf("A")),
-    released: new Set([...pathsOf("D"), ...smaller, ...renames.values()]),
+    added: new Set(names.stdout.split("\0").filter(Boolean)),
+    released: new Set([...smaller, ...renames.values()]),
   };
 };
 

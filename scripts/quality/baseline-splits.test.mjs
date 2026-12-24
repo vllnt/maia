@@ -175,23 +175,17 @@ void test("a deleted original, one half read as a rename, hands its entries to b
   );
 });
 
-void test("a deleted original that no part resembles hands its entries to its parts", () => {
+void test("a deleted file and a new one that git reads as no rename carry no entries", () => {
   assert.deepEqual(
     findingsAfter({
       [original]: undefined,
-      "pkg/src/a.ts": lines(7, "a"),
-      "pkg/src/b.ts": lines(7, "b"),
-      "pkg/src/c.ts": lines(6, "c"),
+      [part]: lines(10, "part"),
       ...documents({
-        casts: { "pkg/src/a.ts": 1, "pkg/src/b.ts": 1 },
-        rules: kept({
-          "pkg/src/a.ts": 1,
-          "pkg/src/b.ts": 1,
-          "pkg/src/c.ts": 1,
-        }),
+        casts: { [part]: 1 },
+        rules: kept({ [part]: 2 }),
       }),
     }),
-    [],
+    isNew(part),
   );
 });
 

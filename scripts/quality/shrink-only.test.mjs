@@ -1023,7 +1023,7 @@ void test("a copy carries no entries: the old file keeps them", () => {
   );
 });
 
-void test("a file deleted and added again, unlike the old, carries its entries as a split does", () => {
+void test("a file deleted and added again unlike the old carries no entries", () => {
   afterMove(
     (root) => {
       rmSync(join(root, from));
@@ -1032,7 +1032,7 @@ void test("a file deleted and added again, unlike the old, carries its entries a
     },
     (root, write) => {
       writeAll(write, entriesOn(to));
-      assert.deepEqual(checkShrinkOnly(root, "base"), []);
+      assert.deepEqual(checkShrinkOnly(root, "base"), addedAtTo);
     },
   );
 });

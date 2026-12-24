@@ -190,17 +190,19 @@ count above the base's, fails with the file and the entry: fix the code,
 never the baseline. A new baseline file passes. A file that git sees as
 renamed since the merge base keeps its entries at its new path, so a move
 adds none, and a spec renamed under `apps/web/e2e` keeps its key in the
-exclusions file, which writes its keys relative to that folder; a copy
-starts with none, and a failed rename lookup counts every moved entry as
-new. A split moves entries too, and so does a file deleted and added
-again: an entry may take the path of a file the change adds, which the
-base lacks, when a file of the same package (the nearest folder with a
-`package.json`) is deleted, renamed away or smaller in the same change and
+exclusions file, which writes its keys relative to that folder; a file
+deleted and added again without rename detection, or a copy, starts with
+none, and a failed rename lookup counts every moved entry as new. A split
+moves entries too: an entry may take the path of a file the change adds,
+which the base lacks, when a file of the same package (the nearest folder
+with a `package.json`) is renamed away or smaller in the same change and
 the entries of that rule at such files shrank by as much. Per rule and per
 package the total never grows, so a path that exists at the base, another
 package, a rule the original lacked, and entries past what the original
-freed fail as new. A failed lookup of the changed files carries nothing,
-and the web exclusions, keyed from their folder, carry only by rename. The
+freed fail as new. A deleted original that no part resembles frees
+nothing, so leave it smaller. A failed lookup of the changed files carries
+nothing, and the web exclusions, keyed from their folder, carry only by
+rename. The
 dependency graph's `splitParts` may grow while the merge base's
 `pureSplitsJoinCyclesUntil` date holds
 ([pure splits](./source-organization.mdx#dependency-graph-baseline)), and
