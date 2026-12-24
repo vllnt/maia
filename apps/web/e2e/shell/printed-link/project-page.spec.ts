@@ -476,7 +476,14 @@ test.describe(
         "page",
       );
       await page.goto(`${await projectUrl("web")}?panel=settings`);
+      // This address opens the panel's drawer itself a paint after it shows, and an open drawer holds its own history entry at the same address: a Back from there shuts the drawer and stays on the page.
+      await expect(rightPanel(page)).toBeVisible();
+      const layered = await page
+        .getByRole("dialog", { name: "Panel" })
+        .isVisible();
       await page.goBack();
+      if (layered) await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`[?&]page=${added.slug}`, "u"));
       await showPanel(page);
       await expect(
         panelOf(page).getByRole("heading", { name: added.title }),

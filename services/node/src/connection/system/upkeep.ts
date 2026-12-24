@@ -20,7 +20,7 @@ import {
 } from "../../runtime/errors/index.js";
 import type { PersistedCommandResult } from "../../storage/journal/index.js";
 
-import type { Availability } from "./availability.js";
+import type { Availability } from "./availability/index.js";
 import { parsed, type SystemSetupServices } from "./setup.js";
 import { upkeepDigest } from "./upkeep-store.js";
 

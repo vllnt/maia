@@ -79,6 +79,15 @@ test.describe(
       const errors = collectErrors(page);
       await signIn(page, stackOf());
       await openSidebar(page);
+      // The Projects list grows above these rows, first with the Projects and then with their Sessions; a press that lands while it grows misses.
+      await expect(
+        sidebarOf(page).getByText("Reading the Projects…"),
+      ).toHaveCount(0);
+      await expect(
+        sidebarOf(page)
+          .getByRole("list", { name: /^Sessions of /u })
+          .first(),
+      ).toBeVisible();
       const before = page.url();
       const rows = [
         "routines",
@@ -96,6 +105,7 @@ test.describe(
         }),
       );
       // Playwright waits for an enabled element; the press is the point here.
+      await rows[0]?.scrollIntoViewIfNeeded();
       await rows[0]?.click({ force: true });
       expect(page.url()).toBe(before);
       await closeSidebar(page);

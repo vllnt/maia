@@ -3,11 +3,16 @@ name: iOS Maestro
 # The iOS shell's Maestro flows on a hosted simulator: Maestro cannot drive a
 # simulator on every development Mac, so this runner is their gate. Not a
 # required check.
+#
+# A web e2e spec cannot run in the iOS shell, so a change to those files alone
+# does not start this run. In a paths filter the last matching pattern wins,
+# so the exclusion follows the include it narrows.
 on:
   pull_request:
     paths:
       - apps/client/**
       - apps/web/**
+      - "!apps/web/e2e/**"
       - packages/sdk/src/shell/**
       - .github/workflows/ios-maestro.yml
   workflow_dispatch:
