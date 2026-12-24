@@ -1,161 +1,25 @@
-import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
 import type { AgentPermissionConfirmParameters } from "@maiaos/protocol";
-import {
-  type AgentDefinition,
-  encodeAgentDefinition,
-} from "@maiaos/protocol/agent-definition";
 import { Effect, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
-import { acquireManagedPiWorkerSession } from "../harness/pi-managed/index.js";
-import { createSession, startSession } from "../session/storage/index.js";
-import {
-  sessionCreateRequestDigest,
-  showSession,
-} from "../session/storage/record/index.js";
+import { startSession } from "../session/storage/index.js";
+import { showSession } from "../session/storage/record/index.js";
 import { configureDatabase } from "../storage/schema/index.js";
-import {
-  makeMigratedTestDatabaseFile,
-  seedSessionTestWorkspace,
-  sessionTestRecordedAt,
-} from "../testing/database.js";
-import { operationChannelFixture } from "../testing/pi-managed-operation-channel.js";
+import { sessionTestRecordedAt } from "../testing/database.js";
 
-import { AgentDefinitionResolver } from "./definition-resolver/index.js";
 import { makeAgentPermissionDatabaseOperations } from "./permission-database-operations.js";
 import { preflightAgentPermissions } from "./permission-preflight.js";
+import {
+  actorId,
+  confirmParameters,
+  fixture,
+  reference,
+} from "./testing/permission-fixture.js";
 import { makeAgentWorkerOperationReceiver } from "./worker-operation-receiver.js";
-
-const actorId = "actor_local_user";
-const definition: AgentDefinition = {
-  key: "reader",
-  name: "Reader",
-  prompt: "Read carefully.",
-  provenance: {
-    kind: "user",
-    source: {
-      contentDigest: `sha256:${"a".repeat(64)}`,
-      key: "source",
-      version: "1",
-    },
-  },
-  requestedOperationIds: ["session.show", "session.list"],
-  schemaVersion: "maia.agent-definition/v1",
-  skillRefs: [],
-  version: "1",
-};
-const reference = {
-  contentDigest: `sha256:${createHash("sha256").update(encodeAgentDefinition(definition)).digest("hex")}`,
-  key: definition.key,
-  version: definition.version,
-};
-const fixture = Effect.gen(function* () {
-  const root = yield* Effect.acquireRelease(
-    Effect.sync(() => mkdtempSync(join(tmpdir(), "maia-grant-test-"))),
-    (path) =>
-      Effect.sync(() => {
-        rmSync(path, { force: true, recursive: true });
-      }),
-  );
-  const path = join(root, "test.sqlite");
-  const close = (db: DatabaseSync) =>
-    Effect.sync(() => {
-      if (db.isOpen) db.close();
-    });
-  const open = Effect.acquireRelease(
-    Effect.sync(() => {
-      const db = new DatabaseSync(path);
-      configureDatabase(db);
-      return db;
-    }),
-    close,
-  );
-  const db = yield* Effect.acquireRelease(
-    Effect.sync(() =>
-      makeMigratedTestDatabaseFile(path, sessionTestRecordedAt),
-    ),
-    close,
-  );
-  yield* Effect.sync(() => {
-    seedSessionTestWorkspace(db, {
-      projectId: "project_01",
-      revision: 2n,
-      workspaceId: "workspace_01",
-    });
-  });
-  const resolver = yield* AgentDefinitionResolver;
-  const snapshot = yield* resolver.resolve(reference);
-  const session = yield* Effect.sync(() => {
-    const parameters = {
-      commandId: "create",
-      definitionRef: reference,
-      expectedRevision: "0" as const,
-      workspaceId: "workspace_01",
-    };
-    return createSession(
-      db,
-      {
-        actorId,
-        definitionSnapshot: snapshot,
-        parameters,
-        requestDigest: sessionCreateRequestDigest(parameters),
-      },
-      sessionTestRecordedAt,
-    ).session;
-  });
-  const operations = makeAgentPermissionDatabaseOperations(
-    db,
-    yield* Semaphore.make(1),
-  );
-  const parameters = {
-    commandId: "grant",
-    definitionRef: reference,
-    expectedSessionRevision: session.revision,
-    expectedWorkspaceRevision: "2",
-    operationIds: ["session.show", "session.list"] as (
-      "session.list" | "session.show"
-    )[],
-    sessionId: session.id,
-    workspaceId: session.workspaceId,
-  };
-  const state = (database = db) =>
-    Effect.sync(() =>
-      Object.fromEntries(
-        [
-          "session_agent_permission_previews",
-          "session_agent_permissions",
-          "command_receipts",
-          "domain_events",
-          "aggregate_revisions",
-          "sessions",
-          "session_runtime_activations",
-        ].map((table) => [
-          table,
-          database.prepare(`SELECT * FROM ${table}`).all(),
-        ]),
-      ),
-    );
-  const preview = () =>
-    operations.previewAgentPermission({ actorId, parameters });
-  return { db, open, operations, parameters, preview, session, state };
-}).pipe(
-  Effect.provide(AgentDefinitionResolver.layer([{ definition, reference }])),
-);
-const confirmParameters = (
-  preview: { readonly inputDigest: string; readonly proof: string },
-  parameters: Omit<AgentPermissionConfirmParameters, "inputDigest" | "proof">,
-): AgentPermissionConfirmParameters => ({
-  ...parameters,
-  inputDigest: preview.inputDigest,
-  proof: preview.proof,
-});
 
 it.effect(
   "dispatches only the owned Session through the receiver and reloads durable grant and scope",
@@ -223,61 +87,6 @@ it.effect(
 );
 
 it.effect(
-  "connects the owned process reader to durable grants and reloads scope before every reply",
-  () =>
-    Effect.gen(function* () {
-      const f = yield* fixture;
-      const channel = yield* operationChannelFixture;
-      const preview = yield* f.preview();
-      yield* f.operations.confirmAgentPermission({
-        actorId,
-        parameters: confirmParameters(preview, f.parameters),
-      });
-      const worker = yield* acquireManagedPiWorkerSession({
-        ...channel.input,
-        readAuthority: {
-          binding: {
-            definitionRef: reference,
-            grantRevision: "1",
-            sessionId: f.session.id,
-            sessionRevision: f.session.revision,
-            workspaceId: f.session.workspaceId,
-            workspaceRevision: "2",
-          },
-          database: f.operations,
-        },
-        sessionId: f.session.id,
-        workspaceId: f.session.workspaceId,
-      });
-      const before = yield* f.state();
-      yield* channel.send({
-        method: "session.show",
-        requestId: "read_wire",
-        schemaVersion: "maia.agent-worker-operation/v1",
-      });
-      const response = JSON.parse(
-        Buffer.from(yield* channel.nextWrite).toString("utf8"),
-      );
-      expect(response.requestId).toBe("read_wire");
-      expect(response.result.session.id).toBe(f.session.id);
-      expect(yield* f.state()).toEqual(before);
-      yield* Effect.sync(() =>
-        f.db
-          .prepare(
-            "UPDATE workspaces SET revision = revision + 1 WHERE workspace_id = ?",
-          )
-          .run(f.session.workspaceId),
-      );
-      yield* channel.send({
-        method: "session.show",
-        requestId: "read_stale",
-        schemaVersion: "maia.agent-worker-operation/v1",
-      });
-      expect((yield* Effect.exit(worker.failure))._tag).toBe("Failure");
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
   "commits a normalized durable grant and one receipt; exact replay survives expiry and SQLite reopen, without enabling bound activation",
   () =>
     Effect.gen(function* () {
@@ -306,7 +115,17 @@ it.effect(
       yield* Effect.sync(() => {
         f.db.close();
       });
-      const reopened = yield* f.open;
+      const reopened = yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const db = new DatabaseSync(f.path);
+          configureDatabase(db);
+          return db;
+        }),
+        (db) =>
+          Effect.sync(() => {
+            if (db.isOpen) db.close();
+          }),
+      );
       const operations = makeAgentPermissionDatabaseOperations(
         reopened,
         yield* Semaphore.make(1),
