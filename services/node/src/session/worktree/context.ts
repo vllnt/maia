@@ -13,7 +13,7 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
-import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import type { NodeDatabaseOperations } from "../../storage/database/operations/index.js";
 import type { SessionWorktreeRecord } from "../storage/index.js";
 
 import type { SessionGit } from "./git/index.js";
@@ -21,7 +21,7 @@ import type { ContainedServer, SessionWorktreeSetupRunner } from "./setup.js";
 
 export type SessionWorktreeServiceInput = {
   readonly database: Pick<
-    NodeDatabaseResource,
+    NodeDatabaseOperations,
     "readExecutionWorktreeIdentity" | "sessionWorktrees" | "showWorkspace"
   >;
   readonly fileSystem: FileSystem.FileSystem;

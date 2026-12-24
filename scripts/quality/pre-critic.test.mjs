@@ -103,6 +103,12 @@ void test("a change touches the stories its benchmark files are named for", () =
     ["fork", "sandbox", "secrets", "session-worktrees"],
   );
   assert.deepEqual(touchedStories(ids, ["docs/index.mdx"]), []);
+  assert.deepEqual(
+    touchedStories(ids, [
+      "scripts/benchmarks/stories/cases/steer/held-failures.mjs",
+    ]),
+    ["steer"],
+  );
 });
 
 void test("notes whether canary verification runs a story's own verifier and plants mistakes for it", () => {

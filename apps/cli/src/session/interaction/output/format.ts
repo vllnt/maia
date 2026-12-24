@@ -6,7 +6,7 @@ import type {
   InteractionShowResult,
 } from "@maiaos/sdk";
 
-import { jsonLine } from "../../../command-line/index.js";
+import { jsonLine } from "../../../command-line/emit/index.js";
 
 export type InteractionResult =
   | InteractionCancelResult

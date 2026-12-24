@@ -28,7 +28,7 @@ import {
 } from "../testing/database.js";
 import { operationChannelFixture } from "../testing/pi-managed-operation-channel.js";
 
-import { AgentDefinitionResolver } from "./definition-resolver.js";
+import { AgentDefinitionResolver } from "./definition-resolver/index.js";
 import { makeAgentPermissionDatabaseOperations } from "./permission-database-operations.js";
 import { preflightAgentPermissions } from "./permission-preflight.js";
 import { makeAgentWorkerOperationReceiver } from "./worker-operation-receiver.js";

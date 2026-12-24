@@ -14,7 +14,7 @@ import {
   parseOptions,
   readExpectedRevision,
   requirePositionals,
-} from "../command-line/index.js";
+} from "../command-line/input/index.js";
 import { commandIdentifier } from "../local-node/index.js";
 
 /** A preview takes all four limits: a confirmed change replaces the whole guard. */

@@ -15,7 +15,7 @@ import { expect } from "vitest";
 import { builtNodeHomeEnvironment } from "../testing/built-node-environment.js";
 import { seedSessionTestWorkspace } from "../testing/database.js";
 
-import { SHIPPED_MAIA } from "./shipped-definitions.js";
+import { SHIPPED_MAIA } from "./shipped-definitions/index.js";
 
 type CliResult = {
   ok: boolean;

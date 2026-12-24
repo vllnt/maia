@@ -50,7 +50,7 @@ import {
   sessionSkillsRoute,
   withheldSessionSkills,
 } from "../../skills-sync/index.js";
-import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import type { NodeDatabaseOperations } from "../../storage/database/operations/index.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import {
   FORK_HANDOFF_TURN_LIMIT,
@@ -100,7 +100,7 @@ export type SessionActivationServices = {
   readonly adoptionGuard?: (
     sessionId: string,
   ) => Effect.Effect<void, NodeRuntimeError>;
-  readonly database: NodeDatabaseResource;
+  readonly database: NodeDatabaseOperations;
   readonly executors?: ExecutorRegistry;
   /** The Node's kill switch for host-authority Sessions; absent means disabled. */
   readonly hostAuthority?: HostAuthoritySetting;
@@ -121,7 +121,7 @@ type PiActivationRequest = Parameters<
 >[0]["request"];
 
 const resumeRequest = Effect.fn("Session.resumeRequest")(function* (
-  database: NodeDatabaseResource,
+  database: NodeDatabaseOperations,
   activation: SessionRuntimeActivation,
   attempt: number,
 ) {
@@ -1407,7 +1407,7 @@ export const scheduleNewSessionActivation = Effect.fn(
 });
 
 const failUncertainLaunches = Effect.fn("Session.failUncertainLaunches")(
-  function* (database: NodeDatabaseResource) {
+  function* (database: NodeDatabaseOperations) {
     const launching = yield* database.listSessionActivations(
       "launching",
       sessionRuntimePolicy.maximumSupportedActiveSessions,
@@ -1430,7 +1430,7 @@ const failUncertainLaunches = Effect.fn("Session.failUncertainLaunches")(
 );
 
 const failUncertainTurns = Effect.fn("Session.failUncertainTurns")(function* (
-  database: NodeDatabaseResource,
+  database: NodeDatabaseOperations,
 ) {
   yield* database.reconcileInFlightTurns();
 });

@@ -8,7 +8,11 @@ import type {
   ContainerShowResult,
 } from "@maiaos/sdk";
 
-import { cell, formatRows, withNextPage } from "../../command-line/index.js";
+import {
+  cell,
+  formatRows,
+  withNextPage,
+} from "../../command-line/emit/index.js";
 
 export type ContainerResult =
   | ContainerCreateConfirmResult

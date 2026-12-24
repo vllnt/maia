@@ -1,6 +1,6 @@
 import type { SessionDiffResult } from "@maiaos/sdk";
 
-import { block, cell } from "../../command-line/index.js";
+import { block, cell } from "../../command-line/emit/index.js";
 
 const counts = (file: SessionDiffResult["files"][number]): string =>
   file.insertions === undefined || file.deletions === undefined
