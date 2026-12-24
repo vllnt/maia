@@ -32,6 +32,7 @@ import {
   matchesRootInput,
   mergeGroupBaseVariable,
   parseScopeArguments,
+  parseScopeLists,
   planForPaths,
   readRootInputs,
   readScriptReach,
@@ -45,6 +46,7 @@ import {
   scopeForPaths,
   selectPackages,
   unknownScopeVariable,
+  withListedPaths,
 } from "./change-scope.mjs";
 import { planGate } from "./check-changed.mjs";
 
@@ -791,6 +793,93 @@ void test("a path plan reports its decision to the workflow", (context) => {
     assert.equal(plan("packages/b/native/**"), 0);
     assert.equal(readFileSync(output, "utf8"), "native=true\nnative=false\n");
     assert.match(messages.join("\n"), /native: skips \(none of 1 changed/u);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+/** The globs a path plan reads, listed or given. @param {ReadonlyArray<string>} arguments_ */
+const listedGlobs = (arguments_) =>
+  withListedPaths(parseScopeArguments(arguments_)).paths;
+
+void test("a path plan with no --path reads its globs by output name from the lists file", () => {
+  assert.ok(
+    listedGlobs(["--github-output", "native", "plan"]).includes("crates/**"),
+  );
+  assert.ok(
+    listedGlobs(["--github-output", "cli", "plan"]).includes("apps/cli/**"),
+  );
+  assert.deepEqual(
+    listedGlobs(["--include", "a", "--github-output", "journey", "plan"]),
+    parseScopeLists(
+      readFileSync(
+        join(repositoryRoot, "scripts/quality/change-scope-paths.json"),
+        "utf8",
+      ),
+    ).journey,
+  );
+  assert.deepEqual(listedGlobs(["--github-output", "packages", "plan"]), []);
+  assert.deepEqual(listedGlobs(["--github-output", "constructor", "plan"]), []);
+  assert.deepEqual(listedGlobs(["plan"]), []);
+});
+
+void test("a --path replaces the listed globs, and a lookup or turbo run reads none", () => {
+  assert.deepEqual(
+    listedGlobs(["--path", "a/**", "--github-output", "native", "plan"]),
+    ["a/**"],
+  );
+  assert.deepEqual(listedGlobs(["--github-output", "base", "base"]), []);
+  assert.deepEqual(listedGlobs(["--github-output", "tested", "tested"]), []);
+  assert.deepEqual(listedGlobs(["turbo", "run", "test"]), []);
+});
+
+void test("a listed output refuses a package exclusion", () => {
+  assert.throws(
+    () =>
+      withListedPaths(
+        parseScopeArguments([
+          "--exclude",
+          "@maiaos/node",
+          "--github-output",
+          "native",
+          "plan",
+        ]),
+      ),
+    /Usage/u,
+  );
+});
+
+void test("the lists file must map each output to a list of globs", () => {
+  assert.deepEqual(parseScopeLists('{ "a": ["x/**"], "b": [] }'), {
+    a: ["x/**"],
+    b: [],
+  });
+  ["[]", '{ "a": "x/**" }', '{ "a": [1] }', "null"].forEach((text) => {
+    assert.throws(() => parseScopeLists(text), TypeError, text);
+  });
+});
+
+void test("a path plan with no --path runs for a change its listed globs match", (context) => {
+  const root = createWorkspace();
+  const output = join(root, ".github-output");
+  collectInfo(context);
+  try {
+    const green = git(root, ["rev-parse", "HEAD"]).trim();
+    put(root, "crates/host/lib.rs", "// edit\n");
+    commitAll(root, "native");
+    const plan = (/** @type {string} */ name) =>
+      runChangeScope({
+        arguments_: ["--github-output", name, "plan"],
+        environment: {
+          [baseVariable]: green,
+          [eventVariable]: "push",
+          ["GITHUB_OUTPUT"]: output,
+        },
+        root,
+      });
+    assert.equal(plan("native"), 0);
+    assert.equal(plan("desktop"), 0);
+    assert.equal(readFileSync(output, "utf8"), "native=true\ndesktop=false\n");
   } finally {
     rmSync(root, { force: true, recursive: true });
   }

@@ -2936,6 +2936,13 @@ the change cannot affect it. The change is the diff from a base:
   could select nothing and pass a job that ran no task. The Node test shards
   read no change and always build and test the Node package.
 
+Four plans decide by path instead of by package: the `journey`, `cli`,
+`desktop` and `native` outputs. Their globs live in
+`scripts/quality/change-scope-paths.json`, by output name, and `ci.yml` passes
+only the name (`--github-output native plan`); a `--path` on the command line
+replaces a list. `pnpm check:static` fails a glob that matches no tracked file,
+so a moved path cannot drop a job in silence.
+
 A new push to a pull request cancels that pull request's older run, in this
 workflow and in the genericity workflow; a tooling test fails when a workflow
 that a pull request starts lacks that rule. An edit of a pull request's title
