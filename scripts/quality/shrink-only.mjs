@@ -503,8 +503,9 @@ const findingsOf = (baseline, base, inTree) => {
 
 /**
  * The files git sees as renamed between the commit `since` and the
- * working tree, each old path to its new one. A failed diff finds none,
- * so a moved file's entries count as new and the check fails closed.
+ * working tree, each old path to its new one. A failed or warned git
+ * call finds none, so a moved file's entries count as new and the check
+ * fails closed.
  * @param {string} root @param {string} since
  * @returns {ReadonlyMap<string, string>}
  */
