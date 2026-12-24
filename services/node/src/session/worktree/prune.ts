@@ -2,11 +2,11 @@ import { DateTime, Effect } from "effect";
 
 import type { SessionWorktreeRecord } from "../storage/index.js";
 
+import { sessionWorktreePolicy } from "./config/index.js";
 import {
   derivedCommandId,
   type SessionWorktreeServiceInput,
-} from "./context.js";
-import { sessionWorktreePolicy } from "./policy.js";
+} from "./context/index.js";
 
 /** The earliest time the Node prunes an archive made now. */
 export const pruneAfter = (
