@@ -31,7 +31,7 @@ import {
   requireRecord,
   type SessionWorktreeServiceInput,
 } from "./context/index.js";
-import { excludedFromGit } from "./copies.js";
+import { excludedFromGit } from "./copies/index.js";
 import {
   countAgainstBase,
   type DiffFile,
@@ -43,7 +43,7 @@ import {
   requireSessionBranch,
   statusSnapshot,
 } from "./git/index.js";
-import type { ShipWorktree, ShipWorktreeAccess } from "./ship-git.js";
+import type { ShipWorktree, ShipWorktreeAccess } from "./ship-git/index.js";
 
 /**
  * Starts the private index from the worktree's own, so Git rehashes the

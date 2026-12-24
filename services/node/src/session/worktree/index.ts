@@ -26,4 +26,4 @@ export {
   setupRunnerOver,
   type SetupWorktree,
 } from "./setup/index.js";
-export { type SessionShipGit, type ShipSnapshot } from "./ship-git.js";
+export type { SessionShipGit, ShipSnapshot } from "./ship-git/index.js";

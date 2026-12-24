@@ -27,7 +27,7 @@ import {
   excludedFromGit,
   injectSyncedSkills,
   injectWorkerSkills,
-} from "./copies.js";
+} from "./copies/index.js";
 import { isInside, pathKind } from "./files/index.js";
 import {
   configFileList,

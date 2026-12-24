@@ -1,25 +1,25 @@
 import { Effect } from "effect";
 
-import type { GitNetworkAccess } from "../../project-workspace/repository/index.js";
+import type { GitNetworkAccess } from "../../../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
+import { exitCode, requireGit, runGit } from "../git/index.js";
 
-import { exitCode, requireGit, runGit } from "./git/index.js";
 import {
   gitRevision,
   type Live,
-  readShipSnapshot,
   type ShipSnapshot,
   type ShipWorktreeAccess,
-} from "./ship-git/index.js";
-export {
-  type ShipSnapshot,
-  type ShipWorktree,
-  type ShipWorktreeAccess,
-} from "./ship-git/index.js";
-export { readShipSnapshot } from "./ship-git/index.js";
+} from "./access.js";
+import { readShipSnapshot } from "./reading.js";
+export type {
+  ShipSnapshot,
+  ShipWorktree,
+  ShipWorktreeAccess,
+} from "./access.js";
+export { readShipSnapshot } from "./reading.js";
 
 const branchMoved = () =>
   makeNodeRuntimeError(

@@ -22,7 +22,7 @@ import {
   requireRecord,
   type SessionWorktreeServiceInput,
 } from "./context/index.js";
-import { readCopySources, writeCopies } from "./copies.js";
+import { readCopySources, writeCopies } from "./copies/index.js";
 import {
   existsAtRevision,
   resolveBaseRevision,

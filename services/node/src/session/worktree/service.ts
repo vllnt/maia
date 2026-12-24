@@ -49,7 +49,7 @@ import {
 } from "./lifecycle.js";
 import { discardUnownedWorktree, pruneAfter, pruneDue } from "./prune.js";
 import type { ContainedProcess } from "./setup/index.js";
-import { makeSessionShipGit, type SessionShipGit } from "./ship-git.js";
+import { makeSessionShipGit, type SessionShipGit } from "./ship-git/index.js";
 
 /** The Node-owned lifecycle of coding Session worktrees. */
 export type SessionWorktreeService = {
