@@ -11,19 +11,18 @@ import {
 } from "@maiaos/protocol/execution-candidate";
 import { Context, Effect, Layer } from "effect";
 
-import type { RepositoryInspector } from "../project-workspace/repository/index.js";
+import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import {
   fenceUnknownOutcome,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
-
-import { executionFileReadRequestDigest } from "./request-digest.js";
+} from "../../runtime/errors/index.js";
+import { executionFileReadRequestDigest } from "../request-digest/index.js";
 import type {
   ExecutionDatabaseOperations,
   ExecutionFileReadFailure,
   ExecutionFileReadSettlement,
   ExecutionInstanceLaunchIdentity,
-} from "./storage/index.js";
+} from "../storage/index.js";
 
 const FILE_READ_DEADLINE_MS = 3000;
 

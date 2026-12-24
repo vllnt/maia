@@ -28,23 +28,22 @@ import {
   type RepositoryInspector,
   repositoryInspectorInternals,
   repositoryPathKey,
-} from "../project-workspace/repository/index.js";
+} from "../../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
 import type {
   ProcessResourceManagerService,
   ProcessResourceOwner,
-} from "../runtime/process/resource/contract/index.js";
-
+} from "../../runtime/process/resource/contract/index.js";
 import {
   executionWorktreeCheckpointRequestDigest,
   executionWorktreeCreateRequestDigest,
   executionWorktreeImportRequestDigest,
   executionWorktreeReconcileRequestDigest,
   executionWorktreeRemoveRequestDigest,
-} from "./request-digest.js";
+} from "../request-digest/index.js";
 import type {
   ExecutionDatabaseOperations,
   ExecutionWorktreeCheckpointSettlement,
@@ -52,7 +51,7 @@ import type {
   ExecutionWorktreeSettlement,
   ExecutionWorktreeStoredIdentity,
   ImportedWorktreeIdentity,
-} from "./storage/index.js";
+} from "../storage/index.js";
 
 const MANAGED_WORKTREE_ROOT_NAME = ".maia-worktrees";
 const nullValue: null = JSON.parse("null");

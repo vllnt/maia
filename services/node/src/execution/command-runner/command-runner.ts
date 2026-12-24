@@ -8,25 +8,24 @@ import {
 } from "@maiaos/protocol/execution-candidate";
 import { Context, Effect, Layer, Stream } from "effect";
 
-import type { RepositoryInspector } from "../project-workspace/repository/index.js";
+import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import {
   fenceUnknownOutcome,
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
 import type {
   ManagedProcess,
   ProcessCleanupOutcome,
   ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
-} from "../runtime/process/resource/contract/index.js";
-
-import { executionCommandRunRequestDigest } from "./request-digest.js";
+} from "../../runtime/process/resource/contract/index.js";
+import { executionCommandRunRequestDigest } from "../request-digest/index.js";
 import type {
   ExecutionCommandClaim,
   ExecutionDatabaseOperations,
   ExecutionInstanceLaunchIdentity,
-} from "./storage/index.js";
+} from "../storage/index.js";
 
 const EXECUTION_COMMAND_DEADLINE_MS = 5000;
 const nullValue: null = JSON.parse("null");
