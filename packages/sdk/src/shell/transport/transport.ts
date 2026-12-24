@@ -4,14 +4,36 @@ import {
 } from "@maiaos/protocol";
 import { Effect, FiberSet } from "effect";
 
+import {
+  isReadRequest,
+  requestDeadlineMs,
+} from "../../node/deadlines/index.js";
 import { MaiaClientError, type MaiaTransport } from "../../request/index.js";
 
-/** The bounds of one request over the shell's bridge. */
+/**
+ * The bounds of one request over the shell's bridge. `deadlineMs` is what a
+ * quick shell command gets; a Node request gets `shellDeadlineMs`, which the
+ * shells clamp to `maximumDeadlineMs` (iOS and Tauri both).
+ */
 export const shellBridgePolicy = {
   cancellationDeadline: "1 second",
   deadlineMs: 5000,
+  maximumDeadlineMs: 30_000,
   maximumRequestBytes: 512 * 1024,
 } as const;
+
+/**
+ * The deadline a request gets over the bridge. A read takes its operation's
+ * (`requestDeadlineMs`). A write takes the longest the shells allow: a send
+ * cut short reads as unsent while the Node may still commit it. No request
+ * asks for more than the shells allow: they clamp it.
+ */
+export const shellDeadlineMs = (
+  envelope: Parameters<MaiaTransport["request"]>[0],
+): number =>
+  isReadRequest(envelope)
+    ? Math.min(requestDeadlineMs(envelope), shellBridgePolicy.maximumDeadlineMs)
+    : shellBridgePolicy.maximumDeadlineMs;
 
 /** The shell's two request commands, as the host's `invoke` offers them; the SDK checks each answer itself. */
 export type ShellInvoke = (
@@ -189,7 +211,7 @@ const invokeRequest = (
     catch: bridgeClientError,
     try: () =>
       bridge.invoke("node_request", {
-        deadlineMs: shellBridgePolicy.deadlineMs,
+        deadlineMs: shellDeadlineMs(envelope),
         envelope,
         requestId,
         ...(bridge.target === undefined ? {} : { target: bridge.target }),
