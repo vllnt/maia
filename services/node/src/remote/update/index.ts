@@ -29,12 +29,8 @@ export {
   NPM_REGISTRY,
   resolveChannelVersion,
 } from "./fetch/index.js";
-export {
-  installForUpdate,
-  liveOperations,
-  type LivePlatform,
-  NodeInstaller,
-} from "./live.js";
+export { installForUpdate, NodeInstaller } from "./install.js";
+export { liveOperations, type LivePlatform } from "./live.js";
 export {
   contractAnswer,
   contractArguments,
