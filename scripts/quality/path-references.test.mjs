@@ -71,6 +71,52 @@ void test("a glob that matches nothing fails: it would silently select nothing",
   );
 });
 
+const scopeLists = "scripts/quality/change-scope-paths.json";
+
+/** @param {Readonly<Record<string, ReadonlyArray<string>>>} lists */
+const listsText = (lists) => `${JSON.stringify(lists, undefined, 2)}\n`;
+
+void test("a change-scope list glob that matches no tracked file fails once, naming its list and line", () => {
+  assert.deepEqual(
+    check({
+      [scopeLists]: listsText({
+        cli: ["services/node/**", "services/node/src/MOVED/**"],
+        native: [
+          "turbo.json",
+          "services/node/src/pairing/store.ts",
+          "gone.toml",
+        ],
+      }),
+    }),
+    [
+      `${scopeLists}:4: "services/node/src/MOVED/**" in the cli list matches no tracked file. If it moved, write its new path; if it is gone, delete the entry.`,
+      `${scopeLists}:9: "gone.toml" in the native list matches no tracked file. If it moved, write its new path; if it is gone, delete the entry.`,
+    ],
+  );
+});
+
+void test("every change-scope list glob that matches a tracked file passes, in each shape", () => {
+  assert.deepEqual(
+    check({
+      [scopeLists]: listsText({
+        cli: [
+          "services/node/**",
+          "services/node/src/pairing/store{.ts,.test.ts}",
+          "services/node/src/pairing/*.ts",
+          ".github/workflows/ci.yml",
+          scopeLists,
+        ],
+      }),
+    }),
+    [],
+  );
+});
+
+void test("the change-scope lists are checked on their own, not as source path references", () => {
+  assert.ok(!isScanned(scopeLists));
+  assert.ok(isRewritten(scopeLists));
+});
+
 void test("comment lines are not read", () => {
   assert.deepEqual(
     check({

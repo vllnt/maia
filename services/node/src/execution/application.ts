@@ -22,10 +22,10 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 
-import type { ExecutionCommandRunner } from "./command-runner.js";
-import type { ExecutionFileReader } from "./file-reader.js";
+import type { ExecutionCommandRunner } from "./command-runner/index.js";
+import type { ExecutionFileReader } from "./file-reader/index.js";
 import { ExecutionSelection } from "./service.js";
-import type { ExecutionWorktreeGitAdapter } from "./worktree-git-adapter.js";
+import type { ExecutionWorktreeGitAdapter } from "./worktree-git-adapter/index.js";
 
 export type ExecutionRequest = Extract<
   LocalNodeRequestPayload,

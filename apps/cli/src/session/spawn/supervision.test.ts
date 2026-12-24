@@ -9,12 +9,13 @@ import { TestClock } from "effect/testing";
 import { type CliIo, makeCli } from "../../index.js";
 import { testEnvironment } from "../../testing/cli.js";
 import { settle, stepTo } from "../../testing/scripted-node.js";
+
 import {
   SUPERVISED_ORPHANED_AT,
   SUPERVISED_PARENT,
   SUPERVISED_WORKSPACE,
-  supervisedFleet,
-} from "../../testing/supervised-fleet.js";
+} from "./testing/fleet-state.js";
+import { supervisedFleet } from "./testing/supervised-fleet.js";
 
 type Fleet = ReturnType<typeof supervisedFleet>;
 

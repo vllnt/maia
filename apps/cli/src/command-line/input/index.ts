@@ -11,16 +11,8 @@ export {
   type ParsedOptions,
   parseOptions,
   parseOptionsWith,
-  readCursor,
-  readDuration,
-  readExpectedRevision,
   readGlobalValue,
   readNodeName,
-  readOptionalRevision,
-  readPageSize,
-  readPermission,
-  readRevisionOption,
-  readWaitTimeoutSeconds,
   requireNoArguments,
   requirePositionals,
   tokenizeArguments,
@@ -33,6 +25,16 @@ export {
   readSessionTitle,
   requireOneLabelPerOption,
 } from "./manager-options.js";
+export {
+  readCursor,
+  readDuration,
+  readExpectedRevision,
+  readOptionalRevision,
+  readPageSize,
+  readPermission,
+  readRevisionOption,
+  readWaitTimeoutSeconds,
+} from "./option-values.js";
 export {
   promptLine,
   type PromptOptions,

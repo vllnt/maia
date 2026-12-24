@@ -163,37 +163,76 @@ const checkKpiModules = (directory, root) => {
     });
 };
 
+/** Whether a file name is a cases module or one of its parts. @param {string} name */
+const isCaseSource = (name) =>
+  name.endsWith(".mjs") && !name.endsWith(".test.mjs");
+
 /**
- * The findings for the stories' own verifier cases (`cases/<id>.mjs`):
- * each needs its story's YAML and verifier, and none imports
- * `verifiers.test.mjs`, which loads them.
+ * Each story's cases in `cases`: a `<id>.mjs` file, or a `<id>/` folder
+ * whose `index.mjs` is the module and whose other files are its parts.
+ * @param {string} cases
+ * @returns {Array<{ entry: string; files: string[]; id: string }>}
+ */
+const caseModules = (cases) =>
+  readdirSync(cases, { withFileTypes: true })
+    .flatMap((dirent) => {
+      if (dirent.isDirectory())
+        return [
+          {
+            entry: join(dirent.name, "index.mjs"),
+            files: readdirSync(join(cases, dirent.name))
+              .filter(isCaseSource)
+              .map((file) => join(dirent.name, file)),
+            id: dirent.name,
+          },
+        ];
+      return isCaseSource(dirent.name)
+        ? [
+            {
+              entry: dirent.name,
+              files: [dirent.name],
+              id: dirent.name.slice(0, -".mjs".length),
+            },
+          ]
+        : [];
+    })
+    .toSorted((a, b) => (a.id < b.id ? -1 : 1));
+
+/**
+ * The findings for the stories' own verifier cases (`cases/<id>.mjs`, or
+ * `cases/<id>/index.mjs` with its parts beside it): each needs its
+ * story's YAML and verifier, and none imports `verifiers.test.mjs`, which
+ * loads them.
  * @param {string} directory @param {string} root
  * @returns {Problems}
  */
 const checkCaseModules = (directory, root) => {
   const cases = join(directory, "cases");
   if (!existsSync(cases)) return [];
-  return readdirSync(cases)
-    .filter((name) => name.endsWith(".mjs") && !name.endsWith(".test.mjs"))
-    .toSorted()
-    .flatMap((file) => {
-      const path = relative(root, join(cases, file));
-      const id = file.slice(0, -".mjs".length);
-      const source = readFileSync(join(cases, file), "utf8");
-      return [
-        ...(existsSync(join(directory, `${id}.yaml`))
-          ? []
-          : [`${path}: cases: no story ${id}.yaml`]),
-        ...(existsSync(join(directory, "verifiers", `${id}.mjs`))
-          ? []
-          : [`${path}: cases: no verifier verifiers/${id}.mjs`]),
-        ...(/["'][^"']*verifiers\.test\.mjs["']/u.test(source)
-          ? [
-              `${path}: cases: imports verifiers.test.mjs, which loads this module`,
-            ]
-          : []),
-      ];
-    });
+  return caseModules(cases).flatMap(({ entry, files, id }) => {
+    const path = relative(root, join(cases, entry));
+    return [
+      ...(existsSync(join(cases, entry))
+        ? []
+        : [`${path}: cases: the folder has no index.mjs`]),
+      ...(existsSync(join(directory, `${id}.yaml`))
+        ? []
+        : [`${path}: cases: no story ${id}.yaml`]),
+      ...(existsSync(join(directory, "verifiers", `${id}.mjs`))
+        ? []
+        : [`${path}: cases: no verifier verifiers/${id}.mjs`]),
+      ...files
+        .filter((file) =>
+          /["'][^"']*verifiers\.test\.mjs["']/u.test(
+            readFileSync(join(cases, file), "utf8"),
+          ),
+        )
+        .map(
+          (file) =>
+            `${relative(root, join(cases, file))}: cases: imports verifiers.test.mjs, which loads this module`,
+        ),
+    ];
+  });
 };
 
 /** The findings for the stories' own KPI and cases modules. @param {string} directory @param {string} root */

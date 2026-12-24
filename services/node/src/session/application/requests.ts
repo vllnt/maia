@@ -13,8 +13,8 @@ import { AgentDefinitionResolver } from "../../agent/index.js";
 import type {
   ExecutorKind,
   ExecutorRegistry,
+  PiManagedRuntimeService,
 } from "../../harness/conversation/index.js";
-import type { PiManagedRuntimeService } from "../../harness/pi-managed/index.js";
 import { isVendorExecutor } from "../../harness/registry/index.js";
 import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import type { ProviderPoolService } from "../../provider/index.js";
@@ -23,7 +23,7 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import { createsWritingSession } from "../../session-guard/index.js";
-import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import type { NodeDatabaseOperations } from "../../storage/database/operations/index.js";
 import {
   carriedBy,
   FORK_HANDOFF_TURN_LIMIT,
@@ -89,6 +89,7 @@ import {
   listSessionsWithAttention,
   observeSessions,
   personListReads,
+  type SessionListServices,
 } from "./observe.js";
 import { type PlacementServices, showPlacement } from "./placement.js";
 import {
@@ -149,7 +150,12 @@ export type SessionRequestServices = SessionSettingsServices &
   SessionShowReads & {
     /** The host-Session adoption check every activation runs; absent refuses host Sessions. */
     readonly adoptionGuard?: SessionActivationServices["adoptionGuard"];
-    readonly database: NodeDatabaseResource;
+    readonly database: NodeDatabaseOperations & {
+      /** The Run ledger's attention read, which a Session read joins. */
+      readonly runLedger: {
+        readonly attention: NonNullable<SessionListServices["attention"]>;
+      };
+    };
     readonly definitions?: AgentDefinitionResolver["Service"];
     readonly executors?: ExecutorRegistry;
     readonly headroom?: Effect.Effect<void, NodeRuntimeError>;
@@ -212,7 +218,7 @@ export type SessionCreator = {
   readonly actorId: string;
   /** A write the create transaction commits with the Session, as a board delegation's claim. */
   readonly alongside?: Parameters<
-    NodeDatabaseResource["createSession"]
+    NodeDatabaseOperations["createSession"]
   >[0]["alongside"];
   readonly delegation?: SessionDelegation;
   readonly parentSessionId?: string;
@@ -347,7 +353,7 @@ const requireUsableExecutor = Effect.fn("Session.requireUsableExecutor")(
 const requireFreeManagerSlot = (
   services: SessionRequestServices,
   input: Pick<
-    Parameters<NodeDatabaseResource["createSession"]>[0],
+    Parameters<NodeDatabaseOperations["createSession"]>[0],
     "actorId" | "delegation" | "parameters" | "parentSessionId"
   >,
 ) =>
@@ -400,7 +406,7 @@ const replayOrRefuse = (replay: Replay) => (error: NodeRuntimeError) =>
     : Effect.fail(error);
 
 type CreateInput = Omit<
-  Parameters<NodeDatabaseResource["createSession"]>[0],
+  Parameters<NodeDatabaseOperations["createSession"]>[0],
   "worktree"
 >;
 
@@ -1341,7 +1347,10 @@ const decodePersistedSessionStart = Effect.fn("Session.decodePersistedStart")(
 
 const requireCurrentSessionIdentity = Effect.fn(
   "Session.requireCurrentIdentity",
-)(function* (database: SessionRequestServices["database"], sessionId: string) {
+)(function* (
+  database: Pick<NodeDatabaseOperations, "readSessionIdentity">,
+  sessionId: string,
+) {
   const identity = yield* database.readSessionIdentity(sessionId);
   if (identity.runtime === EXECUTOR_IDS.pi && identity.profile === "pi-rpc")
     return;
@@ -1355,7 +1364,7 @@ const requireCurrentSessionIdentity = Effect.fn(
 
 /** Returns the vendor executor binding, or undefined for an unbound Pi Session. */
 const requireStartableRuntime = Effect.fn("Session.requireStartableRuntime")(
-  function* (database: NodeDatabaseResource, sessionId: string) {
+  function* (database: NodeDatabaseOperations, sessionId: string) {
     const { session } = yield* database.showSession(sessionId);
     if (session.agentDefinitionRef !== undefined) {
       return yield* Effect.fail(
@@ -1375,7 +1384,7 @@ const requireStartableRuntime = Effect.fn("Session.requireStartableRuntime")(
 /** Journals the active-Session cap refusal for hooks; a repeat within a minute adds nothing. */
 export const journalCapacityRefusal =
   (
-    database: Pick<NodeDatabaseResource, "recordAdmissionRefused">,
+    database: Pick<NodeDatabaseOperations, "recordAdmissionRefused">,
     sessionId: string,
   ) =>
   <TValue>(start: Effect.Effect<TValue, NodeRuntimeError>) =>
@@ -1734,7 +1743,7 @@ const withAttention = (services: SessionRequestServices) => ({
 
 /** The operator's defaults: the one person whose creates this Node remembers today. */
 const showDefaults = (
-  database: NodeDatabaseResource,
+  database: NodeDatabaseOperations,
   parameters: Extract<
     SessionReadRequest,
     { readonly method: "session.defaults.show" }
@@ -1790,7 +1799,7 @@ const executeSessionRead = (
 
 /** A wait polls the stored Session; its answer reads the held tasks once, at the end. */
 const waitSessionHolding = (
-  database: NodeDatabaseResource,
+  database: NodeDatabaseOperations,
   parameters: SessionWaitParameters,
 ) =>
   Effect.flatMap(waitSession(database, parameters), (result) =>

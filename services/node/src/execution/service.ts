@@ -8,16 +8,24 @@ import { Context, Effect, Layer } from "effect";
 
 import type { RepositoryInspector } from "../project-workspace/repository/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
-import type { NodeDatabaseResource } from "../storage/database/index.js";
 
-import { workspaceExecutionRequestDigest } from "./request-digest.js";
+import { workspaceExecutionRequestDigest } from "./request-digest/index.js";
+import type { ExecutionDatabaseOperations } from "./storage/index.js";
+
+type ExecutionSelectionDatabase = Pick<
+  ExecutionDatabaseOperations,
+  | "configureWorkspaceExecution"
+  | "readExecutionCatalog"
+  | "readWorkspaceFolderBindIdentity"
+  | "showWorkspaceExecution"
+>;
 
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
 
 const configureExecutionWorkspace = Effect.fn(
   "ExecutionSelection.configureWorkspace",
 )(function* (
-  database: NodeDatabaseResource,
+  database: ExecutionSelectionDatabase,
   inspector: RepositoryInspector["Service"],
   parameters: WorkspaceExecutionConfigureParameters,
 ) {
@@ -52,7 +60,7 @@ export class ExecutionSelection extends Context.Service<
   }
 >()("@maiaos/node/execution/ExecutionSelection") {
   static readonly layerFromDatabase = (
-    database: NodeDatabaseResource,
+    database: ExecutionSelectionDatabase,
     inspector: RepositoryInspector["Service"],
   ): Layer.Layer<ExecutionSelection> =>
     Layer.succeed(

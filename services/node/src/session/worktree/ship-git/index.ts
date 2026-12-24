@@ -1,8 +1,7 @@
 export {
-  gitRevision,
-  type Live,
+  makeSessionShipGit,
+  type SessionShipGit,
   type ShipSnapshot,
   type ShipWorktree,
   type ShipWorktreeAccess,
-} from "./access.js";
-export { readShipSnapshot } from "./reading.js";
+} from "./ship-git.js";

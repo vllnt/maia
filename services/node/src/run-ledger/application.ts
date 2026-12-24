@@ -1,7 +1,9 @@
 import { Effect, Option, Random } from "effect";
 
-import type { ExecutorRegistry } from "../harness/conversation/index.js";
-import type { PiManagedRuntimeService } from "../harness/pi-managed/index.js";
+import type {
+  ExecutorRegistry,
+  PiManagedRuntimeService,
+} from "../harness/conversation/index.js";
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import {
   makeNodeRuntimeError,
@@ -13,18 +15,21 @@ import {
   selectSessionTurnRuntime,
   wakeQueuedTurn,
 } from "../session/index.js";
-import type { NodeDatabaseResource } from "../storage/database/index.js";
+import type { NodeDatabaseOperations } from "../storage/database/operations/index.js";
 
 import {
   runLedgerCommandIdentity,
+  type RunLedgerIdentifiers,
   type RunLedgerMutationRequest,
   type RunLedgerRequest,
   type RunLedgerResult,
-} from "./contract.js";
-import type { RunLedgerIdentifiers } from "./journal.js";
+  type RunLedgerStore,
+} from "./store/index.js";
 
 export type RunLedgerServices = {
-  readonly database: NodeDatabaseResource;
+  readonly database: NodeDatabaseOperations & {
+    readonly runLedger: RunLedgerStore;
+  };
   readonly executors?: ExecutorRegistry;
   /** Refuses a new dispatch when the host lacks memory. */
   readonly memoryHeadroom?: Effect.Effect<void, NodeRuntimeError>;

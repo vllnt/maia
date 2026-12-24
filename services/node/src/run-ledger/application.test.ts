@@ -6,7 +6,7 @@ import { executeLocalControlRequest } from "../application/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
 
-import type { RunLedgerRequest } from "./contract.js";
+import type { RunLedgerRequest } from "./store/index.js";
 import { registerWorkspace, unique, withSwarm } from "./testing/swarm.js";
 
 type Services = Parameters<typeof executeLocalControlRequest>[0];

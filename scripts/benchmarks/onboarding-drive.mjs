@@ -188,8 +188,8 @@ const HOST_POSTURE = [
     '"thread/resume": (params) => open(params.threadId, params),',
   ],
   [
-    '"thread/start": () => open(nextId("thread")),',
-    '"thread/start": (params) => open(nextId("thread"), params),',
+    '"thread/start": () => open(newThread()),',
+    '"thread/start": (params) => open(newThread(), params),',
   ],
 ];
 

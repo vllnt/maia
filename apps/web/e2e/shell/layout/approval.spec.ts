@@ -388,6 +388,11 @@ const fakeProposal = async (page: Page) => {
 const conversation = (page: Page) =>
   page.getByRole("log", { name: "Conversation" });
 
+// A read a fake answers can be in flight when a test ends; this drops the error it throws then.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test.describe(
   "the inline approval card",
   { tag: "@flow:session-answer" },

@@ -26,8 +26,15 @@ const probedProfile = (ambient?: string) =>
       if (ambient === undefined) delete process.env.MAIA_PROFILE;
       else process.env.MAIA_PROFILE = ambient;
       try {
+        // The launched stub outlives this call: wait for its end, or it may
+        // still write in the folder when `withStub` removes it.
         await Effect.runPromise(
-          Effect.scoped(startLocalNode("b", CLI_VERSION)),
+          Effect.scoped(
+            Effect.flatMap(
+              startLocalNode("b", CLI_VERSION),
+              (started) => started.exited,
+            ),
+          ),
         );
       } finally {
         if (variable === undefined) delete process.env.MAIA_PROFILE;
@@ -35,6 +42,12 @@ const probedProfile = (ambient?: string) =>
       }
       const seen = await readFile(join(folder, "service-profile"), "utf8");
       assert.equal(seen.trim(), "b", `MAIA_PROFILE ${String(ambient)}`);
+      const calls = await callsIn(folder);
+      assert.deepEqual(
+        calls.map((call) => call.replace(/ --error-file .*/u, "")),
+        ["service start --profile b --json", "--desktop --profile b"],
+        `the calls, MAIA_PROFILE ${String(ambient)}`,
+      );
     },
   );
 

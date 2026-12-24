@@ -269,13 +269,18 @@ test(
       await before;
       await page.setViewportSize(size);
       await expect(field).toHaveValue(typed);
-      const box =
-        (await page.locator("[data-composer-box]").boundingBox()) ?? NONE;
-      const text = (await field.boundingBox()) ?? NONE;
-      expect(text.width).toBeGreaterThanOrEqual(0.88 * box.width);
-      await expectControlsUnder(page, text);
-      await expectSendFlushRight(page, box);
-      await expectNoHorizontalOverflow(page);
+      // The layout follows the resize over the next frames, and each read is
+      // a round trip, so one attempt can see the box of one layout and the
+      // field of the next: the checks run again until one attempt sees one.
+      await expect(async () => {
+        const box =
+          (await page.locator("[data-composer-box]").boundingBox()) ?? NONE;
+        const text = (await field.boundingBox()) ?? NONE;
+        expect(text.width).toBeGreaterThanOrEqual(0.88 * box.width);
+        await expectControlsUnder(page, text);
+        await expectSendFlushRight(page, box);
+        await expectNoHorizontalOverflow(page);
+      }).toPass({ timeout: 15_000 });
     }, Promise.resolve());
     await page.getByRole("button", { name: "Send message" }).click();
     await expect(page).toHaveURL(/\/s\/(?!new)[^/?]+$/u, { timeout: 30_000 });

@@ -21,7 +21,7 @@ import {
   tab,
   withPrunedHistory,
   writeNodeResult,
-} from "../../command-line/index.js";
+} from "../../command-line/emit/index.js";
 import type { CliNodeResult } from "../../local-node/index.js";
 import type { ChildStop } from "../spawn/index.js";
 
