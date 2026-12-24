@@ -162,6 +162,7 @@ const deadlineFor = async (method: string): Promise<unknown> => {
 
 void test("a read gets the deadline of its operation, so a slow history read is not cut at 5 s", async () => {
   assert.equal(await deadlineFor("node.status"), 5000);
+  assert.equal(await deadlineFor("session.search"), 5000);
   assert.equal(await deadlineFor("session.history.read"), 15_000);
 });
 
