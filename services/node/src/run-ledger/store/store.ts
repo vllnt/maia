@@ -2,11 +2,11 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { DateTime, Effect, type Semaphore } from "effect";
 
-import type { NodeRuntimeError } from "../runtime/errors/index.js";
-import type { SessionAttentionFacts } from "../session/index.js";
-import { wrapStoreRead, wrapStoreWrite } from "../storage/journal/index.js";
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import type { SessionAttentionFacts } from "../../session/index.js";
+import { wrapStoreRead, wrapStoreWrite } from "../../storage/journal/index.js";
+import { readSessionAttentionFacts } from "../attention/index.js";
 
-import { readSessionAttentionFacts } from "./attention/index.js";
 import {
   runLedgerCommandIdentity,
   type RunLedgerMutationRequest,

@@ -9,7 +9,7 @@ import {
   type CoordinatorMemory,
   type CoordinatorTally,
   settleNextEnded,
-} from "./testing/coordinator.js";
+} from "../testing/coordinator.js";
 import {
   createConnection,
   FLAKY_MARKER,
@@ -21,7 +21,7 @@ import {
   type Swarm,
   unique,
   withSwarm,
-} from "./testing/swarm.js";
+} from "../testing/swarm.js";
 
 const key = (index: number): string => `t${String(index).padStart(2, "0")}`;
 
