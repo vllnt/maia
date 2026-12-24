@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-import { runGit } from "./change-scope.mjs";
+import { runGit } from "../change-scope.mjs";
 
 /**
  * What a change did to its files, as the baseline check reads a split.
