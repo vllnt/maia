@@ -1,6 +1,6 @@
 import type { Effect, Scope, Stream } from "effect";
 
-import type { NodeRuntimeError } from "../../../errors/index.js";
+import type { NodeRuntimeError } from "../../../../errors/index.js";
 import type {
   ManagedProcessExit,
   ManagedProcessInput,
@@ -9,14 +9,13 @@ import type {
   ProcessLaunchAuthorization,
   ProcessTreeContainment,
   RegisteredProcessResourceLaunchRequest,
-} from "../contract/index.js";
-
+} from "../../contract/index.js";
 import type {
   ProcessHostLease,
   ProcessHostSamplingMetrics,
   ProcessHostSnapshotPayload,
   ProcessHostTargetTriple,
-} from "./protocol/index.js";
+} from "../protocol/index.js";
 
 export type NativeProcessHostPrepared = {
   readonly capabilityBitmap: bigint;

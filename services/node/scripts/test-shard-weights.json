@@ -157,7 +157,7 @@
   "src/runtime/process/resource/layers/test-runtime-layer.test.ts": 2.4,
   "src/runtime/process/resource/manager/native-manager.test.ts": 2.1,
   "src/runtime/process/resource/native-host/artifact/release-identity.test.ts": 2.5,
-  "src/runtime/process/resource/native-host/landlock-abi.test.ts": 2.2,
+  "src/runtime/process/resource/native-host/unix/landlock-abi.test.ts": 2.2,
   "src/runtime/start-directory/start-directory.integration.test.ts": 46.7,
   "src/session-guard/session-guard.test.ts": 5.9,
   "src/session/activity/settle.test.ts": 3.5,

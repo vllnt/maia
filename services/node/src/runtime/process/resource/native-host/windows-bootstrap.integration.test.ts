@@ -24,8 +24,8 @@ import {
   nativeProcessHostAdapterLayer,
 } from "./adapter.js";
 import type { NativeProcessHostArtifactExpectation } from "./artifact/index.js";
-import type { NativeProcessHostBootstrap } from "./bootstrap.js";
-import type { NativeProcessHostAdapterService } from "./contract.js";
+import type { NativeProcessHostBootstrap } from "./contract/index.js";
+import type { NativeProcessHostAdapterService } from "./contract/index.js";
 import { processHostCapabilityBit } from "./protocol/index.js";
 import { makeWindowsNativeProcessHostBootstrap } from "./windows-bootstrap.js";
 

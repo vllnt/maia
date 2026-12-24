@@ -3,12 +3,11 @@ import type {
   ProcessContainmentTier,
   ProcessResourceCapability,
   ProcessResourceSource,
-} from "../contract/index.js";
-
+} from "../../contract/index.js";
 import {
   processHostCapabilityBit,
   type ProcessHostTargetTriple,
-} from "./protocol/index.js";
+} from "../protocol/index.js";
 
 const unavailable = (semantic: string): ProcessCapabilityAvailability => ({
   reason: "not_exposed",

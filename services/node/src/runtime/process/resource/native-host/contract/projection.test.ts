@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { nativeHostCapability } from "./capability.js";
-import { projectNativeHostSnapshot } from "./projection.js";
 import {
   processHostCapabilityBit,
   type ProcessHostMetricValue,
   type ProcessHostResourceMetrics,
-} from "./protocol/index.js";
+} from "../protocol/index.js";
+
+import { nativeHostCapability } from "./capability.js";
+import { projectNativeHostSnapshot } from "./projection.js";
 
 const available = (value: bigint): ProcessHostMetricValue => ({
   state: "available",

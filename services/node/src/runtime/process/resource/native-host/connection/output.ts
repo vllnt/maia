@@ -3,8 +3,8 @@ import { Cause, Deferred, Effect, MutableRef, Queue, Stream } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../errors/index.js";
-import { processResourcePolicy } from "../contract/index.js";
+} from "../../../../errors/index.js";
+import { processResourcePolicy } from "../../contract/index.js";
 
 type OutputKind = "stderr" | "stdout";
 type OutputQueue = Queue.Queue<Uint8Array, Cause.Done | NodeRuntimeError>;
