@@ -31,3 +31,4 @@ export {
   sanitizeString,
   truncate,
 } from "./sanitize.js";
+export { RecordingSpan } from "./trace-span.js";
