@@ -100,7 +100,7 @@ const REVIEWED_FAILURE_PRODUCERS = [
   "harness/codex/session/session.ts: const retriedFailure = (state: TurnState): FailureDetail =>",
   "harness/codex/session/session.ts: new NodeRuntimeError({",
   // Not a Session failure: an orchestration dispatch's code and platform.
-  "orchestration/storage/storage.ts: failure: {",
+  "orchestration/storage/aggregate.ts: failure: {",
   // Not a Session failure: the updater's record of a failed web step, which
   // holds the bounded message of its own install error, and the update
   // check's read of that record.
