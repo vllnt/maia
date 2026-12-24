@@ -3,6 +3,7 @@ import {
   MAX_TERMINAL_OBSERVER_WAIT_MS,
   type ProtocolRequestEnvelope,
 } from "@maiaos/protocol";
+import { MAIA_FEATURE_OPERATIONS } from "@maiaos/protocol/feature-registry";
 
 /** What every Node API request gets unless it hashes a vendor binary. */
 const DEFAULT_DEADLINE_MS = 5000;
@@ -110,15 +111,30 @@ export const TERMINAL_WAIT_DEADLINE_MS = MAX_TERMINAL_OBSERVER_WAIT_MS + 5000;
  */
 export const TURN_INTERRUPT_DEADLINE_MS = 15_000;
 
+const methodOf = ({ payload }: ProtocolRequestEnvelope<unknown>): unknown =>
+  typeof payload === "object" && payload !== null && "method" in payload
+    ? payload.method
+    : undefined;
+
+const READ_METHODS: ReadonlySet<string> = new Set(
+  MAIA_FEATURE_OPERATIONS.filter(({ policy }) => policy.risk === "read").map(
+    ({ method }) => method,
+  ),
+);
+
+/** Whether the request is a read: its operation commits nothing, so a failed attempt leaves nothing to reconcile. */
+export const isReadRequest = (
+  envelope: ProtocolRequestEnvelope<unknown>,
+): boolean => {
+  const method = methodOf(envelope);
+  return typeof method === "string" && READ_METHODS.has(method);
+};
+
 /** The time one Node API request may take, by its method. */
 export const requestDeadlineMs = (
   envelope: ProtocolRequestEnvelope<unknown>,
 ): number => {
-  const { payload } = envelope;
-  const method =
-    typeof payload === "object" && payload !== null && "method" in payload
-      ? payload.method
-      : undefined;
+  const method = methodOf(envelope);
   if (method === ("connection.usage.show" satisfies LocalNodeRequestMethod))
     return USAGE_DEADLINE_MS;
   if (method === ("connection.login.complete" satisfies LocalNodeRequestMethod))
