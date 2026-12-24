@@ -5,7 +5,6 @@ export {
   resolveConnectionChoice,
 } from "./access/index.js";
 export {
-  ensureConnectionConfigRoot,
   executeConnectionRequest,
   startHarnessAutoUpdate,
 } from "./application.js";
@@ -17,6 +16,7 @@ export {
 } from "./database-operations.js";
 export { loginState } from "./executors/index.js";
 export {
+  ensureConnectionConfigRoot,
   type GatewayAccess,
   gatewayHttpClientLayer,
   type GatewayModelsService,
