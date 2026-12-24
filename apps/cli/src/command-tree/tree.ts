@@ -34,7 +34,7 @@ import type {
   TreeFragment,
   TreeLeafKind,
   TreeOperation,
-} from "./row.js";
+} from "./row/index.js";
 import type { LeafRoute } from "./usage/index.js";
 
 export type TreeAvailability = "implemented" | "source_implemented_candidate";

@@ -1,4 +1,4 @@
-import type { TreeFragment } from "../../command-tree/index.js";
+import type { TreeFragment } from "../../command-tree/row/index.js";
 
 const run = () => import("../index.js");
 const ledger = () => import("../../run-ledger/index.js");

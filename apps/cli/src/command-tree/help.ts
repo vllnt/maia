@@ -1,4 +1,4 @@
-import type { TreeLeafKind } from "./row.js";
+import type { TreeLeafKind } from "./row/index.js";
 import {
   commandTree,
   createTreeDigest,

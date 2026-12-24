@@ -22,7 +22,7 @@ export type {
   TreeFragment,
   TreeLeafKind,
   TreeOperation,
-} from "./row.js";
+} from "./row/index.js";
 export { suggestPaths, unknownPathMessage } from "./suggest.js";
 export {
   commandTree,
