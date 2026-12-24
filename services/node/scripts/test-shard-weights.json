@@ -57,7 +57,7 @@
   "src/execution/execution.integration.test.ts": 52.3,
   "src/execution/storage/placement-database-operations/placement-storage.test.ts": 2.4,
   "src/execution/storage/worktree-operation-storage.integration.test.ts": 18.5,
-  "src/execution/worktree-git-adapter.test.ts": 2.2,
+  "src/execution/worktree-git-adapter/worktree-git-adapter.test.ts": 2.2,
   "src/github/watcher.test.ts": 2.2,
   "src/goal/application/application.integration.test.ts": 32.8,
   "src/goal/mutations/pause.integration.test.ts": 18.4,

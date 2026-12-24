@@ -25,7 +25,7 @@ import {
   executionCommandRunRequestDigest,
   executionFileReadRequestDigest,
   workspaceExecutionRequestDigest,
-} from "./request-digest.js";
+} from "./request-digest/index.js";
 import { ExecutionSelection } from "./service.js";
 import { executionStoreInternals } from "./storage/index.js";
 
