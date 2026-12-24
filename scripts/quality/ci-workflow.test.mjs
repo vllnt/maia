@@ -392,6 +392,50 @@ void test("every workflow a pull request starts cancels that pull request's olde
   });
 });
 
+/**
+ * Whether GitHub's `paths` filter selects a changed file: patterns apply in
+ * order, a `!` pattern excludes, and the last pattern that matches wins.
+ * @param {string[]} patterns @param {string} changed
+ */
+const pathFilterSelects = (patterns, changed) =>
+  patterns.reduce((selected, pattern) => {
+    const excludes = pattern.startsWith("!");
+    return matchesGlob(changed, excludes ? pattern.slice(1) : pattern)
+      ? !excludes
+      : selected;
+  }, false);
+
+// A web e2e spec cannot run in the iOS shell, and the iOS job takes 60 to 90
+// minutes, so a change to e2e files alone must not start it. Any other web
+// file, the shell, the SDK shell entry or the workflow itself still must.
+// Not a required check on main, so a skipped run cannot block the merge queue.
+void test("the iOS Maestro workflow starts for every change but one to web e2e files alone", () => {
+  const iosWorkflow = workflowFiles().find(
+    ({ file }) => file === "ios-maestro.yml",
+  );
+  assert.ok(iosWorkflow);
+  const { paths } = requireRecord(
+    requireRecord(iosWorkflow.parsed.on).pull_request,
+  );
+  assert.ok(Array.isArray(paths));
+  const patterns = paths.map(String);
+  const startsFor = (/** @type {string[]} */ changed) =>
+    changed.some((file) => pathFilterSelects(patterns, file));
+
+  assert.equal(startsFor(["apps/web/e2e/shell/x.spec.ts"]), false);
+  assert.equal(startsFor(["apps/web/e2e/new-session/y.spec.ts"]), false);
+  assert.equal(startsFor(["apps/web/src/app/page.tsx"]), true);
+  assert.equal(startsFor(["apps/web/package.json"]), true);
+  assert.equal(
+    startsFor(["apps/web/e2e/shell/x.spec.ts", "apps/web/src/app/page.tsx"]),
+    true,
+  );
+  assert.equal(startsFor(["apps/client/App.tsx"]), true);
+  assert.equal(startsFor(["packages/sdk/src/shell/index.ts"]), true);
+  assert.equal(startsFor([".github/workflows/ios-maestro.yml"]), true);
+  assert.equal(startsFor(["docs/index.mdx"]), false);
+});
+
 /** The events a workflow's pull request trigger names, or its defaults. */
 const pullRequestTypes = (/** @type {Record<string, unknown>} */ parsed) =>
   Object.entries(requireRecord(parsed.on))
