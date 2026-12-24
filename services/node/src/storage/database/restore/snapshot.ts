@@ -5,9 +5,9 @@ import { Effect, Schema, Semaphore } from "effect";
 import {
   asNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
-import { getAggregateRevision } from "../journal/index.js";
-import { readPragmaNumber, verifyIntegrity } from "../schema/index.js";
+} from "../../../runtime/errors/index.js";
+import { getAggregateRevision } from "../../journal/index.js";
+import { readPragmaNumber, verifyIntegrity } from "../../schema/index.js";
 
 import { listLiveSessions, RESTORE_STREAM } from "./snapshot-restore.js";
 
