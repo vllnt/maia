@@ -13,6 +13,7 @@ import type { DraftStore } from "../../lookup";
 import type { ConversationSubject } from "../../lookup";
 import {
   draftAfter,
+  editedOf,
   isSending,
   landedOf,
   type Outgoing as Bubble,
@@ -96,6 +97,13 @@ const useOutbox = (key: string) => {
         ...current,
         items: current.items.filter((item) => !ids.includes(item.id)),
       }));
+    },
+    /** The person typed in the composer: they own any text that went back in the field. */
+    edited: () => {
+      setOutbox((current) => {
+        const items = editedOf(current.items);
+        return items === current.items ? current : { ...current, items };
+      });
     },
     items: outbox.items,
     /** Shows `text` as sending, then runs `deliver`, whose answer settles the bubble and reaches `after`. */
@@ -324,10 +332,11 @@ export const useSending = (
   carried?: Carried,
 ) => {
   const { changeDraft, draft, settle } = useDraft(drafts, subject.key);
-  const { drop, items, post, retry } = useOutbox(subject.key);
+  const { drop, edited, items, post, retry } = useOutbox(subject.key);
   const { mode, toggle } = useSendMode();
   // A send the client gave up on that the Node took left its text in the
-  // composer: once the transcript holds it, clear that copy unless edited.
+  // composer: once the transcript holds it, clear that copy unless the
+  // person typed in the composer since.
   const landed = landedOf(items, subject.messages);
   const landedIds = landed.map(({ id }) => id).join(" ");
   const land = useEffectEvent(() => {
@@ -362,7 +371,10 @@ export const useSending = (
       onCommandSent: (line: string) => {
         settle(line, { status: "accepted" });
       },
-      onDraftChange: changeDraft,
+      onDraftChange: (value: string) => {
+        changeDraft(value);
+        edited();
+      },
       onRetry: retry,
       onToggleMode: toggle,
       ...(actions === undefined ? {} : { queueActions: actions }),

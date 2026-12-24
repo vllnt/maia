@@ -4,6 +4,7 @@ import type { ConversationMessage } from "../..";
 
 import {
   draftAfter,
+  editedOf,
   isSending,
   landedOf,
   type Outgoing,
@@ -257,5 +258,43 @@ describe("a send the client gave up on and the Node took", () => {
     expect(draftAfter("Fix it, then run the tests", landed.text, STARTED)).toBe(
       "Fix it, then run the tests",
     );
+  });
+
+  it("never lands a bubble once the person has typed in the composer, even the same words again", () => {
+    const read = [person("msg-1", "Fix it")];
+    const [bubble] = unansweredOf("Fix it", true);
+    if (bubble === undefined)
+      throw new Error("An unanswered send keeps its bubble.");
+    const typed: Outgoing[] = [{ ...bubble, edited: true }];
+    expect(landedOf(typed, read)).toEqual([]);
+    // The transcript holds the message, so the bubble leaves all the same.
+    expect(withOutbox(read, typed)).toEqual(read);
+  });
+
+  it("marks the put-back text as typed over once the person types, and only that", () => {
+    const untouched = unansweredOf("Fix it", true);
+    const typed = editedOf(untouched);
+    expect(typed).toEqual([{ ...untouched[0], edited: true }]);
+    expect(landedOf(typed, [person("msg-1", "Fix it")])).toEqual([]);
+    expect(editedOf(typed)).toBe(typed);
+    const elsewhere = unansweredOf("Fix it", false);
+    expect(editedOf(elsewhere)).toBe(elsewhere);
+    expect(editedOf([])).toEqual([]);
+  });
+
+  it("starts clean when the same bubble settles again after a Retry", () => {
+    const [typed] = editedOf(unansweredOf("Fix it", true));
+    if (typed === undefined)
+      throw new Error("An unanswered send keeps its bubble.");
+    const again = settledOf(
+      { ...typed, status: "sending" },
+      { ...FAILED, unanswered: true },
+      true,
+    );
+    expect(again).not.toHaveProperty("edited");
+    expect(landedOf(again === undefined ? [] : [again], [])).toEqual([]);
+    expect(
+      landedOf(again === undefined ? [] : [again], [person("msg-1", "Fix it")]),
+    ).toHaveLength(1);
   });
 });

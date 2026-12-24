@@ -8,6 +8,7 @@ export type {
 } from "./outbox";
 export {
   draftAfter,
+  editedOf,
   isSending,
   landedOf,
   outgoingOf,

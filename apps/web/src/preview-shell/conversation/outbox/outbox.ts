@@ -13,6 +13,8 @@ export type { SendOptions, SendOutcome, WriteOutcome } from "../../frame";
 export type Outgoing = {
   /** A background start holds the composer until it settles. */
   readonly background?: true;
+  /** The person typed in the composer after this bubble's text went back in it. */
+  readonly edited?: true;
   readonly id: string;
   /** A refused one's text went back in the composer. */
   readonly restored?: true;
@@ -55,6 +57,7 @@ export const settledOf = (
 ): Outgoing | undefined => {
   if (outgoing.background === true) return undefined;
   const {
+    edited: _typed,
     restored: _before,
     retry: _done,
     unanswered: _then,
@@ -95,8 +98,9 @@ const arrived = (
 
 /**
  * The bubbles of unanswered sends that the transcript now holds, whose text
- * went back in the composer: that copy is a leftover, to clear unless the
- * person changed it.
+ * went back in the composer and which the person has not typed in since:
+ * that copy is a leftover, to clear. Text typed again is the person's, even
+ * when it reads the same.
  */
 export const landedOf = (
   outbox: readonly Outgoing[],
@@ -106,8 +110,24 @@ export const landedOf = (
     (outgoing) =>
       outgoing.status === "failed" &&
       outgoing.restored === true &&
+      outgoing.edited !== true &&
       arrived(outgoing, messages),
   );
+
+/**
+ * The bubbles once the person types in the composer: from then on they own
+ * the text that went back in the field. The same list comes back when none
+ * changes.
+ */
+export const editedOf = (outbox: readonly Outgoing[]): readonly Outgoing[] => {
+  const untouched = ({ edited, restored }: Outgoing) =>
+    restored === true && edited !== true;
+  return outbox.some(untouched)
+    ? outbox.map((outgoing): Outgoing =>
+        untouched(outgoing) ? { ...outgoing, edited: true } : outgoing,
+      )
+    : outbox;
+};
 
 /**
  * The queue without the exact turns a pending bubble already shows as resuming.
