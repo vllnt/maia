@@ -21,7 +21,7 @@ import {
   createOrchestrationRun,
   encodedOrchestrationDispatchShowResult,
   showOrchestrationDispatch,
-} from "./storage.js";
+} from "./storage/index.js";
 
 const actorId = "actor_local_user";
 const recordedAt = "2026-08-11T20:00:00.000Z";
