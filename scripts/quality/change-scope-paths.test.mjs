@@ -100,7 +100,9 @@ const plansOf = (output) => {
   assert.equal(now.length, 1, output);
   return {
     after: withListedPaths(parseScopeArguments(argumentsOf(String(now[0])))),
-    before: parseScopeArguments(argumentsOf(String(legacyCommands[output]))),
+    before: parseScopeArguments(
+      argumentsOf(String(new Map(Object.entries(legacyCommands)).get(output))),
+    ),
   };
 };
 
