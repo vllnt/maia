@@ -72,7 +72,7 @@ void test("a pairing sends the redeem request once to shell_pair with the code a
   const [sent] = shell.sent;
   assert.equal(sent?.code, CODE);
   assert.equal(sent?.origin, PAIRING.origin);
-  assert.equal(sent?.deadlineMs, 5000);
+  assert.equal(sent?.deadlineMs, 30_000);
   assert.deepEqual((sent?.envelope as { payload: unknown }).payload, {
     method: "node.pairing.redeem",
     parameters: { clientId: "phone_01", commandId: "command_01" },
@@ -143,19 +143,45 @@ void test("the shell's typed refusal rejects, and a redemption for another clien
   );
 });
 
-void test("a shell that never answers leaves the outcome unknown", async () => {
+void test("a shell that never answers leaves the outcome unknown once its deadline and cancellation are past", async () => {
+  const waited = { done: false };
   const code = await Effect.runPromise(
     Effect.gen(function* () {
       const fiber = yield* Effect.forkChild(
-        Effect.flip(pairShellNodeEffect(silent, PAIRING)),
+        Effect.flip(pairShellNodeEffect(silent, PAIRING)).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              waited.done = true;
+            }),
+          ),
+        ),
       );
       yield* Effect.yieldNow;
-      yield* TestClock.adjust("7 seconds");
+      yield* TestClock.adjust("30 seconds");
+      assert.equal(waited.done, false);
+      yield* TestClock.adjust("2 seconds");
       const error = yield* Fiber.join(fiber);
       return error.code;
     }).pipe(Effect.provide(TestClock.layer())),
   );
   assert.equal(code, "outcome_unknown");
+});
+
+void test("a slow shell that answers the redemption after 7 seconds still pairs", async () => {
+  const quick = shellAnswering(PAIRED);
+  const answer = Promise.withResolvers<boolean>();
+  const slow: ShellPairInvoke = (command, parameters) =>
+    answer.promise.then(() => quick.invoke(command, parameters));
+  const paired = await Effect.runPromise(
+    Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(pairShellNodeEffect(slow, PAIRING));
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust("7 seconds");
+      answer.resolve(true);
+      return yield* Fiber.join(fiber);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+  assert.deepEqual(paired, PAIRED);
 });
 
 void test("an unpairing asks the shell once over shell_unpair and resolves on its null answer", async () => {
