@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 
 import { Effect } from "effect";
 import * as Stream from "effect/Stream";
@@ -650,8 +650,19 @@ void test("session attach of an ended session names the resume", async () => {
   });
 });
 
+const manifestDirectories: string[] = [];
+
+after(async () => {
+  await Promise.all(
+    manifestDirectories.map((directory) =>
+      rm(directory, { force: true, recursive: true }),
+    ),
+  );
+});
+
 const manifestFile = async (entries: readonly object[]) => {
   const directory = await mkdtemp(join(tmpdir(), "maia-import-cli-"));
+  manifestDirectories.push(directory);
   const file = join(directory, "sessions.json");
   await writeFile(file, JSON.stringify({ entries }));
   return file;

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { makeTemporaryDirectory } from "../lib/temporary-directory.mjs";
 
 import {
   beforeApproval,
@@ -84,7 +86,7 @@ const writeReplies = (folder, replies) => {
  * @param {string} state
  */
 const restoredWith = (state) => {
-  const root = mkdtempSync(join(tmpdir(), "maia-self-host-"));
+  const root = makeTemporaryDirectory(join(tmpdir(), "maia-self-host-")).path;
   const replies = join(root, "replies");
   const maia = join(root, "maia");
   writeFileSync(maia, `#!/bin/sh\nexec /bin/sh "${FAKE_MAIA}" "$@"\n`, {

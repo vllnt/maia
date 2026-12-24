@@ -1,3 +1,4 @@
+export { createGateway, ensureConnectionConfigRoot } from "./create.js";
 export {
   gatewayHttpClientLayer,
   type GatewayModelsInput,

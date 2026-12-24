@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import test from "node:test";
+import { dirname, join } from "node:path";
+import test, { after } from "node:test";
 
 import {
   skillsSyncConfirmParametersSchema,
@@ -258,6 +258,11 @@ const writeSets = async () => {
 };
 
 const SETS = writeSets();
+
+after(async () => {
+  const { one } = await SETS;
+  await rm(dirname(one), { force: true, recursive: true });
+});
 
 const apply = (set: string, id = "command_01") =>
   [
