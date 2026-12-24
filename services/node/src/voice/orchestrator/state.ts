@@ -10,7 +10,7 @@ import type {
 } from "@maiaos/protocol/voice-orchestrator";
 import type { Effect } from "effect";
 
-import type { PiManagedRuntimeService } from "../../harness/pi-managed/index.js";
+import type { PiManagedRuntimeService } from "../../harness/conversation/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 

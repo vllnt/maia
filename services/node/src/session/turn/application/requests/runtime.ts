@@ -6,8 +6,10 @@ import type {
 import { EXECUTOR_IDS, parseSessionCommandLine } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import type { ExecutorRegistry } from "../../../../harness/conversation/index.js";
-import type { PiManagedRuntimeService } from "../../../../harness/pi-managed/index.js";
+import type {
+  ExecutorRegistry,
+  PiManagedRuntimeService,
+} from "../../../../harness/conversation/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,

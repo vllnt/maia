@@ -37,7 +37,6 @@ import type {
   ProcessResourceManagerService,
   ProcessResourceOwner,
 } from "../runtime/process/resource/contract/index.js";
-import type { NodeDatabaseResource } from "../storage/database/index.js";
 
 import {
   executionWorktreeCheckpointRequestDigest,
@@ -47,6 +46,7 @@ import {
   executionWorktreeRemoveRequestDigest,
 } from "./request-digest.js";
 import type {
+  ExecutionDatabaseOperations,
   ExecutionWorktreeCheckpointSettlement,
   ExecutionWorktreeLaunch,
   ExecutionWorktreeSettlement,
@@ -58,7 +58,7 @@ const MANAGED_WORKTREE_ROOT_NAME = ".maia-worktrees";
 const nullValue: null = JSON.parse("null");
 
 type WorktreeDatabase = Pick<
-  NodeDatabaseResource,
+  ExecutionDatabaseOperations,
   | "claimPreparedExecutionWorktreeCheckpoint"
   | "claimPreparedExecutionWorktreeOperation"
   | "planExecutionWorktreeRemove"

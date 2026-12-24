@@ -696,12 +696,49 @@
         ]
       },
       {
-        "services/node/src/agent/index.ts": [
-          "static services/node/src/agent/permission-preflight.ts"
+        "services/node/src/connection/access/grant.ts": [
+          "type services/node/src/connection/index.ts"
         ],
-        "services/node/src/agent/permission-preflight.ts": [
-          "type services/node/src/storage/database/index.ts"
+        "services/node/src/connection/access/index.ts": [
+          "static services/node/src/connection/access/store.ts"
         ],
+        "services/node/src/connection/access/pool.ts": [
+          "type services/node/src/connection/index.ts"
+        ],
+        "services/node/src/connection/access/store.ts": [
+          "static services/node/src/connection/access/grant.ts",
+          "static services/node/src/connection/access/pool.ts",
+          "type services/node/src/connection/index.ts"
+        ],
+        "services/node/src/connection/application.ts": [
+          "static services/node/src/connection/system/index.ts",
+          "type services/node/src/connection/database-operations.ts"
+        ],
+        "services/node/src/connection/database-operations.ts": [
+          "static services/node/src/connection/store.ts",
+          "static services/node/src/connection/system/index.ts"
+        ],
+        "services/node/src/connection/index.ts": [
+          "static services/node/src/connection/access/index.ts",
+          "static services/node/src/connection/application.ts",
+          "static services/node/src/connection/database-operations.ts",
+          "static services/node/src/connection/system/index.ts"
+        ],
+        "services/node/src/connection/store.ts": [
+          "static services/node/src/connection/access/index.ts"
+        ],
+        "services/node/src/connection/system/index.ts": [
+          "static services/node/src/connection/system/setup.ts",
+          "static services/node/src/connection/system/upkeep.ts"
+        ],
+        "services/node/src/connection/system/setup.ts": [
+          "type services/node/src/connection/index.ts"
+        ],
+        "services/node/src/connection/system/upkeep.ts": [
+          "static services/node/src/connection/system/setup.ts"
+        ]
+      },
+      {
         "services/node/src/discovery/adoption/confirm.ts": [
           "static services/node/src/discovery/adoption/preview.ts",
           "static services/node/src/discovery/adoption/stored-preview.ts",
@@ -759,59 +796,10 @@
           "type services/node/src/discovery/sessions/native-session.ts"
         ],
         "services/node/src/discovery/storage/index.ts": [
-          "static services/node/src/discovery/storage/model.ts",
           "static services/node/src/discovery/storage/storage.ts"
         ],
-        "services/node/src/discovery/storage/model.ts": [
-          "type services/node/src/session/index.ts"
-        ],
-        "services/node/src/discovery/storage/previews.ts": [
-          "type services/node/src/discovery/storage/model.ts"
-        ],
-        "services/node/src/discovery/storage/reads.ts": [
-          "static services/node/src/discovery/storage/model.ts"
-        ],
         "services/node/src/discovery/storage/storage.ts": [
-          "static services/node/src/discovery/storage/previews.ts",
-          "static services/node/src/discovery/storage/reads.ts",
-          "static services/node/src/session/index.ts",
-          "type services/node/src/discovery/storage/model.ts"
-        ],
-        "services/node/src/execution/application.ts": [
-          "static services/node/src/execution/service.ts",
-          "type services/node/src/execution/command-runner.ts",
-          "type services/node/src/execution/file-reader.ts",
-          "type services/node/src/execution/worktree-git-adapter.ts"
-        ],
-        "services/node/src/execution/command-runner.ts": [
-          "type services/node/src/storage/database/index.ts"
-        ],
-        "services/node/src/execution/file-reader.ts": [
-          "type services/node/src/storage/database/index.ts"
-        ],
-        "services/node/src/execution/index.ts": [
-          "static services/node/src/execution/application.ts",
-          "static services/node/src/execution/command-runner.ts",
-          "static services/node/src/execution/file-reader.ts",
-          "static services/node/src/execution/service.ts",
-          "static services/node/src/execution/worktree-git-adapter.ts"
-        ],
-        "services/node/src/execution/service.ts": [
-          "type services/node/src/storage/database/index.ts"
-        ],
-        "services/node/src/execution/worktree-git-adapter.ts": [
-          "type services/node/src/storage/database/index.ts"
-        ],
-        "services/node/src/harness/pi-managed/index.ts": [
-          "static services/node/src/harness/pi-managed/session-launch.ts",
-          "static services/node/src/harness/pi-managed/session-service.ts"
-        ],
-        "services/node/src/harness/pi-managed/session-launch.ts": [
-          "static services/node/src/agent/index.ts"
-        ],
-        "services/node/src/harness/pi-managed/session-service.ts": [
-          "static services/node/src/harness/pi-managed/session-launch.ts",
-          "type services/node/src/storage/database/index.ts"
+          "static services/node/src/session/index.ts"
         ],
         "services/node/src/orchestration/application.ts": [
           "type services/node/src/storage/database/index.ts"
@@ -821,7 +809,6 @@
         ],
         "services/node/src/run-ledger/application.ts": [
           "static services/node/src/session/index.ts",
-          "type services/node/src/harness/pi-managed/index.ts",
           "type services/node/src/storage/database/index.ts"
         ],
         "services/node/src/run-ledger/attention.ts": [
@@ -836,8 +823,6 @@
           "type services/node/src/session/index.ts"
         ],
         "services/node/src/session/application/activation.ts": [
-          "static services/node/src/agent/index.ts",
-          "type services/node/src/harness/pi-managed/index.ts",
           "type services/node/src/storage/database/index.ts"
         ],
         "services/node/src/session/application/archive.ts": [
@@ -846,18 +831,11 @@
         ],
         "services/node/src/session/application/index.ts": [
           "static services/node/src/session/application/activation.ts",
-          "static services/node/src/session/application/observe.ts",
           "static services/node/src/session/application/requests.ts"
         ],
-        "services/node/src/session/application/observe.ts": [
-          "type services/node/src/harness/pi-managed/index.ts"
-        ],
         "services/node/src/session/application/requests.ts": [
-          "static services/node/src/agent/index.ts",
           "static services/node/src/session/application/activation.ts",
           "static services/node/src/session/application/archive.ts",
-          "static services/node/src/session/application/observe.ts",
-          "type services/node/src/harness/pi-managed/index.ts",
           "type services/node/src/session/worktree/index.ts",
           "type services/node/src/storage/database/index.ts"
         ],
@@ -870,11 +848,9 @@
           "static services/node/src/session/turn/application/requests.ts"
         ],
         "services/node/src/session/turn/application/requests.ts": [
-          "type services/node/src/harness/pi-managed/index.ts",
           "type services/node/src/storage/database/index.ts"
         ],
         "services/node/src/session/worktree/context.ts": [
-          "static services/node/src/execution/index.ts",
           "type services/node/src/storage/database/index.ts"
         ],
         "services/node/src/session/worktree/copies.ts": [
@@ -913,7 +889,6 @@
           "type services/node/src/storage/database/node-database.ts"
         ],
         "services/node/src/storage/database/node-database.ts": [
-          "static services/node/src/agent/index.ts",
           "static services/node/src/discovery/index.ts",
           "static services/node/src/orchestration/index.ts",
           "static services/node/src/run-ledger/index.ts",
@@ -937,51 +912,7 @@
         ],
         "services/node/src/voice/orchestrator.ts": [
           "static services/node/src/session/turn/application/index.ts",
-          "type services/node/src/harness/pi-managed/index.ts",
           "type services/node/src/storage/database/index.ts"
-        ]
-      },
-      {
-        "services/node/src/connection/access/grant.ts": [
-          "type services/node/src/connection/index.ts"
-        ],
-        "services/node/src/connection/access/index.ts": [
-          "static services/node/src/connection/access/store.ts"
-        ],
-        "services/node/src/connection/access/pool.ts": [
-          "type services/node/src/connection/index.ts"
-        ],
-        "services/node/src/connection/access/store.ts": [
-          "static services/node/src/connection/access/grant.ts",
-          "static services/node/src/connection/access/pool.ts",
-          "type services/node/src/connection/index.ts"
-        ],
-        "services/node/src/connection/application.ts": [
-          "static services/node/src/connection/system/index.ts",
-          "type services/node/src/connection/database-operations.ts"
-        ],
-        "services/node/src/connection/database-operations.ts": [
-          "static services/node/src/connection/store.ts",
-          "static services/node/src/connection/system/index.ts"
-        ],
-        "services/node/src/connection/index.ts": [
-          "static services/node/src/connection/access/index.ts",
-          "static services/node/src/connection/application.ts",
-          "static services/node/src/connection/database-operations.ts",
-          "static services/node/src/connection/system/index.ts"
-        ],
-        "services/node/src/connection/store.ts": [
-          "static services/node/src/connection/access/index.ts"
-        ],
-        "services/node/src/connection/system/index.ts": [
-          "static services/node/src/connection/system/setup.ts",
-          "static services/node/src/connection/system/upkeep.ts"
-        ],
-        "services/node/src/connection/system/setup.ts": [
-          "type services/node/src/connection/index.ts"
-        ],
-        "services/node/src/connection/system/upkeep.ts": [
-          "static services/node/src/connection/system/setup.ts"
         ]
       }
     ]

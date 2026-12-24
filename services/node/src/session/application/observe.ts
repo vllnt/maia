@@ -14,10 +14,10 @@ import { Clock, Effect } from "effect";
 import type {
   ConversationActivity,
   ExecutorRegistry,
+  PiManagedRuntimeService,
   RuntimeSessionObservation,
   RuntimeTurnObservation,
 } from "../../harness/conversation/index.js";
-import type { PiManagedRuntimeService } from "../../harness/pi-managed/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import type { SessionListAttentionContext } from "../storage/index.js";
 
