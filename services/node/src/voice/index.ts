@@ -17,4 +17,5 @@ export {
   reconcileVoicePiRelay,
   type VoicePiRelayClaim,
   type VoicePiRelayCommand,
-} from "./storage.js";
+  type VoicePiRelayDatabaseOperations,
+} from "./storage/index.js";

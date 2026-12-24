@@ -3,8 +3,8 @@ export {
   type ExecutionRequest,
   type ExecutionRequestResult,
 } from "./application.js";
-export { ExecutionCommandRunner } from "./command-runner.js";
-export { ExecutionFileReader } from "./file-reader.js";
+export { ExecutionCommandRunner } from "./command-runner/index.js";
+export { ExecutionFileReader } from "./file-reader/index.js";
 export { ExecutionSelection } from "./service.js";
 export {
   hasExecutionCommandSourceCandidateTestAuthority,
@@ -27,4 +27,4 @@ export {
   ExecutionWorktreeGitAdapter,
   makeExecutionWorktreeGitAdapter,
   requireWorktreeGitPointer,
-} from "./worktree-git-adapter.js";
+} from "./worktree-git-adapter/index.js";

@@ -78,6 +78,49 @@ const readsDuringTurn = (): string[] => {
   }
 };
 
+/**
+ * The turns a new thread reads back when its first id is already taken: an
+ * earlier thread's file holds one item, and the counter file reads zero, as
+ * it does for a process that reads the file while another truncates it.
+ */
+const turnsOfNewThreadOverTakenId = (): { id: string; turns: unknown } => {
+  const directory = mkdtempSync(join(tmpdir(), "codex-driver-"));
+  try {
+    const script = join(directory, "driver.cjs");
+    writeFileSync(script, CODEX_DRIVER_SOURCE);
+    writeFileSync(
+      join(directory, "thread-thread_0001.json"),
+      JSON.stringify({
+        items: [{ id: "item_old", text: "Check 1", type: "userMessage" }],
+        total: 0,
+        turnOf: ["turn_old"],
+      }),
+    );
+    writeFileSync(join(directory, "codex-counter"), "0");
+    const result = (message: object) => {
+      const run = spawnSync(process.execPath, [script], {
+        encoding: "utf8",
+        input: `${JSON.stringify(message)}\n`,
+        timeout: 10_000,
+      });
+      expect(run.status).toBe(0);
+      return JSON.parse(run.stdout.split("\n")[0] ?? "") as {
+        result: { thread: { id: string; turns?: unknown } };
+      };
+    };
+    const { id } = result({ id: 1, method: "thread/start", params: {} }).result
+      .thread;
+    const read = {
+      id: 2,
+      method: "thread/read",
+      params: { includeTurns: true, threadId: id },
+    };
+    return { id, turns: result(read).result.thread.turns };
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+};
+
 /** A turn input of one text part. */
 const text = (words: string) => [{ text: words, type: "text" }];
 
@@ -89,6 +132,12 @@ const start = (id: number, words: string) => ({
 });
 
 describe("the Codex stand-in", () => {
+  it("starts a thread that holds nothing of an earlier thread, whatever number the counter hands out", () => {
+    const { id, turns } = turnsOfNewThreadOverTakenId();
+    expect(id).not.toBe("thread_0001");
+    expect(turns).toEqual([]);
+  });
+
   it("answers a thread listing with an empty page", () => {
     expect(
       exchange([{ id: 1, method: "thread/list", params: { limit: 50 } }]),

@@ -1,4 +1,4 @@
-import type { TreeFragment } from "../../command-tree/index.js";
+import type { TreeFragment } from "../../command-tree/row/index.js";
 import { NODE_SNAPSHOT_TREE } from "../../node-snapshot/tree/index.js";
 import { NODE_UPDATE_TREE } from "../../node-update/tree/index.js";
 import { PAIRING_TREE } from "../../pairing/tree/index.js";

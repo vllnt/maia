@@ -4,7 +4,7 @@ import test from "node:test";
 
 import * as Effect from "effect/Effect";
 
-import { MIGRATION } from "../../testing/migration-file.js";
+import { MIGRATION } from "../testing/migration-file.js";
 
 import {
   MAX_MIGRATION_ITEMS,
