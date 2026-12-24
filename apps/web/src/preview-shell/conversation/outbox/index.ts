@@ -9,6 +9,7 @@ export type {
 export {
   draftAfter,
   isSending,
+  landedOf,
   outgoingOf,
   pendingOf,
   restoresDraft,

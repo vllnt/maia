@@ -22,6 +22,7 @@ export type Outgoing = {
   readonly status: "accepted" | "failed" | "resuming" | "sending";
   readonly text: string;
   readonly turnId?: string;
+  /** The client gave up waiting: the Node may still have taken it. */
   readonly unanswered?: true;
   readonly why?: string;
 };
@@ -77,13 +78,36 @@ export const settledOf = (
   };
 };
 
-/** Whether the transcript now holds an accepted message: one more of its text than when it went out. */
+/**
+ * Whether the transcript now holds the message: one more of its text than
+ * when it went out. That holds for an accepted message and for one the client
+ * gave up on (`unanswered`) that the Node took after all. A refusal never
+ * arrives, so its Retry stays.
+ */
 const arrived = (
   outgoing: Outgoing,
   messages: readonly ConversationMessage[],
 ): boolean =>
-  (outgoing.status === "accepted" || outgoing.status === "resuming") &&
+  (outgoing.status === "accepted" ||
+    outgoing.status === "resuming" ||
+    (outgoing.status === "failed" && outgoing.unanswered === true)) &&
   countOf(messages, outgoing.text) > outgoing.seen;
+
+/**
+ * The bubbles of unanswered sends that the transcript now holds, whose text
+ * went back in the composer: that copy is a leftover, to clear unless the
+ * person changed it.
+ */
+export const landedOf = (
+  outbox: readonly Outgoing[],
+  messages: readonly ConversationMessage[],
+): readonly Outgoing[] =>
+  outbox.filter(
+    (outgoing) =>
+      outgoing.status === "failed" &&
+      outgoing.restored === true &&
+      arrived(outgoing, messages),
+  );
 
 /**
  * The queue without the exact turns a pending bubble already shows as resuming.
