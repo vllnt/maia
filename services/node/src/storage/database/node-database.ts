@@ -530,10 +530,11 @@ import {
 import {
   createMigrationBackup,
   ensureOwnedRegularFile,
+  inspectDatabaseFile,
   prepareDatabaseFile,
+  releaseDatabase,
   scrubMigrationBackups,
-} from "./files.js";
-import { inspectDatabaseFile } from "./inspect.js";
+} from "./file/index.js";
 import {
   type AcpIntegrationDatabaseOperations,
   type ClaudeCodeIntegrationDatabaseOperations,
@@ -546,19 +547,16 @@ import {
   type PiRpcAuthorizationDatabaseOperations,
 } from "./pi-rpc-authorization-operations.js";
 import { recoverNodeRuntimeStorage } from "./recovery.js";
-import { releaseDatabase } from "./release.js";
-import {
-  makeSnapshotDatabaseOperations,
-  type SnapshotDatabaseOperations,
-} from "./snapshot.js";
 import {
   type AppliedRestore,
   applyPendingRestore,
   clearPendingRestore,
+  makeSnapshotDatabaseOperations,
   readHeldApprovals,
   recordAppliedRestore,
+  type SnapshotDatabaseOperations,
   undoAppliedRestore,
-} from "./snapshot-restore.js";
+} from "./restore/index.js";
 import {
   makeVoicePiRelayDatabaseOperations,
   type VoicePiRelayDatabaseOperations,

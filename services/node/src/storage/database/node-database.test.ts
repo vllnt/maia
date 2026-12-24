@@ -75,7 +75,7 @@ import {
   sqlitePolicy,
 } from "../schema/index.js";
 
-import { createMigrationBackup } from "./files.js";
+import { createMigrationBackup } from "./file/index.js";
 import {
   NodeDatabase,
   nodeDatabaseInternals,
