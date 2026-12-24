@@ -23,7 +23,7 @@ import type {
   NativeProcessHostBootstrap,
   NativeProcessHostHelperExit,
   NativeProcessHostTransport,
-} from "./bootstrap.js";
+} from "./contract/index.js";
 
 const roots: string[] = [];
 const noSignal: null = JSON.parse("null");

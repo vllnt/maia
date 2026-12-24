@@ -30,6 +30,7 @@ import {
   jobScope,
   mergeGroupBaseVariable,
   parseScopeArguments,
+  parseScopeLists,
   planForPaths,
   resolveChangeScope,
   runGit,
@@ -205,6 +206,19 @@ const scopeStepLines = () =>
   String(workflowStep(workflowJob("scope"), "Decide which jobs run").run)
     .trim()
     .split("\n");
+
+/** The globs of a path plan, from the file `ci.yml` leaves them in. @param {string} output */
+const listedGlobs = (output) =>
+  new Map(
+    Object.entries(
+      parseScopeLists(
+        readFileSync(
+          `${repositoryRoot}/scripts/quality/change-scope-paths.json`,
+          "utf8",
+        ),
+      ),
+    ),
+  ).get(output) ?? [];
 
 /** Reduces `true`, `false`, `&&`, `||` and parentheses. @param {string} text @returns {boolean} */
 const reduceBooleans = (text) => {
@@ -2074,11 +2088,27 @@ void test("each gated job starts on exactly the scope output it needs", () => {
     `${scopeScript} --github-output packages plan`,
     `${scopeScript} --include @maiaos/node --github-output node plan`,
     `${scopeScript} --include @maiaos/web --github-output web plan`,
-    `${scopeScript} --include @maiaos/web --include @maiaos/node --include @maiaos/cli --path 'scripts/quality/test-diff.mjs' --path 'scripts/quality/fixtures/**' --path services/node/scripts/test-diff-probe.mjs --github-output journey plan`,
-    `${scopeScript} --path 'apps/cli/**' --path 'scripts/quality/test-diff.mjs' --path 'scripts/quality/fixtures/**' --path services/node/scripts/test-diff-probe.mjs --path scripts/dev/environment.mjs --path scripts/lib/process.mjs --path scripts/lib/temporary-directory.mjs --path scripts/lib/git-fixture-environment.mjs --path packages/protocol/src/local-node/profile-location.ts --path .github/workflows/ci.yml --github-output cli plan`,
-    `${scopeScript} --path 'apps/desktop/src-tauri/**' --path rust-toolchain.toml --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output desktop plan`,
-    `${scopeScript} --path 'Cargo.toml' --path 'Cargo.lock' --path 'rust-toolchain.toml' --path 'crates/**' --path 'services/node/native/**' --path 'services/node/src/agents/detection/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/artifacts/skills-package{.ts,.test.ts}' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract{.ts,/**}' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path services/node/src/runtime/process/resource/native-host/artifact/platform.ts --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/{protocol,wire}/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path 'services/node/src/terminal/screen/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/kill-restart.integration.test.ts --path services/node/src/testing/kill-restart.ts --path services/node/src/remote/host/plan.ts --path services/node/src/remote/host/unit.integration.test.ts --path services/node/src/remote/host/unit.ts --path services/node/src/runtime/process/resource/tree/containment.ts --path services/node/src/runtime/process/resource/integration-authorization-manager.ts --path 'services/node/src/runtime/process/resource/integration-authorization/**' --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan`,
+    `${scopeScript} --include @maiaos/web --include @maiaos/node --include @maiaos/cli --github-output journey plan`,
+    `${scopeScript} --github-output cli plan`,
+    `${scopeScript} --github-output desktop plan`,
+    `${scopeScript} --github-output native plan`,
   ]);
+});
+
+void test("every path list is a plan output of the scope job, and ci.yml passes no path", () => {
+  const lists = parseScopeLists(
+    readFileSync(new URL("change-scope-paths.json", import.meta.url), "utf8"),
+  );
+  Object.keys(lists).forEach((output) => {
+    assert.equal(
+      scopeStepLines().filter((line) =>
+        line.endsWith(`--github-output ${output} plan`),
+      ).length,
+      1,
+      output,
+    );
+  });
+  assert.ok(scopeStepLines().every((line) => !line.includes("--path")));
 });
 
 void test("the scope job says whether a pushed tree was already tested", () => {
@@ -2254,13 +2284,7 @@ void test("the primitives part runs the differential suite on the Node and CLI i
 void test("a change to the differential suite alone starts the job that runs it", () => {
   // The suite's runner, goldens and probe select the tooling scope alone, so
   // the journey plan names them as paths too.
-  const line =
-    scopeStepLines().find((candidate) =>
-      candidate.endsWith("--github-output journey plan"),
-    ) ?? "";
-  const globs = [...line.matchAll(/--path '?([^' ]+)'?/gu)].map(
-    ([, glob = ""]) => glob,
-  );
+  const globs = listedGlobs("journey");
   [
     "scripts/quality/test-diff.mjs",
     "scripts/quality/fixtures/host-abi-vectors.json",
@@ -2353,13 +2377,7 @@ void test("the Linux process host job requires the real host for exactly its eig
   assert.ok(flag >= 0 && flag < run.search(/^ +-- /mu), run);
   const listed = /\/vitest" run --maxWorkers=2 (.+)$/u.exec(run)?.[1] ?? "";
   assert.deepEqual(listed.split(" "), linuxHostTestFiles);
-  const nativeLine = scopeStepLines().find((line) =>
-    line.endsWith("--github-output native plan"),
-  );
-  const native = Array.from(
-    String(nativeLine).matchAll(/--path '?([^' ]+)'?/gu),
-    (match) => match[1] ?? "",
-  );
+  const native = listedGlobs("native");
   [
     ...linuxHostTestFiles.map((file) => {
       assert.ok(existsSync(`${repositoryRoot}/services/node/${file}`), file);
@@ -2374,13 +2392,7 @@ void test("the Linux process host job requires the real host for exactly its eig
 });
 
 void test("the native path plan covers root Cargo, toolchain, crates, and terminal screen service", () => {
-  const nativeLine = scopeStepLines().find((line) =>
-    line.endsWith("--github-output native plan"),
-  );
-  const native = Array.from(
-    String(nativeLine).matchAll(/--path '?([^' ]+)'?/gu),
-    (match) => match[1] ?? "",
-  );
+  const native = listedGlobs("native");
   [
     "Cargo.toml",
     "Cargo.lock",
@@ -3137,12 +3149,7 @@ void test("the CLI differential suite runs the Node build's suite on macOS, with
 });
 
 void test("a pull request runs the CLI differential suite only for a change to the CLI, the suite or this workflow", () => {
-  const line = scopeStepLines().find((candidate) =>
-    candidate.endsWith("--github-output cli plan"),
-  );
-  const globs = [...String(line).matchAll(/--path '?([^ ']+)'?/gu)].map(
-    ([, glob]) => String(glob),
-  );
+  const globs = listedGlobs("cli");
   const runs = (/** @type {ReadonlyArray<string>} */ paths) =>
     planForPaths({ paths: [...paths] }, globs).run;
   [
@@ -3152,7 +3159,7 @@ void test("a pull request runs the CLI differential suite only for a change to t
     "services/node/scripts/test-diff-probe.mjs",
     "scripts/lib/temporary-directory.mjs",
     "scripts/lib/git-fixture-environment.mjs",
-    "packages/protocol/src/local-node/profile-location.ts",
+    "packages/protocol/src/local-node/profile-location/profile-location.ts",
     ".github/workflows/ci.yml",
   ].forEach((path) => {
     assert.equal(runs([path]), true, path);

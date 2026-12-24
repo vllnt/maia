@@ -95,19 +95,19 @@ const REVIEWED_FAILURE_PRODUCERS = [
   "harness/codex/rejection/rejection.ts: ): FailureDetail => {",
   "harness/codex/rejection/rejection.ts: new NodeRuntimeError({",
   // The classifier's failure, a constant and Maia's fixed suffix.
-  "harness/codex/session.ts: new NodeRuntimeError({",
-  "harness/codex/session.ts: ): FailureDetail =>",
-  "harness/codex/session.ts: const retriedFailure = (state: TurnState): FailureDetail =>",
-  "harness/codex/session.ts: new NodeRuntimeError({",
+  "harness/codex/session/session.ts: new NodeRuntimeError({",
+  "harness/codex/session/session.ts: ): FailureDetail =>",
+  "harness/codex/session/session.ts: const retriedFailure = (state: TurnState): FailureDetail =>",
+  "harness/codex/session/session.ts: new NodeRuntimeError({",
   // Not a Session failure: an orchestration dispatch's code and platform.
-  "orchestration/storage.ts: failure: {",
+  "orchestration/storage/aggregate.ts: failure: {",
   // Not a Session failure: the updater's record of a failed web step, which
   // holds the bounded message of its own install error, and the update
   // check's read of that record.
   "remote/update/control.ts: failure: {",
   "remote/update/run/web.ts: failure: {",
   // Not a producer: the routine fire read rebuilds the cause its turn holds.
-  "routine/fires.ts: ? { failure: { code: value.failureCode, message: value.failureMessage } }",
+  "routine/base/fires.ts: ? { failure: { code: value.failureCode, message: value.failureMessage } }",
   // Each usage-limit message is a fixed sentence selected by provider.
   "runtime/errors/errors.ts: new NodeRuntimeError({",
   // The fallback, and the factory that carries no failure.

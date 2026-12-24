@@ -1,13 +1,6 @@
-import {
-  BOARD_TASK_PRIORITIES,
-  type BoardTaskClaimParameters,
-  type BoardTaskPriority,
-  type BoardTaskState,
-  type BoardTaskUpdateParameters,
-  MAX_BOARD_LEASE_SECONDS,
-  MAX_BOARD_THREAD_MESSAGES,
-  MAX_BOARD_THREAD_PAGE_SIZE,
-  MIN_BOARD_LEASE_SECONDS,
+import type {
+  BoardTaskClaimParameters,
+  BoardTaskUpdateParameters,
 } from "@maiaos/sdk";
 import type { SecureRandom } from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -15,118 +8,30 @@ import * as Effect from "effect/Effect";
 import type { CliIo } from "../command-line/emit/index.js";
 import {
   CliArgumentError,
-  LABEL_OPTION,
   type ParsedOptions,
-  parseOptionsWith,
-  readCursor,
-  readDuration,
-  readExpectedRevision,
-  readLabels,
-  readPageSize,
-  requireOneLabelPerOption,
   requirePositionals,
 } from "../command-line/input/index.js";
-import { commandIdentifier } from "../local-node/index.js";
 
+import {
+  change,
+  CHANGE_OPTIONS,
+  labelsOf,
+  leaseOf,
+  needsOf,
+  parse,
+  priorityOf,
+  readTaskRevision,
+  requireOption,
+} from "./input/index.js";
 import { readPlanTasks } from "./plan.js";
 
-/** Every change names its command and may name the agent acting for the principal. */
-const CHANGE_OPTIONS = ["--as", "--command-id"] as const;
-/** `--label` and `--needs` repeat; the parser joins repeats with commas. */
-const REPEATABLE: ReadonlySet<string> = new Set([...LABEL_OPTION, "--needs"]);
-
-/**
- * The options and positionals of one leaf. As elsewhere in the CLI, a `--`
- * ends the options and the tokens after it are positional, so
- * `maia board post dev -- "--- notes"` posts a text that starts with `--`.
- */
-const parse = (
-  tokens: readonly string[],
-  allowed: readonly string[],
-  flags: readonly string[] = [],
-): ParsedOptions => {
-  const end = tokens.indexOf("--");
-  const head = end === -1 ? tokens : tokens.slice(0, end);
-  requireOneLabelPerOption(head);
-  const parsed = parseOptionsWith(head, {
-    allowed: new Set(allowed),
-    allowedFlags: new Set(flags),
-    repeatable: REPEATABLE,
-  });
-  return end === -1
-    ? parsed
-    : {
-        ...parsed,
-        positionals: [...parsed.positionals, ...tokens.slice(end + 1)],
-      };
-};
-
-const requireOption = (options: ParsedOptions["options"], name: string) => {
-  const value = options.get(name);
-  if (value === undefined)
-    throw new CliArgumentError(`Option '${name}' is required.`);
-  return value;
-};
-
-/** `--label key=value`, repeated, as the board's ordered label list. */
-const labelsOf = (options: ParsedOptions["options"]) => {
-  const { labels } = readLabels(options.get("--label"));
-  return labels === undefined
-    ? {}
-    : {
-        labels: Object.entries(labels).map(([key, value]) => ({ key, value })),
-      };
-};
-
-const leaseOf = (options: ParsedOptions["options"]) => {
-  const lease = options.get("--lease");
-  return lease === undefined
-    ? {}
-    : {
-        leaseSeconds: readDuration(lease, "--lease", {
-          max: MAX_BOARD_LEASE_SECONDS,
-          min: MIN_BOARD_LEASE_SECONDS,
-        }),
-      };
-};
-
-const agentOf = (options: ParsedOptions["options"]) => {
-  const as = options.get("--as");
-  return as === undefined ? {} : { as };
-};
-
-/** The parsed change with its command ID first: the caller's, or a fresh one. */
-const change = <TInput extends object>(
-  options: ParsedOptions["options"],
-  input: TInput,
-) =>
-  Effect.map(commandIdentifier(options.get("--command-id")), (commandId) => ({
-    commandId,
-    ...agentOf(options),
-    ...input,
-  }));
-
-/** `--needs <task-id>`, repeated: the tasks to wait on, in order; the protocol schema checks each id. */
-const needsOf = (options: ParsedOptions["options"]) => {
-  const needs = options.get("--needs");
-  return needs === undefined ? {} : { needs: needs.split(",") };
-};
-
-const PRIORITIES: ReadonlySet<string> = new Set(BOARD_TASK_PRIORITIES);
-
-const isPriority = (value: string): value is BoardTaskPriority =>
-  PRIORITIES.has(value);
-
-/** `--priority urgent|high|normal|low`; a task without one is normal. */
-const priorityOf = (options: ParsedOptions["options"]) => {
-  const priority = options.get("--priority");
-  if (priority === undefined) return {};
-  if (!isPriority(priority))
-    throw new CliArgumentError(
-      `Option '--priority' must be ${BOARD_TASK_PRIORITIES.join(", ")}.`,
-    );
-  return { priority };
-};
+export {
+  type BoardRead,
+  readList,
+  readPathRead,
+  readShow,
+  readThreadShow,
+} from "./input/index.js";
 
 const CREATE_OPTIONS = [
   ...CHANGE_OPTIONS,
@@ -153,16 +58,6 @@ export const readCreate = (tokens: readonly string[]) => {
     ...(parsed.flags.has("--triage") ? { triage: true as const } : {}),
     workspaceId: requireOption(parsed.options, "--workspace"),
   });
-};
-
-/** A task's first revision is 1, and the Node's schema refuses 0; the CLI refuses it first, in its own words, before it reads a token or sends a request. */
-const readTaskRevision = (options: ParsedOptions["options"]): string => {
-  const value = options.get("--expected-revision");
-  if (value !== undefined && !/^[1-9]\d*$/u.test(value))
-    throw new CliArgumentError(
-      "Option '--expected-revision' must be a positive signed 64-bit integer.",
-    );
-  return readExpectedRevision(value);
 };
 
 /** Whether `create` names a thread: its one positional, where the text form takes none. */
@@ -430,113 +325,6 @@ export const readTaskChange = (tokens: readonly string[]) => {
   });
 };
 
-const STATE_LIST: readonly BoardTaskState[] = [
-  "triage",
-  "waiting",
-  "ready",
-  "claimed",
-  "in_review",
-  "blocked",
-  "completed",
-  "failed",
-  "cancelled",
-];
-const STATES: ReadonlySet<string> = new Set(STATE_LIST);
-
-const isState = (value: string): value is BoardTaskState => STATES.has(value);
-
-const readState = (value: string | undefined) => {
-  if (value === undefined) return {};
-  if (!isState(value))
-    throw new CliArgumentError(
-      `Option '--state' must be ${STATE_LIST.join(", ")}.`,
-    );
-  return { state: value };
-};
-
-/** A read names no agent to the Node; the CLI echoes `--as` back as the acting agent, which adds no access. */
-export type BoardRead<TParameters> = {
-  readonly as?: string;
-  readonly parameters: TParameters;
-};
-
-/** `--workspace`, `--session`, `--project` and `--in-project` scope a task list; given together, they intersect. */
-const LIST_SCOPES = [
-  ["--workspace", "workspaceId"],
-  ["--session", "sessionId"],
-  ["--project", "projectId"],
-  ["--in-project", "inProjectId"],
-] as const;
-
-const readListScope = (options: ParsedOptions["options"]) => {
-  const scope = Object.fromEntries(
-    LIST_SCOPES.flatMap(([option, field]) => {
-      const value = options.get(option);
-      return value === undefined ? [] : [[field, value]];
-    }),
-  );
-  if (Object.keys(scope).length === 0)
-    throw new CliArgumentError(
-      "Name the tasks to list with --workspace, --session, --project or --in-project.",
-    );
-  return scope;
-};
-
-export const readList = (tokens: readonly string[]) => {
-  const parsed = parse(tokens, [
-    "--after",
-    "--as",
-    "--in-project",
-    "--label",
-    "--limit",
-    "--path",
-    "--project",
-    "--session",
-    "--state",
-    "--workspace",
-  ]);
-  const { options, positionals } = parsed;
-  requirePositionals(positionals, 0);
-  const after = options.get("--after");
-  const path = options.get("--path");
-  return Effect.succeed({
-    ...agentOf(options),
-    parameters: {
-      ...(after === undefined ? {} : { afterCursor: readCursor(after) }),
-      ...labelsOf(options),
-      limit: readPageSize(options.get("--limit")),
-      ...(path === undefined ? {} : { path }),
-      ...readState(options.get("--state")),
-      ...readListScope(options),
-    },
-  });
-};
-
-/** A page of a thread's messages: `--after` and `--limit`, as `board show` and `board tasks show` both take them. */
-const readMessagePage = (options: ParsedOptions["options"]) => {
-  const after = options.get("--after");
-  const limit = options.get("--limit");
-  return {
-    ...(after === undefined ? {} : { afterCursor: readCursor(after) }),
-    ...(limit === undefined
-      ? {}
-      : { limit: readPageSize(limit, MAX_BOARD_THREAD_MESSAGES) }),
-  };
-};
-
-export const readShow = (tokens: readonly string[]) => {
-  const { options, positionals } = parse(tokens, [
-    "--after",
-    "--as",
-    "--limit",
-  ]);
-  requirePositionals(positionals, 1);
-  return Effect.succeed({
-    ...agentOf(options),
-    parameters: { ...readMessagePage(options), taskId: positionals[0] ?? "" },
-  });
-};
-
 /** `post <path> <text>`: a new thread, never a task. */
 export const readPost = (tokens: readonly string[]) => {
   const parsed = parse(tokens, [...CHANGE_OPTIONS, "--label", "--workspace"]);
@@ -559,42 +347,5 @@ export const readReply = (tokens: readonly string[]) => {
     ...labelsOf(parsed.options),
     text,
     threadId,
-  });
-};
-
-/** `read <path>`: the threads under a path, newest activity first. */
-export const readPathRead = (tokens: readonly string[]) => {
-  const { options, positionals } = parse(tokens, [
-    "--after",
-    "--as",
-    "--limit",
-    "--workspace",
-  ]);
-  requirePositionals(positionals, 1);
-  const after = options.get("--after");
-  const limit = options.get("--limit");
-  return Effect.succeed({
-    ...(after === undefined ? {} : { afterCursor: readCursor(after) }),
-    ...agentOf(options),
-    ...(limit === undefined
-      ? {}
-      : { limit: readPageSize(limit, MAX_BOARD_THREAD_PAGE_SIZE) }),
-    path: positionals[0] ?? "",
-    workspaceId: requireOption(options, "--workspace"),
-  });
-};
-
-/** `show <thread-id>`: one thread with its messages in order. */
-export const readThreadShow = (tokens: readonly string[]) => {
-  const { options, positionals } = parse(tokens, [
-    "--after",
-    "--as",
-    "--limit",
-  ]);
-  requirePositionals(positionals, 1);
-  return Effect.succeed({
-    ...agentOf(options),
-    ...readMessagePage(options),
-    threadId: positionals[0] ?? "",
   });
 };

@@ -1,6 +1,9 @@
 import * as Sdk from "@maiaos/sdk";
 
-import { CliArgumentError, type ParsedOptions } from "../command-line/index.js";
+import {
+  CliArgumentError,
+  type ParsedOptions,
+} from "../command-line/input/index.js";
 
 const MAX_SIGNED_SQLITE_INTEGER = 9_223_372_036_854_775_807n;
 

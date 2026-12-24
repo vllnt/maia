@@ -37,7 +37,7 @@ import {
   type RoutineKernelRequest,
   type RoutineRequest,
   type RoutineResult,
-} from "./contract.js";
+} from "./base/index.js";
 import {
   attachFireSession,
   claimDueFires,
@@ -52,7 +52,9 @@ import {
   type PrecheckWorkspace,
   readPrecheckWorkspace,
   settleFire,
-} from "./fires.js";
+} from "./base/index.js";
+import { findTrigger } from "./base/index.js";
+import { type RecordedTriggerCall, recordTriggerCall } from "./base/index.js";
 import {
   applyRoutineCommand,
   executeRoutineStoreRequest,
@@ -61,9 +63,7 @@ import {
   requireRoutineCreate,
   spendRoutineConfirmation,
   templateExecutor,
-} from "./store.js";
-import { findTrigger } from "./trigger.js";
-import { type RecordedTriggerCall, recordTriggerCall } from "./trigger-call.js";
+} from "./store/index.js";
 
 type KernelRequest<TMethod extends RoutineKernelRequest["method"]> = Extract<
   RoutineKernelRequest,

@@ -1,6 +1,6 @@
 import type { SessionEventsListResult } from "@maiaos/sdk";
 
-import { cell, formatRows } from "../../command-line/index.js";
+import { cell, formatRows } from "../../command-line/emit/index.js";
 
 type Failure = { readonly code: string; readonly message: string };
 type SessionEvent = SessionEventsListResult["items"][number];

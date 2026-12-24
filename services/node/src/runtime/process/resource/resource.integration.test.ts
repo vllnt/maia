@@ -86,6 +86,7 @@ import {
 } from "./integration-authorization/index.js";
 import { withCodexIntegrationAuthorization } from "./integration-authorization-manager.js";
 import type { DarwinVouchedTargetExpectation } from "./launch/index.js";
+import { ProcessResourceManager } from "./manager/index.js";
 import { openNativeProcessHostArtifact } from "./native-host/artifact/index.js";
 import {
   makePosixNativeProcessHostBootstrap,
@@ -103,7 +104,6 @@ import {
   ProcessHostFrameParser,
   processHostMessageType,
 } from "./native-host/protocol/index.js";
-import { ProcessResourceManager } from "./service.js";
 
 const g2ReleaseOnly = g2ReleaseManifestInput === undefined ? it.skip : it;
 const describeDarwin = supportsDarwinHost ? describe : describe.skip;

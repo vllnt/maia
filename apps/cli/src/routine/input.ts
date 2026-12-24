@@ -8,15 +8,15 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import { decodeJsonText } from "../command-line/emit/index.js";
 import {
   CliArgumentError,
-  decodeJsonText,
   type ParsedOptions,
   parseOptions,
   readOptionalRevision,
   readPageSize,
   requirePositionals,
-} from "../command-line/index.js";
+} from "../command-line/input/index.js";
 import { commandIdentifier } from "../local-node/index.js";
 import { readTextFile } from "../text-input/index.js";
 

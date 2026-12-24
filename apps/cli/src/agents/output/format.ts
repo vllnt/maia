@@ -13,7 +13,7 @@ import {
   formatRows,
   tab,
   withNextPage,
-} from "../../command-line/index.js";
+} from "../../command-line/emit/index.js";
 
 export type AgentsResult =
   | AgentsChangeConfirmResult

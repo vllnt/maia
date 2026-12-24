@@ -8,4 +8,4 @@ export {
   resolveCurrentLocalNodeProfileLocation,
   resolveLocalNodeControlEndpointAddress,
   resolveLocalNodeProfileLocation,
-} from "./profile-location.js";
+} from "./profile-location/index.js";

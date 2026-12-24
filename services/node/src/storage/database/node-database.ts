@@ -2,104 +2,20 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import type { ManagedPiHistoryTurn } from "@maiaos/agent/managed-worker/protocol";
 import type {
-  CommandReceipt,
-  FailureDetail,
-  LiveTerminalControllerAcquireParameters,
-  LiveTerminalControllerAcquireResult,
-  LiveTerminalControllerReleaseParameters,
-  LiveTerminalControllerReleaseResult,
-  LiveTerminalControllerRequestParameters,
-  LiveTerminalControllerRequestResult,
-  LiveTerminalControllerRequestShowParameters,
-  LiveTerminalControllerRequestShowResult,
-  LiveTerminalCreateParameters,
-  LiveTerminalCreateResult,
-  LiveTerminalFailure,
-  LiveTerminalMutationOutcomeUnknown,
-  NodeApiObservationRecord,
-  OrchestrationDispatchSettleTerminalParameters,
-  OrchestrationDispatchSettleTerminalResult,
-  OrchestrationDispatchShowParameters,
-  OrchestrationDispatchShowResult,
-  OrchestrationInboxAckParameters,
-  OrchestrationInboxAckResult,
-  OrchestrationInboxCheckParameters,
-  OrchestrationInboxCheckResult,
-  OrchestrationQuestionCancelParameters,
-  OrchestrationQuestionCancelResult,
-  OrchestrationQuestionOpenParameters,
-  OrchestrationQuestionOpenResult,
-  OrchestrationQuestionReplyParameters,
-  OrchestrationQuestionReplyResult,
-  OrchestrationRunCreateParameters,
-  OrchestrationRunCreateResult,
-  OrchestrationRunListParameters,
-  OrchestrationRunListResult,
-  OrchestrationRunShowResult,
-  OrchestrationTaskListParameters,
-  OrchestrationTaskListResult,
-  OrchestrationTaskShowParameters,
-  OrchestrationTaskShowResult,
-  ReceiptGetResult,
   ReceiptListParameters,
-  ReceiptListResult,
-  Session,
-  SessionContextBreakdown,
-  SessionCreateResult,
   SessionEventsListParameters,
-  SessionEventsListResult,
   SessionListParameters,
-  SessionListResult,
   SessionSearchParameters,
-  SessionSearchResult,
-  SessionShowResult,
-  SessionStartParameters,
-  SessionStartResult,
-  TerminalCreateParameters,
-  TerminalCreateResult,
-  TerminalEventsListParameters,
-  TerminalEventsListResult,
-  TerminalListParameters,
-  TerminalListResult,
-  TerminalShowResult,
-  Turn,
   TurnAttachmentLimits,
-  TurnCancelParameters,
-  TurnCancelResult,
-  TurnQueueEditResult,
-  TurnQueueListResult,
-  TurnSendParameters,
-  TurnSendResult,
-  TurnShowResult,
-  TurnTokenUsage,
 } from "@maiaos/protocol";
-import {
-  Context,
-  DateTime,
-  Effect,
-  Layer,
-  Option,
-  type Scope,
-  Semaphore,
-} from "effect";
+import { Context, DateTime, Effect, Layer, Option, Semaphore } from "effect";
 
-import {
-  type AgentPermissionDatabaseOperations,
-  makeAgentPermissionDatabaseOperations,
-} from "../../agent/index.js";
-import {
-  type AgentsDatabaseOperations,
-  makeAgentsDatabaseOperations,
-} from "../../agents/index.js";
-import {
-  type ApprovalService,
-  makeApprovalService,
-} from "../../approval/index.js";
+import { makeAgentPermissionDatabaseOperations } from "../../agent/index.js";
+import { makeAgentsDatabaseOperations } from "../../agents/index.js";
+import { makeApprovalService } from "../../approval/index.js";
 import { type BoardStore, makeBoardStore } from "../../board/index.js";
 import {
-  type BrowserService,
   type BrowserServiceInput,
   makeBrowserService,
 } from "../../browser/index.js";
@@ -116,71 +32,43 @@ import {
 } from "../../configuration/index.js";
 import {
   connectionAccountsDirectory,
-  type ConnectionDatabaseOperations,
   makeConnectionDatabaseOperations,
 } from "../../connection/index.js";
 import {
   type DiscoveryDatabaseOperations,
   makeDiscoveryDatabaseOperations,
 } from "../../discovery/index.js";
+import { makeDriftDatabaseOperations } from "../../drift/index.js";
+import { makeEditorDatabaseOperations } from "../../editor/index.js";
 import {
-  type DriftDatabaseOperations,
-  makeDriftDatabaseOperations,
-} from "../../drift/index.js";
-import {
-  type EditorDatabaseOperations,
-  makeEditorDatabaseOperations,
-} from "../../editor/index.js";
-import {
-  type EventJournalSnapshot,
-  type EventPrunerStore,
   guardJournal,
-  type JournalReader,
   listObservationRecords,
   makeCursorKeyLoader,
   makeJournalReader,
   readEventJournalSnapshot,
 } from "../../events/index.js";
 import {
-  type ExecutionDatabaseOperations,
   makeExecutionDatabaseOperations,
   makePlacementDatabaseOperations,
-  type PlacementDatabaseOperations,
 } from "../../execution/storage/index.js";
 import {
-  type GithubDatabaseOperations,
   makeGithubDatabaseOperations,
   requirePullRequestTarget,
 } from "../../github/index.js";
-import {
-  type GoalDatabaseOperations,
-  makeGoalDatabaseOperations,
-} from "../../goal/index.js";
+import { makeGoalDatabaseOperations } from "../../goal/index.js";
 import { recoverPiRpcAuthorizationStorage } from "../../harness/pi-rpc/authorization/index.js";
 import {
-  type ActiveHoldMatch,
   type HoldDatabaseOperations,
   makeHoldDatabaseOperations,
 } from "../../hold/index.js";
-import {
-  deniedProposalDecision,
-  type InboxService,
-  makeInboxService,
-} from "../../inbox/index.js";
+import { deniedProposalDecision, makeInboxService } from "../../inbox/index.js";
 import {
   ensureInteractionCursorSecret,
-  type InteractionDatabaseOperations,
   keepMetadataCursorSecret,
   makeInteractionDatabaseOperations,
 } from "../../interaction/index.js";
-import {
-  makeMcpServersDatabaseOperations,
-  type McpServersDatabaseOperations,
-} from "../../mcp-servers/index.js";
-import {
-  makeNodeUpdateDatabaseOperations,
-  type NodeUpdateDatabaseOperations,
-} from "../../node-update/index.js";
+import { makeMcpServersDatabaseOperations } from "../../mcp-servers/index.js";
+import { makeNodeUpdateDatabaseOperations } from "../../node-update/index.js";
 import {
   acknowledgeOrchestrationDelivery,
   cancelOrchestrationQuestion,
@@ -195,59 +83,24 @@ import {
   showOrchestrationRun,
   showOrchestrationTask,
 } from "../../orchestration/index.js";
-import {
-  makePairingDatabaseOperations,
-  type PairingDatabaseOperations,
-} from "../../pairing/index.js";
-import {
-  makePortLeaseStore,
-  type PortLeaseStore,
-} from "../../port-lease/index.js";
-import {
-  makePrincipalDatabaseOperations,
-  type PrincipalDatabaseOperations,
-} from "../../principal/index.js";
-import {
-  makeProjectInstructionsDatabaseOperations,
-  type ProjectInstructionsDatabaseOperations,
-} from "../../project-instructions/index.js";
-import {
-  makeProjectKnowledgeDatabaseOperations,
-  type ProjectKnowledgeDatabaseOperations,
-} from "../../project-knowledge/index.js";
-import {
-  makeProjectLinksDatabaseOperations,
-  type ProjectLinksDatabaseOperations,
-} from "../../project-links/index.js";
-import {
-  makeProjectPageDatabaseOperations,
-  type ProjectPageDatabaseOperations,
-} from "../../project-page/index.js";
-import {
-  makeProjectWorkspaceDatabaseOperations,
-  type ProjectWorkspaceDatabaseOperations,
-} from "../../project-workspace/storage/index.js";
+import { makePairingDatabaseOperations } from "../../pairing/index.js";
+import { makePortLeaseStore } from "../../port-lease/index.js";
+import { makePrincipalDatabaseOperations } from "../../principal/index.js";
+import { makeProjectInstructionsDatabaseOperations } from "../../project-instructions/index.js";
+import { makeProjectKnowledgeDatabaseOperations } from "../../project-knowledge/index.js";
+import { makeProjectLinksDatabaseOperations } from "../../project-links/index.js";
+import { makeProjectPageDatabaseOperations } from "../../project-page/index.js";
+import { makeProjectWorkspaceDatabaseOperations } from "../../project-workspace/storage/index.js";
 import {
   makeProviderCredentialLeaseAuthority,
-  type ProviderCredentialLeaseAuthority,
   type ProviderPoolStore,
 } from "../../provider/index.js";
-import {
-  makeReachDatabaseOperations,
-  type ReachDatabaseOperations,
-} from "../../reach/index.js";
-import {
-  makeReferenceStore,
-  type ReferenceStore,
-} from "../../reference/index.js";
-import {
-  makeRemoteNodeStore,
-  type RemoteNodeStore,
-} from "../../remote/registry/index.js";
+import { makeReachDatabaseOperations } from "../../reach/index.js";
+import { makeReferenceStore } from "../../reference/index.js";
+import { makeRemoteNodeStore } from "../../remote/registry/index.js";
 import {
   makeRoutineDatabaseOperations,
   oldestUnjudgedEvent,
-  type RoutineDatabaseOperations,
 } from "../../routine/index.js";
 import {
   makeRunLedgerStore,
@@ -261,30 +114,12 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { ResolvedProfilePaths } from "../../runtime/index.js";
-import type {
-  AuthorizationProjection,
-  CodexIntegrationPlanRecord,
-  CodexIntegrationPlanTarget,
-  CodexPolicyRevisionSnapshot,
-} from "../../runtime/process/resource/integration-authorization/index.js";
-import { makeSecretRecords, type SecretRecords } from "../../secret/index.js";
-import type { TurnSignalChange } from "../../session/activity/index.js";
-import {
-  makeSessionBackgroundDatabaseOperations,
-  type SessionBackgroundDatabaseOperations,
-} from "../../session/background/index.js";
-import {
-  type ChildWakeDatabaseOperations,
-  makeChildWakeDatabaseOperations,
-} from "../../session/parent-wake/storage/index.js";
-import {
-  makePreviewProofs,
-  type PreviewProofs,
-} from "../../session/preview-proof/index.js";
+import { makeSecretRecords } from "../../secret/index.js";
+import { makeSessionBackgroundDatabaseOperations } from "../../session/background/index.js";
+import { makeChildWakeDatabaseOperations } from "../../session/parent-wake/storage/index.js";
+import { makePreviewProofs } from "../../session/preview-proof/index.js";
 import {
   AUTO_RESUME_ACTOR_ID,
-  type AutoResumeOperation,
-  type AutoResumeOutcome,
   logAutoResumeOutcome,
   queueResumesAfterAgentExit,
   queueResumesAfterStop,
@@ -292,10 +127,7 @@ import {
   resumeWaitingTurn,
   type ResumeWriters,
 } from "../../session/resume/index.js";
-import {
-  makeSpawnCapsDatabaseOperations,
-  type SpawnCapsDatabaseOperations,
-} from "../../session/spawn-caps/index.js";
+import { makeSpawnCapsDatabaseOperations } from "../../session/spawn-caps/index.js";
 import {
   acknowledgeHandoff,
   claimQueuedSessionActivation,
@@ -304,7 +136,6 @@ import {
   claimSessionToolRefresh,
   completeSessionActivation,
   createSession,
-  type CreateSessionInput,
   failSessionActivation,
   failSessionActivationRejectingTurns,
   isStaleActivationAttempt,
@@ -323,27 +154,13 @@ import {
   recordSyncedSkills,
   requireSuccessorStart,
   searchSessions,
-  type SessionActivationFailureReason,
-  type SessionLifecycleDatabaseOperations,
-  type SessionPiProviderSelection,
-  type SessionRuntimeActivation,
-  type SessionTriageDatabaseOperations,
-  type SessionWorktreeStore,
   setRecoveryExhausted,
   startSession,
   stopSessionForHold,
   stopSessionsForRestore,
-  type SuccessorExecutor,
-  type ToolSelectionDatabaseOperations,
 } from "../../session/storage/index.js";
-import {
-  makeSessionMailboxDatabaseOperations,
-  type SessionMailboxDatabaseOperations,
-} from "../../session/storage/mailbox/index.js";
-import {
-  type PersistedSessionIdentity,
-  readSessionContextBreakdown,
-} from "../../session/storage/projection/index.js";
+import { makeSessionMailboxDatabaseOperations } from "../../session/storage/mailbox/index.js";
+import { readSessionContextBreakdown } from "../../session/storage/projection/index.js";
 import {
   findSessionGrantRefusal,
   findSessionHold,
@@ -355,14 +172,8 @@ import {
   sessionRuntimeProfile,
   showSession,
 } from "../../session/storage/record/index.js";
-import {
-  makeSessionStreamDatabaseOperations,
-  type SessionStreamDatabaseOperations,
-} from "../../session/stream/index.js";
-import {
-  makeSupervisionDatabaseOperations,
-  type SupervisionDatabaseOperations,
-} from "../../session/supervision/index.js";
+import { makeSessionStreamDatabaseOperations } from "../../session/stream/index.js";
+import { makeSupervisionDatabaseOperations } from "../../session/supervision/index.js";
 import {
   acknowledgeTurnInterrupt,
   cancelQueuedTurn,
@@ -382,9 +193,7 @@ import {
   listCompletedTurns,
   listManagedPiHistory,
   markTurnRunning,
-  type PreparedTurnAttachment,
   prepareTurnInterrupt,
-  type PromotedTurn,
   promoteQueuedTurn,
   readDueUsageLimitTurns,
   readForkTurn,
@@ -403,50 +212,22 @@ import {
   settleTurnInterrupt,
   setTurnSignal,
   showTurn,
-  type TurnAttachmentContent,
-  type TurnCompactionRecord,
-  type TurnInterruptClaim,
-  type TurnInterruptCommand,
-  type TurnInterruptParameters,
-  type TurnInterruptResult,
-  type TurnInterruptRuntimeSettlement,
   turnSendRequestDigest,
 } from "../../session/turn/storage/index.js";
 import { deferUsageLimit } from "../../session/usage-limit/index.js";
-import {
-  makeSessionCredentialDatabaseOperations,
-  type SessionCredentialDatabaseOperations,
-} from "../../session-credential/index.js";
-import {
-  makeProjectGuardDatabaseOperations,
-  type ProjectGuardDatabaseOperations,
-} from "../../session-guard/index.js";
-import {
-  makeShipDatabaseOperations,
-  type ShipDatabaseOperations,
-} from "../../ship/storage/index.js";
-import {
-  makeSkillsSyncDatabaseOperations,
-  type SkillsSyncDatabaseOperations,
-} from "../../skills-sync/index.js";
+import { makeSessionCredentialDatabaseOperations } from "../../session-credential/index.js";
+import { makeProjectGuardDatabaseOperations } from "../../session-guard/index.js";
+import { makeShipDatabaseOperations } from "../../ship/storage/index.js";
+import { makeSkillsSyncDatabaseOperations } from "../../skills-sync/index.js";
 import {
   coordinationStoreHistory,
   sqliteCoordinationStoreLayer,
 } from "../../store/index.js";
-import {
-  makeTeamWorkspaceDatabaseOperations,
-  type TeamWorkspaceDatabaseOperations,
-} from "../../team-workspace/index.js";
+import { makeTeamWorkspaceDatabaseOperations } from "../../team-workspace/index.js";
 import {
   acknowledgeLiveTerminalCreate,
   acknowledgeLiveTerminalNativeMutation,
   acquireLiveTerminalController,
-  type LiveTerminalLaunchContext,
-  type LiveTerminalNativeMutationResult,
-  type LiveTerminalNativePreparation,
-  type LiveTerminalProcessSettlement,
-  type NativeAcknowledgement,
-  type PreparedLiveTerminalCreate,
   prepareLiveTerminalCreate,
   prepareLiveTerminalNativeMutation,
   readLiveTerminalLaunchContext,
@@ -457,13 +238,9 @@ import {
   requestLiveTerminalController,
   showLiveTerminalControllerRequest,
 } from "../../terminal/storage/commands/index.js";
-import {
-  createTerminal,
-  type TerminalPlatform,
-} from "../../terminal/storage/index.js";
+import { createTerminal } from "../../terminal/storage/index.js";
 import {
   claimLiveTerminalMutationDispatch,
-  type LiveTerminalAdoptionPoint,
   type LiveTerminalMutationIdentity,
   type LiveTerminalMutationRecord,
   markLiveTerminalMutationAttempted,
@@ -478,21 +255,13 @@ import {
   readLiveTerminalSession,
   showTerminal,
 } from "../../terminal/storage/record/index.js";
-import {
-  makeToolRulesService,
-  type ToolRulesService,
-} from "../../tool-rules/index.js";
-import {
-  makeTriggerDatabaseOperations,
-  type TriggerDatabaseOperations,
-} from "../../trigger/index.js";
+import { makeToolRulesService } from "../../tool-rules/index.js";
+import { makeTriggerDatabaseOperations } from "../../trigger/index.js";
 import {
   makeWebhookEngineStore,
   makeWebhooksDatabaseOperations,
   prepareHooksForPrune,
   SOURCE_KINDS,
-  type WebhookEngineStore,
-  type WebhooksDatabaseOperations,
 } from "../../webhooks/index.js";
 import {
   acquireObservationCommits,
@@ -500,7 +269,6 @@ import {
   findPersistedCommand,
   getPersistedCommand,
   type ObservationCommitResource,
-  type ObservationCommitSignal,
   type PersistedCommand,
   type PersistedCommandResult,
   withProposer,
@@ -530,10 +298,11 @@ import {
 import {
   createMigrationBackup,
   ensureOwnedRegularFile,
+  inspectDatabaseFile,
   prepareDatabaseFile,
+  releaseDatabase,
   scrubMigrationBackups,
-} from "./files.js";
-import { inspectDatabaseFile } from "./inspect.js";
+} from "./file/index.js";
 import {
   type AcpIntegrationDatabaseOperations,
   type ClaudeCodeIntegrationDatabaseOperations,
@@ -541,24 +310,25 @@ import {
   makeIntegrationAuthorizationOperations,
   type PiIntegrationDatabaseOperations,
 } from "./integration-authorization-operations.js";
+import type {
+  NodeDatabaseOperations,
+  RecoveryAfterExit,
+} from "./operations/index.js";
 import {
   makePiRpcAuthorizationDatabaseOperations,
   type PiRpcAuthorizationDatabaseOperations,
 } from "./pi-rpc-authorization-operations.js";
 import { recoverNodeRuntimeStorage } from "./recovery.js";
-import { releaseDatabase } from "./release.js";
-import {
-  makeSnapshotDatabaseOperations,
-  type SnapshotDatabaseOperations,
-} from "./snapshot.js";
 import {
   type AppliedRestore,
   applyPendingRestore,
   clearPendingRestore,
+  makeSnapshotDatabaseOperations,
   readHeldApprovals,
   recordAppliedRestore,
+  type SnapshotDatabaseOperations,
   undoAppliedRestore,
-} from "./snapshot-restore.js";
+} from "./restore/index.js";
 import {
   makeVoicePiRelayDatabaseOperations,
   type VoicePiRelayDatabaseOperations,
@@ -579,633 +349,19 @@ export type DatabaseHealth = {
   readonly schemaVersion: number;
 };
 
-/** The proofs of the confirmation previews (a Session switch or fork, a turn steer); the Node makes one set, so each Node verifies its own. */
-type PreviewProofOperations = { readonly previewProofs: PreviewProofs };
-
-export type NodeDatabaseResource = AgentsDatabaseOperations &
-  DriftDatabaseOperations &
-  GithubDatabaseOperations &
-  GoalDatabaseOperations &
-  ShipDatabaseOperations &
-  ProjectKnowledgeDatabaseOperations &
-  ProjectPageDatabaseOperations &
-  PairingDatabaseOperations &
-  PrincipalDatabaseOperations &
-  NodeUpdateDatabaseOperations &
+export type NodeDatabaseResource = NodeDatabaseOperations &
   SnapshotDatabaseOperations &
-  ReachDatabaseOperations &
-  SkillsSyncDatabaseOperations &
-  WebhooksDatabaseOperations &
-  McpServersDatabaseOperations &
-  ProjectLinksDatabaseOperations &
-  EditorDatabaseOperations &
-  ToolSelectionDatabaseOperations &
   AcpIntegrationDatabaseOperations &
   ClaudeCodeIntegrationDatabaseOperations &
   MaiaAgentIntegrationDatabaseOperations &
   PiIntegrationDatabaseOperations &
-  ConnectionDatabaseOperations &
   DiscoveryDatabaseOperations &
-  SessionLifecycleDatabaseOperations &
-  SessionTriageDatabaseOperations &
-  ExecutionDatabaseOperations &
-  HoldDatabaseOperations &
-  InteractionDatabaseOperations &
   PiRpcAuthorizationDatabaseOperations &
-  PlacementDatabaseOperations &
-  ProjectInstructionsDatabaseOperations &
-  SpawnCapsDatabaseOperations &
-  SessionBackgroundDatabaseOperations &
-  SupervisionDatabaseOperations &
-  ChildWakeDatabaseOperations &
-  TriggerDatabaseOperations &
-  ProjectWorkspaceDatabaseOperations &
-  ProjectGuardDatabaseOperations &
-  RoutineDatabaseOperations &
-  EventPrunerStore &
-  SessionCredentialDatabaseOperations &
-  AgentPermissionDatabaseOperations &
-  SessionMailboxDatabaseOperations &
-  SessionStreamDatabaseOperations &
-  PreviewProofOperations &
-  TeamWorkspaceDatabaseOperations &
   VoicePiRelayDatabaseOperations & {
-    readonly acknowledgeLiveTerminalCreate: (input: {
-      readonly commandId: string;
-      readonly requestDigest: string;
-    }) => Effect.Effect<LiveTerminalCreateResult, NodeRuntimeError>;
-    readonly acknowledgeLiveTerminalNativeMutation: (input: {
-      readonly acknowledgement: NativeAcknowledgement;
-      readonly commandId: string;
-      readonly requestDigest: string;
-    }) => Effect.Effect<LiveTerminalNativeMutationResult, NodeRuntimeError>;
-    readonly acknowledgeOrchestrationDelivery: (input: {
-      readonly actorId: string;
-      readonly parameters: OrchestrationInboxAckParameters;
-      readonly requestDigest: string;
-    }) => Effect.Effect<OrchestrationInboxAckResult, NodeRuntimeError>;
-    readonly acknowledgeTurnInterrupt: (
-      commandId: string,
-    ) => Effect.Effect<TurnInterruptCommand, NodeRuntimeError>;
-    readonly acquireLiveTerminalController: (input: {
-      readonly parameters: LiveTerminalControllerAcquireParameters;
-      readonly requestDigest: string;
-    }) => Effect.Effect<LiveTerminalControllerAcquireResult, NodeRuntimeError>;
-    readonly admissionCaps?: AdmissionCaps;
-    readonly applyCodexIntegrationAuthorization: (input: {
-      readonly commandId: string;
-      readonly planId: string;
-      readonly policy: CodexPolicyRevisionSnapshot;
-      readonly requestDigest: string;
-      readonly verifyTargetIdentity: () => void;
-    }) => Effect.Effect<
-      {
-        readonly authorization: AuthorizationProjection;
-        readonly delivery: "duplicate" | "new";
-        readonly receipt: CommandReceipt;
-        readonly recordedAt: string;
-      },
-      NodeRuntimeError
-    >;
-    /** Worker requests a person answers, and the waits of their workers (S4b). */
-    readonly approvals: ApprovalService;
-    readonly beginCodexIntegrationRevocation: (input: {
-      readonly commandId: string;
-      readonly requestDigest: string;
-    }) => Effect.Effect<
-      {
-        readonly authorization: AuthorizationProjection;
-        readonly delivery: "duplicate" | "new";
-        readonly invalidatedIssuedPermits: number;
-        readonly receipt: CommandReceipt;
-        readonly recordedAt: string;
-      },
-      NodeRuntimeError
-    >;
-    /** The Workspace boards' tasks with claim and lease (BRD-1b). */
-    readonly board: BoardStore;
-    readonly cancelOrchestrationQuestion: (input: {
-      readonly actorId: string;
-      readonly parameters: OrchestrationQuestionCancelParameters;
-      readonly requestDigest: string;
-    }) => Effect.Effect<OrchestrationQuestionCancelResult, NodeRuntimeError>;
-    readonly cancelTurn: (input: {
-      readonly actorId: string;
-      readonly parameters: TurnCancelParameters;
-      readonly requestDigest: string;
-    }) => Effect.Effect<TurnCancelResult, NodeRuntimeError>;
-    readonly checkOrchestrationInbox: (
-      parameters: OrchestrationInboxCheckParameters,
-    ) => Effect.Effect<OrchestrationInboxCheckResult, NodeRuntimeError>;
-    /** Fails with the refusal `sendTurn` would give, writing nothing; see `checkTurnSend`. */
-    readonly checkTurnSend: (
-      parameters: TurnSendParameters,
-      /** The stop revision at which the send woke the Session. */
-      resumeStopRevision?: string,
-      usageLimitTurnId?: string,
-    ) => Effect.Effect<void, NodeRuntimeError>;
-    readonly claimLiveTerminalMutationDispatch: (
-      input: LiveTerminalMutationIdentity & {
-        readonly verifyAuthority: Effect.Effect<void, NodeRuntimeError>;
-      },
-    ) => Effect.Effect<LiveTerminalMutationRecord, NodeRuntimeError>;
-    readonly claimNextQueuedTurn: (
-      sessionId: string,
-      /** Claims nothing when this reads true, read inside the database lock. */
-      refuseWhen?: Effect.Effect<boolean, NodeRuntimeError>,
-      adoptedTurnId?: string,
-    ) => Effect.Effect<
-      ReturnType<typeof claimNextQueuedTurn>,
-      NodeRuntimeError
-    >;
-    readonly claimPreparedTurnInterrupt: (
-      commandId: string,
-    ) => Effect.Effect<TurnInterruptClaim, NodeRuntimeError>;
-    readonly claimQueuedSessionActivation: (
-      sessionId: string,
-    ) => Effect.Effect<SessionRuntimeActivation | undefined, NodeRuntimeError>;
-    readonly claimReadySessionRecovery: (
-      sessionId: string,
-    ) => Effect.Effect<SessionRuntimeActivation | undefined, NodeRuntimeError>;
-    /**
-     * Claims the recovery of a started Session whose agent process ended
-     * while the Node runs: it first continues the in-flight turns that may
-     * resume, within `limit` automatic resumes an hour, and settles the rest
-     * as cut. Answers each resume decision and the turns that continue.
-     */
-    readonly claimSessionRecoveryAfterExit: (input: {
-      readonly limit: number;
-      readonly sessionId: string;
-    }) => Effect.Effect<RecoveryAfterExit, NodeRuntimeError>;
-    readonly claimSessionToolRefresh: (
-      sessionId: string,
-      refresh: Omit<
-        Parameters<typeof claimSessionToolRefresh>[2],
-        "recordedAt"
-      >,
-    ) => Effect.Effect<SessionRuntimeActivation | undefined, NodeRuntimeError>;
-    readonly commit: (
-      input: PersistedCommand,
-    ) => Effect.Effect<PersistedCommandResult, NodeRuntimeError>;
-    readonly completeSessionActivation: (input: {
-      readonly executableVersion: string;
-      readonly runtimeSessionId: string;
-      readonly runtimeThreadId: string;
-      readonly sessionId: string;
-      readonly stopRevision?: string;
-    }) => Effect.Effect<void, NodeRuntimeError>;
-    readonly completeTurn: (input: {
-      readonly responseText: string;
-      readonly tokenUsage?: TurnTokenUsage;
-      readonly turnId: string;
-    }) => Effect.Effect<Turn, NodeRuntimeError>;
-    readonly createCodexIntegrationPlan: (input: {
-      readonly commandId: string;
-      readonly planId: string;
-      readonly requestDigest: string;
-      readonly target: CodexIntegrationPlanTarget;
-    }) => Effect.Effect<CodexIntegrationPlanRecord, NodeRuntimeError>;
-    readonly createOrchestrationRun: (input: {
-      readonly actorId: string;
-      readonly parameters: OrchestrationRunCreateParameters;
-      readonly requestDigest: string;
-    }) => Effect.Effect<OrchestrationRunCreateResult, NodeRuntimeError>;
-    readonly createSession: (
-      input: CreateSessionInput,
-    ) => Effect.Effect<SessionCreateResult, NodeRuntimeError>;
-    readonly createTerminal: (input: {
-      readonly actorId: string;
-      readonly parameters: TerminalCreateParameters;
-      readonly platform: TerminalPlatform;
-      readonly requestDigest: string;
-    }) => Effect.Effect<TerminalCreateResult, NodeRuntimeError>;
-    readonly deferUsageLimit: (
-      input: Parameters<typeof deferUsageLimit>[1],
-    ) => Effect.Effect<void, NodeRuntimeError>;
-    readonly dueUsageLimitTurns: Effect.Effect<
-      ReturnType<typeof readDueUsageLimitTurns>,
-      NodeRuntimeError
-    >;
-    readonly editTurn: (
-      input: Parameters<typeof editQueuedTurn>[1],
-    ) => Effect.Effect<TurnQueueEditResult, NodeRuntimeError>;
-    readonly failPendingSessionTurns: (
-      sessionId: string,
-    ) => Effect.Effect<number, NodeRuntimeError>;
-    readonly failPendingSessionTurnsForRepositoryChange: (
-      sessionId: string,
-    ) => Effect.Effect<number, NodeRuntimeError>;
-    /**
-     * Answers whether it applied: a `stopRevision` that a later stop moved
-     * past marks a stale attempt, which changes nothing.
-     */
-    readonly failSessionActivation: (input: {
-      readonly failure?: FailureDetail;
-      readonly reason: SessionActivationFailureReason;
-      readonly sessionId: string;
-      readonly stopRevision?: string;
-    }) => Effect.Effect<boolean, NodeRuntimeError>;
-    /** Fails the activation and rejects its queued turns in one transaction. */
-    readonly failSessionActivationRejectingTurns: (input: {
-      readonly failure?: FailureDetail;
-      readonly reason: SessionActivationFailureReason;
-      readonly sessionId: string;
-      readonly stopRevision?: string;
-    }) => Effect.Effect<void, NodeRuntimeError>;
-    readonly failTurn: (
-      input: Parameters<typeof failTurn>[1],
-    ) => Effect.Effect<Turn, NodeRuntimeError>;
-    readonly fenceTurnInterruptUnknown: (
-      commandId: string,
-    ) => Effect.Effect<TurnInterruptCommand, NodeRuntimeError>;
-    readonly findCommand: (input: {
-      readonly actorId: string;
-      readonly commandId: string;
-      readonly method: string;
-      readonly requestDigest: string;
-    }) => Effect.Effect<PersistedCommandResult | undefined, NodeRuntimeError>;
-    /** Why no grant offers a Session's account to its Project any more; launch and recovery stop on it. */
-    readonly findSessionGrantRefusal: (
-      sessionId: string,
-    ) => Effect.Effect<NodeRuntimeError | undefined, NodeRuntimeError>;
-    /** The active hold on a Session's Project or account; recovery skips held work. */
-    readonly findSessionHold: (
-      sessionId: string,
-    ) => Effect.Effect<ActiveHoldMatch | undefined, NodeRuntimeError>;
-    readonly getReceipt: (
-      commandId: string,
-    ) => Effect.Effect<ReceiptGetResult, NodeRuntimeError>;
     /** Reads the connection now: a closed one is not healthy. */
     readonly health: (nowMs?: number) => DatabaseHealth;
-    /** Whether the Session holds a cut turn that continues as itself, so its runtime conversation is not empty. */
-    readonly holdsContinuedTurn: (
-      sessionId: string,
-    ) => Effect.Effect<boolean, NodeRuntimeError>;
-    /** What waits for each principal, answered, settled or snoozed (IN1). */
-    readonly inbox: InboxService;
-    readonly interruptTurn: (
-      turnId: string,
-    ) => Effect.Effect<Turn, NodeRuntimeError>;
-    /** The event journal, read by cursor. */
-    readonly journalReader: JournalReader;
-    readonly listCompletedTurns: (
-      input: Parameters<typeof listCompletedTurns>[1],
-    ) => Effect.Effect<ReturnType<typeof listCompletedTurns>, NodeRuntimeError>;
-    readonly listManagedPiHistory: (
-      sessionId: string,
-    ) => Effect.Effect<readonly ManagedPiHistoryTurn[], NodeRuntimeError>;
-    readonly listObservationRecords: (input: {
-      readonly afterCursor: string;
-      readonly limit: number;
-    }) => Effect.Effect<readonly NodeApiObservationRecord[], NodeRuntimeError>;
-    readonly listOrchestrationRuns: (
-      input: OrchestrationRunListParameters,
-    ) => Effect.Effect<OrchestrationRunListResult, NodeRuntimeError>;
-    readonly listOrchestrationTasks: (
-      input: OrchestrationTaskListParameters,
-    ) => Effect.Effect<OrchestrationTaskListResult, NodeRuntimeError>;
-    readonly listReceipts: (
-      input: ReceiptListParameters,
-    ) => Effect.Effect<ReceiptListResult, NodeRuntimeError>;
-    readonly listSessionActivations: (
-      status: "launching" | "queued" | "ready" | "recovering",
-      limit: number,
-    ) => Effect.Effect<readonly SessionRuntimeActivation[], NodeRuntimeError>;
-    readonly listSessionEvents: (
-      input: SessionEventsListParameters,
-    ) => Effect.Effect<SessionEventsListResult, NodeRuntimeError>;
-    readonly listSessions: (
-      input: SessionListParameters,
-      attention?: SessionListAttentionContext,
-    ) => Effect.Effect<SessionListResult, NodeRuntimeError>;
-    readonly listTerminalEvents: (
-      input: TerminalEventsListParameters,
-    ) => Effect.Effect<TerminalEventsListResult, NodeRuntimeError>;
-    readonly listTerminals: (
-      input: TerminalListParameters,
-    ) => Effect.Effect<TerminalListResult, NodeRuntimeError>;
-    /** The Node's browsers for the life of the caller's scope, receipted in this database. */
-    readonly makeBrowserService: (
-      input: Omit<BrowserServiceInput, "database" | "semaphore">,
-    ) => Effect.Effect<BrowserService, never, Scope.Scope>;
-    readonly makePortLeaseStore: (nodeEpoch: string) => PortLeaseStore;
-    readonly makeProviderCredentialLeaseAuthority: (
-      store: ProviderPoolStore,
-    ) => ProviderCredentialLeaseAuthority;
-    readonly markLiveTerminalMutationAttempted: (
-      input: LiveTerminalMutationIdentity,
-    ) => Effect.Effect<LiveTerminalMutationRecord, NodeRuntimeError>;
-    readonly markTurnRunning: (input: {
-      /** The activation's commands: an ordinary turn's start delivers the Session's pending handoff. */
-      readonly isDeclaredCommand?: (text: string) => boolean;
-      readonly nativeTurnId?: string;
-      readonly runtimeTurnId: string;
-      readonly turnId: string;
-    }) => Effect.Effect<Turn, NodeRuntimeError>;
-    readonly observationCommits: ObservationCommitSignal;
-    readonly openOrchestrationQuestion: (input: {
-      readonly actorId: string;
-      readonly parameters: OrchestrationQuestionOpenParameters;
-      readonly requestDigest: string;
-    }) => Effect.Effect<OrchestrationQuestionOpenResult, NodeRuntimeError>;
-    readonly prepareLiveTerminalCreate: (input: {
-      readonly parameters: LiveTerminalCreateParameters;
-      readonly requestDigest: string;
-    }) => Effect.Effect<PreparedLiveTerminalCreate, NodeRuntimeError>;
-    readonly prepareLiveTerminalNativeMutation: (
-      input: Omit<LiveTerminalNativePreparation, "recordedAt">,
-    ) => Effect.Effect<
-      ReturnType<typeof prepareLiveTerminalNativeMutation>,
-      NodeRuntimeError
-    >;
-    readonly prepareLiveTerminalRestart: (
-      input: Omit<PrepareLiveTerminalRestartInput, "recordedAt">,
-    ) => Effect.Effect<LiveTerminalMutationRecord, NodeRuntimeError>;
-    readonly prepareTurnInterrupt: (input: {
-      readonly actorId: string;
-      readonly parameters: TurnInterruptParameters;
-      readonly requestDigest: string;
-    }) => Effect.Effect<TurnInterruptResult, NodeRuntimeError>;
-    readonly promoteTurn: (
-      input: Parameters<typeof promoteQueuedTurn>[1],
-    ) => Effect.Effect<PromotedTurn, NodeRuntimeError>;
-    readonly queueSessionRestart: (
-      activation: Pick<
-        SessionRuntimeActivation,
-        "sessionId" | "stopRevision" | "updatedAt"
-      >,
-    ) => Effect.Effect<boolean, NodeRuntimeError>;
-    readonly readCodexIntegrationPlan: (
-      planId: string,
-    ) => Effect.Effect<
-      CodexIntegrationPlanRecord | undefined,
-      NodeRuntimeError
-    >;
-    readonly readEventJournalSnapshot: (
-      identities: readonly {
-        readonly aggregateId: string;
-        readonly aggregateType: string;
-      }[],
-    ) => Effect.Effect<EventJournalSnapshot, NodeRuntimeError>;
-    /** The completed turn a fork stops at; none when the Session has no such turn. */
-    readonly readForkTurn: (
-      input: Parameters<typeof readForkTurn>[1],
-    ) => Effect.Effect<ReturnType<typeof readForkTurn>, NodeRuntimeError>;
-    /** Where a running live Terminal stands for adoption; none for one that does not run. */
-    readonly readLiveTerminalAdoptionPoint: (
-      terminalId: string,
-    ) => Effect.Effect<LiveTerminalAdoptionPoint | undefined, NodeRuntimeError>;
-    readonly readLiveTerminalLaunchContext: (
-      workspaceId: string,
-    ) => Effect.Effect<LiveTerminalLaunchContext, NodeRuntimeError>;
-    readonly readLiveTerminalSession: (
-      terminalId: string,
-    ) => Effect.Effect<
-      ReturnType<typeof readLiveTerminalSession>,
-      NodeRuntimeError
-    >;
-    /** What this Node says of taking one more Session of an executor; it writes nothing. */
-    readonly readPlacement: (input: {
-      readonly executor: string;
-      readonly recordedAt: string;
-    }) => Effect.Effect<ReturnType<typeof readPlacement>, NodeRuntimeError>;
-    /** The settled turn a fork reruns, with its prompt; none when the Session has no such turn. */
-    readonly readRerunTurn: (
-      input: Parameters<typeof readRerunTurn>[1],
-    ) => Effect.Effect<ReturnType<typeof readRerunTurn>, NodeRuntimeError>;
-    readonly readSessionActivation: (
-      sessionId: string,
-    ) => Effect.Effect<SessionRuntimeActivation | undefined, NodeRuntimeError>;
-    readonly readSessionAttachment: (
-      sessionId: string,
-      sha256: string,
-    ) => Effect.Effect<PreparedTurnAttachment, NodeRuntimeError>;
-    readonly readSessionContextBreakdown?: (
-      sessionId: string,
-    ) => Effect.Effect<SessionContextBreakdown | undefined, NodeRuntimeError>;
-    /** What a create that names no selection takes: the Project of a directory and the person's last-used executor there. */
-    readonly readSessionDefaults: (
-      input: Parameters<typeof readSessionDefaults>[1],
-    ) => Effect.Effect<
-      ReturnType<typeof readSessionDefaults>,
-      NodeRuntimeError
-    >;
-    /** The harness version the Session's runtime last reported, if it reported one. */
-    readonly readSessionHarnessVersion: (
-      sessionId: string,
-    ) => Effect.Effect<string | undefined, NodeRuntimeError>;
-    readonly readSessionIdentity: (
-      sessionId: string,
-    ) => Effect.Effect<PersistedSessionIdentity, NodeRuntimeError>;
-    readonly readSessionRestartHandoff: (
-      input: Parameters<typeof readSessionRestartHandoff>[1],
-    ) => Effect.Effect<
-      ReturnType<typeof readSessionRestartHandoff>,
-      NodeRuntimeError
-    >;
-    readonly readSessionRuntimeSettings: (sessionId: string) => Effect.Effect<
-      {
-        readonly executor?: Session["executor"];
-        readonly revision: string;
-        readonly useDefaultEffort?: true;
-      },
-      NodeRuntimeError
-    >;
-    /** The Session's current stop revision; an activation attempt holds the one it read. */
-    readonly readSessionStopRevision: (
-      sessionId: string,
-    ) => Effect.Effect<string | undefined, NodeRuntimeError>;
-    /** The folder the Session's last activation runs in: its worktree or its Workspace's checkout. */
-    readonly readSessionWorkingDirectory: (
-      sessionId: string,
-    ) => Effect.Effect<string | undefined, NodeRuntimeError>;
-    /** The files of a turn, as the executor takes them. */
-    readonly readTurnAttachments: (
-      turnId: string,
-    ) => Effect.Effect<readonly TurnAttachmentContent[], NodeRuntimeError>;
-    readonly readTurnInterrupt: (
-      commandId: string,
-    ) => Effect.Effect<TurnInterruptCommand, NodeRuntimeError>;
-    readonly readTurnQueue: (
-      sessionId: string,
-    ) => Effect.Effect<TurnQueueListResult, NodeRuntimeError>;
-    readonly reconcileInFlightTurns: () => Effect.Effect<
-      number,
-      NodeRuntimeError
-    >;
-    readonly reconcileLiveTerminalControllerPolicy: (input: {
-      readonly terminalGeneration: number;
-      readonly terminalId: string;
-    }) => Effect.Effect<void, NodeRuntimeError>;
-    readonly recordLiveTerminalNativeOutcomeUnknown: (input: {
-      readonly commandId: string;
-      readonly failure?: LiveTerminalFailure;
-      readonly reason:
-        | "deadline_exceeded"
-        | "host_failed"
-        | "interrupted"
-        | "native_acknowledgement_lost"
-        | "transport_failed";
-      readonly requestDigest: string;
-      readonly settlement?: {
-        readonly cleanup: "known_identity_members_complete" | "unknown";
-        readonly exit:
-          | { readonly code: null | number; readonly signal: null | string }
-          | { readonly failed: true };
-      };
-    }) => Effect.Effect<LiveTerminalMutationOutcomeUnknown, NodeRuntimeError>;
-    readonly recordLiveTerminalProcessSettlement: (
-      input: Omit<LiveTerminalProcessSettlement, "recordedAt">,
-    ) => Effect.Effect<
-      ReturnType<typeof readLiveTerminalSession>,
-      NodeRuntimeError
-    >;
-    readonly recordLiveTerminalRestartSourceCleanup: (
-      input: LiveTerminalMutationIdentity & {
-        readonly acknowledgementDigest: string;
-      },
-    ) => Effect.Effect<LiveTerminalMutationRecord, NodeRuntimeError>;
-    /** Records, or with none clears, the synced Skills a Session's launch got and skipped. */
-    readonly recordSyncedSkills: (
-      sessionId: string,
-      syncedSkills?: Session["syncedSkills"],
-    ) => Effect.Effect<void, NodeRuntimeError>;
-    /** Records one compaction the harness reported for a running turn as `turn.compacted`. */
-    readonly recordTurnCompaction: (
-      input: TurnCompactionRecord,
-    ) => Effect.Effect<boolean, NodeRuntimeError>;
-    /** Names, ID prefixes and folders resolved to exact IDs. */
-    readonly references: ReferenceStore;
-    readonly release: Effect.Effect<void, NodeRuntimeError>;
-    readonly releaseLiveTerminalController: (input: {
-      readonly parameters: LiveTerminalControllerReleaseParameters;
-      readonly requestDigest: string;
-    }) => Effect.Effect<LiveTerminalControllerReleaseResult, NodeRuntimeError>;
-    /** The remote Nodes this Node installed over SSH (S14). */
-    readonly remoteNodes: RemoteNodeStore;
-    readonly replyOrchestrationQuestion: (input: {
-      readonly actorId: string;
-      readonly parameters: OrchestrationQuestionReplyParameters;
-      readonly requestDigest: string;
-    }) => Effect.Effect<OrchestrationQuestionReplyResult, NodeRuntimeError>;
-    readonly requestLiveTerminalController: (input: {
-      readonly parameters: LiveTerminalControllerRequestParameters;
-      readonly requestDigest: string;
-    }) => Effect.Effect<LiveTerminalControllerRequestResult, NodeRuntimeError>;
-    /** Fails with the error a fork's or switch's successor would meet at its create or start; it writes nothing. */
-    readonly requireSuccessorStart: (input: {
-      readonly executor: SuccessorExecutor;
-      readonly recordedAt: string;
-    }) => Effect.Effect<void, NodeRuntimeError>;
-    /**
-     * Queues a resume note behind each Session whose turn a stop cut at or
-     * after `since`, within `limit` automatic resumes per Session in a rolling
-     * hour.
-     */
-    readonly resumeCutSessions: AutoResumeOperation;
     /** The Run ledger over executor Sessions (S19). */
     readonly runLedger: RunLedgerStore;
-    /** Secret requests and the record that a person set a value, never the value (SEC). */
-    readonly searchSessions: (
-      input: SessionSearchParameters,
-    ) => Effect.Effect<SessionSearchResult, NodeRuntimeError>;
-    readonly secretRecords: SecretRecords;
-    readonly sendTurn: (input: {
-      readonly actorId: string;
-      /** With `delivery: "now"`: interrupt the turn found running. */
-      readonly interruptRunning?: boolean;
-      readonly parameters: TurnSendParameters;
-      readonly requestDigest: string;
-      /** The send's wake proof, fenced by this stop revision. */
-      readonly resumeStopRevision?: string;
-      /** A declared command line: a successor keeps its source's turns for the next message. */
-      readonly runsCommand?: boolean;
-    }) => Effect.Effect<TurnSendResult, NodeRuntimeError>;
-    /** Coding Session worktrees: source, setup, archive and pruning. */
-    readonly sessionWorktrees: SessionWorktreeStore;
-    /**
-     * Records, or with no failure clears, why a recovering Session stopped
-     * retrying, in the recovery cycle of `activation`.
-     */
-    readonly setRecoveryExhausted: (
-      activation: Pick<SessionRuntimeActivation, "sessionId" | "updatedAt">,
-      failure?: FailureDetail,
-    ) => Effect.Effect<void, NodeRuntimeError>;
-    readonly settleCodexIntegrationRevocation: (input: {
-      readonly commandId: string;
-      readonly outcome: "cleanup_unknown" | "revoked";
-      readonly requestDigest: string;
-    }) => Effect.Effect<
-      {
-        readonly authorization: AuthorizationProjection;
-        readonly delivery: "duplicate" | "new";
-        readonly recordedAt: string;
-        readonly remainingUnsettledPermits: number;
-      },
-      NodeRuntimeError
-    >;
-    readonly settleOrchestrationDispatchTerminal: (input: {
-      readonly actorId: string;
-      readonly parameters: OrchestrationDispatchSettleTerminalParameters;
-      readonly requestDigest: string;
-    }) => Effect.Effect<
-      OrchestrationDispatchSettleTerminalResult,
-      NodeRuntimeError
-    >;
-    readonly settleRuntimeTurnInterrupt: (
-      turnId: string,
-    ) => Effect.Effect<TurnInterruptRuntimeSettlement, NodeRuntimeError>;
-    readonly settleTurnInterrupt: (
-      commandId: string,
-    ) => Effect.Effect<TurnInterruptCommand, NodeRuntimeError>;
-    /** Records or clears what the harness reported about a running turn. */
-    readonly setTurnSignal: (
-      input: TurnSignalChange & { readonly turnId: string },
-    ) => Effect.Effect<boolean, NodeRuntimeError>;
-    readonly showCodexIntegrationAuthorization: () => Effect.Effect<
-      | undefined
-      | {
-          readonly activeUnsettledPermits: number;
-          readonly authorization: AuthorizationProjection;
-          readonly revokingUnsettledPermits: number;
-        },
-      NodeRuntimeError
-    >;
-    readonly showLiveTerminalControllerRequest: (
-      parameters: LiveTerminalControllerRequestShowParameters,
-    ) => Effect.Effect<
-      LiveTerminalControllerRequestShowResult,
-      NodeRuntimeError
-    >;
-    readonly showOrchestrationDispatch: (
-      input: OrchestrationDispatchShowParameters,
-    ) => Effect.Effect<OrchestrationDispatchShowResult, NodeRuntimeError>;
-    readonly showOrchestrationRun: (
-      runId: string,
-    ) => Effect.Effect<OrchestrationRunShowResult, NodeRuntimeError>;
-    readonly showOrchestrationTask: (
-      input: OrchestrationTaskShowParameters,
-    ) => Effect.Effect<OrchestrationTaskShowResult, NodeRuntimeError>;
-    readonly showSession: (
-      sessionId: string,
-    ) => Effect.Effect<SessionShowResult, NodeRuntimeError>;
-    readonly showTerminal: (
-      terminalId: string,
-    ) => Effect.Effect<TerminalShowResult, NodeRuntimeError>;
-    readonly showTurn: (
-      turnId: string,
-    ) => Effect.Effect<TurnShowResult, NodeRuntimeError>;
-    readonly startSession: (input: {
-      readonly actorId: string;
-      readonly parameters: SessionStartParameters;
-      readonly provider?: SessionPiProviderSelection;
-      readonly requestDigest: string;
-    }) => Effect.Effect<SessionStartResult, NodeRuntimeError>;
-    /** A Project's allow, ask and deny rules for its agents' tools. */
-    readonly toolRules: ToolRulesService;
-    /** What `turn.send` accepts as attachments; read once at acquisition. */
-    readonly turnAttachmentLimits?: TurnAttachmentLimits;
-    readonly webhookEngineStore: WebhookEngineStore;
   };
 
 type NodeSqliteRuntime = readonly [database: typeof DatabaseSync];
@@ -1575,13 +731,6 @@ type SessionActivationMutationOperations = Omit<
   | "readSessionStopRevision"
   | "readSessionWorkingDirectory"
 >;
-
-/** What the recovery of a Session whose agent process ended decided. */
-export type RecoveryAfterExit = {
-  /** The cut turns that continue as themselves, now queued. */
-  readonly continued: readonly string[];
-  readonly outcomes: readonly AutoResumeOutcome[];
-};
 
 /** A cut turn that continues waits in its queue with its note. */
 const queuedAgain = (database: DatabaseSync, turnId: string): boolean =>

@@ -14,7 +14,7 @@ import {
   showRequest,
 } from "../testing/interaction.js";
 
-import type { InteractionRequest } from "./contract.js";
+import type { InteractionRequest } from "./base/index.js";
 
 const inaccessible = (): never => {
   throw new Error(

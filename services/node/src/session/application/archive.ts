@@ -9,7 +9,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
-import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import type { NodeDatabaseOperations } from "../../storage/database/operations/index.js";
 import {
   sessionArchiveResultFromCommand,
   type SessionWorktreeRecord,
@@ -27,7 +27,7 @@ const LOCAL_USER_ACTOR_ID = "actor_local_user";
 
 export type SessionArchiveServices = {
   readonly database: Pick<
-    NodeDatabaseResource,
+    NodeDatabaseOperations,
     "findCommand" | "sessionWorktrees" | "showSession" | "stopSession"
   >;
   /** Ends the live runtime of a stopped Session; answers whether it ended. */

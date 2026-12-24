@@ -1,10 +1,14 @@
-import type { Session } from "@maiaos/protocol";
+import type { Session, SessionShowResult } from "@maiaos/protocol";
 import { agentPermissionPreflightSchema } from "@maiaos/protocol/agent-definition";
 import { Effect } from "effect";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../runtime/errors/index.js";
 import type { SessionRuntimeActivation } from "../session/storage/index.js";
-import type { NodeDatabaseResource } from "../storage/database/index.js";
+
+import type { AgentPermissionDatabaseOperations } from "./permission-database-operations.js";
 
 const captureDenial = (session: Session) =>
   Effect.try({
@@ -31,8 +35,13 @@ const captureDenial = (session: Session) =>
     },
   });
 
-type PreflightDatabase = Pick<NodeDatabaseResource, "showSession"> &
-  Partial<Pick<NodeDatabaseResource, "readAgentPermissionGrant">>;
+type PreflightDatabase = {
+  readonly showSession: (
+    sessionId: string,
+  ) => Effect.Effect<SessionShowResult, NodeRuntimeError>;
+} & Partial<
+  Pick<AgentPermissionDatabaseOperations, "readAgentPermissionGrant">
+>;
 
 type PreflightActivation = Pick<
   SessionRuntimeActivation,
@@ -40,7 +49,9 @@ type PreflightActivation = Pick<
 >;
 
 type PersistedGrant = NonNullable<
-  Effect.Success<ReturnType<NodeDatabaseResource["readAgentPermissionGrant"]>>
+  Effect.Success<
+    ReturnType<AgentPermissionDatabaseOperations["readAgentPermissionGrant"]>
+  >
 >;
 
 type AgentDefinitionReference = NonNullable<Session["agentDefinitionRef"]>;

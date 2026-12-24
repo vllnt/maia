@@ -16,7 +16,7 @@ import {
   readPageSize,
   readRevisionOption,
   requirePositionals,
-} from "../command-line/index.js";
+} from "../command-line/input/index.js";
 import { commandIdentifier } from "../local-node/index.js";
 
 const SPEC_OPTIONS = [
