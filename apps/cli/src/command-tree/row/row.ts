@@ -4,9 +4,11 @@ import type {
 } from "@maiaos/sdk";
 import type * as Effect from "effect/Effect";
 
-import type { CommandContext, CommandEffect } from "../command-line/index.js";
-
-import type { LeafRoute } from "./usage/index.js";
+import type {
+  CommandContext,
+  CommandEffect,
+} from "../../command-line/index.js";
+import type { LeafRoute } from "../usage/index.js";
 
 /** A Node request method or stream operation a leaf calls. */
 export type TreeOperation =

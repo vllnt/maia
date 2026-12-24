@@ -1,4 +1,4 @@
-import type { TreeFragment } from "../../command-tree/index.js";
+import type { TreeFragment } from "../../command-tree/row/index.js";
 
 import { SESSION_LIFECYCLE_LEAVES, SESSION_TURN_LEAVES } from "./tree/index.js";
 
