@@ -10,7 +10,6 @@ import * as Option from "effect/Option";
 import { type CliIo, makeCli } from "../../index.js";
 import type { CliNodeConnector } from "../../local-node/index.js";
 import { commandIdOf } from "../../routine/portable/index.js";
-import { MIGRATION } from "../../testing/migration-file.js";
 import { NODE_STATUS } from "../../testing/node-status.js";
 import {
   type ScriptedAnswer,
@@ -20,6 +19,8 @@ import {
   scriptedDependencies,
   scriptedTransport,
 } from "../../testing/scripted-node.js";
+
+import { MIGRATION } from "./migration-file.js";
 
 /**
  * A scripted Node for the `maia migrate` tests: what it holds, how a plan

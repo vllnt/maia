@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { MIGRATION } from "../../testing/migration-file.js";
+import { MIGRATION } from "../testing/migration-file.js";
 import {
   ACCOUNTABLE,
   type Changing,
