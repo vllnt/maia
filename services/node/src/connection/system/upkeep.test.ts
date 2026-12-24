@@ -7,7 +7,7 @@ import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { ACTOR, openSetup, signedIn } from "../testing/setup-services.js";
 import { writeFake } from "../testing/vendor-fakes.js";
 
-import type { Availability, UpdateAvailability } from "./availability.js";
+import type { Availability, UpdateAvailability } from "./availability/index.js";
 import {
   confirmSystemConnections,
   detectSystemConnections,
