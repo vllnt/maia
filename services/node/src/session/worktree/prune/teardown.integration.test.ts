@@ -1,47 +1,32 @@
-import { execFile as execFileCallback } from "node:child_process";
 import { createHash } from "node:crypto";
-import { once } from "node:events";
-import { createReadStream } from "node:fs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { promisify } from "node:util";
 
 import { it } from "@effect/vitest";
-import { Effect, Fiber } from "effect";
+import { Effect } from "effect";
 import { TestClock } from "effect/testing";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 
-import { canonicalJson, hash } from "../../canonical-json/index.js";
-import type { NodeRuntimeError } from "../../runtime/errors/index.js";
-import { executeSessionRequest } from "../application/index.js";
-
-import { sessionWorktreePolicy } from "./config/index.js";
-import type { SetupContainment } from "./setup/index.js";
+import type { NodeRuntimeError } from "../../../runtime/errors/index.js";
+import { executeSessionRequest } from "../../application/index.js";
+import type { SetupContainment } from "../setup/index.js";
 import {
   makeCodingFixture,
   makeRoot,
   removeRoot,
   runGit,
-} from "./testing/fixture.js";
-
-// Each test runs real Git processes in a fixture repository.
-vi.setConfig({ testTimeout: 20_000 });
-
-const setupCommand = ["/bin/sh", "setup.sh"];
-const teardownCommand = ["/bin/sh", "teardown.sh"];
-/** The teardown leaves its mark in its scratch home, which outlives the worktree in these uncontained runs. */
-const marking = 'printf ran > "$HOME/teardown-ran.txt"\n';
-const failing = `${marking}exit 3\n`;
+} from "../testing/fixture.js";
+import {
+  type Launch,
+  marking,
+  present,
+  setupCommand,
+  teardownCommand,
+} from "../testing/prune-fixture.js";
 
 const sha256 = (text: string): string =>
   createHash("sha256").update(text).digest("hex");
-
-/** How each Project command launched: its arguments and whether the worktree had no write access. */
-type Launch = {
-  readonly arguments_: readonly string[];
-  readonly readOnly: boolean;
-};
 
 /**
  * A Node in miniature whose Project names `setup` and `teardown`; the
@@ -210,14 +195,6 @@ const archive = Effect.fn("archive")(function* (
 });
 
 const prune = (fixture: Fixture) => live(fixture.service.pruneDue);
-
-const present = (path: string) =>
-  Effect.promise(() =>
-    stat(path).then(
-      () => true,
-      () => false,
-    ),
-  );
 
 /** The mark the teardown leaves in the Session's scratch home, or `none`. */
 const teardownMark = (fixture: Fixture, sessionId: string) =>
@@ -403,146 +380,5 @@ it.effect(
           state: "skipped",
         },
       ]);
-    }).pipe(Effect.scoped),
-);
-
-const execFile = promisify(execFileCallback);
-
-/** The teardown starts a sleeper that holds the named pipe open for writing, so the pipe ends when the sleeper dies. */
-const sleeperScript = (pipe: string) =>
-  `{ printf started; exec sleep 600; } > "${pipe}" &\nwait\n`;
-
-it.effect(
-  "stops a hung teardown at its own limit, shorter than setup's, and still removes the worktree",
-  () =>
-    Effect.gen(function* () {
-      const fixture = yield* withTeardown((root) =>
-        sleeperScript(join(root, "outside", "sleeper")),
-      );
-      const pipe = join(fixture.root, "outside", "sleeper");
-      yield* Effect.promise(() => execFile("/usr/bin/mkfifo", [pipe]));
-      const session = yield* create(fixture);
-      yield* confirm(fixture, session.id);
-      yield* live(fixture.service.prepare(session.id));
-      const root = yield* worktreeRoot(fixture, session.workspaceId);
-      yield* archive(fixture, session.id);
-      const limit = sessionWorktreePolicy.teardownWallTimeMilliseconds;
-      expect(limit).toBeLessThan(
-        sessionWorktreePolicy.setupWallTimeMilliseconds,
-      );
-      const reader = createReadStream(pipe);
-      const started = once(reader, "data");
-      const ended = once(reader, "end");
-      yield* TestClock.setTime(Date.now());
-      const sweeping = yield* Effect.forkChild(fixture.service.pruneDue);
-      yield* Effect.promise(() => started);
-
-      yield* TestClock.adjust(limit - 1);
-      expect(sweeping.pollUnsafe()).toBeUndefined();
-      yield* TestClock.adjust(1);
-      const pruned = yield* Fiber.join(sweeping);
-      yield* Effect.promise(() => ended);
-
-      expect(pruned).toBe(1);
-      expect(yield* present(root)).toBe(false);
-      expect(teardownEvents(fixture, session.id)).toEqual([
-        expect.objectContaining({
-          reasonCode: "timed_out",
-          sessionId: session.id,
-          state: "failed",
-        }),
-      ]);
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "a failing teardown still removes the worktree, keeps the work and reports its reason code",
-  () =>
-    Effect.gen(function* () {
-      const fixture = yield* withTeardown(() => failing);
-      const session = yield* create(fixture);
-      const minted = yield* confirm(fixture, session.id);
-      yield* live(fixture.service.prepare(session.id));
-
-      const { pruned, root } = yield* workArchiveAndPrune(fixture, session);
-
-      expect(pruned).toBe(1);
-      expect(yield* teardownMark(fixture, session.id)).toBe("ran");
-      expect(yield* present(root)).toBe(false);
-      expect(yield* keptWork(fixture, session.worktree?.branch ?? "")).toBe(
-        "done\n",
-      );
-      expect(teardownEvents(fixture, session.id)).toEqual([
-        {
-          reasonCode: "script_failed",
-          sessionId: session.id,
-          state: "failed",
-          teardownDigest: minted.setupDigest,
-        },
-      ]);
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "keeps a setup-only digest byte-identical, so a confirmation made before teardowns still holds",
-  () =>
-    Effect.gen(function* () {
-      const fixture = yield* start({});
-      const session = yield* create(fixture);
-
-      const minted = yield* preview(fixture, session.id, "command_setup");
-
-      expect(minted.teardown).toBeUndefined();
-      expect(minted.setupDigest).toBe(
-        hash(
-          canonicalJson({
-            command: minted.setup.command,
-            files: minted.setup.files,
-          }),
-        ),
-      );
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "keeps the setup and teardown digest byte-identical without a dev command, and folds a dev command into it",
-  () =>
-    Effect.gen(function* () {
-      const plain = yield* withTeardown();
-      const plainSession = yield* create(plain);
-      const without = yield* preview(plain, plainSession.id, "command_plain");
-      const developmentFixture = yield* start({
-        dev: ["/bin/sh", "dev.sh"],
-        teardown: teardownCommand,
-      });
-      const developmentSession = yield* create(developmentFixture);
-      const withDevelopment = yield* preview(
-        developmentFixture,
-        developmentSession.id,
-        "command_dev",
-      );
-
-      expect(without.dev).toBeUndefined();
-      expect(without.setupDigest).toBe(
-        hash(
-          canonicalJson({
-            command: without.setup.command,
-            files: without.setup.files,
-            teardown: without.teardown,
-          }),
-        ),
-      );
-      expect(withDevelopment.dev?.command).toEqual(["/bin/sh", "dev.sh"]);
-      expect(withDevelopment.setupDigest).toBe(
-        hash(
-          canonicalJson({
-            command: withDevelopment.setup.command,
-            dev: withDevelopment.dev,
-            files: withDevelopment.setup.files,
-            teardown: withDevelopment.teardown,
-          }),
-        ),
-      );
-      expect(withDevelopment.setupDigest).not.toBe(without.setupDigest);
     }).pipe(Effect.scoped),
 );
