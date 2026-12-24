@@ -13,17 +13,17 @@ import { Effect, Option, Redacted, Schema } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
 import {
   type SecretStoreService,
   triggerSecretRef,
-} from "../secret-store/index.js";
-import { appendDerivedEvent } from "../storage/journal/index.js";
+} from "../../secret-store/index.js";
+import { appendDerivedEvent } from "../../storage/journal/index.js";
 import {
   type StoreConnection,
   storeConnection,
-} from "../storage/transaction/index.js";
-import { verifyBody } from "../webhooks/index.js";
+} from "../../storage/transaction/index.js";
+import { verifyBody } from "../../webhooks/index.js";
 
 import { recordRequestedFire } from "./fires.js";
 import { hash } from "./proof.js";

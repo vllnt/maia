@@ -11,47 +11,47 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { readAgent } from "../agents/record/index.js";
+import { readAgent } from "../../agents/record/index.js";
 import {
   journalHead,
   type KindEvent,
   listKindEventsBetween,
-} from "../events/index.js";
+} from "../../events/index.js";
 import {
   findActiveHold,
   heldError,
   requireActiveProject,
-} from "../hold/index.js";
-import { nodeAutomationActorId } from "../node-automation/index.js";
+} from "../../hold/index.js";
+import { nodeAutomationActorId } from "../../node-automation/index.js";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
 import {
   AUTO_RESUME_ACTOR_ID,
   autoResumeCommandId,
-} from "../session/resume/index.js";
-import { MAX_SIGNED_SQLITE_INTEGER } from "../storage/journal/index.js";
+} from "../../session/resume/index.js";
+import { MAX_SIGNED_SQLITE_INTEGER } from "../../storage/journal/index.js";
 import {
   type StoreConnection,
   storeConnection,
-} from "../storage/transaction/index.js";
-
-import type { RoutineRequest, RoutineResult } from "./contract.js";
+} from "../../storage/transaction/index.js";
 import {
   agentDisabled,
   homeSessionOf,
   homeSessionUnavailable,
   lacksHomeSession,
   targetSessionOf,
-} from "./home-session/index.js";
+} from "../home-session/index.js";
+import { type DueSlot, dueSlot, parseSchedule } from "../schedule/index.js";
+
+import type { RoutineRequest, RoutineResult } from "./contract.js";
 import {
   readRoutine,
   ROUTINE_ROW_SELECT,
   routineFromRow,
   sequenceOfCursor,
 } from "./record.js";
-import { type DueSlot, dueSlot, parseSchedule } from "./schedule/index.js";
 
 type FireReason = NonNullable<RoutineFire["reason"]>;
 /** The reasons a fire fails for; an overlap or a precheck skips it instead. */

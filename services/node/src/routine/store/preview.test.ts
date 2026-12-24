@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
 
-import { makeSessionTestDatabase } from "../testing/database.js";
-
-import { confirmRequest, preview, run } from "./testing/store-fixture.js";
+import { makeSessionTestDatabase } from "../../testing/database.js";
+import { confirmRequest, preview, run } from "../testing/store-fixture.js";
 
 let database: ReturnType<typeof makeSessionTestDatabase>;
 beforeEach(() => {
