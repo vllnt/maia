@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -9,28 +9,16 @@ import { Duration, Effect, Fiber, Schedule } from "effect";
 import { expect, vi } from "vitest";
 
 import { type BrowserRequest, isBrowserRequest } from "../../browser/index.js";
-import {
-  makePortLeaseService,
-  parsePortLeaseRange,
-  systemPortProbe,
-} from "../../port-lease/index.js";
-import {
-  browserInstalled,
-  smallBrowserMemory,
-  testBrowserNetwork,
-} from "../../testing/browser.js";
+import { systemPortProbe } from "../../port-lease/index.js";
+import { browserInstalled } from "../../testing/browser.js";
 import { setSessionState } from "../../testing/port-lease-database.js";
-import { executeSessionRequest } from "../application/index.js";
 
+import { actorId } from "./testing/fixture.js";
 import {
-  actorId,
-  bubblewrap,
-  confirmSetupScript,
-  makeCodingFixture,
-  makeRoot,
-  removeRoot,
-  type RepositoryFiles,
-} from "./testing/fixture.js";
+  configWith,
+  type Preview,
+  previewFixture,
+} from "./testing/preview-fixture.js";
 
 // Each test runs real Git, a real dev server process and a real Chromium.
 vi.setConfig({ testTimeout: 60_000 });
@@ -48,36 +36,6 @@ const bubblewrapUsable =
     "/usr/bin/true",
   ]).status === 0;
 
-/**
- * A dev server that listens where the Node says, redirects `/away` to the
- * next loopback port and exits with 3 at `/quit`. Given `--hang`, it never
- * listens and runs until something stops it.
- */
-const DEV_SERVER = `import { createServer } from "node:http";
-if (process.argv.includes("--hang")) setInterval(() => {}, 1000);
-else createServer((request, response) => {
-  if (request.url === "/quit") {
-    response.end("bye", () => process.exit(3));
-    return;
-  }
-  if (request.url === "/away") {
-    const next = Number(process.env.PORT) + 1;
-    response.writeHead(302, { location: \`http://127.0.0.1:\${next}/\` });
-    response.end();
-    return;
-  }
-  response.writeHead(200, { "content-type": "text/html" });
-  response.end("<!doctype html><title>Dev preview</title><h1>Preview</h1>");
-}).listen(Number(process.env.PORT), process.env.HOST);
-`;
-
-const configWith = (withPreview: boolean, extra: readonly string[] = []) =>
-  JSON.stringify({
-    schemaVersion: 1,
-    setup: ["/bin/sh", "setup.sh"],
-    ...(withPreview ? { dev: [process.execPath, "dev.mjs", ...extra] } : {}),
-  });
-
 const request = (
   method: BrowserRequest["method"],
   parameters: Record<string, unknown>,
@@ -88,94 +46,6 @@ const request = (
   if (!isBrowserRequest(payload)) throw new TypeError(method);
   return payload;
 };
-
-const committed: RepositoryFiles = [
-  ["README.md", "fixture\n"],
-  ["setup.sh", "true\n"],
-  ["dev.mjs", DEV_SERVER],
-];
-
-/** A coding Session whose confirmed setup ran, with one leased port and a browser service. */
-const previewFixture = (input: {
-  readonly bubblewrap?: boolean;
-  readonly dev: boolean;
-  readonly extra?: readonly string[];
-}) =>
-  Effect.gen(function* () {
-    const fixture = yield* Effect.acquireRelease(
-      Effect.promise(async () => {
-        const root = await makeRoot();
-        const made = await makeCodingFixture({
-          committed,
-          ...(input.bubblewrap === true ? { contain: bubblewrap } : {}),
-          ignored: [
-            [".maia/worktree.json", configWith(input.dev, input.extra)],
-          ],
-          root,
-        });
-        return { ...made, root };
-      }),
-      (made) =>
-        Effect.promise(async () => {
-          await made.release();
-          await removeRoot(made.root);
-        }),
-    );
-    const created = yield* executeSessionRequest(
-      {
-        database: fixture.database,
-        inspector: fixture.inspector,
-        runtime: { maiaVersion: "0", runtimeDirectory: fixture.root },
-        worktrees: fixture.service,
-      },
-      {
-        method: "session.create",
-        parameters: {
-          commandId: "command_create_coder",
-          connectionId: fixture.connectionId,
-          expectedRevision: "0",
-          workspaceId: fixture.workspaceId,
-          worktree: { baseRef: "main" },
-        },
-      },
-    );
-    if (created.method !== "session.create") throw new Error("No Session.");
-    const sessionId = created.session.id;
-    yield* Effect.promise(() => confirmSetupScript(fixture.service, sessionId));
-    yield* fixture.service.prepare(sessionId);
-    const leases = yield* makePortLeaseService({
-      probe: systemPortProbe,
-      ...(parsePortLeaseRange() === undefined
-        ? {}
-        : { range: parsePortLeaseRange() }),
-      store: fixture.database.makePortLeaseStore("epoch_preview"),
-    });
-    const leased = yield* leases.execute(
-      { actorId, principalId: actorId, sessionId },
-      {
-        method: "port.lease.acquire",
-        parameters: { commandId: "command_lease", purpose: "dev-server" },
-      },
-    );
-    if (leased.method !== "port.lease.acquire") throw new Error("No lease.");
-    const browser = yield* fixture.database.makeBrowserService({
-      artifactDirectory: join(
-        mkdtempSync(join(fixture.root, "artifacts-")),
-        "browser",
-      ),
-      host: { memory: smallBrowserMemory, network: testBrowserNetwork },
-      previewServers: {
-        start: (session, port) =>
-          fixture.service.startPreviewServer(session, port),
-      },
-    });
-    const lease = leased.lease;
-    const port = lease.ports[0];
-    if (port === undefined) throw new Error("No port.");
-    return { browser, fixture, leaseId: lease.leaseId, port, sessionId };
-  });
-
-type Preview = Effect.Success<ReturnType<typeof previewFixture>>;
 
 const operator = { actorId };
 
