@@ -22,16 +22,6 @@
     "apps/cli/src/session/tree/tree/index.ts": "apps/cli/src/session/tree/tree.ts",
     "apps/cli/src/session/tree/tree/lifecycle.ts": "apps/cli/src/session/tree/tree.ts",
     "apps/cli/src/session/tree/tree/turns.ts": "apps/cli/src/session/tree/tree.ts",
-    "services/node/src/discovery/adoption/preview/index.ts": "services/node/src/discovery/adoption/preview.ts",
-    "services/node/src/discovery/adoption/preview/placement.ts": "services/node/src/discovery/adoption/preview.ts",
-    "services/node/src/session/turn/application/requests/admission.ts": "services/node/src/session/turn/application/requests.ts",
-    "services/node/src/session/turn/application/requests/index.ts": "services/node/src/session/turn/application/requests.ts",
-    "services/node/src/session/turn/application/requests/interrupt.ts": "services/node/src/session/turn/application/requests.ts",
-    "services/node/src/session/turn/application/requests/queue.ts": "services/node/src/session/turn/application/requests.ts",
-    "services/node/src/session/turn/application/requests/runtime.ts": "services/node/src/session/turn/application/requests.ts",
-    "services/node/src/session/turn/application/requests/send.ts": "services/node/src/session/turn/application/requests.ts",
-    "services/node/src/session/turn/application/requests/steer-confirm.ts": "services/node/src/session/turn/application/requests.ts",
-    "services/node/src/session/turn/application/requests/steer.ts": "services/node/src/session/turn/application/requests.ts",
     "services/node/src/voice/orchestrator/calls.ts": "services/node/src/voice/orchestrator.ts",
     "services/node/src/voice/orchestrator/context.ts": "services/node/src/voice/orchestrator.ts",
     "services/node/src/voice/orchestrator/index.ts": "services/node/src/voice/orchestrator.ts",
@@ -739,149 +729,6 @@
         ]
       },
       {
-        "services/node/src/discovery/adoption/confirm.ts": [
-          "static services/node/src/discovery/adoption/preview.ts",
-          "static services/node/src/discovery/adoption/stored-preview.ts",
-          "static services/node/src/discovery/sessions/index.ts"
-        ],
-        "services/node/src/discovery/adoption/index.ts": [
-          "static services/node/src/discovery/adoption/confirm.ts",
-          "static services/node/src/discovery/adoption/preview.ts",
-          "static services/node/src/discovery/adoption/resume.ts"
-        ],
-        "services/node/src/discovery/adoption/preview.ts": [
-          "static services/node/src/discovery/adoption/stored-preview.ts",
-          "static services/node/src/discovery/sessions/index.ts",
-          "static services/node/src/discovery/storage/index.ts"
-        ],
-        "services/node/src/discovery/adoption/resume.ts": [
-          "static services/node/src/discovery/sessions/index.ts"
-        ],
-        "services/node/src/discovery/adoption/stored-preview.ts": [
-          "type services/node/src/discovery/sessions/index.ts",
-          "type services/node/src/discovery/storage/index.ts"
-        ],
-        "services/node/src/discovery/application.ts": [
-          "static services/node/src/discovery/adoption/index.ts",
-          "static services/node/src/discovery/sessions/index.ts"
-        ],
-        "services/node/src/discovery/index.ts": [
-          "static services/node/src/discovery/adoption/index.ts",
-          "static services/node/src/discovery/application.ts",
-          "static services/node/src/discovery/storage/index.ts",
-          "type services/node/src/discovery/sessions/index.ts"
-        ],
-        "services/node/src/discovery/sessions/candidates.ts": [
-          "static services/node/src/discovery/storage/index.ts"
-        ],
-        "services/node/src/discovery/sessions/history-read.ts": [
-          "type services/node/src/discovery/sessions/native-session.ts"
-        ],
-        "services/node/src/discovery/sessions/index.ts": [
-          "static services/node/src/discovery/sessions/history-read.ts",
-          "static services/node/src/discovery/sessions/native-session.ts",
-          "static services/node/src/discovery/sessions/sessions.ts"
-        ],
-        "services/node/src/discovery/sessions/native-session.ts": [
-          "static services/node/src/discovery/sessions/candidates.ts",
-          "type services/node/src/discovery/storage/index.ts"
-        ],
-        "services/node/src/discovery/sessions/scan.ts": [
-          "static services/node/src/discovery/sessions/candidates.ts",
-          "static services/node/src/discovery/storage/index.ts"
-        ],
-        "services/node/src/discovery/sessions/sessions.ts": [
-          "static services/node/src/discovery/sessions/candidates.ts",
-          "static services/node/src/discovery/sessions/scan.ts",
-          "type services/node/src/discovery/sessions/native-session.ts"
-        ],
-        "services/node/src/discovery/storage/index.ts": [
-          "static services/node/src/discovery/storage/storage.ts"
-        ],
-        "services/node/src/discovery/storage/storage.ts": [
-          "static services/node/src/session/index.ts"
-        ],
-        "services/node/src/orchestration/application.ts": [
-          "type services/node/src/storage/database/index.ts"
-        ],
-        "services/node/src/orchestration/index.ts": [
-          "static services/node/src/orchestration/application.ts"
-        ],
-        "services/node/src/run-ledger/application.ts": [
-          "static services/node/src/session/index.ts",
-          "type services/node/src/storage/database/index.ts"
-        ],
-        "services/node/src/run-ledger/attention.ts": [
-          "static services/node/src/session/index.ts"
-        ],
-        "services/node/src/run-ledger/index.ts": [
-          "static services/node/src/run-ledger/application.ts",
-          "static services/node/src/run-ledger/store.ts"
-        ],
-        "services/node/src/run-ledger/store.ts": [
-          "static services/node/src/run-ledger/attention.ts",
-          "type services/node/src/session/index.ts"
-        ],
-        "services/node/src/session/application/activation.ts": [
-          "type services/node/src/storage/database/index.ts"
-        ],
-        "services/node/src/session/application/archive.ts": [
-          "static services/node/src/session/worktree/index.ts",
-          "type services/node/src/storage/database/index.ts"
-        ],
-        "services/node/src/session/application/index.ts": [
-          "static services/node/src/session/application/activation.ts",
-          "static services/node/src/session/application/requests.ts"
-        ],
-        "services/node/src/session/application/requests.ts": [
-          "static services/node/src/session/application/activation.ts",
-          "static services/node/src/session/application/archive.ts",
-          "type services/node/src/session/worktree/index.ts",
-          "type services/node/src/storage/database/index.ts"
-        ],
-        "services/node/src/session/index.ts": [
-          "static services/node/src/session/application/index.ts",
-          "static services/node/src/session/turn/application/index.ts",
-          "static services/node/src/session/worktree/index.ts"
-        ],
-        "services/node/src/session/turn/application/index.ts": [
-          "static services/node/src/session/turn/application/requests.ts"
-        ],
-        "services/node/src/session/turn/application/requests.ts": [
-          "type services/node/src/storage/database/index.ts"
-        ],
-        "services/node/src/session/worktree/context.ts": [
-          "type services/node/src/storage/database/index.ts"
-        ],
-        "services/node/src/session/worktree/copies.ts": [
-          "static services/node/src/session/worktree/context.ts"
-        ],
-        "services/node/src/session/worktree/create.ts": [
-          "static services/node/src/session/worktree/context.ts",
-          "static services/node/src/session/worktree/copies.ts"
-        ],
-        "services/node/src/session/worktree/diff.ts": [
-          "static services/node/src/session/worktree/context.ts",
-          "static services/node/src/session/worktree/copies.ts"
-        ],
-        "services/node/src/session/worktree/index.ts": [
-          "static services/node/src/session/worktree/context.ts",
-          "static services/node/src/session/worktree/service.ts"
-        ],
-        "services/node/src/session/worktree/lifecycle.ts": [
-          "static services/node/src/session/worktree/context.ts",
-          "static services/node/src/session/worktree/copies.ts"
-        ],
-        "services/node/src/session/worktree/prune.ts": [
-          "static services/node/src/session/worktree/context.ts"
-        ],
-        "services/node/src/session/worktree/service.ts": [
-          "static services/node/src/session/worktree/context.ts",
-          "static services/node/src/session/worktree/create.ts",
-          "static services/node/src/session/worktree/diff.ts",
-          "static services/node/src/session/worktree/lifecycle.ts",
-          "static services/node/src/session/worktree/prune.ts"
-        ],
         "services/node/src/storage/database/index.ts": [
           "static services/node/src/storage/database/node-database.ts"
         ],
@@ -889,9 +736,6 @@
           "type services/node/src/storage/database/node-database.ts"
         ],
         "services/node/src/storage/database/node-database.ts": [
-          "static services/node/src/discovery/index.ts",
-          "static services/node/src/orchestration/index.ts",
-          "static services/node/src/run-ledger/index.ts",
           "static services/node/src/storage/database/integration-authorization-operations.ts",
           "static services/node/src/storage/database/recovery.ts",
           "static services/node/src/storage/database/voice-pi-relay-operations.ts"
@@ -900,10 +744,10 @@
           "static services/node/src/voice/index.ts"
         ],
         "services/node/src/storage/database/voice-pi-relay-operations.ts": [
-          "static services/node/src/voice/index.ts"
+          "static services/node/src/voice/index.ts",
+          "type services/node/src/voice/index.ts"
         ],
         "services/node/src/voice/application.ts": [
-          "type services/node/src/storage/database/index.ts",
           "type services/node/src/voice/orchestrator.ts"
         ],
         "services/node/src/voice/index.ts": [
@@ -911,7 +755,6 @@
           "static services/node/src/voice/orchestrator.ts"
         ],
         "services/node/src/voice/orchestrator.ts": [
-          "static services/node/src/session/turn/application/index.ts",
           "type services/node/src/storage/database/index.ts"
         ]
       }

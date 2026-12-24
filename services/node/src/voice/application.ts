@@ -15,11 +15,12 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 import { issuePreviewProof } from "../runtime/index.js";
-import type { NodeDatabaseResource } from "../storage/database/index.js";
+import type { NodeDatabaseOperations } from "../storage/database/operations/index.js";
 
 import type { VoicePiRelayEffect } from "./effect.js";
 import type { VoiceOrchestratorService } from "./orchestrator.js";
 import { voicePiRelayRequestDigest } from "./request-digest.js";
+import type { VoicePiRelayDatabaseOperations } from "./storage.js";
 
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
 
@@ -49,15 +50,15 @@ type VoicePiRelayReconcileRequest = Extract<
 >;
 
 type VoiceRelayDatabase = Pick<
-  NodeDatabaseResource,
+  VoicePiRelayDatabaseOperations,
   | "acknowledgeVoicePiRelay"
   | "claimPreparedVoicePiRelay"
   | "fenceVoicePiRelayOutcomeUnknown"
   | "prepareVoicePiRelay"
   | "previewVoicePiRelay"
   | "reconcileVoicePiRelay"
-  | "showActiveWorkspaceContext"
->;
+> &
+  Pick<NodeDatabaseOperations, "showActiveWorkspaceContext">;
 
 const outcomeUnknown = () =>
   makeNodeRuntimeError(
