@@ -1,7 +1,7 @@
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
-import type { CliNodeEffect } from "./client.js";
+import type { CliNodeEffect } from "./node-operation/index.js";
 
 type BoundedWait<TValue> = {
   /** The longest one Node request holds; each request asks for at most this. */

@@ -10,11 +10,11 @@ import { Schema } from "effect";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
 import {
   readSession,
   statementWithBigInts,
-} from "../session/storage/record/index.js";
+} from "../../session/storage/record/index.js";
 
 import {
   type InteractionScope,

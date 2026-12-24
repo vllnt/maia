@@ -4,8 +4,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { InteractionListParameters } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-import { statementWithBigInts } from "../session/storage/record/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { statementWithBigInts } from "../../session/storage/record/index.js";
 
 import { type InteractionStoreContext, nullValue } from "./contract.js";
 

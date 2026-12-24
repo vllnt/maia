@@ -6,8 +6,8 @@ import * as Effect from "effect/Effect";
  * `runtime.root` of the profile's (`default` when the caller names none)
  * `config.toml` (`readProfileConfig`), which test mode requires so no test
  * reaches a real Node. Discovery reads the same setting in the SDK. An
- * invalid file fails with the message that names its key; client.ts loads
- * this module for the test-mode check.
+ * invalid file fails with the message that names its key; node-connection.ts
+ * loads this module for the test-mode check.
  */
 export const configuredRuntimeRoot = (
   profile: string | undefined,

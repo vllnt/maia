@@ -12,9 +12,9 @@ import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../storage/schema/index.js";
-import { storeConnection } from "../storage/transaction/index.js";
-import { sqliteCoordinationStoreLayer } from "../store/index.js";
+} from "../../storage/schema/index.js";
+import { storeConnection } from "../../storage/transaction/index.js";
+import { sqliteCoordinationStoreLayer } from "../../store/index.js";
 
 import { ensureInteractionCursorSecret } from "./database-operations.js";
 
