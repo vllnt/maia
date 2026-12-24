@@ -1,13 +1,12 @@
 import type { Effect, Scope, Stream } from "effect";
 
-import type { NodeRuntimeError } from "../../../errors/index.js";
+import type { NodeRuntimeError } from "../../../../errors/index.js";
 import type {
   ProcessLaunchAuthorization,
   ProcessTreeContainment,
   RegisteredProcessResourceLaunchRequest,
-} from "../contract/index.js";
-
-import type { NativeProcessHostArtifactLease } from "./artifact/index.js";
+} from "../../contract/index.js";
+import type { NativeProcessHostArtifactLease } from "../artifact/index.js";
 
 export type NativeProcessHostHelperExit = {
   readonly code: null | number;

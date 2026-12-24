@@ -12,7 +12,7 @@ import {
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../errors/index.js";
+} from "../../../../errors/index.js";
 import {
   type ManagedProcessExit,
   type ManagedProcessInput,
@@ -20,16 +20,14 @@ import {
   type ProcessCleanupOutcome,
   processResourcePolicy,
   type RegisteredProcessResourceLaunchRequest,
-} from "../contract/index.js";
-
-import type { NativeProcessHostTransport } from "./bootstrap.js";
+} from "../../contract/index.js";
+import type { NativeProcessHostTransport } from "../contract/index.js";
 import type {
   NativeProcessHostLeaseHandle,
   NativeProcessHostObservedSnapshot,
   NativeProcessHostPrepared,
   NativeProcessHostSamplingDiagnostics,
-} from "./contract.js";
-import type { NativeProcessHostOutput } from "./output.js";
+} from "../contract/index.js";
 import {
   encodeProcessHostMessage,
   PROCESS_HOST_FRAME_HEADER_BYTES,
@@ -41,7 +39,9 @@ import {
   ProcessHostProtocolError,
   ProcessHostProtocolSequence,
   type ProcessHostTerminalAcknowledgement,
-} from "./protocol/index.js";
+} from "../protocol/index.js";
+
+import type { NativeProcessHostOutput } from "./output.js";
 import {
   isNativeProcessHostInboundMessage,
   NativeProcessHostState,

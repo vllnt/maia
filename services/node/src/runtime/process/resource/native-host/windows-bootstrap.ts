@@ -12,7 +12,7 @@ import type {
   NativeProcessHostBootstrap,
   NativeProcessHostHelperExit,
   NativeProcessHostTransport,
-} from "./bootstrap.js";
+} from "./contract/index.js";
 
 const transportError = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("transport_failed", message);

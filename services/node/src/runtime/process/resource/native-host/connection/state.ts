@@ -3,19 +3,17 @@ import { Clock, Deferred, Effect, type Stream } from "effect";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../../../errors/index.js";
+} from "../../../../errors/index.js";
 import {
   type ManagedProcessExit,
   type ProcessCleanupOutcome,
   processResourcePolicy,
-} from "../contract/index.js";
-
+} from "../../contract/index.js";
 import type {
   NativeProcessHostObservedSnapshot,
   NativeProcessHostPrepared,
   NativeProcessHostSamplingDiagnostics,
-} from "./contract.js";
-import type { NativeProcessHostOutput } from "./output.js";
+} from "../contract/index.js";
 import {
   copyProcessHostSnapshotPayloadInto,
   decodeStoredHostSamplingMetrics,
@@ -24,7 +22,9 @@ import {
   type ProcessHostMessage,
   processHostMessageType,
   type ProcessHostSnapshotPayload,
-} from "./protocol/index.js";
+} from "../protocol/index.js";
+
+import type { NativeProcessHostOutput } from "./output.js";
 
 type PreparedMessage = Extract<
   ProcessHostMessage,

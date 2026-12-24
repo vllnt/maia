@@ -17,11 +17,8 @@ import { describe, expect } from "vitest";
 import {
   processResourcePolicy,
   type RegisteredProcessResourceLaunchRequest,
-} from "../contract/index.js";
-
-import type { NativeProcessHostTransport } from "./bootstrap.js";
-import { NativeProcessHostConnection } from "./connection.js";
-import { makeNativeProcessHostOutput } from "./output.js";
+} from "../../contract/index.js";
+import type { NativeProcessHostTransport } from "../contract/index.js";
 import {
   decodeProcessHostMessage,
   encodeProcessHostMessage,
@@ -31,7 +28,10 @@ import {
   type ProcessHostLease,
   type ProcessHostMessage,
   processHostMessageType,
-} from "./protocol/index.js";
+} from "../protocol/index.js";
+
+import { NativeProcessHostConnection } from "./connection.js";
+import { makeNativeProcessHostOutput } from "./output.js";
 
 const terminalId = "terminal_fence_interruption";
 
