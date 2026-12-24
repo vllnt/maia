@@ -722,6 +722,12 @@ const startSession = (rig: Rig, workspaceId: string) =>
     ),
   );
 
+/**
+ * How long a read waits for the Node's own database work, such as the log
+ * recovery after a kill, before it reports a lock error.
+ */
+const DATABASE_WAIT_MILLISECONDS = 10_000;
+
 /** Reads the Node's database as an operator would, through a connection that cannot write. */
 const readDatabase = <TValue>(
   rig: Rig,
@@ -732,6 +738,7 @@ const readDatabase = <TValue>(
     const [profile = ""] = readdirSync(state);
     const database = new DatabaseSync(join(state, profile, "maia.sqlite"), {
       readOnly: true,
+      timeout: DATABASE_WAIT_MILLISECONDS,
     });
     try {
       return read(database);
