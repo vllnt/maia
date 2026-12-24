@@ -5,6 +5,12 @@ import { EXECUTOR_IDS, type Routine } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import {
+  holdsDefinition,
+  type MapOptions,
+  mapRoutineFile,
+  parseRoutineFile,
+} from "./portable.js";
+import {
   CREDENTIALS,
   PROMPT_BODY,
   ROUTINE_ENGINE,
@@ -12,14 +18,7 @@ import {
   ROUTINE_NAME,
   ROUTINE_PROMPT,
   routineText,
-} from "../../testing/routine-file.js";
-
-import {
-  holdsDefinition,
-  type MapOptions,
-  mapRoutineFile,
-  parseRoutineFile,
-} from "./portable.js";
+} from "./testing/routine-file.js";
 
 const BODY = `${PROMPT_BODY}\n`;
 const OPTIONS: MapOptions = { projectId: "project_01" };
