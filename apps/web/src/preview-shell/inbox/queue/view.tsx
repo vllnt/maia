@@ -1,18 +1,12 @@
 "use client";
 
-import { type ReactNode, useEffect, useState } from "react";
-
 import { cn } from "@vllnt/ui";
 import { Archive, ChevronLeft } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { ListRowBody, listRowClass } from "../../../rows";
 import type { SessionRow } from "../..";
-import {
-  isTextField,
-  onWindowKeyDown,
-  usePreviewStore,
-  useShellNow,
-} from "../../frame";
+import { usePreviewStore, useShellNow } from "../../frame";
 import { ageOf } from "../../goals";
 import { useNavigate } from "../../navigation";
 import {
@@ -21,18 +15,9 @@ import {
   principalOf,
   rosterOf,
 } from "../../people";
-import { listedSessionOf, SessionHoverCard } from "../../session-card";
+import { SessionHoverCard } from "../../session-card";
 import type { InboxFilter, InboxItem, InboxKind } from "../model";
-import {
-  clampActive,
-  INBOX_FILTERS,
-  inboxBadgeOf,
-  inboxCountsOf,
-  inboxKeyOf,
-  inboxViewOf,
-  type TriageAction,
-  triageItem,
-} from "../model";
+import { INBOX_FILTERS, inboxBadgeOf, inboxCountsOf } from "../model";
 
 import {
   type Change,
@@ -41,14 +26,15 @@ import {
   useCanArchive,
   useChange,
 } from "./detail";
-import { inboxItemsOf } from "./queue";
+import { FOCUS, Header, META, Tabs } from "./header";
 import { RunningSessions } from "./running";
+import {
+  type Inbox,
+  sessionPropertyOf,
+  useInbox,
+  useTriageKeys,
+} from "./state";
 import { targetOf } from "./where";
-
-const META =
-  "text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-secondary))]";
-const FOCUS =
-  "outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[oklch(var(--shell-text-primary))]";
 
 /** An item's age, from the Node's last read. */
 const Age = ({ at }: { readonly at: string }) => (
@@ -208,197 +194,6 @@ const Row = ({
     )}
   </li>
 );
-
-const Header = ({ unread }: { readonly unread: number }) => (
-  <header className="flex h-[var(--shell-header-h)] shrink-0 items-center gap-x-2 border-b border-[oklch(var(--shell-divider))] px-[var(--shell-header-pad-x)]">
-    <h1 className="text-[length:var(--shell-fs-body)] font-[var(--shell-fw-semibold)] text-[oklch(var(--shell-text-primary))]">
-      Inbox
-    </h1>
-    <span
-      aria-label={`${String(unread)} unread`}
-      className={cn(META, "tabular-nums")}
-    >
-      {unread}
-    </span>
-    <span
-      className={cn(
-        META,
-        "ml-auto hidden [@container(min-width:44rem)]:inline",
-      )}
-    >
-      j k move · u unread · ↵ open
-    </span>
-  </header>
-);
-
-const Tabs = ({
-  counts,
-  filter,
-  onFilter,
-}: {
-  readonly counts: Readonly<Record<InboxFilter, number>>;
-  readonly filter: InboxFilter;
-  readonly onFilter: (filter: InboxFilter) => void;
-}) => (
-  <nav
-    aria-label="Inbox filters"
-    className="flex shrink-0 flex-wrap gap-1 border-b border-[oklch(var(--shell-divider))] px-3 py-1.5"
-  >
-    {INBOX_FILTERS.map((each) => (
-      <button
-        aria-pressed={filter === each.id}
-        className={cn(
-          "inline-flex h-7 shrink-0 items-center gap-x-1.5 rounded-[var(--radius-control)] px-2 text-[length:var(--shell-fs-meta)]",
-          FOCUS,
-          filter === each.id
-            ? "bg-[oklch(var(--shell-rail-row-active))] text-[oklch(var(--shell-text-primary))]"
-            : "text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))]",
-        )}
-        key={each.id}
-        onClick={() => {
-          onFilter(each.id);
-        }}
-        type="button"
-      >
-        {each.label}
-        <span className="tabular-nums text-[oklch(var(--shell-text-muted))]">
-          {counts[each.id]}
-        </span>
-      </button>
-    ))}
-  </nav>
-);
-
-/**
- * The items with the read marks the person set on this page: the frame's
- * waiting Sessions. Read and unread are the viewer's own marks; a Session
- * that stops waiting, or the person archives, leaves.
- */
-const useItems = (workspaceId: string) => {
-  const { data } = usePreviewStore();
-  const [read, setRead] = useState<ReadonlyMap<string, boolean>>(
-    () => new Map(),
-  );
-  const items = inboxItemsOf(data, workspaceId).map((item) => {
-    const unread = read.get(item.id);
-    return unread === undefined ? item : { ...item, unread };
-  });
-  const triage = (id: string, action: TriageAction) => {
-    const [next] = triageItem(
-      items.filter((item) => item.id === id),
-      { action, id },
-    );
-    if (next === undefined) return;
-    setRead((current) => new Map(current).set(id, next.unread));
-  };
-  return { items, triage };
-};
-
-/** The Inbox's state: the items, the tab, the active row and the phone's open detail. */
-const useInbox = (workspaceId: string, initialFilter: InboxFilter) => {
-  const { items, triage } = useItems(workspaceId);
-  const [filter, setFilter] = useState<InboxFilter>(initialFilter);
-  const [active, setActive] = useState(0);
-  const [phoneDetail, setPhoneDetail] = useState(false);
-  const view = inboxViewOf(items, filter);
-  const index = clampActive(active, view.length);
-  const choose = (next: InboxFilter) => {
-    setFilter(next);
-    setActive(0);
-    setPhoneDetail(false);
-  };
-  return {
-    act: triage,
-    choose,
-    current: view[index],
-    filter,
-    index,
-    items,
-    phoneDetail,
-    setActive,
-    setPhoneDetail,
-    view,
-  };
-};
-
-type Inbox = ReturnType<typeof useInbox>;
-
-/** What one triage key does to the Inbox. */
-const runKey = (
-  inbox: Inbox,
-  action: NonNullable<ReturnType<typeof inboxKeyOf>>,
-  {
-    change,
-    open,
-  }: { readonly change: Change; readonly open: (item: InboxItem) => void },
-) => {
-  const { current, index, view } = inbox;
-  if (current === undefined) return;
-  switch (action) {
-    case "next":
-    case "previous": {
-      const step = action === "next" ? 1 : -1;
-      inbox.setActive(clampActive(index + step, view.length));
-      return;
-    }
-    case "open":
-      open(current);
-      return;
-
-    case "toggle-unread":
-      inbox.act(current.id, "toggle-unread");
-      return;
-
-    case "archive":
-    case "done":
-    case "snooze":
-      change(current, action);
-      return;
-  }
-};
-
-/** Whether a key press starts on a button or link that is not an Inbox row: Enter stays that control's own. */
-const onControl = (target: EventTarget | null) =>
-  target instanceof Element &&
-  target.closest("a, button, [role=menuitem]") !== null &&
-  target.closest("[data-inbox-row]") === null;
-
-/** j/k move, u unread, Enter opens, d done, h snooze, e archive: outside text fields, without modifiers. */
-const useTriageKeys = (
-  inbox: Inbox,
-  open: (item: InboxItem) => void,
-  change: Change,
-) => {
-  useEffect(
-    () =>
-      onWindowKeyDown((event) => {
-        const action = inboxKeyOf({
-          altKey: event.altKey,
-          ctrlKey: event.ctrlKey,
-          key: event.key,
-          metaKey: event.metaKey,
-          typing: isTextField(event.target),
-        });
-        if (action === undefined || inbox.current === undefined) return;
-        if (action === "open" && onControl(event.target)) return;
-        event.preventDefault();
-        runKey(inbox, action, { change, open });
-      }),
-    [change, inbox, open],
-  );
-};
-
-/** The Session an item names, as a prop, when the page lists it. */
-const sessionPropertyOf = (
-  data: Parameters<typeof listedSessionOf>[0],
-  { place }: InboxItem,
-): { readonly session?: SessionRow } => {
-  const session =
-    place.sessionId === undefined
-      ? undefined
-      : listedSessionOf(data, place.sessionId);
-  return session === undefined ? {} : { session };
-};
 
 const List = ({
   change,
