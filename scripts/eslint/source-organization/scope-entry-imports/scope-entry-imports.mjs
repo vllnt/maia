@@ -184,7 +184,7 @@ export const scopeEntryImports = {
     entry: `Import {{specifier}} through its scope entry {{entry}} and export what you need from that index.ts; private files stay inside their scope (${policyLink("imports")}).`,
     entryOrEffectEntry: `Import {{specifier}} through its scope entry {{entry}}, or an Effect value through the scope's private entry {{effectEntry}}, and export what you need from there; private files stay inside their scope (${policyLink("effectEntries")}).`,
     fixture: `Fixture {{specifier}} belongs to another scope; move it to the testing/ folder of the nearest scope both share (${policyLink("tests")}).`,
-    testSupport: `Production code must not import test support {{specifier}}; move the shared code into a production scope (${policyLink("tests")}).`,
+    testSupport: `Production code must not import test support {{specifier}}; move the helper out of testing/ into a production scope, or make the importer a test (${policyLink("tests")}).`,
   },
   name: "scope-entry-imports",
 };

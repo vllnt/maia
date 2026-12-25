@@ -54,6 +54,26 @@ void test("counts source code and leaves tests, docs and generated files free", 
   });
 });
 
+void test("leaves a testing folder free and counts the code beside it", () => {
+  [
+    "services/node/src/testing/agent.ts",
+    "apps/web/src/preview-shell/testing/workspace.tsx",
+    "packages/sdk/src/testing/index.ts",
+    "testing/helper.mjs",
+  ].forEach((path) => {
+    assert.ok(!isBudgetedSource(path), path);
+  });
+  [
+    "src/testing-utils.ts",
+    "services/node/src/testing.ts",
+    "services/node/src/run.ts",
+    "apps/web/src/preview-shell/workspace.tsx",
+    "services/node/src/contesting/agent.ts",
+  ].forEach((path) => {
+    assert.ok(isBudgetedSource(path), path);
+  });
+});
+
 void test("parses numstat records and skips binary files", () => {
   assert.deepEqual(
     parseNumstat(
