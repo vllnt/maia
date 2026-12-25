@@ -1,25 +1,31 @@
 export {
   applyCodexIntegrationAuthorization,
   applyIntegrationAuthorization,
-  beginCodexIntegrationRevocation,
-  beginIntegrationRevocation,
+} from "./apply-authorization.js";
+export {
   settleCodexIntegrationRevocation,
   settleIntegrationRevocation,
   showCodexIntegrationAuthorization,
   showIntegrationAuthorization,
 } from "./authorization-store.js";
 export {
+  beginCodexIntegrationRevocation,
+  beginIntegrationRevocation,
+} from "./begin-revocation.js";
+export {
   dispatchCodexIntegrationPermit,
   dispatchIntegrationPermit,
   issueCodexIntegrationPermit,
   issueIntegrationPermit,
-  listCodexRevokingPermitWork,
-  listCodexUnsettledPermits,
-  listUnsettledPermits,
   settleCodexIntegrationPermit,
   settleIntegrationPermit,
   startCodexIntegrationPermit,
   startIntegrationPermit,
+} from "./permit-lifecycle/index.js";
+export {
+  listCodexRevokingPermitWork,
+  listCodexUnsettledPermits,
+  listUnsettledPermits,
 } from "./permit-store.js";
 export {
   createCodexIntegrationPlan,
