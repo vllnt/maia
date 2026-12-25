@@ -41,7 +41,7 @@
   "src/command-receipt/command-receipt.test.ts": 2.1,
   "src/command-receipt/storage/list.test.ts": 11.9,
   "src/connection/access/access.integration.test.ts": 18.8,
-  "src/connection/access/admission.test.ts": 4,
+  "src/connection/access/admission/admission.test.ts": 4,
   "src/connection/application.test.ts": 2,
   "src/connection/executors/executors.integration.test.ts": 22.2,
   "src/connection/install/change.test.ts": 27.2,

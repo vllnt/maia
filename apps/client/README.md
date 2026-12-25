@@ -127,22 +127,28 @@ first pairing run redeems and its later runs reuse. The Node needs one Project, 
 the page opens onboarding instead of Workspace Home. `--seeded` starts a
 loopback Node with one Project, one running Session on the stand-in Codex
 driver and a fresh operator pairing code (`scripts/maestro-node.mjs`), and
-removes its temporary root on exit. Screenshots and logs land in
+removes its temporary root on exit. Each minute it prints a relay
+heartbeat, each failed relay request and each turn the renderer has not
+acknowledged within a minute; at the end, and on a signal, it prints
+every unacknowledged turn. The lines hold fixed fields only
+(`apps/web/e2e/relay-tap/relay-report.ts`), so a step the runner kills
+still says where each turn stood. Screenshots and logs land in
 `.artifacts/maestro/<class>/` at the repository root. The
 [iOS Maestro workflow](../../.github/workflows/ios-maestro.yml) runs the
 seeded suite 3 times on iPhone and iPad for a pull request that touches
 the shell, the web UI or the SDK's shell bridge, but not for one that
 touches only the web e2e specs.
 
-After the relay line, the seeded wrapper prints one `relay split` line for
-each operation request that ran 3 seconds or more, or did not end in a 2xx
-reply. A line holds integers (milliseconds) and closed words: when the shell
-finished its body (`body`), when the relay flushed it to the Node (`sent`),
-the Node's first and last reply byte (`first`, `end`), when the shell left
-(`gone`), the worst lateness of the relay's own timer (`tap_lag`), and the
-longest `node.status` call, made once a second straight to the Node, during
-the request (`probe`, `probe_bad`). It never holds the text of a request, a
-reply or the Node's log.
+The same report adds one `relay split` line for each operation request
+that ran 3 seconds or more, or did not end in a 2xx reply; a request
+still open at 3 seconds prints once as `pending`. A line holds integers
+(milliseconds) and closed words: when the shell finished its body
+(`body`), when the relay flushed it to the Node (`sent`), the Node's
+first and last reply byte (`first`, `end`), when the shell left
+(`gone`), the worst lateness of the relay's own timer (`tap_lag`), and
+the longest `node.status` call, made once a second straight to the
+Node, during the request (`probe`, `probe_bad`). It never holds the text
+of a request, a reply or the Node's log.
 
 ## Development
 

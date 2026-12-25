@@ -1,5 +1,5 @@
 /**
- * The pages an agent "writes" in `html-preview.spec.ts`. Each is the text of
+ * The pages an agent "writes" in the specs of `html-preview/`. Each is the text of
  * a fenced block, so each stays under the transcript's 4000 characters per
  * message, and each writes what happened into itself for the spec to read.
  */

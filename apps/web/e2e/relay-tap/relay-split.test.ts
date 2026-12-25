@@ -12,7 +12,7 @@ import {
   startProbe,
   stopSplit,
 } from "./relay-split.ts";
-import { startRelayTap } from "./relay-tap.ts";
+import { relayReportLines, startRelayTap } from "./relay-tap.ts";
 
 /** What every line may hold: integers and closed words, nothing else. */
 const LINE =
@@ -319,5 +319,34 @@ describe("each reading rule lands on its own field", () => {
     const { tap } = await startRig({ otherMs: 0, turnMs: 20 });
     const status = await post(tap.origin, { operation: "turn.send" });
     expect(status).toBe(504);
+  });
+});
+
+/** The split lines of a report, as the run log prints them. */
+const splitLines = (lines: readonly string[]) =>
+  lines.filter((line) => line.includes(" relay split "));
+
+describe("the relay report", () => {
+  it("carries each split line once, as the run log prints it", async () => {
+    const { tap } = await startRig({ otherMs: 0, turnMs: 20 });
+    await post(tap.origin, { operation: "turn.send" });
+    // A Node that does not answer leaves the report without its events.
+    const seeded = {
+      node: {
+        client: {
+          listSessionEvents: () => Promise.reject(new Error("no events")),
+        },
+      },
+      sessionId: "ses_stub",
+      tap,
+    };
+    const first = splitLines(
+      await relayReportLines(seeded, 0, { final: false }),
+    );
+    expect(first).toHaveLength(1);
+    expect(first[0]).toMatch(LINE);
+    expect(
+      splitLines(await relayReportLines(seeded, 0, { final: true })),
+    ).toEqual([]);
   });
 });

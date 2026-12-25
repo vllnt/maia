@@ -1,7 +1,7 @@
 import { type DetectedExecutor, isEndpointBaseUrl } from "@maiaos/protocol";
 import { Option, Schema } from "effect";
 
-import { isBoundedVersion } from "../../version/index.js";
+import { isBoundedVersion } from "../../../version/index.js";
 
 /**
  * Pure readers for what an installed vendor CLI prints or configures. They
