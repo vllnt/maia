@@ -1,6 +1,6 @@
 import type { LocalNodeRequestPayload } from "@maiaos/protocol";
 
-import { canonicalJson, hash } from "../../canonical-json/index.js";
+import { canonicalJson, hash } from "../../../canonical-json/index.js";
 
 type ForkConfirmation = Extract<
   LocalNodeRequestPayload,

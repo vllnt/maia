@@ -3,16 +3,16 @@ import { type Session, sessionSchema } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { ExecutorRuntimeService } from "../../harness/conversation/index.js";
-import { makeExecutorRegistry } from "../../harness/registry/index.js";
+import type { ExecutorRuntimeService } from "../../../harness/conversation/index.js";
+import { makeExecutorRegistry } from "../../../harness/registry/index.js";
 import {
   steerUnsupported,
   testExecutorRegistry,
   testRegistration,
-} from "../../testing/executor-registry.js";
+} from "../../../testing/executor-registry.js";
+import { forkBinding } from "../index.js";
 
 import { forkDigest } from "./fork.js";
-import { forkBinding } from "./requests.js";
 
 describe("fork digest", () => {
   const bound = {

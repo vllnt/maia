@@ -2,15 +2,17 @@ export {
   checkoutCommandOf,
   copyCommandEffect,
   MERGE,
-  nextPrTab,
   OpenOnGithubLink,
-  PR_TABS,
   type PrDisplayState,
   PrHeader,
   type PrHeaderData,
   type PrMenuAction,
+  STATE,
+} from "./header";
+export {
+  nextPrTab,
+  PR_TABS,
   type PrTabId,
   PrTabs,
   PullRequestPane,
-  STATE,
 } from "./pane";
