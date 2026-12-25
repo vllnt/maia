@@ -234,6 +234,31 @@ the headless surface, the add-harness check and the protocol's surface gaps
 are not covered: they grow by design when an executor or an operation
 lands.
 
+The same check holds the [boundary adapters](./effect.mdx#boundary-adapters)'
+allow-list, `scripts/eslint/effect-boundaries/policy/policy.mjs`, to its
+version at the merge base. It reads the allow-list as one entry per adapter
+and file: the adapter's name, its capabilities and its reason, then the
+file. A split may move a file's path to a file the change adds, when a file
+in the folder of the new one, or above it, is smaller in the same change and
+the adapter's name, capabilities and reason stay as they were. Only the
+`file` of an entry moves: a path that a reason names is never one. A
+renamed or deleted file carries nothing, so its entry fails. Any other entry
+the allow-list gains fails, with the adapter and the file: a new adapter, a
+wider list of capabilities, a changed reason, a glob, a path the base lacks,
+a path that moves to a folder the smaller file is not in, and a path that
+stays listed for the original while its part takes the same one.
+
+The code around the list never changes in a split. The check compares the
+rest of `policy.mjs` with the base's, ignoring comments and layout, so an
+edit to `isAllowedCapability` or an added allowance fails whatever the list
+holds. The list must be plain data: strings, the constants it names,
+`Object.freeze` of data, and arrays and objects of them. The check reads
+both versions as text and runs no code of either. It fails closed when it
+cannot compare: no merge base, a git call that fails or stops on a signal,
+a list that is missing or holds more than plain data, or a policy the
+change deletes or cannot read. A base that lacks the policy has nothing to
+widen. The check changes neither version.
+
 ### Folders and files stay small
 
 A folder holds at most 10 direct files, and a code file at most 400 lines.
