@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { fakeGithubRepositories } from "../../codex/faked.ts";
+import { fakeGithubRepositories } from "../../codex/faked/code-host.ts";
 import { createCheckout } from "../../seed/seed.ts";
 import { expectLayoutHolds } from "../layout/layout.ts";
 import {

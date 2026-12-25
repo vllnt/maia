@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { layNodeStatus } from "../../codex/faked.ts";
+import { layNodeStatus } from "../../codex/faked/lay.ts";
 import { collectErrors, shot } from "../../stack/page.ts";
 import { openIn, urlOf } from "../layout/shell.ts";
 

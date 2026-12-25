@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
-import { calmHost, layNodeStatus } from "../../codex/faked.ts";
+import { calmHost, layNodeStatus } from "../../codex/faked/lay.ts";
 import { AGENTS, CONTAINERS, PROJECTS } from "../../flows/fixture.ts";
 import { idOf } from "../../seed/seed.ts";
 import { sizeOf } from "../../stack/page.ts";

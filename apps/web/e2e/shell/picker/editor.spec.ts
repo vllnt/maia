@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { fakeEditor } from "../../codex/faked.ts";
+import { fakeEditor } from "../../codex/faked/session-commands.ts";
 import { idOf } from "../../seed/seed.ts";
 import {
   expectNoHorizontalOverflow,

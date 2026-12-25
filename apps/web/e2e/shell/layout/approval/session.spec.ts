@@ -2,10 +2,10 @@ import { expect, type Page, type Route, test } from "@playwright/test";
 
 import {
   answer,
-  fakeSessionCommands,
   operationOf,
   requestedOperation,
 } from "../../../codex/faked.ts";
+import { fakeSessionCommands } from "../../../codex/faked/session-commands.ts";
 import { expectLayoutHolds } from "../layout.ts";
 import {
   composer,
