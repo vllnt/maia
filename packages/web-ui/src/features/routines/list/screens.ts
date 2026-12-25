@@ -1,6 +1,6 @@
 import type { ScreenEntry } from "../../../screens/index.js";
+import { CreateRoutineScreen } from "../create/index.js";
 import { ImportRoutinesScreen } from "../import-plan/index.js";
-import { CreateRoutineScreen } from "../operations/index.js";
 
 import { RoutinesListScreen } from "./list.js";
 import { RoutineRunsScreen } from "./runs.js";
