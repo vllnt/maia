@@ -25,10 +25,9 @@ import { comparisonBase } from "./known-test-failures.mjs";
  * passes. An entry on a file git sees as renamed since the base counts at
  * the file's new path, so a move carries its entries and adds none. A
  * split moves entries too: `baseline-splits.mjs` says when an entry may
- * take a new file's path. The Effect boundary adapters' allow-list holds to
- * its base the same way, through `policy-carry.mjs`. The known test failures
- * and the instruction budgets have their own base checks and are not listed
- * here.
+ * take a new file's path. The known test failures and the instruction
+ * budgets have their own base checks and are not listed here. The Effect
+ * allow-list has one too, in `policy-carry.mjs`.
  */
 
 /**
@@ -602,8 +601,7 @@ export const checkShrinkOnly = (
 };
 
 if (isDirectRun(import.meta.url)) {
-  // The repository this file is in, or the one an argument names, which the
-  // tests of the check use.
+  // An argument names another repository, as the tests of the check use.
   const root = process.argv[2] ?? repositoryRoot;
   const { base, required } = comparisonBase(process.env);
   const readable =

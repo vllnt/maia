@@ -25,16 +25,15 @@ const SEPARATOR = " › ";
  */
 
 const fix =
-  "a split may move a path to a file it adds, in the folder of a file it " +
-  "makes smaller or below it, with the adapter's name, capabilities and " +
-  "reason unchanged; a renamed or deleted file carries nothing, the code " +
-  "around the list never changes this way, and a new rule or a wider list " +
-  "never lands this way (docs/contributing/development.mdx#baselines-never-grow)";
+  "a split may move a path to a file it adds in or below the folder of a " +
+  "file it makes smaller, with the adapter's name, capabilities and reason " +
+  "unchanged; a renamed or deleted file carries nothing, and the code " +
+  "around the list never changes " +
+  "(docs/contributing/development.mdx#baselines-never-grow)";
 
 /**
- * The identity of an adapter's body: its name, its capabilities and its
- * reason. It ends in a NUL, which no path holds, so no split reads it as a
- * path whatever words the reason names.
+ * The identity of an adapter's body: its name, capabilities and reason. It
+ * ends in a NUL, which no path holds, so no split reads it as a path.
  * @param {BoundaryAdapter} adapter
  */
 const bodyOf = ({ adapter, allows, reason }) =>
@@ -43,10 +42,9 @@ const bodyOf = ({ adapter, allows, reason }) =>
     .digest("hex")}\0`;
 
 /**
- * The allow-list as entries, one per adapter and file: the body of the
- * adapter, then the file, so an entry changes whenever its adapter's body
- * does. `baseline-splits.mjs` reads the file of an entry as a baseline
- * entry's path and the body as its rule.
+ * The allow-list as entries, one per adapter and file: the adapter's body,
+ * then the file. `baseline-splits.mjs` reads the file as a baseline entry's
+ * path and the body as its rule.
  * @param {ReadonlyArray<BoundaryAdapter>} adapters
  * @returns {ReadonlyMap<string, number>}
  */
@@ -64,10 +62,9 @@ export const adapterEntries = (adapters) =>
 const depthOf = (folder) => (folder === "." ? 0 : folder.split("/").length);
 
 /**
- * What the base's entries hold once the splits hand paths on. A released
- * file frees its entries for a file the change adds in its folder or below
- * it, so a file's exception never moves to an unrelated folder. The deepest
- * folder hands on first, which leaves the most room for the folders above.
+ * What the base's entries hold once the splits hand paths on: a released
+ * file frees its entries for a file added in its folder or below. The
+ * deepest folder hands on first, which leaves the most room above it.
  * @param {ReadonlyMap<string, number>} before
  * @param {ReadonlyMap<string, number>} after
  * @param {import("./baseline-splits.mjs").Splits} splits
@@ -93,9 +90,8 @@ const carriedByFolder = (before, after, splits) =>
     );
 
 /**
- * What a policy's entries may hold after a change: the base's own, and a
- * file the change adds in place of a smaller file's, under the same adapter
- * body. Any other entry the tree lists is a finding.
+ * The tree's entries that the base's own, plus the paths a split hands on,
+ * do not cover.
  * @param {ReadonlyArray<BoundaryAdapter>} before the base's adapters
  * @param {ReadonlyArray<BoundaryAdapter>} after the tree's adapters
  * @param {import("./baseline-splits.mjs").Splits} splits
@@ -114,7 +110,7 @@ export const policyFindings = (before, after, splits) => {
       const known = allowed.get(entry) ?? 0;
       const what =
         known === 0
-          ? `an entry the base lacks`
+          ? "an entry the base lacks"
           : `${String(count)} times, up from ${String(known)}`;
       return `${policyPath}: adapter "${names.get(entry.slice(0, cut)) ?? ""}" lists ${entry.slice(cut + SEPARATOR.length)}, ${what}; ${fix}`;
     });
@@ -124,23 +120,16 @@ export const policyFindings = (before, after, splits) => {
 const isTexts = (value) =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 
-/** @param {unknown} value @returns {value is BoundaryAdapter} */
+/** @param {Partial<Record<string, unknown>> | undefined} value @returns {value is BoundaryAdapter} */
 const isAdapter = (value) =>
-  typeof value === "object" &&
-  value !== null &&
-  "adapter" in value &&
-  typeof value.adapter === "string" &&
-  "reason" in value &&
+  typeof value?.adapter === "string" &&
   typeof value.reason === "string" &&
-  "allows" in value &&
   isTexts(value.allows) &&
-  "files" in value &&
   isTexts(value.files);
 
 /**
- * The adapters of a policy module's text. The module is self-contained data,
- * so it loads from a `data:` URL, which is how the base's copy loads
- * without a file on disk.
+ * The adapters of a policy module's text. The module is self-contained, so
+ * it loads from a `data:` URL, as the base's copy must without a file.
  * @param {string} text
  * @returns {Promise<ReadonlyArray<BoundaryAdapter>>}
  */
@@ -194,13 +183,7 @@ const printer = ts.createPrinter({ removeComments: true });
 
 /** @param {string} text */
 const parsed = (text) =>
-  ts.createSourceFile(
-    policyPath,
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.JS,
-  );
+  ts.createSourceFile(policyPath, text, ts.ScriptTarget.Latest);
 
 /**
  * The policy module without its data: the list that `boundaryAdapters`
@@ -232,26 +215,6 @@ export const codeAround = (text) => {
 /** @param {string} what */
 const cannot = (what) => `${policyPath}: ${what}; ${fix}`;
 
-/**
- * The findings of the code around the list: none when both versions have
- * it, equal.
- * @param {string} before @param {string} after
- * @returns {ReadonlyArray<string>}
- */
-const aroundFindings = (before, after) => {
-  const old = codeAround(before);
-  const now = codeAround(after);
-  if (old === undefined || now === undefined)
-    return [
-      cannot(
-        `the list of adapters is not plain data in the ${old === undefined ? "base" : "tree"}, so the code around it cannot be compared with the base's`,
-      ),
-    ];
-  return old === now
-    ? []
-    : [cannot("the change edits the code around the list of adapters")];
-};
-
 /** @param {string} side @param {unknown} error */
 const unreadable = (side, error) =>
   cannot(
@@ -259,7 +222,8 @@ const unreadable = (side, error) =>
   );
 
 /**
- * The findings of a policy that loads and differs from the base's.
+ * The findings of a policy that differs from the base's: those of its code
+ * around the list, then those of the list.
  * @param {string} before @param {string} after
  * @param {import("./baseline-splits.mjs").Splits} splits
  * @returns {Promise<ReadonlyArray<string>>}
@@ -271,16 +235,18 @@ const comparedFindings = async (before, after, splits) => {
   ]);
   if (old.status === "rejected") return [unreadable("base", old.reason)];
   if (now.status === "rejected") return [unreadable("tree", now.reason)];
+  const [outside, inside] = [codeAround(before), codeAround(after)];
+  const around =
+    outside === undefined || inside === undefined
+      ? "the list of adapters is not plain data, so the code around it cannot be compared with the base's"
+      : "the change edits the code around the list of adapters";
   return [
-    ...aroundFindings(before, after),
+    ...(outside === inside && outside !== undefined ? [] : [cannot(around)]),
     ...policyFindings(old.value, now.value, splits),
   ];
 };
 
-/**
- * A git call that failed: it stopped on a signal or exited non-zero.
- * @param {ReturnType<import("./baseline-splits.mjs").Git>} run
- */
+/** @param {ReturnType<import("./baseline-splits.mjs").Git>} run */
 const failed = (run) => run.signal !== null || run.status !== 0;
 
 /**
@@ -299,14 +265,7 @@ export const checkPolicyCarry = async (root, base, git = runGit) => {
   if (failed(mergeBase))
     return [cannot(`git found no merge base between ${base} and HEAD`)];
   const since = mergeBase.stdout.trim();
-  const listed = git(root, [
-    "ls-tree",
-    "--name-only",
-    "-z",
-    since,
-    "--",
-    policyPath,
-  ]);
+  const listed = git(root, ["ls-tree", "-z", since, "--", policyPath]);
   if (failed(listed))
     return [cannot(`git could not list the policy at ${since}`)];
   if (listed.stdout === "") return [];

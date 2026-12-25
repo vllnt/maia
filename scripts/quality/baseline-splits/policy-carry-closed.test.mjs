@@ -84,7 +84,7 @@ void test("a list that runs code fails, as the code around it cannot be compared
   );
   assert.notEqual(text, policyText(listed));
   assert.deepEqual(await heads(findingsOf({ after: text, before: listed })), [
-    `${policyPath}: the list of adapters is not plain data in the tree, so the code around it cannot be compared with the base's`,
+    `${policyPath}: the list of adapters is not plain data, so the code around it cannot be compared with the base's`,
   ]);
 });
 

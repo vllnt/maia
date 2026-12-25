@@ -19,24 +19,16 @@ export const adapter = (files, changes = {}) => ({
 });
 
 /**
- * A policy module built as `policy.mjs` is: the list of adapters, then the
- * code that reads it.
+ * A policy module built as `policy.mjs` is: the list, then the code that
+ * reads it.
  * @param {ReadonlyArray<unknown>} adapters
  */
 export const policyText = (adapters) =>
   [
-    `const boundaryAdapters = ${JSON.stringify(adapters)}.map((entry) =>`,
-    "  Object.freeze({ ...entry }),",
-    ");",
-    "export const effectBoundariesPolicy = Object.freeze({",
-    "  boundaryAdapters: Object.freeze(boundaryAdapters),",
-    "});",
-    "const allowances = boundaryAdapters.reduce((byFile, { allows, files }) => {",
-    "  files.forEach((file) => {",
-    "    byFile.set(file, new Set([...(byFile.get(file) ?? []), ...allows]));",
-    "  });",
-    "  return byFile;",
-    "}, new Map());",
+    `const boundaryAdapters = ${JSON.stringify(adapters)}.map((entry) => Object.freeze({ ...entry }));`,
+    "export const effectBoundariesPolicy = Object.freeze({ boundaryAdapters });",
+    "const allowances = new Map(boundaryAdapters.flatMap(({ allows, files }) =>",
+    "  files.map((file) => [file, new Set(allows)])));",
     "export const isAllowedCapability = (file, capability) =>",
     "  allowances.get(file)?.has(capability) ?? false;",
     "",
@@ -47,18 +39,10 @@ export const split = { [original]: lines(10), [part]: lines(10, "part") };
 
 /**
  * A change to a policy that lists `before` at the base (none when the base
- * lacks the policy): the tree holds `after` (a list of adapters, or the module's
- * text) and writes `files`, then `change` runs, and `commit` records it all.
- * `git` stands in for the check's git, and `base` names the comparison base.
- * @typedef {Readonly<{
- *   after: ReadonlyArray<unknown> | string;
- *   base?: string;
- *   before?: ReadonlyArray<unknown>;
- *   change?: (root: string) => void;
- *   files?: Readonly<Record<string, string>>;
- *   git?: import("../baseline-splits.mjs").Git;
- *   more?: Readonly<Record<string, unknown>>;
- * }>} Change
+ * lacks it): the tree holds `after` (adapters, or the module's text) and
+ * `files`, `change` edits the tree, `git` stands in for the check's git,
+ * `base` names the comparison base and `more` adds files to the base.
+ * @typedef {Readonly<{ after: ReadonlyArray<unknown> | string; base?: string; before?: ReadonlyArray<unknown>; change?: (root: string) => void; files?: Readonly<Record<string, string>>; git?: import("../baseline-splits.mjs").Git; more?: Readonly<Record<string, unknown>> }>} Change
  */
 
 /**
