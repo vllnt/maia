@@ -1,10 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { writeProc } from "../../../../fixtures/bench-stories/fake-proc.mjs";
+import { makeTemporaryDirectory } from "../../../../lib/temporary-directory.mjs";
 import { copied } from "../../verifier-cases.mjs";
 
 /**
@@ -48,11 +48,10 @@ export const record = healthy;
 
 /** The stand-in `/proc`, written once into a scratch folder this process removes when it exits. */
 const procRoot = (() => {
-  const folder = mkdtempSync(join(tmpdir(), "maia-reach-loopback-only-"));
-  process.once("exit", () => {
-    rmSync(folder, { force: true, recursive: true });
-  });
-  return writeProc(join(folder, "proc"), proc.processes, proc.foreign);
+  const { path } = makeTemporaryDirectory(
+    join(tmpdir(), "maia-reach-loopback-only-"),
+  );
+  return writeProc(join(path, "proc"), proc.processes, proc.foreign);
 })();
 
 /**

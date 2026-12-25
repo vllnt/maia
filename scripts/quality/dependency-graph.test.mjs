@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
 import { repositoryRoot } from "../dev/environment.mjs";
+import { makeTemporaryDirectory } from "../lib/temporary-directory.mjs";
 
 import {
   allowsSplits,
@@ -233,7 +234,9 @@ void test("an alias that shadows a builtin or an installed package forms a cycle
 });
 
 void test("a dependency its own install root declares resolves before that root is installed, and an undeclared one does not", () => {
-  const root = mkdtempSync(join(tmpdir(), "graph-install-root-"));
+  const root = makeTemporaryDirectory(
+    join(tmpdir(), "graph-install-root-"),
+  ).path;
   mkdirSync(join(root, "services", "native", "src"), { recursive: true });
   mkdirSync(join(root, "services", "member", "src"), { recursive: true });
   const manifest = JSON.stringify({
@@ -252,7 +255,7 @@ void test("a dependency its own install root declares resolves before that root 
 });
 
 void test("tsconfig paths are read through extends", () => {
-  const root = mkdtempSync(join(tmpdir(), "graph-paths-"));
+  const root = makeTemporaryDirectory(join(tmpdir(), "graph-paths-")).path;
   mkdirSync(join(root, "pkg"));
   writeFileSync(
     join(root, "base.json"),
@@ -794,7 +797,7 @@ void test("an extension's file belongs to the extensions package: its installs a
     ),
     ["extensions", "packages/sdk"],
   );
-  const root = mkdtempSync(join(tmpdir(), "graph-extensions-"));
+  const root = makeTemporaryDirectory(join(tmpdir(), "graph-extensions-")).path;
   mkdirSync(join(root, "extensions", "node_modules", "some-dependency"), {
     recursive: true,
   });

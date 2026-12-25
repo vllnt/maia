@@ -69,13 +69,19 @@ do such work. The other Vitest packages keep the 5 s default.
 ## Hermetic runs
 
 The `node:test` preload (`scripts/lib/test-environment.mjs`) points
-`MAIA_HOME` at a throwaway directory and drops every `GIT_*` variable. Tests
-own their temporary directories and never touch `~/.maia`, the developer's
-repository or a non-loopback network. A directory under `/tmp`, which is
-memory on many Linux hosts, comes from `makeTemporaryDirectory`
-(`scripts/lib/temporary-directory.mjs`): it goes on exit, SIGINT and SIGTERM
-as well as on the test's own cleanup, so a stopped run leaves nothing. `pnpm test` puts a relative
-`./node_modules/.bin` first on `PATH`; code that fails closed on a relative
+`MAIA_HOME` at a throwaway directory and drops every `GIT_*` variable. It
+also gives each test process its own `TMPDIR`. A process that leaves an entry
+there fails and names it, so a test removes the folders it makes in its own
+teardown, which runs when the test fails too. Two caches that tools keep
+there under one name and reuse do not count: Node's compile cache
+(`node-compile-cache`, which every npm call makes) and `jiti`, the loader
+cache of the Pi kernel. Tests own their
+temporary directories and never touch `~/.maia`, the developer's repository
+or a non-loopback network. `/tmp` is memory on many Linux hosts, so a stopped
+run must leave nothing there: the `TMPDIR` of a test process goes on exit,
+SIGINT and SIGTERM, and a directory made outside it comes from
+`makeTemporaryDirectory` (`scripts/lib/temporary-directory.mjs`), which goes
+on those too. `pnpm test` puts a relative `./node_modules/.bin` first on `PATH`; code that fails closed on a relative
 `PATH` entry (the vendor CLI detector) needs a test that passes it absolute
 entries only.
 

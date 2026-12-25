@@ -21,6 +21,13 @@ export declare const makeTemporaryDirectory: (
 ) => TemporaryDirectory;
 
 /**
+ * Whether a directory made here still waits for its removal on exit.
+ * @param path The directory's path.
+ * @returns `false` after `remove` and for a directory this module did not make.
+ */
+export declare const isTemporaryDirectoryOwned: (path: string) => boolean;
+
+/**
  * A folder for a test Node's root that lies outside `/tmp` on Linux, where
  * Codex's sandbox hides `/tmp` before it mounts Maia's read denials: the
  * first of `RUNNER_TEMP` and `XDG_RUNTIME_DIR` that lies outside `/tmp`,
