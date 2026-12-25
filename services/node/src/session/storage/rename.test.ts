@@ -20,7 +20,7 @@ import {
   completeSessionActivation,
   startSession,
 } from "./activation.js";
-import { createSession } from "./create.js";
+import { createSession } from "./create/index.js";
 import { listSessionEvents } from "./events.js";
 import { readSessionDefaults } from "./executor/index.js";
 import {
