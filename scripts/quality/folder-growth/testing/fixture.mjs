@@ -1,10 +1,4 @@
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -12,7 +6,7 @@ import {
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../../../lib/process.mjs";
-import { baselinePath, checkFolderGrowth } from "../folder-growth.mjs";
+import { checkFolderGrowth } from "../folder-growth.mjs";
 
 export const code = "export const value = 1;\n";
 
@@ -36,14 +30,6 @@ export const filesIn = (folder, count) =>
 export const lines = (count) => "const line = 1;\n".repeat(count);
 
 /**
- * The baseline file listing `folders` with their counts.
- * @param {Readonly<Record<string, number>>} folders
- */
-export const baselineOf = (folders) => ({
-  [baselinePath]: `${JSON.stringify({ folders, schemaVersion: 1 })}\n`,
-});
-
-/**
  * Writes every file of `files` with `write`.
  * @param {(path: string, content: string) => void} write
  * @param {Readonly<Record<string, string>>} files
@@ -61,14 +47,6 @@ export const writeAll = (write, files) => {
 export const removeFiles = (root, paths) => {
   runIsolatedGit({ arguments: ["rm", "--quiet", ...paths], cwd: root });
 };
-
-/**
- * The baseline file's document in the working tree.
- * @param {string} root
- * @returns {unknown}
- */
-export const baselineIn = (root) =>
-  JSON.parse(readFileSync(join(root, baselinePath), "utf8"));
 
 /**
  * Starts the branch `name` at `from` and switches to it.

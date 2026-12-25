@@ -12,10 +12,7 @@ import {
 } from "./baseline-splits/baseline-splits.mjs";
 import { runGit } from "./change-scope.mjs";
 import { isCalendarDate } from "./dependency-graph.mjs";
-import {
-  baselinePath as folderGrowthBaseline,
-  checkFolderGrowth,
-} from "./folder-growth/folder-growth.mjs";
+import { checkFolderGrowth } from "./folder-growth/folder-growth.mjs";
 import { comparisonBase } from "./known-test-failures.mjs";
 
 /**
@@ -31,10 +28,9 @@ import { comparisonBase } from "./known-test-failures.mjs";
  * take a new file's path. The known test failures and the instruction
  * budgets have their own base checks and are not listed here.
  *
- * It also runs the folder-growth check, whose baseline it covers: no folder
- * goes over 10 direct files, no folder over the limit gains one, and no new
- * code file has more than 400 lines
- * (`folder-growth/folder-growth.mjs`).
+ * It also runs the folder-growth check: no folder goes over 10 direct files,
+ * no folder over the limit gains one, and no new code file has more than 400
+ * lines (`folder-growth/folder-growth.mjs`).
  */
 
 /**
@@ -90,7 +86,6 @@ export const baselines = [
   // The tests CI leaves out of the web E2E job (apps/web/playwright.config.ts).
   { keysAt: "apps/web/e2e", path: "apps/web/playwright.ci-exclusions.json" },
   { path: "scripts/quality/type-escapes-baseline.json" },
-  { path: folderGrowthBaseline },
   {
     path: "scripts/quality/native-gate-baselines.json",
     // `native-gate --write` re-seeds the counts after a scriptc upgrade;

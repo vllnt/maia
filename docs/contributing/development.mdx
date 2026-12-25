@@ -184,10 +184,9 @@ a violation and raise the baseline to match. It reads
 `lint-policy-baseline.json` (its findings and rule ledgers),
 `dependency-graph-baseline.json`, `reachable-files-baseline.json`,
 `type-escapes-baseline.json` and `native-gate-baselines.json` under
-`scripts/quality/`, the folders over the size limit
-(`scripts/quality/folder-growth/folder-growth-baseline.json`, with its own
-[tree check](#folders-and-files-stay-small)), and the tests CI leaves out of the
-web E2E job (`apps/web/playwright.ci-exclusions.json`). A new entry, or a
+`scripts/quality/`, and the tests CI leaves out of the web E2E job
+(`apps/web/playwright.ci-exclusions.json`). The same command runs the
+[folder and file size check](#folders-and-files-stay-small). A new entry, or a
 count above the base's, fails with the file and the entry: fix the code,
 never the baseline. A new baseline file passes. A file that git sees as
 renamed since the merge base keeps its entries at its new path, so a move
@@ -259,16 +258,8 @@ count uses:
   holds the changes queued ahead. Two changes that each add one file to a
   folder of nine pass alone and fail together, and the failure removes the
   group from the queue.
-- The folders over the limit are recorded with their sizes in
-  `scripts/quality/folder-growth/folder-growth-baseline.json`. The record
-  decides nothing: a line left above its folder's size lets no folder grow,
-  and a split does not have to edit it. The shrink-only check holds the file to
-  its merge-base version like every baseline, so a line never rises and no
-  folder is added.
-  `node scripts/quality/folder-growth/folder-growth.mjs --write` lowers the
-  lines and removes the finished ones. It refuses, and leaves the file as it
-  is, while a folder is over its limit or its line: writing never adds a line
-  or raises one.
+- No file records the folders that are over the limit: the merge base is the
+  record, so there is no baseline to raise or to keep in step.
 - A code file the change adds, in any folder, has at most 400 lines. Code
   files end in `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`
   or `.rs`. A file git sees as renamed or changed is not added, so a move

@@ -1,9 +1,3 @@
-import console from "node:console";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import process from "node:process";
-
-import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
 import { renameDiff } from "../baseline-splits/baseline-splits.mjs";
 import { runGit } from "../change-scope.mjs";
 
@@ -13,12 +7,8 @@ import { runGit } from "../change-scope.mjs";
  * `checkShrinkOnly` runs this check. A folder holds at most 10 direct files,
  * or the count it had at the merge base when that is higher, so a folder over
  * the limit never gains a file. A code file the change adds has at most 400
- * lines. The baseline records the folders over the limit and falls with them.
- * It decides nothing: a line left behind lets no folder grow.
+ * lines.
  */
-
-export const baselinePath =
-  "scripts/quality/folder-growth/folder-growth-baseline.json";
 
 export const maximumFolderFiles = 10;
 export const maximumFileLines = 400;
@@ -142,31 +132,6 @@ export const lineFindings = (added) =>
     );
 
 /**
- * @param {unknown} document
- * @returns {Readonly<Record<string, number>>}
- */
-const foldersOf = (document) => {
-  const folders =
-    typeof document === "object" && document !== null && "folders" in document
-      ? document.folders
-      : undefined;
-  return typeof folders === "object" && folders !== null
-    ? Object.fromEntries(
-        Object.entries(folders).filter((entry) => typeof entry[1] === "number"),
-      )
-    : {};
-};
-
-/**
- * The baseline's folders; a tree with no baseline lists none.
- * @param {string} root
- */
-const listedIn = (root) =>
-  existsSync(join(root, baselinePath))
-    ? foldersOf(JSON.parse(readFileSync(join(root, baselinePath), "utf8")))
-    : {};
-
-/**
  * The files git lists with `listing`, or none when git cannot list them.
  * @param {string} root @param {ReadonlyArray<string>} listing
  * @returns {ReadonlyArray<string> | undefined}
@@ -209,60 +174,3 @@ export const checkFolderGrowth = (root, since) => {
     ...lineFindings(addedFiles(added)),
   ];
 };
-
-/**
- * The baseline lowered to the tree: each line takes its folder's count, and
- * a folder at the limit or under it loses its line. A folder over the limit
- * with no line or above its line throws: writing never adds a line or raises
- * one.
- * @param {string} root
- * @returns {{ folders: Readonly<Record<string, number>>; schemaVersion: number }}
- */
-export const loweredBaseline = (root) => {
-  const files = filesListed(root, ["ls-files", "-z"]);
-  if (files === undefined)
-    throw new Error("Refusing to write; git could not list the files");
-  const sizes = folderCounts(files);
-  const listed = listedIn(root);
-  const grew = folderFindings(sizes, new Map(Object.entries(listed)));
-  if (grew.length > 0)
-    throw new Error(
-      `Refusing to write; a baseline only lowers a line or removes one:\n${grew.join("\n")}`,
-    );
-  return {
-    folders: Object.fromEntries(
-      Object.keys(listed)
-        .toSorted((left, right) => left.localeCompare(right))
-        .flatMap((folder) => {
-          const size = sizes.get(folder) ?? 0;
-          return size > maximumFolderFiles
-            ? [/** @type {const} */ ([folder, size])]
-            : [];
-        }),
-    ),
-    schemaVersion: 1,
-  };
-};
-
-/**
- * Writes the lowered baseline; a refusal leaves the file unchanged.
- * @param {string} root
- */
-export const writeBaseline = (root) => {
-  const lowered = loweredBaseline(root);
-  writeFileSync(
-    join(root, baselinePath),
-    `${JSON.stringify(lowered, undefined, 2)}\n`,
-  );
-  return lowered;
-};
-
-if (isDirectRun(import.meta.url)) {
-  const [flag, ...rest] = process.argv.slice(2);
-  if (flag !== "--write" || rest.length > 0)
-    throw new Error("Usage: folder-growth.mjs --write");
-  const lowered = writeBaseline(repositoryRoot);
-  console.info(
-    `Folder growth baseline: ${String(Object.keys(lowered.folders).length)} folders over the limit.`,
-  );
-}
