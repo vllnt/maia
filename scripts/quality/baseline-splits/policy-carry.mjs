@@ -1,4 +1,3 @@
-import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,11 +9,7 @@ import { runGit } from "../change-scope.mjs";
 
 import { carriedAcrossSplits, splitsSince } from "./baseline-splits.mjs";
 
-/**
- * The allow-list of boundary adapters that the Effect lint rules read. A
- * split may move one of its file paths to a file the change adds, and that
- * is all it may change in the policy module.
- */
+/** The allow-list of boundary adapters that the Effect lint rules read. */
 export const policyPath = "scripts/eslint/effect-boundaries/policy/policy.mjs";
 
 const SEPARATOR = " › ";
@@ -90,10 +85,9 @@ const carriedByFolder = (before, after, splits) =>
     );
 
 /**
- * The tree's entries that the base's own, plus the paths a split hands on,
- * do not cover.
- * @param {ReadonlyArray<BoundaryAdapter>} before the base's adapters
- * @param {ReadonlyArray<BoundaryAdapter>} after the tree's adapters
+ * The tree's entries that the base's, plus the paths a split hands on, lack.
+ * @param {ReadonlyArray<BoundaryAdapter>} before
+ * @param {ReadonlyArray<BoundaryAdapter>} after
  * @param {import("./baseline-splits.mjs").Splits} splits
  * @returns {ReadonlyArray<string>}
  */
@@ -124,51 +118,10 @@ const isTexts = (value) =>
 const isAdapter = (value) =>
   typeof value?.adapter === "string" &&
   typeof value.reason === "string" &&
-  isTexts(value.allows) &&
-  isTexts(value.files);
+  [value.allows, value.files].every(isTexts);
 
 /**
- * The adapters of a policy module's text. The module is self-contained, so
- * it loads from a `data:` URL, as the base's copy must without a file.
- * @param {string} text
- * @returns {Promise<ReadonlyArray<BoundaryAdapter>>}
- */
-export const adaptersOf = async (text) => {
-  /** @type {{ effectBoundariesPolicy?: { boundaryAdapters?: unknown } }} */
-  const loaded = await import(
-    `data:text/javascript;base64,${Buffer.from(text).toString("base64")}`
-  );
-  const adapters = loaded.effectBoundariesPolicy?.boundaryAdapters;
-  if (!Array.isArray(adapters) || !adapters.every(isAdapter))
-    throw new TypeError("it exports no list of boundary adapters");
-  return adapters;
-};
-
-/**
- * Whether a node is plain data: strings, names, and arrays and objects of
- * them. Anything else could run code while the list builds.
- * @param {ts.Node} node
- * @returns {boolean}
- */
-const isPlainData = (node) => {
-  if (ts.isStringLiteralLike(node) || ts.isIdentifier(node)) return true;
-  if (ts.isSpreadElement(node)) return isPlainData(node.expression);
-  if (ts.isArrayLiteralExpression(node))
-    return node.elements.every(isPlainData);
-  return (
-    ts.isObjectLiteralExpression(node) &&
-    node.properties.every(
-      (property) =>
-        ts.isPropertyAssignment(property) &&
-        (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
-        isPlainData(property.initializer),
-    )
-  );
-};
-
-/**
- * The array literal a declaration starts from, through `.map(...)` and other
- * calls on it.
+ * The array literal a declaration starts from, through `.map(...)` calls.
  * @param {ts.Node | undefined} node
  * @returns {ts.ArrayLiteralExpression | undefined}
  */
@@ -185,64 +138,117 @@ const printer = ts.createPrinter({ removeComments: true });
 const parsed = (text) =>
   ts.createSourceFile(policyPath, text, ts.ScriptTarget.Latest);
 
-/**
- * The policy module without its data: the list that `boundaryAdapters`
- * starts from becomes `[]`, and comments and layout drop away. What stays is
- * the code that reads the list, which a split never changes. Nothing when
- * the module has no such list, or the list holds more than plain data.
- * @param {string} text
- * @returns {string | undefined}
- */
-export const codeAround = (text) => {
-  const tree = parsed(text);
-  const list = listOf(
-    tree.statements
-      .filter(ts.isVariableStatement)
-      .flatMap(({ declarationList }) => declarationList.declarations)
-      .find(
-        ({ name }) => ts.isIdentifier(name) && name.text === "boundaryAdapters",
-      )?.initializer,
+/** @returns {never} */
+const refuse = () => {
+  throw new TypeError("not plain data");
+};
+
+/** @param {ts.SourceFile} tree @param {string} name */
+const initializerOf = (tree, name) =>
+  tree.statements
+    .filter(ts.isVariableStatement)
+    .flatMap(({ declarationList }) => declarationList.declarations)
+    .find(
+      (declaration) =>
+        ts.isIdentifier(declaration.name) && declaration.name.text === name,
+    )?.initializer;
+
+/** @param {ts.ObjectLiteralExpression} node @param {(node: ts.Node) => unknown} read */
+const objectOf = (node, read) =>
+  Object.fromEntries(
+    node.properties.map((property) =>
+      ts.isPropertyAssignment(property) &&
+      (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
+        ? /** @type {[string, unknown]} */ ([
+            property.name.text,
+            read(property.initializer),
+          ])
+        : refuse(),
+    ),
   );
-  return list?.elements.every(isPlainData)
-    ? printer.printFile(
-        parsed(
-          `${text.slice(0, list.getStart(tree))}[]${text.slice(list.end)}`,
+
+/**
+ * Plain data: strings, the constants it names, `Object.freeze` of data, and
+ * arrays and objects of them. Anything else throws.
+ * @param {ts.SourceFile} tree @param {ts.Node} node
+ * @returns {unknown}
+ */
+const valueOf = (tree, node) => {
+  /** @param {ts.Node} child */
+  const read = (child) => valueOf(tree, child);
+  const named = ts.isIdentifier(node)
+    ? initializerOf(tree, node.text)
+    : undefined;
+  if (named) return read(named);
+  if (ts.isStringLiteralLike(node)) return node.text;
+  if (ts.isArrayLiteralExpression(node)) return node.elements.map(read);
+  if (ts.isObjectLiteralExpression(node)) return objectOf(node, read);
+  if (
+    ts.isCallExpression(node) &&
+    node.expression.getText(tree) === "Object.freeze"
+  )
+    return node.arguments.map((argument) => read(argument))[0];
+  return refuse();
+};
+
+/**
+ * What `valueOf` reads, or a text, which no list of adapters is.
+ * @param {ts.SourceFile} tree @param {ts.Node} node
+ */
+const plainValue = (tree, node) => {
+  try {
+    return valueOf(tree, node);
+  } catch {
+    return "not plain data";
+  }
+};
+
+/**
+ * The adapters of a policy module's text, and the code around the list, with
+ * `[]` for the list and no comments or layout. No code of the module runs.
+ * Nothing when the list holds more than plain data.
+ * @param {string} text
+ * @returns {Readonly<{ adapters: ReadonlyArray<BoundaryAdapter>; code: string }> | undefined}
+ */
+export const readPolicy = (text) => {
+  const tree = parsed(text);
+  const list = listOf(initializerOf(tree, "boundaryAdapters"));
+  const adapters = list && plainValue(tree, list);
+  return list && Array.isArray(adapters) && adapters.every(isAdapter)
+    ? {
+        adapters,
+        code: printer.printFile(
+          parsed(
+            `${text.slice(0, list.getStart(tree))}[]${text.slice(list.end)}`,
+          ),
         ),
-      )
+      }
     : undefined;
 };
 
 /** @param {string} what */
 const cannot = (what) => `${policyPath}: ${what}; ${fix}`;
 
-/** @param {string} side @param {unknown} error */
-const unreadable = (side, error) =>
-  cannot(
-    `the ${side}'s policy cannot be read (${error instanceof Error ? error.message : String(error)}), so it cannot be compared with the base's`,
-  );
-
 /**
  * The findings of a policy that differs from the base's: those of its code
  * around the list, then those of the list.
  * @param {string} before @param {string} after
  * @param {import("./baseline-splits.mjs").Splits} splits
- * @returns {Promise<ReadonlyArray<string>>}
+ * @returns {ReadonlyArray<string>}
  */
-const comparedFindings = async (before, after, splits) => {
-  const [old, now] = await Promise.allSettled([
-    adaptersOf(before),
-    adaptersOf(after),
-  ]);
-  if (old.status === "rejected") return [unreadable("base", old.reason)];
-  if (now.status === "rejected") return [unreadable("tree", now.reason)];
-  const [outside, inside] = [codeAround(before), codeAround(after)];
-  const around =
-    outside === undefined || inside === undefined
-      ? "the list of adapters is not plain data, so the code around it cannot be compared with the base's"
-      : "the change edits the code around the list of adapters";
+const comparedFindings = (before, after, splits) => {
+  const [old, now] = [readPolicy(before), readPolicy(after)];
+  if (old === undefined || now === undefined)
+    return [
+      cannot(
+        "the list of adapters is missing or not plain data, so the policy cannot be compared with the base's",
+      ),
+    ];
   return [
-    ...(outside === inside && outside !== undefined ? [] : [cannot(around)]),
-    ...policyFindings(old.value, now.value, splits),
+    ...(old.code === now.code
+      ? []
+      : [cannot("the change edits the code around the list of adapters")]),
+    ...policyFindings(old.adapters, now.adapters, splits),
   ];
 };
 
@@ -250,17 +256,14 @@ const comparedFindings = async (before, after, splits) => {
 const failed = (run) => run.signal !== null || run.status !== 0;
 
 /**
- * Every finding for the policy in the working tree at `root` against its
- * version at the merge base of `base`. A policy that the base lacks, or that
- * the change leaves unchanged, gives none; every other failure to read or
- * to compare gives a finding. The function reads the repository before its
- * first `await`, so a caller may drop the repository once it holds the
- * promise.
+ * Every finding for the policy in the tree at `root` against its version at
+ * the merge base of `base`. A policy the base lacks, or the change leaves
+ * alone, gives none; every failure to read or compare gives a finding.
  * @param {string} root @param {string} base
  * @param {import("./baseline-splits.mjs").Git} [git]
- * @returns {Promise<ReadonlyArray<string>>}
+ * @returns {ReadonlyArray<string>}
  */
-export const checkPolicyCarry = async (root, base, git = runGit) => {
+export const checkPolicyCarry = (root, base, git = runGit) => {
   const mergeBase = git(root, ["merge-base", base, "HEAD"]);
   if (failed(mergeBase))
     return [cannot(`git found no merge base between ${base} and HEAD`)];
@@ -277,7 +280,11 @@ export const checkPolicyCarry = async (root, base, git = runGit) => {
   try {
     after = readFileSync(join(root, policyPath), "utf8");
   } catch (error) {
-    return [unreadable("tree", error)];
+    return [
+      cannot(
+        `the tree's policy cannot be read (${error instanceof Error ? error.message : String(error)}), so it cannot be compared with the base's`,
+      ),
+    ];
   }
   if (shown.stdout === after) return [];
   return comparedFindings(shown.stdout, after, splitsSince(root, since, git));

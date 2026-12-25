@@ -19,9 +19,9 @@ const deep = "pkg/src/deep/a.ts";
 /** @param {string} file */
 const reads = (file) => `Reads ${file} at start.`;
 
-void test("a path moves to a file below the folder of the file that shrank", async () => {
+void test("a path moves to a file below the folder of the file that shrank", () => {
   assert.deepEqual(
-    await findingsOf({
+    findingsOf({
       after: [adapter([below])],
       before: [adapter([original])],
       files: { [below]: lines(10, "part"), [original]: lines(10) },
@@ -30,9 +30,9 @@ void test("a path moves to a file below the folder of the file that shrank", asy
   );
 });
 
-void test("a path never moves to an unrelated folder of its package", async () => {
+void test("a path never moves to an unrelated folder of its package", () => {
   assert.deepEqual(
-    await heads(
+    heads(
       findingsOf({
         after: [adapter([elsewhere])],
         before: [adapter([original])],
@@ -43,9 +43,9 @@ void test("a path never moves to an unrelated folder of its package", async () =
   );
 });
 
-void test("the deepest folder hands on first, so a shallow file still finds room", async () => {
+void test("the deepest folder hands on first, so a shallow file still finds room", () => {
   assert.deepEqual(
-    await findingsOf({
+    findingsOf({
       after: [adapter([shallow, deep])],
       before: [adapter([original, inner])],
       files: {
@@ -60,9 +60,9 @@ void test("the deepest folder hands on first, so a shallow file still finds room
   );
 });
 
-void test("a reason that names a path cannot be rewritten to move it", async () => {
+void test("a reason that names a path cannot be rewritten to move it", () => {
   assert.deepEqual(
-    await heads(
+    heads(
       findingsOf({
         after: [adapter([sibling], { reason: reads(part) })],
         before: [adapter([sibling], { reason: reads(original) })],
@@ -72,9 +72,9 @@ void test("a reason that names a path cannot be rewritten to move it", async () 
   );
 });
 
-void test("a split still moves a path that its reason names too", async () => {
+void test("a split still moves a path that its reason names too", () => {
   assert.deepEqual(
-    await findingsOf({
+    findingsOf({
       after: [adapter([part], { reason: reads(original) })],
       before: [adapter([original], { reason: reads(original) })],
     }),
@@ -82,8 +82,8 @@ void test("a split still moves a path that its reason names too", async () => {
   );
 });
 
-void test("a renamed file carries nothing, and the finding says so", async () => {
-  const [finding = ""] = await findingsOf({
+void test("a renamed file carries nothing, and the finding says so", () => {
+  const [finding = ""] = findingsOf({
     after: [adapter([part])],
     before: [adapter([original])],
     change: removing(original),
@@ -93,9 +93,9 @@ void test("a renamed file carries nothing, and the finding says so", async () =>
   assert.match(finding, /a renamed or deleted file carries nothing/u);
 });
 
-void test("a deleted file carries nothing", async () => {
+void test("a deleted file carries nothing", () => {
   assert.deepEqual(
-    await heads(
+    heads(
       findingsOf({
         after: [adapter([part])],
         before: [adapter([original])],

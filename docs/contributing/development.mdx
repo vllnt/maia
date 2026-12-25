@@ -250,12 +250,13 @@ stays listed for the original while its part takes the same one.
 The code around the list never changes in a split. The check compares the
 rest of `policy.mjs` with the base's, ignoring comments and layout, so an
 edit to `isAllowedCapability` or an added allowance fails whatever the list
-holds. The list must be plain data: strings, names, arrays and objects of
-them. The check fails closed when it cannot compare: no merge base, a git
-call that fails or stops on a signal, a policy that either version cannot
-read or load, or a policy the change deletes. A base that lacks the policy
-has nothing to widen. The check loads both versions as modules and changes
-neither.
+holds. The list must be plain data: strings, the constants it names,
+`Object.freeze` of data, and arrays and objects of them. The check reads
+both versions as text and runs no code of either. It fails closed when it
+cannot compare: no merge base, a git call that fails or stops on a signal,
+a list that is missing or holds more than plain data, or a policy the
+change deletes or cannot read. A base that lacks the policy has nothing to
+widen. The check changes neither version.
 
 ### Type escapes
 

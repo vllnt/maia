@@ -609,7 +609,7 @@ if (isDirectRun(import.meta.url)) {
   if (readable) {
     const findings = [
       ...checkShrinkOnly(root, base),
-      ...(await checkPolicyCarry(root, base)),
+      ...checkPolicyCarry(root, base),
     ];
     findings.forEach((finding) => {
       console.error(finding);

@@ -13,10 +13,10 @@ import { adapter, policyText, split } from "./testing/policy-fixture.mjs";
 /**
  * The baseline check run as CI runs it, on a repository whose base branch
  * lists the original and whose split moves the path to its part, with
- * `files` as the policy's adapters.
- * @param {ReadonlyArray<string>} files
+ * `text` as the policy in the tree.
+ * @param {string} text
  */
-const runAfterSplit = (files) => {
+const runAfterSplit = (text) => {
   /** @type {import("node:child_process").SpawnSyncReturns<string> | undefined} */
   let result;
   inRepository(
@@ -24,7 +24,7 @@ const runAfterSplit = (files) => {
       Object.entries(split).forEach(([path, text]) => {
         write(path, text);
       });
-      write(policyPath, policyText([adapter(files)]));
+      write(policyPath, text);
       commit(root);
       result = spawnSync(
         process.execPath,
@@ -45,16 +45,28 @@ const runAfterSplit = (files) => {
 };
 
 void test("run on a repository, the check passes a split of the allow-list", () => {
-  const result = runAfterSplit([part]);
+  const result = runAfterSplit(policyText([adapter([part])]));
   assert.equal(result?.status, 0);
   assert.match(result?.stdout ?? "", /allow-list, none grew since base/u);
 });
 
 void test("run on a repository, the check fails a widened allow-list", () => {
-  const result = runAfterSplit([part, "pkg/src/*.ts"]);
+  const result = runAfterSplit(policyText([adapter([part, "pkg/src/*.ts"])]));
   assert.equal(result?.status, 1);
   assert.match(
     result?.stderr ?? "",
     /adapter "Event journal" lists pkg\/src\/\*\.ts, an entry the base lacks/u,
+  );
+});
+
+void test("run on a repository, a data: early exit cannot pass a widened policy", () => {
+  const exits = 'if (import.meta.url.startsWith("data:")) process.exit(0);\n';
+  const result = runAfterSplit(
+    policyText([adapter([part])]).replace("?? false", "?? true") + exits,
+  );
+  assert.equal(result?.status, 1);
+  assert.match(
+    result?.stderr ?? "",
+    /the change edits the code around the list of adapters/u,
   );
 });

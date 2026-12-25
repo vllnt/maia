@@ -4,8 +4,9 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { repositoryRoot } from "../../dev/environment.mjs";
+import { effectBoundariesPolicy } from "../../eslint/effect-boundaries/policy/policy.mjs";
 
-import { adapterEntries, adaptersOf, policyPath } from "./policy-carry.mjs";
+import { adapterEntries, policyPath, readPolicy } from "./policy-carry.mjs";
 import { abroad, lines, original, part, sibling } from "./testing/fixture.mjs";
 import {
   adapter,
@@ -35,20 +36,22 @@ void test("an entry is its adapter's body, then the file", () => {
   );
 });
 
-void test("the policy in the tree loads and lists one entry per adapter file", async () => {
-  const adapters = await adaptersOf(
+void test("the policy in the tree reads as the module lists it, one entry per adapter file", () => {
+  const read = readPolicy(
     readFileSync(join(repositoryRoot, policyPath), "utf8"),
   );
+  const adapters = effectBoundariesPolicy.boundaryAdapters;
   assert.ok(adapters.length > 0);
+  assert.deepEqual(read?.adapters, adapters);
   assert.equal(
     adapterEntries(adapters).size,
     adapters.flatMap(({ files }) => files).length,
   );
 });
 
-void test("a path moves to the file a split adds when its adapter is unchanged", async () => {
+void test("a path moves to the file a split adds when its adapter is unchanged", () => {
   assert.deepEqual(
-    await findingsOf({
+    findingsOf({
       after: [adapter([part, sibling])],
       before: [adapter([original, sibling])],
     }),
@@ -56,9 +59,9 @@ void test("a path moves to the file a split adds when its adapter is unchanged",
   );
 });
 
-void test("a policy the change leaves alone finds nothing", async () => {
+void test("a policy the change leaves alone finds nothing", () => {
   assert.deepEqual(
-    await findingsOf({
+    findingsOf({
       after: [adapter([original])],
       before: [adapter([original])],
       files: { [part]: lines(3) },
@@ -67,9 +70,9 @@ void test("a policy the change leaves alone finds nothing", async () => {
   );
 });
 
-void test("a path that leaves the policy, with no new one, only shrinks it", async () => {
+void test("a path that leaves the policy, with no new one, only shrinks it", () => {
   assert.deepEqual(
-    await findingsOf({
+    findingsOf({
       after: [adapter([sibling])],
       before: [adapter([original, sibling])],
     }),
@@ -77,9 +80,9 @@ void test("a path that leaves the policy, with no new one, only shrinks it", asy
   );
 });
 
-void test("a new adapter fails, even when it takes the path a split frees", async () => {
+void test("a new adapter fails, even when it takes the path a split frees", () => {
   assert.deepEqual(
-    await heads(
+    heads(
       findingsOf({
         after: [adapter([part], { adapter: "Another" })],
         before: [adapter([original])],
@@ -89,9 +92,9 @@ void test("a new adapter fails, even when it takes the path a split frees", asyn
   );
 });
 
-void test("a wider glob fails", async () => {
+void test("a wider glob fails", () => {
   assert.deepEqual(
-    await heads(
+    heads(
       findingsOf({
         after: [adapter(["pkg/src/*.ts"])],
         before: [adapter([original])],
@@ -101,9 +104,9 @@ void test("a wider glob fails", async () => {
   );
 });
 
-void test("a path the base lacks fails when no file of its adapter shrank", async () => {
+void test("a path the base lacks fails when no file of its adapter shrank", () => {
   assert.deepEqual(
-    await heads(
+    heads(
       findingsOf({
         after: [adapter([original, sibling])],
         before: [adapter([original])],
@@ -114,9 +117,9 @@ void test("a path the base lacks fails when no file of its adapter shrank", asyn
   );
 });
 
-void test("a split part fails when its original stays listed", async () => {
+void test("a split part fails when its original stays listed", () => {
   assert.deepEqual(
-    await heads(
+    heads(
       findingsOf({
         after: [adapter([original, part])],
         before: [adapter([original])],
@@ -126,9 +129,9 @@ void test("a split part fails when its original stays listed", async () => {
   );
 });
 
-void test("a split part fails when its original did not shrink", async () => {
+void test("a split part fails when its original did not shrink", () => {
   assert.deepEqual(
-    await heads(
+    heads(
       findingsOf({
         after: [adapter([part])],
         before: [adapter([original])],
@@ -139,9 +142,9 @@ void test("a split part fails when its original did not shrink", async () => {
   );
 });
 
-void test("a part in another package takes no path", async () => {
+void test("a part in another package takes no path", () => {
   assert.deepEqual(
-    await heads(
+    heads(
       findingsOf({
         after: [adapter([abroad])],
         before: [adapter([original])],
@@ -152,9 +155,27 @@ void test("a part in another package takes no path", async () => {
   );
 });
 
-void test("a wider capability fails even when its path moves", async () => {
+void test("a part in a package the change creates takes no path", () => {
+  const inner = "pkg/src/inner/original-part.ts";
   assert.deepEqual(
-    await heads(
+    heads(
+      findingsOf({
+        after: [adapter([inner])],
+        before: [adapter([original])],
+        files: {
+          [inner]: lines(10, "part"),
+          [original]: lines(10),
+          "pkg/src/inner/package.json": '{"name":"inner"}',
+        },
+      }),
+    ),
+    [lacking(inner)],
+  );
+});
+
+void test("a wider capability fails even when its path moves", () => {
+  assert.deepEqual(
+    heads(
       findingsOf({
         after: [
           adapter([part], {
@@ -168,9 +189,9 @@ void test("a wider capability fails even when its path moves", async () => {
   );
 });
 
-void test("a changed reason fails even when its path moves", async () => {
+void test("a changed reason fails even when its path moves", () => {
   assert.deepEqual(
-    await heads(
+    heads(
       findingsOf({
         after: [adapter([part], { reason: "Anything at all." })],
         before: [adapter([original])],
@@ -180,9 +201,9 @@ void test("a changed reason fails even when its path moves", async () => {
   );
 });
 
-void test("a path moved to another adapter's body fails", async () => {
+void test("a path moved to another adapter's body fails", () => {
   assert.deepEqual(
-    await heads(
+    heads(
       findingsOf({
         after: [adapter([sibling]), adapter([part], { adapter: "Another" })],
         before: [adapter([sibling]), adapter([original])],
@@ -192,9 +213,9 @@ void test("a path moved to another adapter's body fails", async () => {
   );
 });
 
-void test("an entry that moves to a file the split did not add fails", async () => {
+void test("an entry that moves to a file the split did not add fails", () => {
   assert.deepEqual(
-    await heads(
+    heads(
       findingsOf({
         after: [adapter([sibling])],
         before: [adapter([original])],
@@ -204,13 +225,13 @@ void test("an entry that moves to a file the split did not add fails", async () 
   );
 });
 
-void test("a planted widening fails the split that passed without it", async () => {
+void test("a planted widening fails the split that passed without it", () => {
   const moved = adapter([part, sibling]);
   const before = [adapter([original, sibling])];
-  assert.deepEqual(await findingsOf({ after: [moved], before }), []);
+  assert.deepEqual(findingsOf({ after: [moved], before }), []);
   const planted = adapter([part, sibling, "pkg/src/**/*.ts"]);
-  assert.deepEqual(await heads(findingsOf({ after: [planted], before })), [
+  assert.deepEqual(heads(findingsOf({ after: [planted], before })), [
     lacking("pkg/src/**/*.ts"),
   ]);
-  assert.deepEqual(await findingsOf({ after: [moved], before }), []);
+  assert.deepEqual(findingsOf({ after: [moved], before }), []);
 });

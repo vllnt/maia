@@ -19,8 +19,7 @@ export const adapter = (files, changes = {}) => ({
 });
 
 /**
- * A policy module built as `policy.mjs` is: the list, then the code that
- * reads it.
+ * A policy module as `policy.mjs` is: the list, then the code that reads it.
  * @param {ReadonlyArray<unknown>} adapters
  */
 export const policyText = (adapters) =>
@@ -45,11 +44,7 @@ export const split = { [original]: lines(10), [part]: lines(10, "part") };
  * @typedef {Readonly<{ after: ReadonlyArray<unknown> | string; base?: string; before?: ReadonlyArray<unknown>; change?: (root: string) => void; files?: Readonly<Record<string, string>>; git?: import("../baseline-splits.mjs").Git; more?: Readonly<Record<string, unknown>> }>} Change
  */
 
-/**
- * The findings of a `change`.
- * @param {Change} change
- * @returns {Promise<ReadonlyArray<string>>}
- */
+/** @param {Change} change @returns {ReadonlyArray<string>} */
 export const findingsOf = ({
   after,
   base = "base",
@@ -59,8 +54,8 @@ export const findingsOf = ({
   git,
   more = {},
 }) => {
-  /** @type {Promise<ReadonlyArray<string>>} */
-  let pending = Promise.resolve([]);
+  /** @type {ReadonlyArray<string>} */
+  let found = [];
   inRepository(
     (root, write) => {
       Object.entries(files).forEach(([path, text]) => {
@@ -69,12 +64,11 @@ export const findingsOf = ({
       write(policyPath, typeof after === "string" ? after : policyText(after));
       change?.(root);
       commit(root);
-      // The check has read the repository when it returns its promise.
-      pending = checkPolicyCarry(root, base, git);
+      found = checkPolicyCarry(root, base, git);
     },
     before === undefined ? more : { ...more, [policyPath]: policyText(before) },
   );
-  return pending;
+  return found;
 };
 
 /** A `change` that deletes a file. @param {string} path */
@@ -86,8 +80,6 @@ export const removing = (path) => (/** @type {string} */ root) => {
 export const lacking = (file) =>
   `${policyPath}: adapter "${body.adapter}" lists ${file}, an entry the base lacks`;
 
-/** @param {Promise<ReadonlyArray<string>>} findings */
-export const heads = async (findings) => {
-  const found = await findings;
-  return found.map((finding) => finding.split("; ")[0]);
-};
+/** @param {ReadonlyArray<string>} findings */
+export const heads = (findings) =>
+  findings.map((finding) => finding.split("; ")[0]);
