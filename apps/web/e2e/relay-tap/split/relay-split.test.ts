@@ -3,6 +3,8 @@ import type { AddressInfo } from "node:net";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { relayReportLines, startRelayTap } from "../relay-tap.ts";
+
 import {
   closeExchange,
   emptySplitLog,
@@ -12,7 +14,6 @@ import {
   startProbe,
   stopSplit,
 } from "./relay-split.ts";
-import { relayReportLines, startRelayTap } from "./relay-tap.ts";
 
 /** What every line may hold: integers and closed words, nothing else. */
 const LINE =
