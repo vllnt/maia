@@ -39,7 +39,7 @@ export {
   readWorkspaceSnapshot,
   sessionCreateResultFromCommand,
   type SessionDelegation,
-} from "./create.js";
+} from "./create/index.js";
 export { listSessionEvents } from "./events.js";
 export {
   resumeSession,

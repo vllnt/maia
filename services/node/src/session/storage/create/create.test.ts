@@ -5,29 +5,29 @@ import { DatabaseSync } from "node:sqlite";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { NodeRuntimeError } from "../../runtime/errors/index.js";
+import { NodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../../storage/schema/index.js";
+} from "../../../storage/schema/index.js";
 import {
   grantTestConnection,
   seedTestConnection,
-} from "../../testing/connection-access.js";
+} from "../../../testing/connection-access.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
-} from "../../testing/database.js";
-
-import { createSession } from "./create.js";
-import { listSessionEvents } from "./events.js";
+} from "../../../testing/database.js";
+import { listSessionEvents } from "../index.js";
 import {
   listSessions,
   sessionCreateRequestDigest,
   showSession,
-} from "./record/index.js";
+} from "../record/index.js";
+
+import { createSession } from "./create.js";
 
 const actorId = "actor_local_user";
 
