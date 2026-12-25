@@ -177,7 +177,7 @@ describe("the one admission rule of a pause", () => {
   it("runs at every source that inserts a turn or a Session", () => {
     const writers = owners(/INSERT INTO (?:session_turns|sessions)\s*\(/u);
     expect(writers).toEqual([
-      "session/storage/create/create.ts",
+      "session/storage/create/persist.ts",
       "session/turn/storage/send.ts",
     ]);
     writers.forEach((path) => {
