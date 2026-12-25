@@ -12,6 +12,7 @@ import {
 } from "./baseline-splits/baseline-splits.mjs";
 import { runGit } from "./change-scope.mjs";
 import { isCalendarDate } from "./dependency-graph.mjs";
+import { checkFolderGrowth } from "./folder-growth/folder-growth.mjs";
 import { comparisonBase } from "./known-test-failures.mjs";
 
 /**
@@ -26,6 +27,10 @@ import { comparisonBase } from "./known-test-failures.mjs";
  * split moves entries too: `baseline-splits.mjs` says when an entry may
  * take a new file's path. The known test failures and the instruction
  * budgets have their own base checks and are not listed here.
+ *
+ * It also runs the folder-growth check: no folder goes over 10 direct files,
+ * no folder over the limit gains one, and no new code file has more than 400
+ * lines (`folder-growth/folder-growth.mjs`).
  */
 
 /**
@@ -560,6 +565,16 @@ const movesSince = (root, since) => ({
 });
 
 /**
+ * The reader of the working tree's files: a path's text, or undefined.
+ * @param {string} root
+ * @returns {(path: string) => string | undefined}
+ */
+const treeReader = (root) => (path) =>
+  existsSync(join(root, path))
+    ? readFileSync(join(root, path), "utf8")
+    : undefined;
+
+/**
  * Every finding for the working tree against the merge base of `base`.
  * @param {string} root @param {string} base @param {string} [today] `YYYY-MM-DD`, UTC
  * @returns {ReadonlyArray<string>}
@@ -578,11 +593,7 @@ export const checkShrinkOnly = (
     const shown = runGit(root, ["show", `${since}:${path}`]);
     return shown.status === 0 ? shown.stdout : undefined;
   };
-  /** @param {string} path the file in the working tree, or undefined */
-  const inTree = (path) =>
-    existsSync(join(root, path))
-      ? readFileSync(join(root, path), "utf8")
-      : undefined;
+  const inTree = treeReader(root);
   const holds = holdsAt(root, since);
   const context = {
     // Rule sources name a rule `maia-effect/x` as "x".
@@ -595,7 +606,10 @@ export const checkShrinkOnly = (
     ...movesSince(root, since),
     today,
   };
-  return baselines.flatMap((baseline) => findingsOf(baseline, context, inTree));
+  return [
+    ...baselines.flatMap((baseline) => findingsOf(baseline, context, inTree)),
+    ...checkFolderGrowth(root, since),
+  ];
 };
 
 if (isDirectRun(import.meta.url)) {
@@ -610,10 +624,10 @@ if (isDirectRun(import.meta.url)) {
     if (findings.length > 0) process.exitCode = 1;
     else
       console.info(
-        `Shrink-only baselines: ${String(baselines.length)} files, none grew since ${base}.`,
+        `Shrink-only baselines: ${String(baselines.length)} files, none grew since ${base}; no folder or new code file past its limit.`,
       );
   } else {
-    const note = `Shrink-only baselines: the base ${base} is not in this clone, so the baselines cannot be compared with it.`;
+    const note = `Shrink-only baselines: the base ${base} is not in this clone, so the baselines, the folder sizes and the new code file sizes cannot be compared with it.`;
     if (required) {
       console.error(`${note} Fetch it.`);
       process.exitCode = 1;
