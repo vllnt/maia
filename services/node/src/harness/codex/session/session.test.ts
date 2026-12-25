@@ -69,13 +69,10 @@ import {
   useSessionFixture,
 } from "../testing/session-fixture.js";
 
-import {
-  type CodexExecutorDependencies,
-  freshTurnState,
-  openCodexConversation,
-  STOP_WINDOW_MS,
-  whileHeld,
-} from "./session.js";
+import type { CodexExecutorDependencies } from "./open-thread.js";
+import { openCodexConversation } from "./session.js";
+import { freshTurnState } from "./turn-start.js";
+import { STOP_WINDOW_MS, whileHeld } from "./turn-state.js";
 
 const GATEWAY_DRIVER_FILE = "gateway-driver.mjs";
 

@@ -95,10 +95,10 @@ const REVIEWED_FAILURE_PRODUCERS = [
   "harness/codex/rejection/rejection.ts: ): FailureDetail => {",
   "harness/codex/rejection/rejection.ts: new NodeRuntimeError({",
   // The classifier's failure, a constant and Maia's fixed suffix.
-  "harness/codex/session/session.ts: new NodeRuntimeError({",
-  "harness/codex/session/session.ts: ): FailureDetail =>",
-  "harness/codex/session/session.ts: const retriedFailure = (state: TurnState): FailureDetail =>",
-  "harness/codex/session/session.ts: new NodeRuntimeError({",
+  "harness/codex/session/turn-state.ts: new NodeRuntimeError({",
+  "harness/codex/session/turn-state.ts: ): FailureDetail =>",
+  "harness/codex/session/turn-state.ts: const retriedFailure = (state: TurnState): FailureDetail =>",
+  "harness/codex/session/turns.ts: new NodeRuntimeError({",
   // Not a Session failure: an orchestration dispatch's code and platform.
   "orchestration/storage/aggregate.ts: failure: {",
   // Not a Session failure: the updater's record of a failed web step, which
