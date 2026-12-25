@@ -13,9 +13,9 @@ import { expect } from "vitest";
 import { startRelayTap } from "../../relay-tap.ts";
 import { startProbe } from "../relay-split.ts";
 
-/** What every line may hold: integers and closed words, nothing else. */
+/** What every line may hold: integers, wall-clock times and closed words, nothing else. */
 export const LINE =
-  /^maestro-node\.mjs: relay split n=\d+ outcome=(?:[1-5]\d\d|[A-Z][A-Z0-9_]{0,23}|client_gone|pending|other) op=(?:[a-z][a-z0-9._-]{0,63}|none|other) body=(?:\d+|none) sent=(?:\d+|none) first=(?:\d+|none) end=(?:\d+|none) gone=(?:\d+|none) tap_lag=\d+ probe=\d+ probe_bad=\d+$/u;
+  /^maestro-node\.mjs: relay split n=\d+ outcome=(?:[1-5]\d\d|[A-Z][A-Z0-9_]{0,23}|client_gone|pending|other) op=(?:[a-z][a-z0-9._-]{0,63}|none|other) start_at=\d\d:\d\d:\d\d\.\d{3}Z body=(?:\d+|none) sent=(?:\d+|none) first=(?:\d+|none) first_at=(?:\d\d:\d\d:\d\d\.\d{3}Z|none) end=(?:\d+|none) end_at=(?:\d\d:\d\d:\d\d\.\d{3}Z|none) gone=(?:\d+|none) tap_lag=\d+ probe=\d+ probe_bad=\d+$/u;
 
 export const field = (line: string, name: string) =>
   new RegExp(`${name}=(\\S+)`, "u").exec(line)?.[1] ?? "";
@@ -162,17 +162,25 @@ export const post = (origin: string, shell: Shell) =>
 export const wait = (milliseconds: number) =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-/** Starts the tap before a planted upstream and a probe that calls the upstream directly. */
+/**
+ * Starts the tap before a planted upstream and a probe that calls the
+ * upstream directly. `lines` holds the split lines the tap wrote, each as
+ * its request ended.
+ */
 export const startRig = async (plan: Plan) => {
   const { abandoned, origin } = await startUpstream(plan);
   const tap = await startRelayTap(origin);
+  const lines: string[] = [];
+  tap.stats.split.sink = (line) => {
+    lines.push(line);
+  };
   closers.push(tap.close);
   startProbe(
     tap.stats.split,
     () => post(origin, { operation: "node.status" }),
     { deadlineMs: 5000, everyMs: 30 },
   );
-  return { abandoned, tap, upstream: origin };
+  return { abandoned, lines, tap, upstream: origin };
 };
 
 export const only = (lines: readonly string[]) => {

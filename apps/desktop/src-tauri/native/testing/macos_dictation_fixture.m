@@ -4,7 +4,7 @@
 // Never part of the product build.
 #import <Foundation/Foundation.h>
 
-#include "macos_dictation.h"
+#include "../macos_dictation.h"
 
 static double maia_fixture_started;
 static double maia_fixture_first_partial = -1;

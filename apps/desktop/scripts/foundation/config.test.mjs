@@ -229,3 +229,24 @@ void test("dictation recognizes on device, keeps no audio and compiles no file i
     /MAIA_DICTATION_FIXTURE|macos_dictation_fixture/u,
   );
 });
+
+void test("the ignored live dictation test compiles two native files that exist, and the fixture finds the shim's header", () => {
+  // A Mac host runs the live test, so a moved file would fail there first.
+  const named = [
+    ...readTauriSource("src/voice/dictation_live_fixture.rs").matchAll(
+      /native\.join\("([^"]+)"\)/gu,
+    ),
+  ].map((match) => match[1]);
+  assert.deepEqual(named, [
+    "macos_dictation.m",
+    "testing/macos_dictation_fixture.m",
+  ]);
+  // Reading a file that does not exist throws.
+  named.forEach((file) => {
+    assert.notEqual(readTauriSource(`native/${file}`), "");
+  });
+  const fixture = readTauriSource("native/testing/macos_dictation_fixture.m");
+  const include = /#include "([^"]+)"/u.exec(fixture)?.[1] ?? "";
+  assert.equal(include, "../macos_dictation.h");
+  assert.notEqual(readTauriSource(`native/testing/${include}`), "");
+});
