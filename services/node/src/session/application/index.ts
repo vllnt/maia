@@ -25,6 +25,7 @@ export {
   endStoppedSessionRuntime,
   executeChildSessionRequest,
   executeSessionRequest,
+  forkBinding,
   resumeSessionRequest,
   type SessionCreator,
   type SessionRequestServices,
