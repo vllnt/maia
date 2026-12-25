@@ -1,5 +1,3 @@
-import { randomBytes } from "node:crypto";
-
 import { it } from "@effect/vitest";
 import {
   localNodeResponseEnvelopeSchema,
@@ -14,8 +12,6 @@ import { createNodeApiClient } from "@maiaos/sdk/node";
 import { Effect } from "effect";
 import { expect } from "vitest";
 
-import { NodeApiServer } from "../../runtime/node-api/index.js";
-import { makeLocalNodeRequestExecutor } from "../../runtime/node-api/request/index.js";
 import { createBoardTask } from "../testing/board-session.js";
 import {
   bearer,
@@ -23,90 +19,21 @@ import {
   seedListedSessions,
   serve as serveSessions,
 } from "../testing/session-http.js";
-import { sessionPrincipalFixture } from "../testing/session-principal.js";
+import type { sessionPrincipalFixture } from "../testing/session-principal.js";
 
-const operatorToken = randomBytes(32).toString("base64url");
-
-/** A Node on the protocol versions `supportedProtocolVersions` lists, or on the real window when it names none. */
-const serveWindow = (supportedProtocolVersions?: readonly string[]) =>
-  Effect.gen(function* () {
-    const fixture = yield* sessionPrincipalFixture;
-    const server = yield* NodeApiServer;
-    const resource = yield* server.acquire({
-      cursorSigningKey: randomBytes(32),
-      database: fixture.database,
-      executeRequest: makeLocalNodeRequestExecutor({
-        executeControlRequest: (request) => fixture.operator(request),
-        localCredential: operatorToken,
-        status: () => Effect.die("The operator path is not under test."),
-      }),
-      executeSessionRequest: fixture.sessionExecutor,
-      instanceId: "instance_s18_http",
-      localCredential: operatorToken,
-      requestForce: Effect.void,
-      requestStop: Effect.void,
-      ...(supportedProtocolVersions === undefined
-        ? {}
-        : { supportedProtocolVersions }),
-    });
-    return { fixture, origin: resource.origin };
-  }).pipe(Effect.provide(NodeApiServer.layer));
-
-const serve = serveWindow();
-
-type Served = Effect.Success<typeof serve>;
+import {
+  createSession,
+  operatorBearer,
+  operatorToken,
+  postClaiming,
+  rows,
+  serve,
+  serveWindow,
+} from "./testing/node-api-fixture.js";
 
 // Version negotiation: the Node serves a client on a supported protocol
 // version, gives any other client the update prompt before a handler runs, and
 // writes nothing on that refusal.
-
-const operatorBearer = [["authorization", `Bearer ${operatorToken}`]] as const;
-
-/** Every table a mutation writes: its receipt, its journal events and its revision row. */
-const rows = ({ fixture }: Served) => {
-  const count = (table: string) =>
-    Number(
-      fixture.raw.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get()
-        ?.count,
-    );
-  return {
-    aggregateRevisions: count("aggregate_revisions"),
-    domainEvents: count("domain_events"),
-    receipts: count("command_receipts"),
-    sessions: count("sessions"),
-  };
-};
-
-const createSession = (served: Served, commandId: string) => ({
-  method: "session.create",
-  parameters: {
-    commandId,
-    expectedRevision: "0",
-    workspaceId: served.fixture.workspaceId,
-  },
-});
-
-/** A raw request whose client claims `protocolVersion`, whatever that holds. */
-const postClaiming = (
-  served: Served,
-  headers: readonly (readonly [string, string])[],
-  request: { readonly payload: unknown; readonly protocolVersion?: unknown },
-) =>
-  Effect.promise(async () => {
-    const response = await fetch(`${served.origin}/api/v1/operations`, {
-      body: JSON.stringify({
-        kind: "request",
-        messageId: "request_zu1e",
-        ...request,
-      }),
-      headers: new Headers([
-        ["content-type", "application/json"],
-        ...headers.map(([name, value]): [string, string] => [name, value]),
-      ]),
-      method: "POST",
-    });
-    return { body: await response.json(), status: response.status };
-  });
 
 it.effect("every supported protocol version reads and writes", () =>
   Effect.gen(function* () {
