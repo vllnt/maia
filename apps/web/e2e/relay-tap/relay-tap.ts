@@ -5,7 +5,7 @@
  * turn, while stripping `x-maia-relay-ack` before forwarding to the Node.
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import type { ClientRequest, IncomingMessage, ServerResponse } from "node:http";
 import { createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { connect as tcpConnect } from "node:net";
@@ -301,7 +301,24 @@ const noteStatus = (
     noteFailure(stats, exchange, String(status));
 };
 
-/** A request the Node did not answer: counted as a 502 and noted as a failure. */
+/** The client left before its body ended. */
+const clientLeft = ({ complete, destroyed }: IncomingMessage) =>
+  destroyed && !complete;
+
+/** Ends the request to the Node when its client leaves mid-body, so the Node does not wait out its own clock. */
+const endWhenClientLeaves = (
+  incoming: IncomingMessage,
+  upstream: ClientRequest,
+) => {
+  incoming.once("close", () => {
+    if (!incoming.complete) upstream.destroy();
+  });
+};
+
+/**
+ * A request the Node did not answer: counted as a 502 and noted as a failure.
+ * A request that ended because its client left is neither.
+ */
 const failUpstream = (
   stats: RelayTapStats,
   exchange: Exchange,
@@ -310,6 +327,7 @@ const failUpstream = (
     response,
   }: { error: NodeJS.ErrnoException; response: ServerResponse },
 ) => {
+  if (clientLeft(exchange.incoming)) return;
   countStatus(stats, 502);
   noteFailure(stats, exchange, error.code ?? "ERROR");
   if (!response.headersSent) response.writeHead(502);
@@ -342,6 +360,7 @@ const forwardHttp = (
     failUpstream(stats, exchange, { error, response });
   });
   watchExchange(stats.split, { incoming, response, upstream });
+  endWhenClientLeaves(incoming, upstream);
   incoming.pipe(upstream);
 };
 

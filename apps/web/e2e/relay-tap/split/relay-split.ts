@@ -7,6 +7,8 @@
 import type { ClientRequest, IncomingMessage, ServerResponse } from "node:http";
 import { performance } from "node:perf_hooks";
 
+import { methodOf } from "../operations.ts";
+
 const PREFIX = "maestro-node.mjs:";
 const OPERATIONS_PATH = "/api/v1/operations";
 /** A request that ran this long, open or closed, earns a line. */
@@ -19,6 +21,10 @@ const MIN_LAG_MS = 50;
 const LAG_TICK_MS = 100;
 const STATUS_PATTERN = /^[1-5]\d\d$/u;
 const NAME_PATTERN = /^[A-Z][A-Z0-9_]{0,23}$/u;
+/** A method id: lower-case words joined by dots. Any other text reads `other`. */
+const METHOD_PATTERN = /^[a-z][a-z0-9._-]{0,63}$/u;
+/** The listener keeps a body up to this size; a larger one fails to parse and reads `other`. */
+const MAX_BODY_BYTES = 262_144;
 
 /** The moments the tap marks on one request, counted from its headers. */
 export type Leg = "body" | "end" | "first" | "gone" | "sent";
@@ -28,6 +34,8 @@ export type SplitExchange = {
   readonly legs: Map<Leg, number>;
   readonly number: number;
   readonly openedAt: number;
+  /** The method id the body names, once the body has ended. */
+  operation?: string;
   outcome?: string;
   printed: "done" | "none" | "pending";
 };
@@ -145,7 +153,7 @@ const watchUpstream = (
     mark("sent");
   });
   upstream.once("error", (error: NodeJS.ErrnoException) => {
-    close(error.code ?? "ERROR");
+    close(exchange.legs.has("gone") ? "client_gone" : (error.code ?? "ERROR"));
   });
   upstream.once("response", (answer) => {
     reply.status = String(answer.statusCode ?? 0);
@@ -174,6 +182,29 @@ const watchShell = (
   });
 };
 
+/** The method id a body names, or `other` for a body that names none in the id grammar. */
+const operationOf = (body: Buffer) => {
+  try {
+    const method = methodOf(JSON.parse(body.toString("utf8")));
+    return METHOD_PATTERN.test(method) ? method : "other";
+  } catch {
+    return "other";
+  }
+};
+
+/** Reads the method id from the body as it passes; the body goes on untouched. */
+const watchName = (exchange: SplitExchange, incoming: IncomingMessage) => {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  incoming.on("data", (chunk: Buffer) => {
+    size += chunk.length;
+    if (size <= MAX_BODY_BYTES) chunks.push(chunk);
+  });
+  incoming.once("end", () => {
+    exchange.operation = operationOf(Buffer.concat(chunks));
+  });
+};
+
 /**
  * Times one operation request through its legs. It listens and changes
  * nothing: the tap forwards the same bytes at the same moments with or
@@ -185,6 +216,7 @@ export const watchExchange = (log: SplitLog, watched: Watched) => {
   const reply: Reply = {};
   watchUpstream(tracker, watched.upstream, reply);
   watchShell(tracker, watched, reply);
+  watchName(tracker.exchange, watched.incoming);
 };
 
 type Window = {
@@ -238,7 +270,7 @@ export const relaySplitLine = (
   const legs = (["body", "sent", "first", "end", "gone"] as const)
     .map((leg) => `${leg}=${legText(exchange, leg)}`)
     .join(" ");
-  return `${PREFIX} relay split n=${String(exchange.number)} outcome=${outcomeWord(exchange.outcome)} ${legs} tap_lag=${String(count(lag))} probe=${String(count(probe))} probe_bad=${String(bad)}`;
+  return `${PREFIX} relay split n=${String(exchange.number)} outcome=${outcomeWord(exchange.outcome)} op=${exchange.operation ?? "none"} ${legs} tap_lag=${String(count(lag))} probe=${String(count(probe))} probe_bad=${String(bad)}`;
 };
 
 /** The lines not printed yet: closed requests worth a line, and open ones past the slow mark. */
