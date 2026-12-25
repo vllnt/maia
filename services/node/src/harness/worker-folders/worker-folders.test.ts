@@ -23,10 +23,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { fakeFileSystem } from "../testing/fake-file-system.js";
 
+import { locatePath, locationPath } from "./path-location.js";
+import { absolutePathSpelling } from "./resolver-host.js";
 import {
-  absolutePathSpelling,
-  locatePath,
-  locationPath,
   reachesDenial,
   requireFoldersUnchanged,
   requireWorkerOutsideDenials,

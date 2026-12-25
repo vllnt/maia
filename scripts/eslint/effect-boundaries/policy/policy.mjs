@@ -181,7 +181,7 @@ const boundaryAdapters = [
       "restricted-imports/fileSystem",
       "restricted-imports/secureFileSystem",
     ],
-    files: ["services/node/src/harness/worker-folders/worker-folders.ts"],
+    files: ["services/node/src/harness/worker-folders/resolver-host.ts"],
     reason:
       "Claude's file-tool guard decides inside a synchronous hook, and Effect's FileSystem has no native real path, no bigint device and inode, and no per-name link walk. Codex's folder trust and the worker sandboxes compare the spelling the file system stores, which only fs.realpath.native returns; this file only reads link targets and file identities with node:fs and lifts its checks into Effect.",
   },
