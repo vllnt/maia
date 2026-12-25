@@ -1,15 +1,19 @@
-export { codexProbePolicy, isCodexProbePlatformSupported } from "./policy.js";
-export { codexInitializeRequest } from "./protocol.js";
+export { CodexJsonLineTransport } from "./json-line-transport.js";
 export {
-  acquireCodexSessionProcess,
+  type CodexJsonRouteRegistration,
+  CodexProbeFailure,
+  CodexTransportFailure,
+  type CodexTransportFailureEffect,
+} from "./json-route.js";
+export { codexProbePolicy, isCodexProbePlatformSupported } from "./policy.js";
+export {
   type CleanupFailureHandler,
   type CodexCommand,
   type CodexHandshakeResult,
-  CodexJsonLineTransport,
-  type CodexJsonRouteRegistration,
-  CodexProbeFailure,
+} from "./process-owner.js";
+export { codexInitializeRequest } from "./protocol.js";
+export {
+  acquireCodexSessionProcess,
   type CodexSessionLaunch,
-  CodexTransportFailure,
-  type CodexTransportFailureEffect,
   runCodexHandshake,
 } from "./transport.js";
