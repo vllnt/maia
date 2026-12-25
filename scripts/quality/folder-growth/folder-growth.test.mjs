@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  changedCodeFiles,
   exemptFolders,
   folderCounts,
   folderFindings,
   lineFindings,
-  newCodeFiles,
 } from "./folder-growth.mjs";
 
 const guide = "docs/contributing/development.mdx#folders-and-files-stay-small";
@@ -138,7 +138,7 @@ void test("a folder at or under the limit may not pass it, whatever it held befo
   );
 });
 
-void test("the new code files are read from the raw diff, with a name that holds a tab or a newline", () => {
+void test("the changed code files are read from the raw diff, with a name that holds a tab or a newline", () => {
   const raw = [
     ":000000 100644 0000000 1111111 A\0apps/one.ts",
     ":000000 100644 0000000 1111111 A\0apps/image.png",
@@ -146,17 +146,24 @@ void test("the new code files are read from the raw diff, with a name that holds
     ":120000 100644 2222222 1111111 T\0apps/type.ts",
     ":100644 100644 3333333 1111111 R100\0docs/big.md\0apps/big.ts",
     ":100644 100644 3333333 1111111 R090\0apps/old.js\0apps/moved.ts",
+    ":100644 100644 3333333 1111111 M\0apps/edited.ts",
+    ":100644 100755 3333333 1111111 M\0apps/mode.mjs",
+    ":100644 100644 3333333 1111111 M\0apps/notes.md",
+    ":120000 120000 3333333 4444444 M\0apps/linked.ts",
     ":000000 120000 0000000 4444444 A\0apps/link.ts",
     ":000000 160000 0000000 5555555 A\0apps/module.ts",
     ":100644 120000 3333333 4444444 T\0apps/back.ts",
   ]
     .map((record) => `${record}\0`)
     .join("");
-  assert.deepEqual(newCodeFiles(raw), [
-    "apps/one.ts",
-    "apps/odd\tna\nme.ts",
-    "apps/type.ts",
-    "apps/big.ts",
+  assert.deepEqual(changedCodeFiles(raw), [
+    { path: "apps/one.ts", was: undefined },
+    { path: "apps/odd\tna\nme.ts", was: undefined },
+    { path: "apps/type.ts", was: undefined },
+    { path: "apps/big.ts", was: undefined },
+    { path: "apps/moved.ts", was: "apps/old.js" },
+    { path: "apps/edited.ts", was: "apps/edited.ts" },
+    { path: "apps/mode.mjs", was: "apps/mode.mjs" },
   ]);
 });
 
@@ -174,6 +181,30 @@ void test("a new code file over 400 lines fails; 400 lines and other files pass"
       `apps/area/long.ts: a new code file of 401 lines, over the limit of 400; split it into files of 400 lines or fewer (${guide}). Code files end in .ts, .tsx,`,
     ),
     message,
+  );
+});
+
+void test("a code file that grows past 400 lines, or grows over them, fails; one that shrinks or holds passes", () => {
+  assert.deepEqual(
+    lineFindings([
+      ["apps/area/shrunk.ts", 440, 450],
+      ["apps/area/held.ts", 450, 450],
+      ["apps/area/grown.ts", 400, 353],
+      ["apps/area/small.ts", 300, 100],
+      ["docs/area/long.md", 950, 900],
+    ]),
+    [],
+  );
+  const message = only(lineFindings([["apps/area/spec.ts", 403, 353]]));
+  assert.ok(
+    message.startsWith(
+      `apps/area/spec.ts: grew from 353 to 403 lines, over the limit of 400; a code file over the limit may not gain lines, so split it into files of 400 lines or fewer (${guide}). Code files end in .ts, .tsx,`,
+    ),
+    message,
+  );
+  assert.match(
+    only(lineFindings([["apps/area/long.ts", 451, 450]])),
+    /^apps\/area\/long\.ts: grew from 450 to 451 lines, over the limit of 400;/,
   );
 });
 
