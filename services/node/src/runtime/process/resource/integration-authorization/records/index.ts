@@ -33,6 +33,7 @@ export {
 } from "./contract.js";
 export {
   activeAuthorization,
+  type AuthorizationDatabase,
   countUnsettledPermits,
   latestAuthorization,
   maxPermitLifecycleTimestampMs,
