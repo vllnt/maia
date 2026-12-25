@@ -34,7 +34,7 @@ import {
   type ClaudeLoginService,
   makeClaudeLoginService,
 } from "./claude-login.js";
-import { superviseCodexLogin } from "./codex-login.js";
+import { superviseCodexLogin } from "./codex-login/index.js";
 
 export type ConnectionLogin = ConnectionLoginStartResult["login"];
 
