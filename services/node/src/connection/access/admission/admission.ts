@@ -5,7 +5,7 @@ import { Schema } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
 
 /**
  * The Project's own active grants and those of its Workspace (the container
