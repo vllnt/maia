@@ -78,7 +78,7 @@ import {
   spawnDelegation,
   spawnDigest,
 } from "./delegate.js";
-import { forkDigest, type ForkRerun, rerunLabel } from "./fork.js";
+import { forkDigest, type ForkRerun, rerunLabel } from "./fork/index.js";
 import {
   type SessionShowReads,
   showSessionHolding,
