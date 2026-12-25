@@ -1,7 +1,8 @@
 import { EXECUTOR_IDS, MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
 import { expect, type Page, type Route, test } from "@playwright/test";
 
-import { answer, laySession, operationOf } from "../../codex/faked.ts";
+import { answer, operationOf } from "../../codex/faked.ts";
+import { laySession } from "../../codex/faked/lay.ts";
 import { nodeClientOf } from "../../stack/node.ts";
 import { expectLayoutHolds } from "../layout/layout.ts";
 import {

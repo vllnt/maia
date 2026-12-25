@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { layFailure, laySession } from "../../codex/faked.ts";
+import { layFailure, laySession } from "../../codex/faked/lay.ts";
 import {
   AGENTS,
   FIXTURES,

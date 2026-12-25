@@ -1,6 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { type CodeHostFake, fakeCodeHost } from "../../codex/faked.ts";
+import {
+  type CodeHostFake,
+  fakeCodeHost,
+} from "../../codex/faked/code-host.ts";
 import { expectLayoutHolds } from "../layout/layout.ts";
 import {
   expectQuiet,

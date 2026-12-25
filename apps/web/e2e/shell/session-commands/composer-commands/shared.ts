@@ -4,7 +4,7 @@ import {
   fakeSessionCommands,
   type SessionCommandAnswer,
   type SessionCommandCall,
-} from "../../../codex/faked.ts";
+} from "../../../codex/faked/session-commands.ts";
 import type { SessionKey } from "../../../flows/fixture.ts";
 import { idOf } from "../../../seed/seed.ts";
 import { openIn, projectUrl, seededOf } from "../../layout/shell.ts";
