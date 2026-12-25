@@ -35,7 +35,7 @@
     "surface:map": "node scripts/product-copy/surface-map.ts",
     "start": "NEXT_TELEMETRY_DISABLED=1 PORT=${PORT:-4381} HOSTNAME=127.0.0.1 node .next/standalone/apps/web/server.js",
     "flows:report": "node scripts/front/flows-report.ts",
-    "test": "vitest run --maxWorkers=1 src scripts e2e/flows/flows.test.ts e2e/flows/ci-exclusions.test.ts e2e/stack/node.test.ts e2e/relay-tap/run-log.test.ts e2e/codex/admission.test.ts e2e/codex/codex-driver.test.ts e2e/relay-tap/operations.test.ts e2e/stack/stack.test.ts e2e/relay-tap/stop.test.ts",
+    "test": "vitest run --maxWorkers=1 src scripts e2e/flows/flows.test.ts e2e/flows/ci-exclusions.test.ts e2e/stack/node.test.ts e2e/relay-tap/run-log.test.ts e2e/codex/admission.test.ts e2e/codex/codex-driver.test.ts e2e/relay-tap/operations.test.ts e2e/stack/stack.test.ts e2e/relay-tap/stop.test.ts e2e/relay-tap/relay-split.test.ts",
     "test:e2e": "pnpm build && NEXT_TELEMETRY_DISABLED=1 playwright test --workers=1",
     "test:e2e:signal": "node scripts/product-copy/signal-check.ts",
     "test:e2e:timing": "pnpm build && NEXT_TELEMETRY_DISABLED=1 E2E_TIMING=1 playwright test e2e/shell/html-preview-pages/latency.spec.ts --project=desktop --workers=1",

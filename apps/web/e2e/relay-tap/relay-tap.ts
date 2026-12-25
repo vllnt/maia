@@ -20,6 +20,15 @@ import { sessionWhen } from "../seed/seed-sessions.ts";
 import type { TestNode } from "../stack/node.ts";
 import { startNode } from "../stack/node.ts";
 
+import type { SplitLog } from "./relay-split.ts";
+import {
+  emptySplitLog,
+  startLagSampler,
+  startProbe,
+  stopSplit,
+  watchExchange,
+} from "./relay-split.ts";
+
 const ACK_HEX = /^[0-9a-f]{8}$/u;
 const TURN_REPLY_PREFIX = "Heard: Live turn check #";
 
@@ -42,6 +51,7 @@ export type RelayTapStats = {
   attach: number;
   readonly httpStatuses: Map<number, number>;
   observe: number;
+  readonly split: SplitLog;
   readonly turnDigests: Map<number, Set<string>>;
   upgrades: number;
 };
@@ -260,6 +270,7 @@ const forwardHttp = (
     if (!response.headersSent) response.writeHead(502);
     response.end();
   });
+  watchExchange(stats.split, { incoming, response, upstream });
   incoming.pipe(upstream);
 };
 
@@ -323,6 +334,7 @@ const emptyStats = (): RelayTapStats => ({
   attach: 0,
   httpStatuses: new Map(),
   observe: 0,
+  split: emptySplitLog(),
   turnDigests: new Map(),
   upgrades: 0,
 });
@@ -355,14 +367,27 @@ export const startRelayTap = async (
     });
   });
   const { port } = server.address() as AddressInfo;
+  startLagSampler(stats.split);
   return {
-    close: () => closeServer(server),
+    close: () => {
+      stopSplit(stats.split);
+      return closeServer(server);
+    },
     origin: `http://127.0.0.1:${String(port)}`,
     stats,
   };
 };
 
 const maestroRequest = (id: string) => ({ messageId: `req_maestro_${id}` });
+
+/** The relay split's probe: a `node.status` read, the same path as any operation. */
+const probeStatus = (node: TestNode) => {
+  let sequence = 0;
+  return () => {
+    sequence += 1;
+    return node.client.status(maestroRequest(`probe_${String(sequence)}`));
+  };
+};
 
 const seedWorkspace = async (node: TestNode) => {
   const rootPath = await createRepository(node.root, "mobile");
@@ -414,6 +439,7 @@ export const startSeededMobileNode = async (title: string) => {
     nodeSettings: ["compile_cache = false", "headroom_enabled = false"],
   });
   const tap = await startRelayTap(node.origin);
+  startProbe(tap.stats.split, probeStatus(node));
   await seedMobileSession(node, title);
   const { method: _method, ...confirm } = await node.client.previewPairing(
     { change: { kind: "create", role: "operator" }, commandId: "cmd_pair" },
