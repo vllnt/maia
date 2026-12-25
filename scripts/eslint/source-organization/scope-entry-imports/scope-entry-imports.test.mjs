@@ -282,7 +282,7 @@ const supportCases = [
   [
     "session/turn.ts",
     ["./testing/session-fixture.js"],
-    "Production code must not import test support",
+    "Production code must not import test support ./testing/session-fixture.js; move the helper out of testing/ into a production scope, or make the importer a test",
   ],
   [
     "session/turn.test.ts",
