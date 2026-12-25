@@ -64,7 +64,7 @@ void test("a new code file of 401 lines fails, and 400 lines pass", () => {
   );
 });
 
-void test("a long file that moves, and one that changes, are not new files", () => {
+void test("a long file that moves, shrinks or keeps its lines passes", () => {
   assert.deepEqual(
     findingsAfter(
       (root, write) => {
@@ -73,14 +73,102 @@ void test("a long file that moves, and one that changes, are not new files", () 
           arguments: ["mv", "apps/area/moved.ts", "apps/area/part/moved.ts"],
           cwd: root,
         });
-        write("apps/area/edited.ts", `${lines(450)}// edit\n`);
+        write("apps/area/doc.md", lines(950));
+        write("apps/area/grown.ts", lines(400));
+        write("apps/area/held.ts", `${lines(449)}// edit\n`);
+        write("apps/area/shrunk.ts", lines(449));
       },
       {
-        "apps/area/edited.ts": lines(450),
+        "apps/area/doc.md": lines(900),
+        "apps/area/grown.ts": lines(353),
+        "apps/area/held.ts": lines(450),
         "apps/area/moved.ts": lines(450),
+        "apps/area/shrunk.ts": lines(450),
       },
     ),
     [],
+  );
+});
+
+void test("a code file that grows past 400 lines fails and says from where", () => {
+  const findings = findingsAfter(
+    (_root, write) => {
+      write("apps/area/edge.ts", lines(401));
+      write("apps/area/spec.test.ts", lines(403));
+    },
+    {
+      "apps/area/edge.ts": lines(400),
+      "apps/area/spec.test.ts": lines(353),
+    },
+  );
+  assert.equal(findings.length, 2, findings.join("\n"));
+  assert.match(
+    findings[0] ?? "",
+    /^apps\/area\/edge\.ts: grew from 400 to 401 lines, over the limit of 400; a code file over the limit may not gain lines, so split it into files of 400 lines or fewer \(docs\/contributing\/development\.mdx#folders-and-files-stay-small\)\. Code files end in /,
+  );
+  assert.match(
+    findings[1] ?? "",
+    /^apps\/area\/spec\.test\.ts: grew from 353 to 403 lines, over the limit of 400;/,
+  );
+});
+
+void test("a code file already over 400 lines may not gain a line", () => {
+  const findings = findingsAfter(
+    (_root, write) => {
+      write("apps/area/long.ts", lines(451));
+      write("apps/area/other.ts", lines(449));
+    },
+    {
+      "apps/area/long.ts": lines(450),
+      "apps/area/other.ts": lines(450),
+    },
+  );
+  assert.equal(findings.length, 1, findings.join("\n"));
+  assert.match(
+    findings[0] ?? "",
+    /^apps\/area\/long\.ts: grew from 450 to 451 lines, over the limit of 400;/,
+  );
+});
+
+void test("a renamed code file that gains lines past 400 fails", () => {
+  const findings = findingsAfter(
+    (root, write) => {
+      mkdirSync(join(root, "apps/area/part"), { recursive: true });
+      runIsolatedGit({
+        arguments: ["mv", "apps/area/moved.ts", "apps/area/part/moved.ts"],
+        cwd: root,
+      });
+      write("apps/area/part/moved.ts", lines(455));
+    },
+    { "apps/area/moved.ts": lines(450) },
+  );
+  assert.equal(findings.length, 1, findings.join("\n"));
+  assert.match(
+    findings[0] ?? "",
+    /^apps\/area\/part\/moved\.ts: grew from 450 to 455 lines, over the limit of 400;/,
+  );
+});
+
+void test("a code file that git shows no lines for still counts its lines when it grows", () => {
+  const findings = findingsAfter(
+    (_root, write) => {
+      write("apps/area/attribute.ts", lines(460));
+      write("apps/area/nul.ts", `\0${lines(460)}`);
+    },
+    {
+      ".gitattributes": "apps/area/attribute.ts -diff\n",
+      "apps/area/attribute.ts": lines(450),
+      "apps/area/nul.ts": `\0${lines(450)}`,
+    },
+  );
+  assert.equal(findings.length, 2, findings.join("\n"));
+  assert.match(
+    findings[0] ?? "",
+    /^apps\/area\/attribute\.ts: grew from 450 to 460 lines/,
+  );
+  assert.match(
+    findings[1] ?? "",
+    /^apps\/area\/nul\.ts: grew from 450 to 460 lines/,
   );
 });
 
