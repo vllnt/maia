@@ -7,7 +7,7 @@
 import type { ClientRequest, IncomingMessage, ServerResponse } from "node:http";
 import { performance } from "node:perf_hooks";
 
-import { methodOf } from "./operations.ts";
+import { methodOf } from "../operations.ts";
 
 const PREFIX = "maestro-node.mjs:";
 const OPERATIONS_PATH = "/api/v1/operations";
