@@ -123,7 +123,10 @@ pnpm --filter @maiaos/client test:maestro --seeded iphone   # starts a seeded lo
 
 `MAIA_PAIR_CODE` comes from `maia node pair --role operator`; each call of
 `test:maestro` clears the Keychain first, so it needs a fresh code, which its
-first pairing run redeems and its later runs reuse. The Node needs one Project, or
+first pairing run redeems and its later runs reuse. Only that first run sends
+the code: `maestro.sh` gives every later run a `MAIA_PAIR_FORM_TEXT` that the
+form never shows, so a run that finds the pairing form again fails within
+seconds instead of sending a spent code. The Node needs one Project, or
 the page opens onboarding instead of Workspace Home. `--seeded` starts a
 loopback Node with one Project, one running Session on the stand-in Codex
 driver and a fresh operator pairing code (`scripts/maestro-node.mjs`), and
@@ -138,6 +141,17 @@ still says where each turn stood. Screenshots and logs land in
 seeded suite 3 times on iPhone and iPad for a pull request that touches
 the shell, the web UI or the SDK's shell bridge, but not for one that
 touches only the web e2e specs.
+
+The same report adds one `relay split` line for each operation request
+that ran 3 seconds or more, or did not end in a 2xx reply; a request
+still open at 3 seconds prints once as `pending`. A line holds integers
+(milliseconds) and closed words: when the shell finished its body
+(`body`), when the relay flushed it to the Node (`sent`), the Node's
+first and last reply byte (`first`, `end`), when the shell left
+(`gone`), the worst lateness of the relay's own timer (`tap_lag`), and
+the longest `node.status` call, made once a second straight to the
+Node, during the request (`probe`, `probe_bad`). It never holds the text
+of a request, a reply or the Node's log.
 
 ## Development
 

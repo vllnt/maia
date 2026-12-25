@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 
-import { fakeCodeHost, fakeSourceControl } from "../../codex/faked.ts";
+import {
+  fakeCodeHost,
+  fakeSourceControl,
+} from "../../codex/faked/code-host.ts";
 import { expectLayoutHolds } from "../layout/layout.ts";
 import {
   expectNoHorizontalOverflow,

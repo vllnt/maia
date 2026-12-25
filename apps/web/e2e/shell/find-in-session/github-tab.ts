@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 
-import type { CodeHostFake } from "../../codex/faked.ts";
+import type { CodeHostFake } from "../../codex/faked/code-host.ts";
 import { openIn, projectUrl, rightPanel, showPanel } from "../layout/shell.ts";
 
 /**
