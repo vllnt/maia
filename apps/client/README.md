@@ -130,7 +130,12 @@ seconds instead of sending a spent code. The Node needs one Project, or
 the page opens onboarding instead of Workspace Home. `--seeded` starts a
 loopback Node with one Project, one running Session on the stand-in Codex
 driver and a fresh operator pairing code (`scripts/maestro-node.mjs`), and
-removes its temporary root on exit. Screenshots and logs land in
+removes its temporary root on exit. Each minute it prints a relay
+heartbeat, each failed relay request and each turn the renderer has not
+acknowledged within a minute; at the end, and on a signal, it prints
+every unacknowledged turn. The lines hold fixed fields only
+(`apps/web/e2e/relay-tap/relay-report.ts`), so a step the runner kills
+still says where each turn stood. Screenshots and logs land in
 `.artifacts/maestro/<class>/` at the repository root. The
 [iOS Maestro workflow](../../.github/workflows/ios-maestro.yml) runs the
 seeded suite 3 times on iPhone and iPad for a pull request that touches
