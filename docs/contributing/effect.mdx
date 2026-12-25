@@ -242,7 +242,11 @@ scope, and the [baseline](#baseline) holds no entry for this rule.
 A thin adapter lifts a native, framework or vendor API into Effect. The
 [policy object](https://github.com/vllnt/maia/blob/main/scripts/eslint/effect-boundaries/policy/policy.mjs) lists
 each adapter file with the exact `rule/messageId` capabilities it may use;
-every other rule still applies to it.
+every other rule still applies to it. The list only shrinks: the
+[shrink-only check](./development.mdx#baselines-never-grow) lets a split
+move a file's path to a file the split adds in its folder or below it, with
+its adapter unchanged, and fails any other entry the list gains and any edit
+to the code around it.
 
 - **SDK Promise facade:** the public SDK API and its `MaiaTransport` return
   Promises and take `AbortSignal`; its two public error classes extend `Error`
