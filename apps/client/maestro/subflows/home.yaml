@@ -1,7 +1,8 @@
 # Launches the shell and reaches Workspace Home, pairing first when the shell
 # holds no credential. Needs MAIA_NODE_URL and MAIA_PAIR_CODE, and a Node with
 # at least one Project: a Node without one opens onboarding instead
-# (apps/web/src/shell-data/live-shell/parts/first-page.ts).
+# (apps/web/src/shell-data/live-shell/parts/first-page.ts). Also needs
+# MAIA_PAIR_FORM_TEXT, which scripts/maestro.sh sets.
 appId: dev.maia.mobile
 ---
 - launchApp
@@ -15,6 +16,16 @@ appId: dev.maia.mobile
     when:
       visible: "Pairing code"
     commands:
+      # Only the first run sends the code. scripts/maestro.sh sets
+      # MAIA_PAIR_FORM_TEXT to the form's own label for that run, and to a
+      # text the form never shows for every later run, so a later run that
+      # finds the form again fails here, within seconds, instead of sending a
+      # spent code and waiting 2 minutes for Sessions. (An interpolation holds
+      # a name only: the YAML test refuses an expression inside ${...}.)
+      - extendedWaitUntil:
+          visible: "${MAIA_PAIR_FORM_TEXT}"
+          timeout: 3000
+          label: "No earlier run sent the pairing code"
       - runFlow: pair.yaml
       # A pairing code is single use, and a slow simulator can take most of a
       # minute to show Sessions after a pairing the Node already accepted.
