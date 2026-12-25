@@ -142,6 +142,17 @@ seeded suite 3 times on iPhone and iPad for a pull request that touches
 the shell, the web UI or the SDK's shell bridge, but not for one that
 touches only the web e2e specs.
 
+The same report adds one `relay split` line for each operation request
+that ran 3 seconds or more, or did not end in a 2xx reply; a request
+still open at 3 seconds prints once as `pending`. A line holds integers
+(milliseconds) and closed words: when the shell finished its body
+(`body`), when the relay flushed it to the Node (`sent`), the Node's
+first and last reply byte (`first`, `end`), when the shell left
+(`gone`), the worst lateness of the relay's own timer (`tap_lag`), and
+the longest `node.status` call, made once a second straight to the
+Node, during the request (`probe`, `probe_bad`). It never holds the text
+of a request, a reply or the Node's log.
+
 ## Development
 
 ```sh

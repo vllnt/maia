@@ -9,6 +9,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { connect as tcpConnect } from "node:net";
+import { performance } from "node:perf_hooks";
 import type { Duplex } from "node:stream";
 
 import { EXECUTOR_IDS } from "@maiaos/sdk";
@@ -27,6 +28,15 @@ import {
   type StreamSpan,
   type TurnEvent,
 } from "./relay-report.ts";
+import type { SplitLog } from "./relay-split.ts";
+import {
+  emptySplitLog,
+  relaySplitLines,
+  startLagSampler,
+  startProbe,
+  stopSplit,
+  watchExchange,
+} from "./relay-split.ts";
 
 const ACK_HEX = /^[0-9a-f]{8}$/u;
 const TURN_REPLY_PREFIX = "Heard: Live turn check #";
@@ -59,6 +69,7 @@ export type RelayTapStats = {
   observe: number;
   /** When each turn's reply frame first crossed the relay, in epoch milliseconds. */
   readonly seenAt: Map<number, number>;
+  readonly split: SplitLog;
   /** The spans in which a renderer's event stream was open. */
   readonly streams: StreamSpan[];
   readonly turnDigests: Map<number, Set<string>>;
@@ -290,6 +301,21 @@ const noteStatus = (
     noteFailure(stats, exchange, String(status));
 };
 
+/** A request the Node did not answer: counted as a 502 and noted as a failure. */
+const failUpstream = (
+  stats: RelayTapStats,
+  exchange: Exchange,
+  {
+    error,
+    response,
+  }: { error: NodeJS.ErrnoException; response: ServerResponse },
+) => {
+  countStatus(stats, 502);
+  noteFailure(stats, exchange, error.code ?? "ERROR");
+  if (!response.headersSent) response.writeHead(502);
+  response.end();
+};
+
 const forwardHttp = (
   target: URL,
   stats: RelayTapStats,
@@ -313,11 +339,9 @@ const forwardHttp = (
     reply.pipe(response);
   });
   upstream.on("error", (error: NodeJS.ErrnoException) => {
-    countStatus(stats, 502);
-    noteFailure(stats, exchange, error.code ?? "ERROR");
-    if (!response.headersSent) response.writeHead(502);
-    response.end();
+    failUpstream(stats, exchange, { error, response });
   });
+  watchExchange(stats.split, { incoming, response, upstream });
   incoming.pipe(upstream);
 };
 
@@ -402,6 +426,7 @@ const emptyStats = (): RelayTapStats => ({
   httpStatuses: new Map(),
   observe: 0,
   seenAt: new Map(),
+  split: emptySplitLog(),
   streams: [],
   turnDigests: new Map(),
   upgrades: 0,
@@ -435,14 +460,27 @@ export const startRelayTap = async (
     });
   });
   const { port } = server.address() as AddressInfo;
+  startLagSampler(stats.split);
   return {
-    close: () => closeServer(server),
+    close: () => {
+      stopSplit(stats.split);
+      return closeServer(server);
+    },
     origin: `http://127.0.0.1:${String(port)}`,
     stats,
   };
 };
 
 const maestroRequest = (id: string) => ({ messageId: `req_maestro_${id}` });
+
+/** The relay split's probe: a `node.status` read, the same path as any operation. */
+const probeStatus = (node: TestNode) => {
+  let sequence = 0;
+  return () => {
+    sequence += 1;
+    return node.client.status(maestroRequest(`probe_${String(sequence)}`));
+  };
+};
 
 const seedWorkspace = async (node: TestNode) => {
   const rootPath = await createRepository(node.root, "mobile");
@@ -495,6 +533,7 @@ export const startSeededMobileNode = async (title: string) => {
     nodeSettings: ["compile_cache = false", "headroom_enabled = false"],
   });
   const tap = await startRelayTap(node.origin);
+  startProbe(tap.stats.split, probeStatus(node));
   const sessionId = await seedMobileSession(node, title);
   const { method: _method, ...confirm } = await node.client.previewPairing(
     { change: { kind: "create", role: "operator" }, commandId: "cmd_pair" },
@@ -509,7 +548,14 @@ export const startSeededMobileNode = async (title: string) => {
   return { code, node, sessionId, tap };
 };
 
-type SeededMobile = Awaited<ReturnType<typeof startSeededMobileNode>>;
+/** What a report reads of a seeded Node: its relay, its Session and the Session's events. */
+type ReportSource = {
+  readonly node: {
+    readonly client: Pick<TestNode["client"], "listSessionEvents">;
+  };
+  readonly sessionId: string;
+  readonly tap: RelayTap;
+};
 
 /** The wait for the Node's events, and the cap on the pages of them the report reads. */
 const READ_TIMEOUT_MS = 5000;
@@ -546,7 +592,7 @@ const turnEventOf = (item: {
 };
 
 const readPages = async (
-  seeded: SeededMobile,
+  seeded: ReportSource,
   cursor: string,
   pagesLeft: number,
 ): Promise<TurnEvent[]> => {
@@ -565,7 +611,7 @@ const readPages = async (
 };
 
 /** The Session's events, or `false` when the Node does not answer in time or at all. */
-const readTurnEvents = (seeded: SeededMobile) =>
+const readTurnEvents = (seeded: ReportSource) =>
   new Promise<false | TurnEvent[]>((resolve) => {
     const timer = setTimeout(() => {
       resolve(false);
@@ -594,11 +640,12 @@ const newFailureLines = (stats: RelayTapStats) => {
 
 /**
  * The lines a run may print about its relay: the summary on a heartbeat, each
- * failure the relay has not yet printed, and each lost turn. Fixed fields alone
+ * failure the relay has not yet printed, the timing of each slow or failed
+ * operation request (`relay-split.ts`), and each lost turn. Fixed fields alone
  * reach them (`relay-report.ts`); the Node's own log stays on the runner.
  */
 export const relayReportLines = async (
-  seeded: SeededMobile,
+  seeded: ReportSource,
   expectedTurns: number,
   { final }: { readonly final: boolean },
 ): Promise<string[]> => {
@@ -611,6 +658,7 @@ export const relayReportLines = async (
           `maestro-node.mjs: heartbeat relay (${verifySeededRelay(stats, expectedTurns).summary})`,
         ]),
     ...newFailureLines(stats),
+    ...relaySplitLines(stats.split, performance.now()),
     ...lostTurnLines({
       acked: stats.ackedTurns,
       ...(events === false ? {} : { events }),
