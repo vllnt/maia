@@ -4,7 +4,10 @@ import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
-import { CurrentNodeSettings } from "../../../settings/index.js";
+import {
+  CurrentNodeSettings,
+  defaultNodeSettings,
+} from "../../../settings/index.js";
 import type { NodeDatabaseResource } from "../../../storage/database/index.js";
 import { executeSessionRequest } from "../index.js";
 

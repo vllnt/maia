@@ -195,10 +195,10 @@ const createAccount = Effect.fn("createAccount")(function* (
 });
 
 const completedSource = Effect.fn("completedSource")(function* (
+  database: NodeDatabaseResource,
   services: Parameters<typeof executeSessionRequest>[0],
   connectionId: string,
 ) {
-  const { database } = services;
   const made = yield* executeSessionRequest(services, {
     method: "session.create",
     parameters: {
@@ -237,7 +237,11 @@ export const fixture = Effect.gen(function* () {
     inspector,
     runtime: { maiaVersion: "0.0.0", runtimeDirectory: root },
   };
-  const { session, turns } = yield* completedSource(services, connectionId);
+  const { session, turns } = yield* completedSource(
+    database,
+    services,
+    connectionId,
+  );
   return { connectionId, services, session, turns };
 });
 
