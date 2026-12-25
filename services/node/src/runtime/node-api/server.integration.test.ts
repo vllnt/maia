@@ -32,8 +32,7 @@ import { describe, expect, it } from "vitest";
 
 import { quietObservationCommits } from "../../testing/observation-commits.js";
 
-import type { NodeApiServerInput } from "./http-routes/index.js";
-import { NodeApiServer } from "./server.js";
+import { NodeApiServer, type NodeApiServerInput } from "./server.js";
 
 const token = Buffer.alloc(32, 9).toString("base64url");
 const instanceId = "instance_write_pressure";

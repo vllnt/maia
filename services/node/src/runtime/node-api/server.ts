@@ -39,6 +39,11 @@ import { makePanelTickets } from "./panel/index.js";
 import type { NodeApiReachBind } from "./reach-bind/index.js";
 import { makeNodeApiWorkers } from "./workers.js";
 
+export type {
+  CoordinatedTarget,
+  NodeApiServerInput,
+} from "./http-routes/index.js";
+
 const MAX_CONNECTIONS = 10;
 // A socket past MAX_CONNECTIONS still reaches admission and gets a `saturated`
 // answer. The listener drops a socket past this physical cap without one.

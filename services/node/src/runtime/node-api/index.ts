@@ -1,4 +1,3 @@
-export type { CoordinatedTarget } from "./http-routes/index.js";
 export {
   type LoopbackPortStore,
   makeLoopbackPortStore,
@@ -10,6 +9,7 @@ export {
   type NodeApiPanelInput,
 } from "./panel/index.js";
 export {
+  type CoordinatedTarget,
   NODE_API_MAX_CONNECTIONS,
   NodeApiServer,
   type NodeApiServerResource,
