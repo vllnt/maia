@@ -201,6 +201,7 @@ import {
   migrationOneHundredFiftyThreeSql,
   migrationOneHundredFiftyTwoSql,
 } from "../migrations/v150-v159/index.js";
+import { migrationOneHundredSixtySql } from "../migrations/v160-v169/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1177,6 +1178,12 @@ const migrations: readonly Migration[] = [
     name: "journal-running-sessions",
     sql: migrationOneHundredFiftyNineSql,
     version: 159,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredSixtySql),
+    name: "pi-rpc-interpreter-24-24-0",
+    sql: migrationOneHundredSixtySql,
+    version: 160,
   },
 ];
 

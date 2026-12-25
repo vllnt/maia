@@ -163,7 +163,7 @@ const boundedAuthorizationText = (value: string): boolean =>
 const validPiRpcArtifact = (
   artifact: PiRpcLaunchAuthorization["artifact"],
 ): boolean =>
-  artifact.interpreterVersion === "24.22.1" &&
+  artifact.interpreterVersion === "24.24.0" &&
   isAbsolute(artifact.interpreterPath) &&
   resolve(artifact.interpreterPath) === artifact.interpreterPath &&
   isAbsolute(artifact.entryPath) &&

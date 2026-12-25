@@ -23,7 +23,7 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": "24.22.1"
+    "node": "24.24.0"
   },
   "scripts": {
     "build": "NEXT_TELEMETRY_DISABLED=1 next build && node scripts/product-copy/standalone.ts",

@@ -318,8 +318,8 @@ const inspectConsumerSource = () => {
 if (env.MAIA_GIT_MANAGER_MIGRATION_EVIDENCE !== "1") {
   fail("Git manager migration evidence requires its explicit evidence gate.");
 }
-if (version !== "v24.22.1") {
-  fail("Git manager migration evidence requires Node 24.22.1.");
+if (version !== "v24.24.0") {
+  fail("Git manager migration evidence requires Node 24.24.0.");
 }
 if (platform() !== "darwin" || arch() !== "arm64") {
   fail("Git manager migration evidence requires Darwin arm64.");

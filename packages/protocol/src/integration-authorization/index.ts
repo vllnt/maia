@@ -144,4 +144,7 @@ export {
   MAX_INTEGRATION_AUTHORIZATION_UNSETTLED_PERMITS,
   MAX_PI_RPC_PACKAGE_CLOSURE_ENTRIES,
 } from "./policy.js";
-export { INTEGRATION_AUTHORIZATION_SCHEMA_VERSION } from "./version.js";
+export {
+  INTEGRATION_AUTHORIZATION_SCHEMA_VERSION,
+  type PiRpcStoredInterpreterVersion,
+} from "./version.js";

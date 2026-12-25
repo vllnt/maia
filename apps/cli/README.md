@@ -11,7 +11,7 @@ terminal, a script or another agent.
 
 ## Requirements
 
-- Node.js 24.22.1.
+- Node.js 24.24.0.
 - macOS on Apple silicon or Linux x64, the platforms the Node runs on.
   Windows is not supported.
 - A running [Maia Node](https://github.com/vllnt/maia/blob/main/services/node/README.md),

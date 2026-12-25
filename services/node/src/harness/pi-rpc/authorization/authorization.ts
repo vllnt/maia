@@ -103,6 +103,14 @@ const requireApplyPlan = (
       "The Pi RPC integration plan is expired or temporally invalid.",
       true,
     );
+  // A plan an earlier release stored names the Node.js it ran on; a plan
+  // becomes an authorization when it names the Node.js this release runs on.
+  if (plan.interpreterVersion !== "24.24.0")
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The Pi RPC integration plan names another Node.js version; plan again.",
+      true,
+    );
   return plan;
 };
 
