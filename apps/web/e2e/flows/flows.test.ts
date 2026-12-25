@@ -194,7 +194,7 @@ describe("e2e flows (flows.ts): the denominator of 100% e2e", () => {
   });
 
   it("flows have unique ids and name hosts and viewports", () => {
-    expect(FLOW_IDS.size, "a flow id repeats in e2e/flows/flows.ts").toBe(
+    expect(FLOW_IDS.size, "a flow id repeats in e2e/flows/registry").toBe(
       FLOWS.length,
     );
     expect(
@@ -211,7 +211,7 @@ describe("e2e flows (flows.ts): the denominator of 100% e2e", () => {
         ({ hosts, viewports }) =>
           hosts.includes("mobile") && !viewports.includes("mobile"),
       ).map(({ id }) => id),
-      'these flows list the "mobile" host but not the "mobile" viewport (390x844): add it in e2e/flows/flows.ts',
+      'these flows list the "mobile" host but not the "mobile" viewport (390x844): add it in e2e/flows/registry',
     ).toStrictEqual([]);
   });
 
@@ -242,7 +242,7 @@ describe("e2e flows (flows.ts): the denominator of 100% e2e", () => {
     const named = new Set(FLOWS.flatMap(({ routeKinds: list }) => list));
     expect(
       kinds.filter((kind) => !named.has(kind as never)),
-      "these Route kinds (src/preview-shell/frame/routes/address/address.ts) are in no flow: add them to a flow in e2e/flows/flows.ts",
+      "these Route kinds (src/preview-shell/frame/routes/address/address.ts) are in no flow: add them to a flow in e2e/flows/registry",
     ).toStrictEqual([]);
   });
 
@@ -250,11 +250,11 @@ describe("e2e flows (flows.ts): the denominator of 100% e2e", () => {
     const named = new Set(FLOWS.flatMap(({ operations }) => operations));
     expect(
       LIVE.filter((method) => !named.has(method)),
-      "these live operations (src/surface/placements.generated.json) are in no flow: add them to a flow in e2e/flows/flows.ts",
+      "these live operations (src/surface/placements.generated.json) are in no flow: add them to a flow in e2e/flows/registry",
     ).toStrictEqual([]);
     expect(
       [...named].filter((method) => !LIVE.includes(method)),
-      "these flow operations are not live in src/surface/placements.generated.json: remove them from e2e/flows/flows.ts",
+      "these flow operations are not live in src/surface/placements.generated.json: remove them from e2e/flows/registry",
     ).toStrictEqual([]);
   });
 
