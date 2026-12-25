@@ -644,7 +644,10 @@ void test("run directly in CI without its base, the check fails closed", () => {
     },
   );
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /is not in this clone.*Fetch it\./u);
+  assert.match(
+    result.stderr,
+    /is not in this clone, so the baselines, the folder sizes and the new code file sizes cannot be compared with it\. Fetch it\./u,
+  );
 });
 
 void test("the check reads each baseline at the merge base and the file in the tree", () => {

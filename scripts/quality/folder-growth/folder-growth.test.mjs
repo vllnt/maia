@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  addedFiles,
   exemptFolders,
   folderCounts,
   folderFindings,
   lineFindings,
+  newCodeFiles,
 } from "./folder-growth.mjs";
 
 const guide = "docs/contributing/development.mdx#folders-and-files-stay-small";
@@ -74,6 +74,22 @@ void test("an exempt folder counts nothing, and its subfolders count", () => {
   assert.deepEqual([...sizes], [["apps/web/src", 1]]);
 });
 
+void test("the roots, the testing folder and the test names match whatever their case", () => {
+  assert.deepEqual(
+    [
+      ...folderCounts([
+        "Scripts/area/one.ts",
+        "apps/area/Testing/fixture.ts",
+        "apps/area/Testing/One.TEST.ts",
+      ]),
+    ],
+    [
+      ["Scripts/area", 1],
+      ["apps/area/Testing", 1],
+    ],
+  );
+});
+
 void test("a folder over the limit that had no files before fails and names the fix and the rule", () => {
   const message = only(
     folderFindings(sizesOf({ "scripts/area": 11 }), sizesOf({})),
@@ -122,27 +138,33 @@ void test("a folder at or under the limit may not pass it, whatever it held befo
   );
 });
 
-void test("the files a change adds are read from numstat, with a name that holds a tab or a newline", () => {
-  assert.deepEqual(
-    addedFiles(
-      ["3\t0\tapps/one.ts", "-\t-\tapps/image.png", "5\t0\tapps/odd\tna\nme.ts"]
-        .map((record) => `${record}\0`)
-        .join(""),
-    ),
-    [
-      ["apps/one.ts", 3],
-      ["apps/image.png", 0],
-      ["apps/odd\tna\nme.ts", 5],
-    ],
-  );
+void test("the new code files are read from the raw diff, with a name that holds a tab or a newline", () => {
+  const raw = [
+    ":000000 100644 0000000 1111111 A\0apps/one.ts",
+    ":000000 100644 0000000 1111111 A\0apps/image.png",
+    ":000000 100755 0000000 1111111 A\0apps/odd\tna\nme.ts",
+    ":120000 100644 2222222 1111111 T\0apps/type.ts",
+    ":100644 100644 3333333 1111111 R100\0docs/big.md\0apps/big.ts",
+    ":100644 100644 3333333 1111111 R090\0apps/old.js\0apps/moved.ts",
+    ":000000 120000 0000000 4444444 A\0apps/link.ts",
+    ":000000 160000 0000000 5555555 A\0apps/module.ts",
+    ":100644 120000 3333333 4444444 T\0apps/back.ts",
+  ]
+    .map((record) => `${record}\0`)
+    .join("");
+  assert.deepEqual(newCodeFiles(raw), [
+    "apps/one.ts",
+    "apps/odd\tna\nme.ts",
+    "apps/type.ts",
+    "apps/big.ts",
+  ]);
 });
 
-void test("a new code file over 400 lines fails; 400 lines, other files and binaries pass", () => {
+void test("a new code file over 400 lines fails; 400 lines and other files pass", () => {
   assert.deepEqual(
     lineFindings([
       ["apps/area/edge.rs", 400],
       ["docs/area/long.md", 900],
-      ["apps/area/blob.ts", 0],
     ]),
     [],
   );
@@ -152,5 +174,12 @@ void test("a new code file over 400 lines fails; 400 lines, other files and bina
       `apps/area/long.ts: a new code file of 401 lines, over the limit of 400; split it into files of 400 lines or fewer (${guide}). Code files end in .ts, .tsx,`,
     ),
     message,
+  );
+});
+
+void test("a code file extension matches whatever its case", () => {
+  assert.match(
+    only(lineFindings([["apps/area/Long.TS", 450]])),
+    /^apps\/area\/Long\.TS: a new code file of 450 lines/,
   );
 });

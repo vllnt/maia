@@ -627,7 +627,7 @@ if (isDirectRun(import.meta.url)) {
         `Shrink-only baselines: ${String(baselines.length)} files, none grew since ${base}; no folder or new code file past its limit.`,
       );
   } else {
-    const note = `Shrink-only baselines: the base ${base} is not in this clone, so the baselines cannot be compared with it.`;
+    const note = `Shrink-only baselines: the base ${base} is not in this clone, so the baselines, the folder sizes and the new code file sizes cannot be compared with it.`;
     if (required) {
       console.error(`${note} Fetch it.`);
       process.exitCode = 1;

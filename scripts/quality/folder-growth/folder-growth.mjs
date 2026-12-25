@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { renameDiff } from "../baseline-splits/baseline-splits.mjs";
 import { runGit } from "../change-scope.mjs";
 
@@ -6,8 +9,9 @@ import { runGit } from "../change-scope.mjs";
  * (docs/contributing/development.mdx#folders-and-files-stay-small).
  * `checkShrinkOnly` runs this check. A folder holds at most 10 direct files,
  * or the count it had at the merge base when that is higher, so a folder over
- * the limit never gains a file. A code file the change adds has at most 400
- * lines.
+ * the limit never gains a file. A code file the change adds, or brings in
+ * from a file that is no code file, has at most 400 lines. The patterns
+ * match whatever their case, as on a case-insensitive file system.
  */
 
 export const maximumFolderFiles = 10;
@@ -17,7 +21,7 @@ export const maximumFileLines = 400;
  * The counting rule is the one the size sprint's `folders=` figure uses: the
  * folders under these roots, any file type.
  */
-const countedRoots = /^(?:apps|packages|services|crates|scripts|extensions)\//;
+const countedRoots = /^(?:apps|packages|services|crates|scripts|extensions)\//i;
 
 /**
  * The folders that hold no hand-written code: JSON data, generated TOML,
@@ -31,8 +35,8 @@ export const exemptFolders = [
 ];
 
 /** A file directly in a `testing/` folder, and a test among them. */
-const inTesting = /(?:^|\/)testing\/[^/]+$/;
-const testInTesting = /(?:^|\/)testing\/[^/]*\.(?:test|spec)\.[^/]+$/;
+const inTesting = /(?:^|\/)testing\/[^/]+$/i;
+const testInTesting = /(?:^|\/)testing\/[^/]*\.(?:test|spec)\.[^/]+$/i;
 
 /** The files whose lines the limit counts. */
 const codeExtensions = [
@@ -46,7 +50,7 @@ const codeExtensions = [
   "cjs",
   "rs",
 ];
-const codeFile = new RegExp(`\\.(?:${codeExtensions.join("|")})$`);
+const codeFile = new RegExp(`\\.(?:${codeExtensions.join("|")})$`, "i");
 
 const guide = "docs/contributing/development.mdx#folders-and-files-stay-small";
 
@@ -99,27 +103,54 @@ export const folderFindings = (sizes, before) =>
     });
 
 /**
- * The files added since the base, each with its line count, from
- * `git diff --numstat -z`: `<added>\t<deleted>\t<path>` ended by a NUL.
- * @param {string} numstat
- * @returns {ReadonlyArray<readonly [string, number]>}
+ * One record of `git diff --raw -z` for an added, renamed or type-changed
+ * file: `:<old mode> <new mode> <old id> <new id> <status>`, then the path,
+ * or for a rename the old path and the new one. Its groups are the new mode,
+ * the old path of a rename and the path.
  */
-export const addedFiles = (numstat) =>
-  numstat.split("\0").flatMap((record) => {
-    const match = /^(\d+|-)\t(?:\d+|-)\t(.+)$/s.exec(record);
-    return match === null
-      ? []
-      : [
-          /** @type {const} */ ([
-            match[2] ?? "",
-            match[1] === "-" ? 0 : Number(match[1]),
-          ]),
-        ];
-  });
+const RAW = /:\d+ (\d+) \w+ \w+ (?:R\d+\0([^\0]+)\0|[AT]\0)([^\0]+)\0/gu;
+
+/** The modes of a regular file: not a symlink and not a submodule. */
+const regularFile = /^100(?:644|755)$/;
 
 /**
- * The code files a change adds that are over the line limit. A file that
- * moves is not added, so it keeps the lines it has.
+ * The code files a change adds, from `git diff --raw -z`. A file is new when
+ * the base lacks it, when it replaces a symlink or a submodule, or when a
+ * rename brings it from a file that is no code file. A code file renamed from
+ * another code file moves, so it keeps its lines.
+ * @param {string} raw
+ * @returns {ReadonlyArray<string>}
+ */
+export const newCodeFiles = (raw) =>
+  [...raw.matchAll(RAW)]
+    .filter(
+      ([, mode = "", from = "", path = ""]) =>
+        regularFile.test(mode) && codeFile.test(path) && !codeFile.test(from),
+    )
+    .map((match) => match[3] ?? "");
+
+/**
+ * The lines of a file: its line ends, and a last line that has none. Git
+ * shows no count for a binary file or a file with a `-diff` attribute, so
+ * the check counts the file itself.
+ * @param {Buffer} content
+ */
+const linesOf = (content) =>
+  content.toString("latin1").split("\n").length -
+  Number(content.length === 0 || content.at(-1) === 10);
+
+/**
+ * A path with the lines of its file in the working tree.
+ * @param {string} root
+ * @returns {(path: string) => readonly [string, number]}
+ */
+const withLines = (root) => (path) => [
+  path,
+  linesOf(readFileSync(join(root, path))),
+];
+
+/**
+ * The code files over the line limit.
  * @param {ReadonlyArray<readonly [string, number]>} added
  * @returns {ReadonlyArray<string>}
  */
@@ -132,14 +163,16 @@ export const lineFindings = (added) =>
     );
 
 /**
- * The files git lists with `listing`, or none when git cannot list them.
+ * The paths git lists with `listing`, each once, or none when git cannot list
+ * them. A file in conflict sits at each of its stages, so git names it more
+ * than once.
  * @param {string} root @param {ReadonlyArray<string>} listing
  * @returns {ReadonlyArray<string> | undefined}
  */
 const filesListed = (root, listing) => {
   const listed = runGit(root, listing);
   return listed.signal === null && listed.status === 0
-    ? listed.stdout.split("\0").filter((path) => path !== "")
+    ? [...new Set(listed.stdout.split("\0").filter((path) => path !== ""))]
     : undefined;
 };
 
@@ -160,8 +193,8 @@ export const checkFolderGrowth = (root, since) => {
     since,
   ]);
   const added = renameDiff(runGit, root, [
-    "--diff-filter=A",
-    "--numstat",
+    "--diff-filter=ART",
+    "--raw",
     "-z",
     since,
   ]);
@@ -171,6 +204,6 @@ export const checkFolderGrowth = (root, since) => {
     ];
   return [
     ...folderFindings(folderCounts(files), folderCounts(before)),
-    ...lineFindings(addedFiles(added)),
+    ...lineFindings(newCodeFiles(added).map(withLines(root))),
   ];
 };
