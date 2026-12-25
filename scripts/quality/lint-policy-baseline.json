@@ -637,7 +637,7 @@
       "services/node/src/harness/worker-mcp/launch.ts": 2,
       "services/node/src/remote/update/state/lock.ts": 1,
       "services/node/src/runtime/process/resource/launch/artifacts/managed-pi-artifact.ts": 2,
-      "services/node/src/runtime/process/resource/launch/artifacts/skills-package.ts": 1,
+      "services/node/src/runtime/process/resource/launch/artifacts/skills-package-inspect.ts": 1,
       "services/node/src/runtime/process/resource/layers/test-targets.ts": 1,
       "services/node/src/runtime/process/resource/native-host/artifact/artifact.ts": 1,
       "services/node/src/session/worktree/setup.ts": 1,
