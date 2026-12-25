@@ -225,6 +225,33 @@ void test("a symlink that becomes a long regular file is a new code file", () =>
   });
 });
 
+void test("a code file that a sparse checkout leaves out is a finding, and the folder findings stay", () => {
+  inRepository(
+    (root, write) => {
+      write(`${area}/file10.ts`, code);
+      write("apps/area/hidden.ts", lines(450));
+      commit(root);
+      // The file stays in the index, as in a sparse checkout, and leaves the disk.
+      runIsolatedGit({
+        arguments: ["update-index", "--skip-worktree", "apps/area/hidden.ts"],
+        cwd: root,
+      });
+      rmSync(join(root, "apps/area/hidden.ts"));
+      const findings = checkFolderGrowth(root, "base");
+      assert.equal(findings.length, 2, findings.join("\n"));
+      assert.match(
+        findings[0] ?? "",
+        /^scripts\/area: 11 direct files, over the limit of 10;/,
+      );
+      assert.match(
+        findings[1] ?? "",
+        /^apps\/area\/hidden\.ts: git lists this code file as changed, but the working tree has no readable file to count its lines;/,
+      );
+    },
+    filesIn(area, 10),
+  );
+});
+
 void test("a file in conflict counts once in its folder", () => {
   inRepository(
     (root, write) => {

@@ -167,6 +167,20 @@ void test("the changed code files are read from the raw diff, with a name that h
   ]);
 });
 
+void test("a copy is a new code file, whatever the file it copies", () => {
+  const raw = [
+    ":100644 100644 3333333 1111111 C099\0apps/source.ts\0apps/copy.ts",
+    ":100644 100644 3333333 1111111 C100\0docs/note.md\0apps/note.ts",
+    ":100644 100644 3333333 1111111 C100\0apps/source.ts\0apps/copy.png",
+  ]
+    .map((record) => `${record}\0`)
+    .join("");
+  assert.deepEqual(changedCodeFiles(raw), [
+    { path: "apps/copy.ts", was: undefined },
+    { path: "apps/note.ts", was: undefined },
+  ]);
+});
+
 void test("a new code file over 400 lines fails; 400 lines and other files pass", () => {
   assert.deepEqual(
     lineFindings([
@@ -205,6 +219,21 @@ void test("a code file that grows past 400 lines, or grows over them, fails; one
   assert.match(
     only(lineFindings([["apps/area/long.ts", 451, 450]])),
     /^apps\/area\/long\.ts: grew from 450 to 451 lines, over the limit of 400;/,
+  );
+});
+
+void test("a code file that the working tree cannot supply is a finding that names the path", () => {
+  const message = only(
+    lineFindings([
+      ["apps/area/gone.ts", undefined],
+      ["docs/area/gone.md", undefined],
+    ]),
+  );
+  assert.ok(
+    message.startsWith(
+      `apps/area/gone.ts: git lists this code file as changed, but the working tree has no readable file to count its lines; check the file out and make it readable (${guide}). Code files end in .ts, .tsx,`,
+    ),
+    message,
   );
 });
 
