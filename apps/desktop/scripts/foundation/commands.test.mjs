@@ -1,0 +1,340 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import test from "node:test";
+
+import { parseDesktopReviewedMethods } from "../../../../scripts/quality/registry-parity.mjs";
+
+import {
+  desktopRoot,
+  objectValue,
+  readJsonObject,
+  readTauriSource,
+  repositoryRoot,
+  tauriRoot,
+} from "./testing/fixture.mjs";
+
+/** @param {string} relative */
+const dependenciesFor = (relative) => {
+  const manifest = readJsonObject(resolve(repositoryRoot, relative));
+  return {
+    ...objectValue(manifest.dependencies),
+    ...objectValue(manifest.devDependencies),
+  };
+};
+
+/** @param {Record<string, unknown>} dependencies */
+const tauriDependencies = (dependencies) =>
+  Object.entries(dependencies).filter(([name]) =>
+    name.startsWith("@tauri-apps/"),
+  );
+
+const DESKTOP_COMMANDS = [
+  "node_request",
+  "node_cancel",
+  "node_status",
+  "node_lifecycle_status",
+  "node_lifecycle_start",
+  "shell_capabilities",
+  "observation_subscribe",
+  "observation_cancel",
+  "session_attach",
+  "session_detach",
+  "voice_realtime_token",
+  "microphone_permission",
+  "dictation_start",
+  "dictation_finish",
+  "dictation_cancel",
+  "folder_pick",
+  "shell_update_status",
+  "page_busy_set",
+  "shell_update_apply",
+  "shell_menu_bind",
+  "shell_badge_set",
+  "shell_ready",
+];
+
+const desktopRustSources = () =>
+  [
+    "build.rs",
+    "src/lib.rs",
+    "src/main.rs",
+    "src/shell/renderer_origin.rs",
+    "src/node/node_bridge.rs",
+    "src/dialogs/native_confirmation.rs",
+    "src/node/node_lifecycle.rs",
+    "src/node/node_setup.rs",
+    "src/observation/observation_bridge.rs",
+    "src/observation/session_attach.rs",
+    "src/voice/voice_bridge.rs",
+    "src/voice/os_microphone.rs",
+    "src/voice/dictation_bridge.rs",
+    "src/dialogs/folder_picker.rs",
+    "src/shell/shell_update.rs",
+    "src/shell/shell_menu.rs",
+    "src/shell/app_badge.rs",
+    "src/shell/desktop_ready.rs",
+  ]
+    .map((path) => readFileSync(resolve(tauriRoot, path), "utf8"))
+    .join("\n");
+
+/** @param {string} relative */
+const readRepositorySource = (relative) =>
+  readFileSync(resolve(repositoryRoot, relative), "utf8");
+
+/** The reviewed allowlist; `registry-parity.mjs` checks it against descriptors. */
+const readDesktopNodeMethods = () =>
+  readFileSync(resolve(tauriRoot, "src/node/node_methods.rs"), "utf8");
+
+/** The requests the native sheet gates: consequential or destructive, minus the two exemptions. */
+const sheetGatedMethods = () => {
+  const source = readDesktopNodeMethods();
+  const declared = Number(
+    /const DESKTOP_NODE_METHODS: \[\(&str, DesktopRisk\); (\d+)\]/u.exec(
+      source,
+    )?.[1],
+  );
+  const rows = parseDesktopReviewedMethods(source);
+  // A row the parser cannot read fails here instead of vanishing.
+  assert.equal(rows.length, declared);
+  const exemptList =
+    /NATIVE_CONFIRMATION_EXEMPT_METHODS: \[&str; \d+\] = \[([^\]]*)\]/u.exec(
+      source,
+    )?.[1] ?? "";
+  const exempt = new Set(
+    [...exemptList.matchAll(/"([^"]+)"/gu)].map((match) => match[1]),
+  );
+  assert.equal(exempt.size, 2);
+  return rows
+    .filter(
+      ({ method, risk }) =>
+        (risk === "consequential" || risk === "destructive") &&
+        !exempt.has(method),
+    )
+    .map(({ method }) => method)
+    .toSorted();
+};
+
+void test("the README names every request the native sheet gates", () => {
+  const readme = readFileSync(resolve(desktopRoot, "README.md"), "utf8");
+  const bullet = readme.slice(
+    readme.indexOf("- **Native confirmation.**"),
+    readme.indexOf("opens a native macOS sheet"),
+  );
+  assert.deepEqual(
+    [...bullet.matchAll(/`([a-z-]+(?:\.[a-z-]+)+)`/gu)]
+      .map((match) => match[1])
+      .toSorted(),
+    sheetGatedMethods(),
+  );
+});
+
+void test("managed result read reuses registered read-only SDK operation and bounded Node output", () => {
+  const methods = readRepositorySource(
+    "packages/protocol/src/local-node/node-api/methods.ts",
+  );
+  const descriptor = readRepositorySource(
+    "packages/protocol/src/session/feature.ts",
+  );
+  const schema = readRepositorySource(
+    "packages/protocol/src/turn/effect-schema.ts",
+  );
+  const sdk = readRepositorySource(
+    "packages/sdk/src/client/local-node-client.ts",
+  );
+  assert.match(methods, /"turn.show"/u);
+  // A read that records no receipt of its own, so receipt.list never filters on it.
+  assert.match(
+    descriptor,
+    /method: "turn\.show",\s+nodeHandler: "turn",\s+policy: \{[^}]*ownReceipt: false,[^}]*risk: "read",\s+\}/u,
+  );
+  assert.match(schema, /method: Schema.Literal\("turn.show"\)/u);
+  assert.match(schema, /responseText: turnResponseTextEffectSchema/u);
+  assert.match(sdk, /showTurn:/u);
+  assert.match(
+    readDesktopNodeMethods(),
+    /\("turn\.show", DesktopRisk::Read\)/u,
+  );
+});
+
+/** @param {string} rustSources */
+const assertReviewedRendererLocalNodeMethods = (rustSources) => {
+  assert.match(rustSources, /\.and_then\(desktop_method_risk\)/u);
+  assert.match(
+    readDesktopNodeMethods(),
+    /const DESKTOP_NODE_METHODS: \[\(&str, DesktopRisk\); \d+\] = \[/u,
+  );
+};
+
+/**
+ * Rust sources minus the build script and the two reviewed process spawners.
+ * @param {string} rustSources
+ * @param {string} buildSource
+ * @returns {string}
+ */
+const withoutSpawners = (rustSources, buildSource) =>
+  rustSources
+    .replace(buildSource, "")
+    .replace(readTauriSource("src/node/node_lifecycle.rs"), "")
+    .replace(readTauriSource("src/node/node_remote.rs"), "");
+
+void test("registers only bounded transports and no plugin or bundled sidecar", () => {
+  const rustSources = desktopRustSources();
+  const buildSource = readFileSync(resolve(tauriRoot, "build.rs"), "utf8");
+  assert.doesNotMatch(rustSources, /\.plugin\(|externalBin|sidecar\(/u);
+  assert.doesNotMatch(
+    withoutSpawners(rustSources, buildSource),
+    /Command::new/u,
+  );
+  assert.match(buildSource, /clang/u);
+  assert.deepEqual(
+    [
+      ...buildSource.matchAll(
+        /"((?:node|shell|page|observation|session|terminal|voice|microphone|dictation|folder|desktop)_[a-z_]+)"/gu,
+      ),
+    ].map((match) => match[1]),
+    DESKTOP_COMMANDS,
+  );
+  assert.deepEqual(
+    [
+      ...rustSources.matchAll(
+        /#\[tauri::command\]\s+pub (?:async )?fn (\w+)/gu,
+      ),
+    ].map((match) => match[1]),
+    DESKTOP_COMMANDS,
+  );
+  assertReviewedRendererLocalNodeMethods(rustSources);
+});
+
+void test("routes every reviewed renderer operation through authenticated Node API HTTP", () => {
+  const bridge = readRepositorySource(
+    "apps/desktop/src-tauri/src/node/node_bridge.rs",
+  );
+  assert.match(bridge, /fn exchange_node_request/u);
+  assert.match(bridge, /status_preflight_envelope/u);
+  assert.match(bridge, /request\.begin_dispatch\(\)\?;/u);
+  assert.match(bridge, /\.http1_only\(\)/u);
+  assert.match(bridge, /\.no_proxy\(\)/u);
+  assert.match(bridge, /\.redirect\(Policy::none\(\)\)/u);
+  assert.doesNotMatch(
+    bridge,
+    /UnixConnectionDescriptor|UnixStream|maia\.local\.bearer/u,
+  );
+  assertReviewedRendererLocalNodeMethods(bridge);
+});
+
+void test("gates consequential requests behind the native sheet before dispatch", () => {
+  const bridge = readFileSync(
+    resolve(tauriRoot, "src/node/node_bridge.rs"),
+    "utf8",
+  );
+  const gate = bridge.indexOf(
+    "if requires_native_confirmation(method, risk) {",
+  );
+  const confirm = bridge.indexOf(
+    "confirmations.confirm(surface, request_id, prompt).await?;",
+  );
+  const dispatch = bridge.indexOf(
+    "dispatch_node_request(descriptor_path, envelope, admission, deadline)",
+  );
+  assert.ok(gate >= 0 && gate < confirm && confirm < dispatch);
+  const sheet = readFileSync(
+    resolve(tauriRoot, "native/macos_confirmation.m"),
+    "utf8",
+  );
+  assert.match(sheet, /beginSheetModalForWindow/u);
+  assert.match(sheet, /approve\.keyEquivalent = @"";/u);
+  assert.match(sheet, /approve\.enabled = NO;/u);
+  assert.match(sheet, /MAIA_APPROVE_DELAY_MILLISECONDS = 750;/u);
+  assert.doesNotMatch(sheet, /NSEventModifierFlagCommand/u);
+  assert.match(sheet, /cancel\.keyEquivalent = @"\\033";/u);
+});
+
+/** The TypeScript files below a repository directory. @param {string} directory */
+const typeScriptSources = (directory) =>
+  readdirSync(resolve(repositoryRoot, directory), {
+    recursive: true,
+    withFileTypes: true,
+  })
+    .filter((entry) => entry.isFile() && /\.tsx?$/u.test(entry.name))
+    .map((entry) => join(entry.parentPath, entry.name));
+
+/**
+ * The shell commands the SDK declares for the page: the `command` unions of
+ * every source file of its shell module and the host's ready command.
+ */
+const sdkShellCommands = () =>
+  readdirSync(resolve(repositoryRoot, "packages/sdk/src/shell"), {
+    recursive: true,
+    withFileTypes: true,
+  })
+    .filter(
+      (entry) =>
+        entry.isFile() &&
+        /(?<!\.test)\.ts$/u.test(entry.name) &&
+        !/[\\/]testing(?:[\\/]|$)/u.test(entry.parentPath),
+    )
+    .map((entry) =>
+      readRepositorySource(
+        relative(repositoryRoot, join(entry.parentPath, entry.name)),
+      ),
+    )
+    .flatMap((source) => [
+      ...[...source.matchAll(/command:((?:\s*\|?\s*"[a-z_]+")+)/gu)].flatMap(
+        (match) =>
+          [...(match[1] ?? "").matchAll(/"([a-z_]+)"/gu)].map(
+            (name) => name[1] ?? "",
+          ),
+      ),
+      ...[...source.matchAll(/readyCommand: "([a-z_]+)"/gu)].map(
+        (match) => match[1] ?? "",
+      ),
+    ])
+    .toSorted();
+
+void test("the web renderer touches the shell through one adapter", () => {
+  assert.deepEqual(
+    tauriDependencies(dependenciesFor("apps/web/package.json")),
+    [["@tauri-apps/api", "2.13.0"]],
+  );
+  const importers = [
+    ...typeScriptSources("apps/web/src"),
+    ...typeScriptSources("apps/web/app"),
+  ]
+    .filter((path) => readFileSync(path, "utf8").includes("@tauri-apps/"))
+    .map((path) => relative(repositoryRoot, path));
+  assert.deepEqual(importers, ["apps/web/src/host/context/shell-bridge.ts"]);
+});
+
+void test("Desktop registers every shell command the SDK declares for the page", () => {
+  const called = sdkShellCommands();
+  assert.deepEqual(called, [
+    "folder_pick",
+    "node_cancel",
+    "node_lifecycle_start",
+    "node_lifecycle_status",
+    "node_request",
+    "observation_cancel",
+    "observation_subscribe",
+    "page_busy_set",
+    "session_attach",
+    "session_detach",
+    "shell_badge_set",
+    "shell_capabilities",
+    "shell_menu_bind",
+    "shell_node_select",
+    "shell_nodes_list",
+    "shell_pair",
+    "shell_ready",
+    "shell_unpair",
+    "shell_update_apply",
+    "shell_update_status",
+  ]);
+  // The pairing commands belong to a shell that reaches its Nodes by
+  // pairing (the phone); Desktop holds its Node's credential and reports
+  // no pairing.
+  assert.deepEqual(
+    called.filter((command) => !DESKTOP_COMMANDS.includes(command)),
+    ["shell_node_select", "shell_nodes_list", "shell_pair", "shell_unpair"],
+  );
+});
