@@ -8,6 +8,9 @@ import type {
 } from "./contract.js";
 import { requirePlanRowIntegrity } from "./plan-integrity.js";
 
+/** The connection the files of the authorization store take. */
+export type AuthorizationDatabase = DatabaseSync;
+
 const PLAN_SELECT_SQL = `SELECT
   adapter_version AS adapterVersion,
   created_at AS createdAt,
