@@ -10,7 +10,7 @@ import {
   sessionTestRecordedAt,
 } from "../../testing/database.js";
 
-import { createSession } from "./create.js";
+import { createSession } from "./create/index.js";
 import { listSessionEvents } from "./events.js";
 import { sessionCreateRequestDigest } from "./record/index.js";
 
