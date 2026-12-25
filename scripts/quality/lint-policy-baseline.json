@@ -38,7 +38,6 @@
     "services/node/src/runtime/node-api/observation/pong.test.ts: inline ESLint configuration comments are forbidden",
     "services/node/src/runtime/node-api/server.test.ts: workspace source exceeds the 64 KiB policy limit",
     "services/node/src/runtime/node-api/server.ts: inline ESLint configuration comments are forbidden",
-    "services/node/src/storage/database/node-database.ts: workspace source exceeds the 64 KiB policy limit",
     "services/node/src/terminal/live/launch/launch.test.ts: tests run Git through runIsolatedGit or initializeFixtureRepository (scripts/lib/process.mjs), so a hook's GIT_* variables cannot reach another repository",
     "services/node/src/voice/application.test.ts: workspace source exceeds the 64 KiB policy limit",
     "services/node/tsconfig.json: turns off exactOptionalPropertyTypes, which the shared TypeScript preset turns on"
