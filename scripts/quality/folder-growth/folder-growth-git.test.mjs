@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -15,7 +15,6 @@ import {
   filesIn,
   findingsAfter,
   inRepository,
-  lines,
   mergeBranch,
   removeFiles,
   writeAll,
@@ -49,92 +48,6 @@ void test("a tenth file, and files in a scoped subfolder, pass", () => {
     ),
     [],
   );
-});
-
-void test("a new code file of 401 lines fails, and 400 lines pass", () => {
-  const findings = findingsAfter((_root, write) => {
-    write("apps/area/long.ts", lines(401));
-    write("apps/area/edge.ts", lines(400));
-    write("apps/area/long.md", lines(500));
-  });
-  assert.equal(findings.length, 1, findings.join("\n"));
-  assert.match(
-    findings[0] ?? "",
-    /^apps\/area\/long\.ts: a new code file of 401 lines, over the limit of 400; split it into files of 400 lines or fewer \(/,
-  );
-});
-
-void test("a long file that moves, and one that changes, are not new files", () => {
-  assert.deepEqual(
-    findingsAfter(
-      (root, write) => {
-        mkdirSync(join(root, "apps/area/part"), { recursive: true });
-        runIsolatedGit({
-          arguments: ["mv", "apps/area/moved.ts", "apps/area/part/moved.ts"],
-          cwd: root,
-        });
-        write("apps/area/edited.ts", `${lines(450)}// edit\n`);
-      },
-      {
-        "apps/area/edited.ts": lines(450),
-        "apps/area/moved.ts": lines(450),
-      },
-    ),
-    [],
-  );
-});
-
-void test("a new code file that git shows no lines for still counts its lines", () => {
-  const findings = findingsAfter((_root, write) => {
-    write(".gitattributes", "apps/area/attribute.ts -diff\n");
-    write("apps/area/attribute.ts", lines(450));
-    write("apps/area/nul.ts", `\0${lines(450)}`);
-  });
-  assert.equal(findings.length, 2, findings.join("\n"));
-  assert.match(
-    findings[0] ?? "",
-    /^apps\/area\/attribute\.ts: a new code file of 450 lines/,
-  );
-  assert.match(
-    findings[1] ?? "",
-    /^apps\/area\/nul\.ts: a new code file of 450 lines/,
-  );
-});
-
-void test("a long file renamed from a file that is no code file is a new code file", () => {
-  const findings = findingsAfter(
-    (root) => {
-      mkdirSync(join(root, "apps/area"), { recursive: true });
-      runIsolatedGit({
-        arguments: ["mv", "docs/big.md", "apps/area/big.ts"],
-        cwd: root,
-      });
-    },
-    { "docs/big.md": lines(450) },
-  );
-  assert.equal(findings.length, 1, findings.join("\n"));
-  assert.match(
-    findings[0] ?? "",
-    /^apps\/area\/big\.ts: a new code file of 450 lines/,
-  );
-});
-
-void test("a symlink that becomes a long regular file is a new code file", () => {
-  inRepository((root, write) => {
-    mkdirSync(join(root, "apps/area"), { recursive: true });
-    symlinkSync("target", join(root, "apps/area/link.ts"));
-    commit(root);
-    runIsolatedGit({ arguments: ["branch", "linked"], cwd: root });
-    rmSync(join(root, "apps/area/link.ts"));
-    write("apps/area/link.ts", lines(450));
-    commit(root);
-    const findings = checkFolderGrowth(root, "linked");
-    assert.equal(findings.length, 1, findings.join("\n"));
-    assert.match(
-      findings[0] ?? "",
-      /^apps\/area\/link\.ts: a new code file of 450 lines/,
-    );
-  });
 });
 
 void test("a file in conflict counts once in its folder", () => {

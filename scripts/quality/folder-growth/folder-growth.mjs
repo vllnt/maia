@@ -10,8 +10,9 @@ import { runGit } from "../change-scope.mjs";
  * `checkShrinkOnly` runs this check. A folder holds at most 10 direct files,
  * or the count it had at the merge base when that is higher, so a folder over
  * the limit never gains a file. A code file the change adds, or brings in
- * from a file that is no code file, has at most 400 lines. The patterns
- * match whatever their case, as on a case-insensitive file system.
+ * from a file that is no code file, has at most 400 lines, and a code file
+ * the change grows does not end over 400 lines. The patterns match whatever
+ * their case, as on a case-insensitive file system.
  */
 
 export const maximumFolderFiles = 10;
@@ -103,64 +104,153 @@ export const folderFindings = (sizes, before) =>
     });
 
 /**
- * One record of `git diff --raw -z` for an added, renamed or type-changed
- * file: `:<old mode> <new mode> <old id> <new id> <status>`, then the path,
- * or for a rename the old path and the new one. Its groups are the new mode,
- * the old path of a rename and the path.
+ * One record of `git diff --raw -z` for an added, renamed, copied,
+ * type-changed or modified file: `:<old mode> <new mode> <old id> <new id>
+ * <status>`, then the path, or for a rename or a copy the source path and
+ * the new one. Its groups are the new mode, the status of a file that is
+ * neither renamed nor copied, the status of one that is, the source path and
+ * the path. `--find-renames` reports a copy as an addition, so a copy shows
+ * when a caller tells git to look for copies, and the check counts it then.
  */
-const RAW = /:\d+ (\d+) \w+ \w+ (?:R\d+\0([^\0]+)\0|[AT]\0)([^\0]+)\0/gu;
+const RAW =
+  /:\d+ (?<mode>\d+) \w+ \w+ (?:(?<kept>[ATM])|(?<moved>[RC])\d+\0(?<from>[^\0]+))\0(?<path>[^\0]+)\0/gu;
 
 /** The modes of a regular file: not a symlink and not a submodule. */
 const regularFile = /^100(?:644|755)$/;
 
 /**
- * The code files a change adds, from `git diff --raw -z`. A file is new when
- * the base lacks it, when it replaces a symlink or a submodule, or when a
- * rename brings it from a file that is no code file. A code file renamed from
- * another code file moves, so it keeps its lines.
+ * A code file the change touches, with the code file at the base that holds
+ * its earlier lines: the file itself when the change edits it, the old path
+ * of a rename from a code file, and none for a new file. A file is new when
+ * the base lacks it, when it replaces a symlink or a submodule, when it
+ * copies another file, or when a rename brings it from a file that is no
+ * code file.
+ * @typedef {{ path: string; was: string | undefined }} CodeChange
+ * @typedef {{ from?: string; kept?: string; mode?: string; moved?: string; path?: string }} RawRecord
+ */
+
+/**
+ * The path that holds the earlier lines of a changed file: none for a copy,
+ * which starts at its own lines.
+ * @param {RawRecord} record
+ */
+const earlierPath = ({ from = "", kept, moved, path = "" }) => {
+  if (kept === "M") return path;
+  return moved === "R" ? from : "";
+};
+
+/**
+ * @param {RawRecord} [record]
+ * @returns {ReadonlyArray<CodeChange>}
+ */
+const changeOf = (record = {}) => {
+  const { mode = "", path = "" } = record;
+  if (!regularFile.test(mode) || !codeFile.test(path)) return [];
+  const was = earlierPath(record);
+  return [{ path, was: codeFile.test(was) ? was : undefined }];
+};
+
+/**
+ * The code files a change adds or changes, from `git diff --raw -z`.
  * @param {string} raw
+ * @returns {ReadonlyArray<CodeChange>}
+ */
+export const changedCodeFiles = (raw) =>
+  [...raw.matchAll(RAW)].flatMap(({ groups }) => changeOf(groups));
+
+/**
+ * The count of a file that git or the file system cannot supply. No number
+ * stands for it, so a check never takes it for a file of no lines.
+ */
+export const unreadable = "unreadable";
+
+/** @typedef {number | "unreadable"} Lines */
+
+/**
+ * The lines of a file's text: its line ends (CRLF, CR or LF), and a last line
+ * that has none. Git shows no count for a binary file or a file with a
+ * `-diff` attribute, so the check counts the text itself.
+ * @param {string} text
+ */
+const linesOf = (text) =>
+  text.split(/\r\n?|\n/u).length - Number(text === "" || /[\n\r]$/u.test(text));
+
+/**
+ * The lines of a file at the commit `since`, or `unreadable` when git cannot
+ * read the file there: a partial clone without the object, or a shallow one.
+ * @param {string} root @param {string} since @param {string} path
+ * @returns {Lines}
+ */
+const linesAt = (root, since, path) => {
+  const blob = runGit(root, ["cat-file", "blob", `${since}:${path}`]);
+  return blob.signal === null && blob.status === 0
+    ? linesOf(blob.stdout)
+    : unreadable;
+};
+
+/**
+ * The lines of a file in the working tree, or `unreadable` when the read
+ * fails: a sparse checkout leaves the file out, or its mode forbids the read.
+ * @param {string} root @param {string} path
+ * @returns {Lines}
+ */
+const linesIn = (root, path) => {
+  try {
+    return linesOf(readFileSync(join(root, path), "latin1"));
+  } catch {
+    return unreadable;
+  }
+};
+
+/**
+ * A code file with its lines in the working tree, and its lines at `since`
+ * when the file is over the limit and the base had it: a file within the
+ * limit needs no comparison.
+ * @param {string} root @param {string} since
+ * @returns {(change: CodeChange) => readonly [string, Lines, Lines | undefined]}
+ */
+const withLines =
+  (root, since) =>
+  ({ path, was }) => {
+    const lines = linesIn(root, path);
+    return [
+      path,
+      lines,
+      was !== undefined && lines !== unreadable && lines > maximumFileLines
+        ? linesAt(root, since, was)
+        : undefined,
+    ];
+  };
+
+/**
+ * The code files over the line limit that are new, or that have more lines
+ * than at the base, the code files that the working tree cannot supply, and
+ * the code files over the limit that git cannot read at the base: each has no
+ * lines to count or to compare. A file's last element is its lines at the
+ * base, none for a new file. A file over the limit that shrinks or keeps its
+ * lines passes.
+ * @param {ReadonlyArray<readonly [string, Lines, Lines?]>} files
  * @returns {ReadonlyArray<string>}
  */
-export const newCodeFiles = (raw) =>
-  [...raw.matchAll(RAW)]
-    .filter(
-      ([, mode = "", from = "", path = ""]) =>
-        regularFile.test(mode) && codeFile.test(path) && !codeFile.test(from),
-    )
-    .map((match) => match[3] ?? "");
-
-/**
- * The lines of a file: its line ends, and a last line that has none. Git
- * shows no count for a binary file or a file with a `-diff` attribute, so
- * the check counts the file itself.
- * @param {Buffer} content
- */
-const linesOf = (content) =>
-  content.toString("latin1").split("\n").length -
-  Number(content.length === 0 || content.at(-1) === 10);
-
-/**
- * A path with the lines of its file in the working tree.
- * @param {string} root
- * @returns {(path: string) => readonly [string, number]}
- */
-const withLines = (root) => (path) => [
-  path,
-  linesOf(readFileSync(join(root, path))),
-];
-
-/**
- * The code files over the line limit.
- * @param {ReadonlyArray<readonly [string, number]>} added
- * @returns {ReadonlyArray<string>}
- */
-export const lineFindings = (added) =>
-  added
-    .filter(([path, lines]) => codeFile.test(path) && lines > maximumFileLines)
-    .map(
-      ([path, lines]) =>
-        `${path}: a new code file of ${String(lines)} lines, over the limit of ${String(maximumFileLines)}; split it into files of ${String(maximumFileLines)} lines or fewer ${lineHelp}`,
-    );
+export const lineFindings = (files) =>
+  files.flatMap(([path, lines, was]) => {
+    if (!codeFile.test(path)) return [];
+    if (lines === unreadable)
+      return [
+        `${path}: git lists this code file as changed, but the working tree has no readable file to count its lines; check the file out and make it readable ${lineHelp}`,
+      ];
+    if (lines <= maximumFileLines) return [];
+    if (was === unreadable)
+      return [
+        `${path}: git could not read this code file at the merge base to compare its lines; run the check in a clone that holds the merge base ${lineHelp}`,
+      ];
+    if (was !== undefined && lines <= was) return [];
+    return [
+      was === undefined
+        ? `${path}: a new code file of ${String(lines)} lines, over the limit of ${String(maximumFileLines)}; split it into files of ${String(maximumFileLines)} lines or fewer ${lineHelp}`
+        : `${path}: grew from ${String(was)} to ${String(lines)} lines, over the limit of ${String(maximumFileLines)}; a code file over the limit may not gain lines, so split it into files of ${String(maximumFileLines)} lines or fewer ${lineHelp}`,
+    ];
+  });
 
 /**
  * The paths git lists with `listing`, each once, or none when git cannot list
@@ -178,8 +268,10 @@ const filesListed = (root, listing) => {
 
 /**
  * Every finding for the working tree: folders over the limit that hold more
- * files than at the commit `since`, and code files added since it that are
- * too long. Git that cannot list the files fails closed.
+ * files than at the commit `since`, and code files since it that are new and
+ * too long or that grew past the limit. Git that cannot list the files, and
+ * a changed code file that the working tree cannot supply, fail closed with
+ * a finding that keeps the others.
  * @param {string} root @param {string} since
  * @returns {ReadonlyArray<string>}
  */
@@ -192,18 +284,18 @@ export const checkFolderGrowth = (root, since) => {
     "-z",
     since,
   ]);
-  const added = renameDiff(runGit, root, [
-    "--diff-filter=ART",
+  const changed = renameDiff(runGit, root, [
+    "--diff-filter=ARTMC",
     "--raw",
     "-z",
     since,
   ]);
-  if (files === undefined || before === undefined || added === undefined)
+  if (files === undefined || before === undefined || changed === undefined)
     return [
-      `Folder growth: git could not list the files, the files at ${since} or those added since; run the check in a clone that holds that commit`,
+      `Folder growth: git could not list the files, the files at ${since} or those changed since; run the check in a clone that holds that commit`,
     ];
   return [
     ...folderFindings(folderCounts(files), folderCounts(before)),
-    ...lineFindings(newCodeFiles(added).map(withLines(root))),
+    ...lineFindings(changedCodeFiles(changed).map(withLines(root, since))),
   ];
 };

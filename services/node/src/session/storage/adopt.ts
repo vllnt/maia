@@ -23,7 +23,7 @@ import {
   persistSessionAndMailbox,
   readWorkspaceSnapshot,
   withManagerTitle,
-} from "./create.js";
+} from "./create/index.js";
 import {
   projectStoredSession,
   type StoredSession,

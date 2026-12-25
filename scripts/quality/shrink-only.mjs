@@ -31,8 +31,8 @@ import { comparisonBase } from "./known-test-failures.mjs";
  * allow-list has one too, in `policy-carry.mjs`.
  *
  * It also runs the folder-growth check: no folder goes over 10 direct files,
- * no folder over the limit gains one, and no new code file has more than 400
- * lines (`folder-growth/folder-growth.mjs`).
+ * no folder over the limit gains one, and no code file is new or grows over
+ * 400 lines (`folder-growth/folder-growth.mjs`).
  */
 
 /**
@@ -631,10 +631,10 @@ if (isDirectRun(import.meta.url)) {
     if (findings.length > 0) process.exitCode = 1;
     else
       console.info(
-        `Shrink-only baselines: ${String(baselines.length)} files and the effect-boundaries allow-list, none grew since ${base}; no folder or new code file past its limit.`,
+        `Shrink-only baselines: ${String(baselines.length)} files and the effect-boundaries allow-list, none grew since ${base}; no folder or code file past its limit.`,
       );
   } else {
-    const note = `Shrink-only baselines: the base ${base} is not in this clone, so the baselines, the folder sizes and the new code file sizes cannot be compared with it.`;
+    const note = `Shrink-only baselines: the base ${base} is not in this clone, so the baselines, the folder sizes and the code file sizes cannot be compared with it.`;
     if (required) {
       console.error(`${note} Fetch it.`);
       process.exitCode = 1;

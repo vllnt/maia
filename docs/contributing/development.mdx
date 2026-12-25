@@ -286,15 +286,24 @@ count uses:
   group from the queue.
 - No file records the folders that are over the limit: the merge base is the
   record, so there is no baseline to raise or to keep in step.
-- A code file the change adds, in any folder, has at most 400 lines. Code
-  files end in `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`
-  or `.rs`, in any case. A file that replaces a symlink or a submodule is
-  added, and so is a file that a rename brings from a file that is no code
-  file. A code file that git sees as renamed from another code file, or as
-  changed, is not added, so a move keeps its lines; the check lifts git's
-  limit on the search for renames, as the shrink-only check does. It counts
-  the lines of the file itself, so a binary file or a `-diff` attribute hides
-  none. Git that cannot list the files fails the check.
+- A code file the change adds, in any folder, has at most 400 lines, and a
+  code file the change grows does not end over 400 lines: a file of 400
+  lines or fewer may not pass 400, and a file already over 400 may not gain
+  a line. A file over 400 lines may shrink or keep its lines. Code files end
+  in `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs` or `.rs`, in
+  any case. A file that replaces a symlink or a submodule is added, and so
+  is a copy of a file and a file that a rename brings from a file that is
+  no code file. A code file that git sees as renamed from another code
+  file, or as changed, is compared with its lines at the merge base, so a
+  move keeps its lines; the check lifts git's limit on the search for
+  renames, as the shrink-only check does. It counts the lines of the files
+  themselves, so a binary file or a `-diff` attribute hides none, and a
+  line ends in CRLF, CR or LF. Git that cannot list the files fails the
+  check. A changed code file that the working tree cannot supply, as a
+  sparse checkout leaves it out, is a finding that names the file, and the
+  other findings stay. So is a code file over 400 lines that git cannot read
+  at the merge base, as a partial clone that lacks the object: the check
+  does not take it for a new file.
 - A folder renamed as a whole has no count at the merge base and starts at
   none: split it instead of moving it.
 
@@ -1808,7 +1817,7 @@ gains a check that no CI job runs, or when this table lacks one.
 | Test quarantine ([flaky tests](./testing.mdx#flaky-tests))                                                     | -            | yes                   | static checks                                                                      |
 | Known test failures ([known host failures](#git-hooks))                                                        | -            | yes                   | static checks                                                                      |
 | Shrink-only baselines ([baselines never grow](#baselines-never-grow))                                          | -            | yes                   | static checks                                                                      |
-| Folders of 10 files or fewer, new code files of 400 lines or fewer ([check](#folders-and-files-stay-small))    | -            | yes                   | static checks                                                                      |
+| Folders of 10 files or fewer, code files not grown past 400 lines ([check](#folders-and-files-stay-small))     | -            | yes                   | static checks                                                                      |
 | Type escapes ([check](#type-escapes))                                                                          | -            | yes                   | static checks                                                                      |
 | Tooling lint (ESLint on `scripts/`)                                                                            | staged files | changed scripts       | static checks (every script)                                                       |
 | Tooling typecheck                                                                                              | -            | when a script changed | static checks                                                                      |

@@ -27,7 +27,7 @@ import {
   claimReadySessionRecovery,
   setRecoveryExhausted,
 } from "./activation-state.js";
-import { createSession } from "./create.js";
+import { createSession } from "./create/index.js";
 import { listSessionEvents } from "./events.js";
 import { resumeSession, stopSession } from "./lifecycle-command.js";
 import {

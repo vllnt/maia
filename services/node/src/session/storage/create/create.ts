@@ -18,17 +18,17 @@ import {
 } from "@maiaos/protocol/agent-definition";
 import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { commandReceiptFromPersisted } from "../../../command-receipt/storage/index.js";
 import {
   createGoalCommandId,
   PERSON_ACTOR_ID,
   requirePersonWhilePaused,
   setGoalInCreate,
-} from "../../goal/index.js";
+} from "../../../goal/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
 import {
   createsWritingSession,
   guardAdmitsChildOf,
@@ -39,22 +39,21 @@ import {
   requireLiveParent,
   requireManagerSlot,
   type SessionLineage,
-} from "../../session-guard/index.js";
+} from "../../../session-guard/index.js";
 import {
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../../storage/journal/index.js";
-import { markSessionActivity } from "../activity/index.js";
-import { ensureDefaultTrigger } from "../parent-wake/storage/index.js";
+} from "../../../storage/journal/index.js";
+import { markSessionActivity } from "../../activity/index.js";
+import { ensureDefaultTrigger } from "../../parent-wake/storage/index.js";
 import {
   capsAdmitChildAt,
   requireSessionChildCaps,
   requireSpawnCaps,
   type SpawnClaim,
-} from "../spawn-caps/index.js";
-
+} from "../../spawn-caps/index.js";
 import {
   agentExecutor,
   insertSessionAgent,
@@ -65,17 +64,17 @@ import {
   selectExecutorConnection,
   type SessionExecutor,
   withEffort,
-} from "./executor/index.js";
-import { createSessionMailbox } from "./mailbox/index.js";
-import { persistToolSelection } from "./tool-selection/index.js";
+} from "../executor/index.js";
+import { createSessionMailbox } from "../mailbox/index.js";
+import { persistToolSelection } from "../tool-selection/index.js";
 
 /** The selection a create that names none takes (UXF-8-r1); the executor scope owns the binding it reads. */
-export { readSessionDefaults } from "./executor/index.js";
+export { readSessionDefaults } from "../executor/index.js";
 import {
   projectPersistedSession,
   projectStoredSession,
   type StoredSession,
-} from "./projection/index.js";
+} from "../projection/index.js";
 import {
   forkSessionTitle,
   managerSessionTitle,
@@ -84,11 +83,11 @@ import {
   SESSION_AGGREGATE_TYPE,
   sessionRuntimeProfile,
   statementWithBigInts,
-} from "./record/index.js";
+} from "../record/index.js";
 import {
   insertSessionWorktree,
   type NewSessionWorktree,
-} from "./worktree/index.js";
+} from "../worktree/index.js";
 
 /** The worktree Workspace the Node prepared for a coding Session. */
 export type CreateSessionWorktree = NewSessionWorktree & {

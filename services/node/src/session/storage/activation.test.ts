@@ -22,7 +22,7 @@ import {
   startSession as startStoredSession,
 } from "./activation.js";
 import { readSessionActivation } from "./activation-record.js";
-import { createSession } from "./create.js";
+import { createSession } from "./create/index.js";
 import { listSessionEvents } from "./events.js";
 import {
   readSession,
