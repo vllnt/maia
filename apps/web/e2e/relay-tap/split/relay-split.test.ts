@@ -1,4 +1,8 @@
-import { createServer, request as httpRequest } from "node:http";
+import {
+  createServer,
+  type IncomingMessage,
+  request as httpRequest,
+} from "node:http";
 import type { AddressInfo } from "node:net";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -148,6 +152,8 @@ describe("startProbe", () => {
 
 /** A Node stand-in whose replies wait as the test plants. */
 type Plan = {
+  /** Close a request still waiting for its body after this long, as the Node's own clock does. */
+  readonly nodeClockMs?: number;
   /** Wait before replying to any other body. */
   readonly otherMs: number;
   /** Wait before replying to a `turn.send` body. */
@@ -160,8 +166,26 @@ afterEach(async () => {
   await Promise.all(closers.splice(0).map((close) => close()));
 });
 
+/** Notes each request that closes before its body ends, and applies the Node's body clock. */
+const watchBodyClock = (
+  incoming: IncomingMessage,
+  plan: Plan,
+  abandoned: number[],
+) => {
+  incoming.on("close", () => {
+    if (!incoming.complete) abandoned.push(performance.now());
+  });
+  if (plan.nodeClockMs === undefined) return;
+  setTimeout(() => {
+    if (!incoming.complete) incoming.socket.destroy();
+  }, plan.nodeClockMs);
+};
+
 const startUpstream = async (plan: Plan) => {
+  /** When this stand-in saw a request close before its body ended. */
+  const abandoned: number[] = [];
   const server = createServer((incoming, response) => {
+    watchBodyClock(incoming, plan, abandoned);
     let body = "";
     incoming.on("data", (chunk: Buffer) => {
       body += chunk.toString("utf8");
@@ -194,7 +218,7 @@ const startUpstream = async (plan: Plan) => {
         });
       }),
   );
-  return origin;
+  return { abandoned, origin };
 };
 
 type Shell = {
@@ -202,6 +226,8 @@ type Shell = {
   readonly abortAfterMs?: number;
   /** Send the body this long after the headers. */
   readonly bodyAfterMs?: number;
+  /** Send the first half of the body with the headers and the rest after `bodyAfterMs`. */
+  readonly halfBody?: boolean;
   readonly operation: "node.status" | "turn.send";
 };
 
@@ -228,8 +254,10 @@ const post = (origin: string, shell: Shell) =>
       resolve(0);
     });
     request.flushHeaders();
+    const first = shell.halfBody === true ? Math.ceil(body.length / 2) : 0;
+    if (first > 0) request.write(body.slice(0, first));
     setTimeout(() => {
-      request.end(body);
+      request.end(body.slice(first));
     }, shell.bodyAfterMs ?? 0);
     if (shell.abortAfterMs !== undefined)
       setTimeout(() => {
@@ -242,15 +270,15 @@ const wait = (milliseconds: number) =>
 
 /** Starts the tap before a planted upstream and a probe that calls the upstream directly. */
 const startRig = async (plan: Plan) => {
-  const upstream = await startUpstream(plan);
-  const tap = await startRelayTap(upstream);
+  const { abandoned, origin } = await startUpstream(plan);
+  const tap = await startRelayTap(origin);
   closers.push(tap.close);
   startProbe(
     tap.stats.split,
-    () => post(upstream, { operation: "node.status" }),
+    () => post(origin, { operation: "node.status" }),
     { deadlineMs: 5000, everyMs: 30 },
   );
-  return { tap, upstream };
+  return { abandoned, tap, upstream: origin };
 };
 
 const only = (lines: readonly string[]) => {
@@ -320,6 +348,57 @@ describe("each reading rule lands on its own field", () => {
     const { tap } = await startRig({ otherMs: 0, turnMs: 20 });
     const status = await post(tap.origin, { operation: "turn.send" });
     expect(status).toBe(504);
+  });
+});
+
+describe("a shell that leaves before its body ends", () => {
+  const leave = {
+    abortAfterMs: 200,
+    bodyAfterMs: 1500,
+    halfBody: true,
+    operation: "turn.send",
+  } as const;
+
+  it("ends the request to the Node at once", async () => {
+    const { abandoned, tap } = await startRig({ otherMs: 0, turnMs: 20 });
+    await post(tap.origin, leave);
+    await wait(300);
+    expect(abandoned).toHaveLength(1);
+  });
+
+  it("reads as client_gone and not as a failure of the Node", async () => {
+    const { tap } = await startRig({
+      nodeClockMs: 500,
+      otherMs: 0,
+      turnMs: 20,
+    });
+    await post(tap.origin, leave);
+    await wait(900);
+    expect(tap.stats.failures).toEqual([]);
+    expect(tap.stats.httpStatuses.get(502)).toBeUndefined();
+    const lines = relaySplitLines(tap.stats.split, performance.now());
+    expect(lines.map((line) => field(line, "outcome"))).toEqual([
+      "client_gone",
+    ]);
+  });
+
+  it("still notes a Node that resets a request whose shell stays", async () => {
+    const { tap } = await startRig({
+      nodeClockMs: 300,
+      otherMs: 0,
+      turnMs: 20,
+    });
+    const status = await post(tap.origin, {
+      bodyAfterMs: 1200,
+      halfBody: true,
+      operation: "turn.send",
+    });
+    expect(status).toBe(502);
+    expect(tap.stats.failures.map(({ outcome }) => outcome)).toEqual([
+      "ECONNRESET",
+    ]);
+    const lines = relaySplitLines(tap.stats.split, performance.now());
+    expect(lines.map((line) => field(line, "outcome"))).toEqual(["ECONNRESET"]);
   });
 });
 
