@@ -36,7 +36,8 @@ import {
   type NodeRuntimeError,
 } from "../errors/index.js";
 
-import { NodeApiServer, type NodeApiServerInput } from "./server.js";
+import type { NodeApiServerInput } from "./http-routes/index.js";
+import { NodeApiServer } from "./server.js";
 
 const recordedAt = "2026-09-04T00:00:00.000Z";
 const instanceId = "instance_sqlite_replay";

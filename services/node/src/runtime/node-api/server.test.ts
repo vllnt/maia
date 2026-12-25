@@ -46,12 +46,9 @@ import {
 import { signBody } from "../../webhooks/index.js";
 import { makeNodeRuntimeError } from "../errors/index.js";
 
+import type { NodeApiServerInput } from "./http-routes/index.js";
 import { localNodeErrorResponse } from "./request/index.js";
-import {
-  NODE_API_MAX_CONNECTIONS,
-  NodeApiServer,
-  type NodeApiServerInput,
-} from "./server.js";
+import { NODE_API_MAX_CONNECTIONS, NodeApiServer } from "./server.js";
 import {
   decodeEarlyResponse,
   earlyClientFrame,

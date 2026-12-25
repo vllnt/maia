@@ -11,8 +11,9 @@ import { expect } from "vitest";
 
 import { quietObservationCommits } from "../../../testing/observation-commits.js";
 import { makeNodeRuntimeError } from "../../errors/index.js";
+import type { NodeApiServerInput } from "../http-routes/index.js";
 import { localNodeErrorResponse } from "../request/index.js";
-import { NodeApiServer, type NodeApiServerInput } from "../server.js";
+import { NodeApiServer } from "../server.js";
 
 import {
   cursorSigningKey,
