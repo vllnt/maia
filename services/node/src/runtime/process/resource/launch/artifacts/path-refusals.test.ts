@@ -22,6 +22,15 @@ describe("the path refusals", () => {
     expect(ownerAllowed({ ...safe, userId: 0n })).toBe(true);
   });
 
+  it("refuses a runtime another user owns", () => {
+    const foreign = { ...safe, userId: ownUid + 1n };
+    expect(ownerAllowed(foreign)).toBe(false);
+    expect(runtimeRefusal("/opt/node/bin/node", foreign, false)).toMatchObject({
+      code: "path_invalid",
+      message: expect.stringContaining("belongs to another user"),
+    });
+  });
+
   it("quotes a path for a POSIX shell", () => {
     expect(shellQuoted("/opt/it's/node")).toBe("'/opt/it'\\''s/node'");
   });

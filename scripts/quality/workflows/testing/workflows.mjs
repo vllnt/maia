@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 
 import { parse } from "yaml";
@@ -15,7 +16,7 @@ export const requireRecord = (value) => {
 
 /** Every workflow file, parsed. */
 export const workflowFiles = () => {
-  const directory = `${repositoryRoot}/.github/workflows`;
+  const directory = join(repositoryRoot, ".github/workflows");
   return readdirSync(directory)
     .filter((file) => /\.ya?ml$/u.test(file))
     .map((file) => ({

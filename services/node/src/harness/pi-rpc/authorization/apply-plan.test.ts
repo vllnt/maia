@@ -207,3 +207,44 @@ describe("a plan stored on an earlier Node pin", () => {
     });
   });
 });
+
+describe("the plan an apply turns into an authorization", () => {
+  it("refuses a plan identifier no plan has", () => {
+    const database = makeDatabase();
+    makePlan(database);
+    expect(() =>
+      applyPiRpcIntegrationAuthorization(database, {
+        commandId: "apply_command_01",
+        planId: "plan_pi_rpc_99",
+        policy,
+        recordedAt: later(1000),
+        requestDigest: digest("apply unknown plan"),
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "resource_not_found",
+        message: "The Pi RPC integration plan was not found.",
+      }),
+    );
+  });
+
+  it("refuses an apply recorded before the plan was made", () => {
+    const database = makeDatabase();
+    makePlan(database);
+    expect(() =>
+      applyPiRpcIntegrationAuthorization(database, {
+        commandId: "apply_command_01",
+        planId: "plan_pi_rpc_01",
+        policy,
+        recordedAt: later(-1),
+        requestDigest: digest("apply before the plan"),
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "storage_conflict",
+        message:
+          "The Pi RPC integration plan is expired or temporally invalid.",
+      }),
+    );
+  });
+});
