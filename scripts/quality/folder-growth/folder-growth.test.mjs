@@ -7,6 +7,7 @@ import {
   folderCounts,
   folderFindings,
   lineFindings,
+  unreadable,
 } from "./folder-growth.mjs";
 
 const guide = "docs/contributing/development.mdx#folders-and-files-stay-small";
@@ -222,11 +223,21 @@ void test("a code file that grows past 400 lines, or grows over them, fails; one
   );
 });
 
+void test("a base file that git cannot read is a finding about the read, not a new file", () => {
+  const message = only(lineFindings([["apps/area/long.ts", 450, unreadable]]));
+  assert.ok(
+    message.startsWith(
+      `apps/area/long.ts: git could not read this code file at the merge base to compare its lines; run the check in a clone that holds the merge base (${guide}). Code files end in .ts, .tsx,`,
+    ),
+    message,
+  );
+});
+
 void test("a code file that the working tree cannot supply is a finding that names the path", () => {
   const message = only(
     lineFindings([
-      ["apps/area/gone.ts", undefined],
-      ["docs/area/gone.md", undefined],
+      ["apps/area/gone.ts", unreadable],
+      ["docs/area/gone.md", unreadable],
     ]),
   );
   assert.ok(

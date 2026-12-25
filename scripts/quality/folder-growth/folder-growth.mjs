@@ -159,36 +159,46 @@ export const changedCodeFiles = (raw) =>
   [...raw.matchAll(RAW)].flatMap(({ groups }) => changeOf(groups));
 
 /**
- * The lines of a file's text: its line ends, and a last line that has none.
- * Git shows no count for a binary file or a file with a `-diff` attribute,
- * so the check counts the text itself.
+ * The count of a file that git or the file system cannot supply. No number
+ * stands for it, so a check never takes it for a file of no lines.
+ */
+export const unreadable = "unreadable";
+
+/** @typedef {number | "unreadable"} Lines */
+
+/**
+ * The lines of a file's text: its line ends (CRLF, CR or LF), and a last line
+ * that has none. Git shows no count for a binary file or a file with a
+ * `-diff` attribute, so the check counts the text itself.
  * @param {string} text
  */
 const linesOf = (text) =>
-  text.split("\n").length - Number(text === "" || text.endsWith("\n"));
+  text.split(/\r\n?|\n/u).length - Number(text === "" || /[\n\r]$/u.test(text));
 
 /**
- * The lines of a file at the commit `since`, or none when git cannot read
- * it: the file then counts as new, so the check is stricter and never looser.
+ * The lines of a file at the commit `since`, or `unreadable` when git cannot
+ * read the file there: a partial clone without the object, or a shallow one.
  * @param {string} root @param {string} since @param {string} path
+ * @returns {Lines}
  */
 const linesAt = (root, since, path) => {
   const blob = runGit(root, ["cat-file", "blob", `${since}:${path}`]);
   return blob.signal === null && blob.status === 0
     ? linesOf(blob.stdout)
-    : undefined;
+    : unreadable;
 };
 
 /**
- * The lines of a file in the working tree, or none when the file cannot be
- * read: a sparse checkout leaves it out, or its mode forbids the read.
+ * The lines of a file in the working tree, or `unreadable` when the read
+ * fails: a sparse checkout leaves the file out, or its mode forbids the read.
  * @param {string} root @param {string} path
+ * @returns {Lines}
  */
 const linesIn = (root, path) => {
   try {
     return linesOf(readFileSync(join(root, path), "latin1"));
   } catch {
-    return;
+    return unreadable;
   }
 };
 
@@ -197,7 +207,7 @@ const linesIn = (root, path) => {
  * when the file is over the limit and the base had it: a file within the
  * limit needs no comparison.
  * @param {string} root @param {string} since
- * @returns {(change: CodeChange) => readonly [string, number | undefined, number | undefined]}
+ * @returns {(change: CodeChange) => readonly [string, Lines, Lines | undefined]}
  */
 const withLines =
   (root, since) =>
@@ -206,7 +216,7 @@ const withLines =
     return [
       path,
       lines,
-      was !== undefined && lines !== undefined && lines > maximumFileLines
+      was !== undefined && lines !== unreadable && lines > maximumFileLines
         ? linesAt(root, since, was)
         : undefined,
     ];
@@ -214,22 +224,27 @@ const withLines =
 
 /**
  * The code files over the line limit that are new, or that have more lines
- * than at the base, and the code files that the working tree cannot supply,
- * which have no lines to count. A file's last element is its lines at the
+ * than at the base, the code files that the working tree cannot supply, and
+ * the code files over the limit that git cannot read at the base: each has no
+ * lines to count or to compare. A file's last element is its lines at the
  * base, none for a new file. A file over the limit that shrinks or keeps its
  * lines passes.
- * @param {ReadonlyArray<readonly [string, number | undefined, (number | undefined)?]>} files
+ * @param {ReadonlyArray<readonly [string, Lines, Lines?]>} files
  * @returns {ReadonlyArray<string>}
  */
 export const lineFindings = (files) =>
   files.flatMap(([path, lines, was]) => {
     if (!codeFile.test(path)) return [];
-    if (lines === undefined)
+    if (lines === unreadable)
       return [
         `${path}: git lists this code file as changed, but the working tree has no readable file to count its lines; check the file out and make it readable ${lineHelp}`,
       ];
-    if (lines <= maximumFileLines || (was !== undefined && lines <= was))
-      return [];
+    if (lines <= maximumFileLines) return [];
+    if (was === unreadable)
+      return [
+        `${path}: git could not read this code file at the merge base to compare its lines; run the check in a clone that holds the merge base ${lineHelp}`,
+      ];
+    if (was !== undefined && lines <= was) return [];
     return [
       was === undefined
         ? `${path}: a new code file of ${String(lines)} lines, over the limit of ${String(maximumFileLines)}; split it into files of ${String(maximumFileLines)} lines or fewer ${lineHelp}`
