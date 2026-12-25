@@ -70,6 +70,28 @@ export const removeFiles = (root, paths) => {
 export const baselineIn = (root) =>
   JSON.parse(readFileSync(join(root, baselinePath), "utf8"));
 
+/**
+ * Starts the branch `name` at `from` and switches to it.
+ * @param {string} root @param {string} name @param {string} from
+ */
+export const branchFrom = (root, name, from) => {
+  runIsolatedGit({
+    arguments: ["switch", "--quiet", "--create", name, from],
+    cwd: root,
+  });
+};
+
+/**
+ * Merges the branch `name` into the current one.
+ * @param {string} root @param {string} name
+ */
+export const mergeBranch = (root, name) => {
+  runIsolatedGit({
+    arguments: ["merge", "--quiet", "--no-edit", name],
+    cwd: root,
+  });
+};
+
 /** @param {string} root */
 export const commit = (root) => {
   runIsolatedGit({ arguments: ["add", "--all"], cwd: root });

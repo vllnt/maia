@@ -15,12 +15,14 @@ import {
 import {
   baselineIn,
   baselineOf,
+  branchFrom,
   code,
   commit,
   filesIn,
   findingsAfter,
   inRepository,
   lines,
+  mergeBranch,
   removeFiles,
   writeAll,
 } from "./testing/fixture.mjs";
@@ -88,7 +90,7 @@ void test("a long file that moves, and one that changes, are not new files", () 
   );
 });
 
-void test("a folder listed in the baseline may not gain a file, and a lowered one names its line", () => {
+void test("a folder over the limit at the base may not gain a file, and may shrink with no baseline change", () => {
   const before = {
     ...filesIn(area, 12),
     ...baselineOf({ [area]: 12 }),
@@ -107,12 +109,65 @@ void test("a folder listed in the baseline may not gain a file, and a lowered on
     grew[0] ?? "",
     /^scripts\/area: grew from 12 to 13 direct files and is over the limit of 10, so it may not gain files; move files into a scoped subfolder/,
   );
-  const lowered = findingsAfter((root) => {
-    removeFiles(root, [`${area}/file0.ts`]);
-  }, before);
-  assert.deepEqual(lowered, [
-    `${baselinePath}: "${area}" lists 12 files but the folder holds 11; lower the line to 11 with "node scripts/quality/folder-growth/folder-growth.mjs --write"`,
-  ]);
+  assert.deepEqual(
+    findingsAfter((root) => {
+      removeFiles(root, [`${area}/file0.ts`]);
+    }, before),
+    [],
+  );
+});
+
+void test("a folder shrunk to 10 at the base may not gain a file, though a stale baseline line names 12", () => {
+  const findings = findingsAfter(
+    (_root, write) => {
+      write(`${area}/file10.ts`, code);
+    },
+    { ...filesIn(area, 10), ...baselineOf({ [area]: 12 }) },
+  );
+  assert.equal(findings.length, 1, findings.join("\n"));
+  assert.match(
+    findings[0] ?? "",
+    /^scripts\/area: 11 direct files, over the limit of 10; move files into a scoped subfolder/,
+  );
+});
+
+void test("a folder at 10 or fewer that goes to 11 fails, though a stale baseline line names it", () => {
+  const findings = findingsAfter(
+    (_root, write) => {
+      write(`${area}/file9.ts`, code);
+      write(`${area}/file10.ts`, code);
+    },
+    { ...filesIn(area, 9), ...baselineOf({ [area]: 12 }) },
+  );
+  assert.equal(findings.length, 1, findings.join("\n"));
+  assert.match(
+    findings[0] ?? "",
+    /^scripts\/area: 11 direct files, over the limit of 10;/,
+  );
+});
+
+void test("two changes that each add one file to a folder of nine fail as one range, as in a merge group", () => {
+  inRepository(
+    (root, write) => {
+      branchFrom(root, "one", "base");
+      write(`${area}/file9.ts`, code);
+      commit(root);
+      assert.deepEqual(checkFolderGrowth(root, "base"), []);
+      branchFrom(root, "two", "base");
+      write(`${area}/file10.ts`, code);
+      commit(root);
+      assert.deepEqual(checkFolderGrowth(root, "base"), []);
+      // The merge group holds both changes on top of the base it names.
+      mergeBranch(root, "one");
+      const findings = checkShrinkOnly(root, "base");
+      assert.equal(findings.length, 1, findings.join("\n"));
+      assert.match(
+        findings[0] ?? "",
+        /^scripts\/area: 11 direct files, over the limit of 10;/,
+      );
+    },
+    { ...filesIn(area, 9), ...baselineOf({}) },
+  );
 });
 
 void test("git that cannot list the files fails closed", () => {
@@ -129,7 +184,7 @@ void test("git that cannot list the files fails closed", () => {
   }
 });
 
-void test("shrink-only reports a folder over its limit and a baseline line that rose", () => {
+void test("shrink-only reports a folder that grew, a folder over its limit and a baseline line that rose", () => {
   inRepository(
     (root, write) => {
       writeAll(write, {
@@ -142,6 +197,7 @@ void test("shrink-only reports a folder over its limit and a baseline line that 
         checkShrinkOnly(root, "base").map((finding) => finding.split(";")[0]),
         [
           `${baselinePath}: "folders › ${area}" grew from 12 to 13`,
+          `${area}: grew from 12 to 13 direct files and is over the limit of 10, so it may not gain files`,
           "scripts/other: 12 direct files, over the limit of 10",
         ],
       );

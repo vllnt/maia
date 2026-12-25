@@ -10,10 +10,11 @@ import { runGit } from "../change-scope.mjs";
 /**
  * Folders and files stay small
  * (docs/contributing/development.mdx#folders-and-files-stay-small).
- * `checkShrinkOnly` runs this check and holds its baseline to the merge
- * base. A folder holds at most 10 direct files. The baseline records each
- * folder over that limit today with its file count, and such a folder may
- * not gain a file. A code file the change adds has at most 400 lines.
+ * `checkShrinkOnly` runs this check. A folder holds at most 10 direct files,
+ * or the count it had at the merge base when that is higher, so a folder over
+ * the limit never gains a file. A code file the change adds has at most 400
+ * lines. The baseline records the folders over the limit and falls with them.
+ * It decides nothing: a line left behind lets no folder grow.
  */
 
 export const baselinePath =
@@ -64,9 +65,6 @@ const folderHelp = `(${guide}). Counted: every file of any type directly in a fo
 
 const lineHelp = `(${guide}). Code files end in ${codeExtensions.map((extension) => `.${extension}`).join(", ")}.`;
 
-const writeCommand =
-  "node scripts/quality/folder-growth/folder-growth.mjs --write";
-
 /**
  * Whether a file counts toward its folder's limit.
  * @param {string} path
@@ -89,40 +87,26 @@ export const folderCounts = (paths) =>
   }, /** @type {Map<string, number>} */ (new Map()));
 
 /**
- * The folders over the limit against the baseline: `grew` has the folders
- * that are over the limit with no baseline line or above it, `stale` the
- * baseline lines above their folder's count or for a folder at the limit
- * or under it.
+ * The folders that hold more files than they may: the limit, or the count
+ * `before` gives the folder when that is higher. A folder that `before` does
+ * not name started at none.
  * @param {ReadonlyMap<string, number>} sizes
- * @param {Readonly<Record<string, number>>} listed
- * @returns {Readonly<{ grew: ReadonlyArray<string>; stale: ReadonlyArray<string> }>}
+ * @param {ReadonlyMap<string, number>} before
+ * @returns {ReadonlyArray<string>}
  */
-export const folderChecks = (sizes, listed) => ({
-  grew: [...sizes]
-    .filter(([, size]) => size > maximumFolderFiles)
+export const folderFindings = (sizes, before) =>
+  [...sizes]
+    .filter(
+      ([folder, size]) =>
+        size > Math.max(maximumFolderFiles, before.get(folder) ?? 0),
+    )
     .toSorted(([left], [right]) => left.localeCompare(right))
-    .flatMap(([folder, size]) => {
-      const allowed = listed[folder];
-      if (allowed === undefined)
-        return [
-          `${folder}: ${String(size)} direct files, over the limit of ${String(maximumFolderFiles)}; move files into a scoped subfolder ${folderHelp}`,
-        ];
-      return size > allowed
-        ? [
-            `${folder}: grew from ${String(allowed)} to ${String(size)} direct files and is over the limit of ${String(maximumFolderFiles)}, so it may not gain files; move files into a scoped subfolder ${folderHelp}`,
-          ]
-        : [];
-    }),
-  stale: Object.entries(listed)
-    .toSorted(([left], [right]) => left.localeCompare(right))
-    .flatMap(([folder, allowed]) => {
-      const size = sizes.get(folder) ?? 0;
-      if (size > maximumFolderFiles && size >= allowed) return [];
-      return [
-        `${baselinePath}: "${folder}" lists ${String(allowed)} files but the folder holds ${String(size)}; ${size > maximumFolderFiles ? `lower the line to ${String(size)}` : "delete the line"} with "${writeCommand}"`,
-      ];
-    }),
-});
+    .map(([folder, size]) => {
+      const was = before.get(folder) ?? 0;
+      return was > maximumFolderFiles
+        ? `${folder}: grew from ${String(was)} to ${String(size)} direct files and is over the limit of ${String(maximumFolderFiles)}, so it may not gain files; move files into a scoped subfolder ${folderHelp}`
+        : `${folder}: ${String(size)} direct files, over the limit of ${String(maximumFolderFiles)}; move files into a scoped subfolder ${folderHelp}`;
+    });
 
 /**
  * The files added since the base, each with its line count, from
@@ -183,39 +167,47 @@ const listedIn = (root) =>
     : {};
 
 /**
- * The tracked files of the working tree, or none when git cannot list them.
- * @param {string} root
+ * The files git lists with `listing`, or none when git cannot list them.
+ * @param {string} root @param {ReadonlyArray<string>} listing
  * @returns {ReadonlyArray<string> | undefined}
  */
-const trackedFiles = (root) => {
-  const listed = runGit(root, ["ls-files", "-z"]);
+const filesListed = (root, listing) => {
+  const listed = runGit(root, listing);
   return listed.signal === null && listed.status === 0
     ? listed.stdout.split("\0").filter((path) => path !== "")
     : undefined;
 };
 
 /**
- * Every finding for the working tree: folders over the limit that the
- * baseline does not allow, baseline lines that no longer match, and code
- * files added since the commit `since` that are too long. Git that cannot
- * list the files fails closed.
+ * Every finding for the working tree: folders over the limit that hold more
+ * files than at the commit `since`, and code files added since it that are
+ * too long. Git that cannot list the files fails closed.
  * @param {string} root @param {string} since
  * @returns {ReadonlyArray<string>}
  */
 export const checkFolderGrowth = (root, since) => {
-  const files = trackedFiles(root);
+  const files = filesListed(root, ["ls-files", "-z"]);
+  const before = filesListed(root, [
+    "ls-tree",
+    "-r",
+    "--name-only",
+    "-z",
+    since,
+  ]);
   const added = renameDiff(runGit, root, [
     "--diff-filter=A",
     "--numstat",
     "-z",
     since,
   ]);
-  if (files === undefined || added === undefined)
+  if (files === undefined || before === undefined || added === undefined)
     return [
-      `Folder growth: git could not list the files or those added since ${since}; run the check in a clone that holds that commit`,
+      `Folder growth: git could not list the files, the files at ${since} or those added since; run the check in a clone that holds that commit`,
     ];
-  const { grew, stale } = folderChecks(folderCounts(files), listedIn(root));
-  return [...grew, ...stale, ...lineFindings(addedFiles(added))];
+  return [
+    ...folderFindings(folderCounts(files), folderCounts(before)),
+    ...lineFindings(addedFiles(added)),
+  ];
 };
 
 /**
@@ -227,12 +219,12 @@ export const checkFolderGrowth = (root, since) => {
  * @returns {{ folders: Readonly<Record<string, number>>; schemaVersion: number }}
  */
 export const loweredBaseline = (root) => {
-  const files = trackedFiles(root);
+  const files = filesListed(root, ["ls-files", "-z"]);
   if (files === undefined)
     throw new Error("Refusing to write; git could not list the files");
   const sizes = folderCounts(files);
   const listed = listedIn(root);
-  const { grew } = folderChecks(sizes, listed);
+  const grew = folderFindings(sizes, new Map(Object.entries(listed)));
   if (grew.length > 0)
     throw new Error(
       `Refusing to write; a baseline only lowers a line or removes one:\n${grew.join("\n")}`,

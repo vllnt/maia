@@ -3,15 +3,13 @@ import test from "node:test";
 
 import {
   addedFiles,
-  baselinePath,
   exemptFolders,
-  folderChecks,
   folderCounts,
+  folderFindings,
   lineFindings,
 } from "./folder-growth.mjs";
 
 const guide = "docs/contributing/development.mdx#folders-and-files-stay-small";
-const write = "node scripts/quality/folder-growth/folder-growth.mjs --write";
 
 /** @param {Readonly<Record<string, number>>} sizes */
 const sizesOf = (sizes) => new Map(Object.entries(sizes));
@@ -76,10 +74,10 @@ void test("an exempt folder counts nothing, and its subfolders count", () => {
   assert.deepEqual([...sizes], [["apps/web/src", 1]]);
 });
 
-void test("a folder over the limit with no baseline line fails and names the fix and the rule", () => {
-  const { grew, stale } = folderChecks(sizesOf({ "scripts/area": 11 }), {});
-  assert.deepEqual(stale, []);
-  const message = only(grew);
+void test("a folder over the limit that had no files before fails and names the fix and the rule", () => {
+  const message = only(
+    folderFindings(sizesOf({ "scripts/area": 11 }), sizesOf({})),
+  );
   assert.ok(
     message.startsWith(
       `scripts/area: 11 direct files, over the limit of 10; move files into a scoped subfolder (${guide}). Counted: every file of any type`,
@@ -90,38 +88,38 @@ void test("a folder over the limit with no baseline line fails and names the fix
   assert.ok(message.includes("apps/web"), message);
 });
 
-void test("a folder at the limit, and a listed folder at its line, pass", () => {
+void test("a folder at the limit, and a folder over it that holds its count, pass", () => {
   assert.deepEqual(
-    folderChecks(sizesOf({ left: 10, right: 30 }), { right: 30 }),
-    {
-      grew: [],
-      stale: [],
-    },
+    folderFindings(
+      sizesOf({ left: 10, middle: 25, right: 30 }),
+      sizesOf({ left: 3, middle: 30, right: 30 }),
+    ),
+    [],
   );
 });
 
-void test("a listed folder over its line may not gain a file", () => {
-  const { grew, stale } = folderChecks(sizesOf({ right: 31 }), { right: 30 });
-  assert.deepEqual(stale, []);
+void test("a folder over the limit may not gain a file", () => {
   assert.ok(
-    only(grew).startsWith(
+    only(
+      folderFindings(sizesOf({ right: 31 }), sizesOf({ right: 30 })),
+    ).startsWith(
       `right: grew from 30 to 31 direct files and is over the limit of 10, so it may not gain files; move files into a scoped subfolder (${guide})`,
     ),
   );
 });
 
-void test("a line above its folder's count, or for a folder at the limit, names the number", () => {
-  const { grew, stale } = folderChecks(sizesOf({ left: 25, right: 10 }), {
-    gone: 12,
-    left: 30,
-    right: 12,
-  });
-  assert.deepEqual(grew, []);
-  assert.deepEqual(stale, [
-    `${baselinePath}: "gone" lists 12 files but the folder holds 0; delete the line with "${write}"`,
-    `${baselinePath}: "left" lists 30 files but the folder holds 25; lower the line to 25 with "${write}"`,
-    `${baselinePath}: "right" lists 12 files but the folder holds 10; delete the line with "${write}"`,
-  ]);
+void test("a folder at or under the limit may not pass it, whatever it held before", () => {
+  const messages = folderFindings(
+    sizesOf({ left: 11, right: 12 }),
+    sizesOf({ left: 10, right: 2 }),
+  );
+  assert.deepEqual(
+    messages.map((message) => message.split(";")[0]),
+    [
+      "left: 11 direct files, over the limit of 10",
+      "right: 12 direct files, over the limit of 10",
+    ],
+  );
 });
 
 void test("the files a change adds are read from numstat, with a name that holds a tab or a newline", () => {
