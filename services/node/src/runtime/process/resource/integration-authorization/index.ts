@@ -17,13 +17,15 @@ export {
   dispatchIntegrationPermit,
   issueCodexIntegrationPermit,
   issueIntegrationPermit,
-  listCodexRevokingPermitWork,
-  listCodexUnsettledPermits,
-  listUnsettledPermits,
   settleCodexIntegrationPermit,
   settleIntegrationPermit,
   startCodexIntegrationPermit,
   startIntegrationPermit,
+} from "./permit-lifecycle/index.js";
+export {
+  listCodexRevokingPermitWork,
+  listCodexUnsettledPermits,
+  listUnsettledPermits,
 } from "./permit-store.js";
 export {
   createCodexIntegrationPlan,
