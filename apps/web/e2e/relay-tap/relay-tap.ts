@@ -28,7 +28,7 @@ import {
   type StreamSpan,
   type TurnEvent,
 } from "./relay-report.ts";
-import type { SplitLog } from "./relay-split.ts";
+import type { SplitLog } from "./split/relay-split.ts";
 import {
   emptySplitLog,
   relaySplitLines,
@@ -36,7 +36,7 @@ import {
   startProbe,
   stopSplit,
   watchExchange,
-} from "./relay-split.ts";
+} from "./split/relay-split.ts";
 
 const ACK_HEX = /^[0-9a-f]{8}$/u;
 const TURN_REPLY_PREFIX = "Heard: Live turn check #";
@@ -641,7 +641,7 @@ const newFailureLines = (stats: RelayTapStats) => {
 /**
  * The lines a run may print about its relay: the summary on a heartbeat, each
  * failure the relay has not yet printed, the timing of each slow or failed
- * operation request (`relay-split.ts`), and each lost turn. Fixed fields alone
+ * operation request (`split/relay-split.ts`), and each lost turn. Fixed fields alone
  * reach them (`relay-report.ts`); the Node's own log stays on the runner.
  */
 export const relayReportLines = async (
