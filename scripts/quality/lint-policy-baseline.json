@@ -490,7 +490,6 @@
       "services/node/src/run-ledger/store/reads.ts": 1,
       "services/node/src/run-ledger/store/settle.ts": 1,
       "services/node/src/run-ledger/store/store.ts": 1,
-      "services/node/src/runtime/process/resource/integration-authorization/authorization-store.ts": 1,
       "services/node/src/runtime/process/resource/integration-authorization/permit-store.ts": 1,
       "services/node/src/runtime/process/resource/integration-authorization/plan-store.ts": 1,
       "services/node/src/runtime/process/resource/integration-authorization/records/database.ts": 1,
