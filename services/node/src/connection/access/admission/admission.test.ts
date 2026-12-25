@@ -6,17 +6,17 @@ import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../../storage/schema/index.js";
+} from "../../../storage/schema/index.js";
 import {
   grantTestConnection,
   grantTestConnections,
   poolTestConnections,
   seedTestConnection,
-} from "../../testing/connection-access.js";
+} from "../../../testing/connection-access.js";
 import {
   makeMigratedTestDatabase,
   seedSessionTestProject,
-} from "../../testing/database.js";
+} from "../../../testing/database.js";
 
 import {
   findGrantRefusal,
