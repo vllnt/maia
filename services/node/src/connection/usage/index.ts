@@ -1,5 +1,2 @@
-export {
-  type ConnectionLogin,
-  type ConnectionUsageService,
-  makeConnectionUsageService,
-} from "./service.js";
+export type { ConnectionLogin, ConnectionUsageService } from "./contract.js";
+export { makeConnectionUsageService } from "./service.js";
