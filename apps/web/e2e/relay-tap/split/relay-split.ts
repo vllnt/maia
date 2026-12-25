@@ -153,7 +153,7 @@ const watchUpstream = (
     mark("sent");
   });
   upstream.once("error", (error: NodeJS.ErrnoException) => {
-    close(error.code ?? "ERROR");
+    close(exchange.legs.has("gone") ? "client_gone" : (error.code ?? "ERROR"));
   });
   upstream.once("response", (answer) => {
     reply.status = String(answer.statusCode ?? 0);
