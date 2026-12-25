@@ -7,6 +7,7 @@ import {
   folderCounts,
   folderFindings,
   lineFindings,
+  unreadable,
 } from "./folder-growth.mjs";
 
 const guide = "docs/contributing/development.mdx#folders-and-files-stay-small";
@@ -167,6 +168,20 @@ void test("the changed code files are read from the raw diff, with a name that h
   ]);
 });
 
+void test("a copy is a new code file, whatever the file it copies", () => {
+  const raw = [
+    ":100644 100644 3333333 1111111 C099\0apps/source.ts\0apps/copy.ts",
+    ":100644 100644 3333333 1111111 C100\0docs/note.md\0apps/note.ts",
+    ":100644 100644 3333333 1111111 C100\0apps/source.ts\0apps/copy.png",
+  ]
+    .map((record) => `${record}\0`)
+    .join("");
+  assert.deepEqual(changedCodeFiles(raw), [
+    { path: "apps/copy.ts", was: undefined },
+    { path: "apps/note.ts", was: undefined },
+  ]);
+});
+
 void test("a new code file over 400 lines fails; 400 lines and other files pass", () => {
   assert.deepEqual(
     lineFindings([
@@ -205,6 +220,31 @@ void test("a code file that grows past 400 lines, or grows over them, fails; one
   assert.match(
     only(lineFindings([["apps/area/long.ts", 451, 450]])),
     /^apps\/area\/long\.ts: grew from 450 to 451 lines, over the limit of 400;/,
+  );
+});
+
+void test("a base file that git cannot read is a finding about the read, not a new file", () => {
+  const message = only(lineFindings([["apps/area/long.ts", 450, unreadable]]));
+  assert.ok(
+    message.startsWith(
+      `apps/area/long.ts: git could not read this code file at the merge base to compare its lines; run the check in a clone that holds the merge base (${guide}). Code files end in .ts, .tsx,`,
+    ),
+    message,
+  );
+});
+
+void test("a code file that the working tree cannot supply is a finding that names the path", () => {
+  const message = only(
+    lineFindings([
+      ["apps/area/gone.ts", unreadable],
+      ["docs/area/gone.md", unreadable],
+    ]),
+  );
+  assert.ok(
+    message.startsWith(
+      `apps/area/gone.ts: git lists this code file as changed, but the working tree has no readable file to count its lines; check the file out and make it readable (${guide}). Code files end in .ts, .tsx,`,
+    ),
+    message,
   );
 });
 

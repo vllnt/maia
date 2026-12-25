@@ -2,12 +2,16 @@ import { readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { it } from "@effect/vitest";
-import { Duration, Effect, FileSystem, Layer, Schedule } from "effect";
+import { Duration, Effect, Fiber, FileSystem, Layer, Schedule } from "effect";
 import { describe, expect } from "vitest";
 
 import { CODEX_WORKER_PROMPT_ARGUMENTS } from "../../../harness/codex/index.js";
 import { passedVariables } from "../../../testing/launcher-environment.js";
-import { vendorFakes, writeFake } from "../../testing/vendor-fakes.js";
+import {
+  type VendorFakes,
+  vendorFakes,
+  writeFake,
+} from "../../testing/vendor-fakes.js";
 
 import {
   detector,
@@ -15,7 +19,11 @@ import {
   platform,
   recorded,
 } from "./testing/detector.js";
-import { makeVendorCliService } from "./vendor-cli.js";
+import {
+  type DetectOptions,
+  makeVendorCliService,
+  type VendorCliService,
+} from "./vendor-cli.js";
 
 const environmentKeys = (text: string): readonly string[] =>
   text
@@ -280,5 +288,106 @@ describe("installed vendor CLI detection", () => {
       );
       expect(ended).toBe(false);
     }).pipe(Effect.scoped),
+  );
+});
+
+/** One `connection.detect` request: both executors at once, as the handler reads them. */
+const request = (cli: VendorCliService, options?: DetectOptions) =>
+  Effect.all(
+    [cli.detect("claude-code", options), cli.detect("codex-cli", options)],
+    { concurrency: 2 },
+  );
+
+/** The number of probe runs: the fake `claude` prints its version once per run. */
+const probeRuns = (fakes: VendorFakes) =>
+  recorded(fakes, "claude.arguments").pipe(
+    Effect.map(
+      (text) => text.split("\n").filter((line) => line === "--version").length,
+    ),
+  );
+
+/** Both fakes hang on their status command, so a probe lasts as long as the deadline. */
+const hangingFakes = Effect.gen(function* () {
+  const fakes = yield* vendorFakes;
+  yield* writeFake(fakes, "claude", { state: "hang" });
+  yield* writeFake(fakes, "codex", { state: "hang" });
+  return fakes;
+});
+
+describe("detects that overlap", () => {
+  it.live("share one probe run and answer together", () =>
+    Effect.gen(function* () {
+      const fakes = yield* hangingFakes;
+      const cli = yield* detector(fakes, { timeout: Duration.millis(500) });
+      const [alone, expected] = yield* Effect.timed(request(cli));
+      const [together, answers] = yield* Effect.timed(
+        Effect.all([request(cli), request(cli), request(cli)], {
+          concurrency: "unbounded",
+        }),
+      );
+      expect(answers).toEqual([expected, expected, expected]);
+      expect(yield* probeRuns(fakes)).toBe(2);
+      // Three requests that ran one after the other would take three times as long.
+      expect(Duration.toMillis(together)).toBeLessThan(
+        2 * Duration.toMillis(alone),
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "keep asking apart when they read another executor or another way",
+    () =>
+      Effect.gen(function* () {
+        const fakes = yield* vendorFakes;
+        yield* writeFake(fakes, "claude", { state: "signed-in" });
+        yield* writeFake(fakes, "codex", { state: "signed-out" });
+        const cli = yield* detector(fakes);
+        const [version, full, codex, noPrompt] = yield* Effect.all(
+          [
+            cli.detect("claude-code", { versionOnly: true }),
+            cli.detect("claude-code"),
+            cli.detect("codex-cli"),
+            cli.detect("codex-cli", { workerPrompt: false }),
+          ],
+          { concurrency: "unbounded" },
+        );
+        expect(version.auth).toBe("unknown");
+        expect(full.auth).toBe("vendor-login");
+        expect(codex.auth).toBe("none");
+        expect(codex.workerPrompt).toBeDefined();
+        expect(noPrompt.workerPrompt).toBeUndefined();
+      }).pipe(Effect.scoped),
+  );
+
+  it.live("never serve a result from a probe that already ended", () =>
+    Effect.gen(function* () {
+      const fakes = yield* vendorFakes;
+      yield* writeFake(fakes, "claude", { state: "signed-in" });
+      const cli = yield* detector(fakes);
+      expect((yield* cli.detect("claude-code")).auth).toBe("vendor-login");
+      yield* writeFake(fakes, "claude", { state: "signed-out" });
+      expect((yield* cli.detect("claude-code")).auth).toBe("none");
+      expect(yield* probeRuns(fakes)).toBe(2);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "still answer the others when the call that started the probe stops",
+    () =>
+      Effect.gen(function* () {
+        const fakes = yield* hangingFakes;
+        const cli = yield* detector(fakes, { timeout: Duration.millis(500) });
+        const starter = yield* Effect.forkChild(request(cli));
+        yield* Effect.sleep(Duration.millis(100));
+        const waiter = yield* Effect.forkChild(request(cli));
+        yield* Effect.sleep(Duration.millis(100));
+        yield* Fiber.interrupt(starter);
+        const answers = yield* Fiber.join(waiter);
+        expect(answers.map((answer) => answer.binary.found)).toEqual([
+          true,
+          true,
+        ]);
+        expect(yield* probeRuns(fakes)).toBe(1);
+      }).pipe(Effect.scoped),
   );
 });

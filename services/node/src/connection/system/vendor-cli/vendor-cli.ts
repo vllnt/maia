@@ -7,6 +7,8 @@ import {
   EXECUTOR_IDS,
 } from "@maiaos/protocol";
 import {
+  Cache,
+  Data,
   Duration,
   Effect,
   FileSystem,
@@ -46,7 +48,8 @@ export type VendorCliService = {
   readonly codexVersion: (path: string) => Effect.Effect<Option.Option<string>>;
   /**
    * Never fails: a missing, hanging or unreadable CLI reads as missing or
-   * unknown. The service reads at most two executors at once, across requests.
+   * unknown. The service reads at most two executors at once, across requests,
+   * and calls that overlap with the same arguments share one read.
    */
   readonly detect: (
     executor: ConnectionExecutor,
@@ -88,6 +91,45 @@ const INHERITED_KEYS = ["HOME", "LANG", "LC_ALL", "PATH", "USER"] as const;
 const DEFAULT_TIMEOUT = Duration.seconds(3);
 /** One digest per installed binary path; eight cover renames. */
 const MAX_DIGESTS = 8;
+/** Two executors, each read with or without `versionOnly` and `workerPrompt`. */
+const MAX_PROBES = 8;
+
+/** What a `detect` call reads; calls that read alike share one probe. */
+class Detection extends Data.Class<{
+  readonly executor: ConnectionExecutor;
+  readonly versionOnly: boolean;
+  readonly workerPrompt: boolean;
+}> {}
+
+/**
+ * Reads each executor through `read` once for calls that overlap, and gives
+ * each the result. The read ends with its answer: nothing stays cached, so
+ * the next call probes again and a sign-in that changed shows at once. The
+ * read goes on while any caller waits, so one caller leaving does not fail
+ * the others.
+ */
+const coalesced = (
+  read: ReturnType<Semaphore.Semaphore["withPermits"]>,
+  detect: ReturnType<typeof detectWith>,
+) =>
+  Effect.map(
+    Cache.make({
+      capacity: MAX_PROBES,
+      lookup: ({ executor, versionOnly, workerPrompt }: Detection) =>
+        read(detect(executor, { versionOnly, workerPrompt })),
+      timeToLive: Duration.zero,
+    }),
+    (probes): VendorCliService["detect"] =>
+      (executor, options) =>
+        Cache.get(
+          probes,
+          new Detection({
+            executor,
+            versionOnly: options?.versionOnly === true,
+            workerPrompt: options?.workerPrompt !== false,
+          }),
+        ),
+  );
 
 /** What `maia --version` at `path` says against the Node's own version. */
 const sessionCliState = (
@@ -202,11 +244,10 @@ export const makeVendorCliService = (
       timeout: input.timeout ?? DEFAULT_TIMEOUT,
     };
     const read = (yield* Semaphore.make(2)).withPermits(1);
-    const detect = detectWith(context);
     const cache = yield* Ref.make<ReadonlyMap<string, CachedDigest>>(new Map());
     return {
       codexVersion: (path) => read(codexVersionAt(context, path)),
-      detect: (executor, options) => read(detect(executor, options)),
+      detect: yield* coalesced(read, detectWith(context)),
       locatePi: locatePiWith(context),
       sessionCli: () => read(sessionCliWith(context, input.maiaVersion)()),
       sha256: sha256With(context, cache),
