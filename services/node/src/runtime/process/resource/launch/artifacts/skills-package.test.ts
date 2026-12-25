@@ -22,9 +22,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   inspectSkillsFiles,
   skillsPackageFolders,
-  skillsPackageLimits,
   verifySkillsPackage,
 } from "./skills-package.js";
+import { skillsPackageLimits } from "./skills-package-inspect.js";
 
 type Input = Parameters<typeof inspectSkillsFiles>[0];
 
