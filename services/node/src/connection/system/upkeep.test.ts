@@ -1,71 +1,21 @@
 import { it } from "@effect/vitest";
-import type { ConnectionExecutor } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import type { NodeRuntimeError } from "../../runtime/errors/index.js";
-import { ACTOR, openSetup, signedIn } from "../testing/setup-services.js";
+import { openSetup, signedIn } from "../testing/setup-services.js";
 import { writeFake } from "../testing/vendor-fakes.js";
 
-import type { Availability, UpdateAvailability } from "./availability/index.js";
+import type { UpdateAvailability } from "./availability/index.js";
+import { detectSystemConnections, type SystemSetupServices } from "./setup.js";
 import {
-  confirmSystemConnections,
-  detectSystemConnections,
-  previewSystemConnections,
-  type SystemSetupServices,
-} from "./setup.js";
-import {
-  confirmUpkeep,
-  previewUpkeep,
-  refreshUpkeep,
-  type UpkeepServices,
-} from "./upkeep.js";
-
-const CODEX = "codex-cli" satisfies ConnectionExecutor;
-
-const found = (version: string): Availability => ({
-  [CODEX]: {
-    checkedAt: "2026-10-23T00:00:00.000Z",
-    source: "npm-registry",
-    version,
-  },
-});
-
-const registryAnswering = (answer: Availability): UpdateAvailability => ({
-  cached: Effect.succeed(answer),
-  refresh: Effect.succeed(answer),
-});
-
-/** Setup approved both fake CLIs, as `maia setup` leaves a Node. */
-const approvedServices = (
-  answer: Availability = {},
-  codexVersion = "codex-cli 0.160.0",
-) =>
-  Effect.gen(function* () {
-    const fakes = yield* signedIn("signed-in");
-    yield* writeFake(fakes, "codex", {
-      state: "signed-in",
-      version: codexVersion,
-    });
-    const services: SystemSetupServices = {
-      ...(yield* openSetup(fakes)),
-      availability: registryAnswering(answer),
-    };
-    const preview = yield* previewSystemConnections(services, ACTOR, {
-      commandId: "command_setup",
-    });
-    yield* confirmSystemConnections(services, ACTOR, preview);
-    return { fakes, services };
-  });
-
-const codexUpkeep = (services: SystemSetupServices) =>
-  Effect.map(
-    detectSystemConnections(services, { upkeep: true }),
-    (detected) => {
-      const [, codex] = detected.executors;
-      return codex.upkeep;
-    },
-  );
+  approvedServices,
+  CODEX,
+  codexUpkeep,
+  found,
+  refusalCode,
+  registryAnswering,
+} from "./testing/upkeep-fixture.js";
+import { refreshUpkeep, type UpkeepServices } from "./upkeep.js";
 
 /** The fields a client from before the upkeep facts decodes; its strict reader rejects any other. */
 const OLDER_READER_FIELDS = new Set([
@@ -78,15 +28,6 @@ const OLDER_READER_FIELDS = new Set([
   "executor",
   "workerPrompt",
 ]);
-
-const policyChange = (
-  commandId: string,
-  policy: "auto" | "notify" | "off",
-  executor: ConnectionExecutor = CODEX,
-) => ({ commandId, executor, policy });
-
-const refusalCode = <TValue>(effect: Effect.Effect<TValue, NodeRuntimeError>) =>
-  Effect.map(Effect.flip(effect), (error) => error.code);
 
 describe("harness upkeep", () => {
   it.effect(
@@ -188,173 +129,6 @@ describe("harness upkeep", () => {
           },
         });
       }).pipe(Effect.scoped),
-  );
-
-  it.effect(
-    "changes the policy through preview, confirmation and a receipt",
-    () =>
-      Effect.gen(function* () {
-        const { services } = yield* approvedServices(found("0.164.0"));
-        const preview = yield* previewUpkeep(
-          services,
-          ACTOR,
-          policyChange("command_off", "off"),
-        );
-        expect(preview).toMatchObject({
-          actorId: ACTOR,
-          current: "notify",
-          policy: "off",
-          policyRevision: 0,
-        });
-        const confirmed = yield* confirmUpkeep(services, ACTOR, {
-          ...policyChange("command_off", "off"),
-          inputDigest: preview.inputDigest,
-          proof: preview.proof,
-        });
-        expect(confirmed).toMatchObject({
-          actorId: ACTOR,
-          delivery: "new",
-          policy: "off",
-          policyRevision: 1,
-          receipt: { method: "connection.upkeep.confirm" },
-        });
-        expect(yield* codexUpkeep(services)).toEqual({
-          approved: { launchable: "yes", version: "0.160.0" },
-          available: found("0.164.0")[CODEX],
-          policy: "off",
-        });
-        expect(
-          yield* confirmUpkeep(services, ACTOR, {
-            ...policyChange("command_off", "off"),
-            inputDigest: preview.inputDigest,
-            proof: preview.proof,
-          }),
-        ).toEqual({ ...confirmed, delivery: "duplicate" });
-      }).pipe(Effect.scoped),
-  );
-
-  it.effect("reports the auto policy and keeps proposing the update", () =>
-    Effect.gen(function* () {
-      const { services } = yield* approvedServices(found("0.164.0"));
-      const preview = yield* previewUpkeep(
-        services,
-        ACTOR,
-        policyChange("command_auto", "auto"),
-      );
-      yield* confirmUpkeep(services, ACTOR, {
-        ...policyChange("command_auto", "auto"),
-        inputDigest: preview.inputDigest,
-        proof: preview.proof,
-      });
-      expect(yield* codexUpkeep(services)).toMatchObject({
-        policy: "auto",
-        proposal: { kind: "update-available" },
-      });
-    }).pipe(Effect.scoped),
-  );
-
-  it.effect(
-    "refuses a confirmation after another change took the policy revision",
-    () =>
-      Effect.gen(function* () {
-        const { services } = yield* approvedServices();
-        const first = yield* previewUpkeep(
-          services,
-          ACTOR,
-          policyChange("command_first", "off"),
-        );
-        const second = yield* previewUpkeep(
-          services,
-          ACTOR,
-          policyChange("command_second", "off"),
-        );
-        yield* confirmUpkeep(services, ACTOR, {
-          ...policyChange("command_first", "off"),
-          inputDigest: first.inputDigest,
-          proof: first.proof,
-        });
-        expect(
-          yield* refusalCode(
-            confirmUpkeep(services, ACTOR, {
-              ...policyChange("command_second", "off"),
-              inputDigest: second.inputDigest,
-              proof: second.proof,
-            }),
-          ),
-        ).toBe("storage_conflict");
-        expect((yield* codexUpkeep(services))?.policy).toBe("off");
-      }).pipe(Effect.scoped),
-  );
-
-  it.effect("refuses a proof for another command, digest or actor", () =>
-    Effect.gen(function* () {
-      const { services } = yield* approvedServices();
-      const preview = yield* previewUpkeep(
-        services,
-        ACTOR,
-        policyChange("command_bound", "off"),
-      );
-      const confirmation = {
-        ...policyChange("command_bound", "off"),
-        inputDigest: preview.inputDigest,
-        proof: preview.proof,
-      };
-      const codes = yield* Effect.forEach(
-        [
-          ["actor_other", confirmation],
-          [ACTOR, { ...confirmation, commandId: "command_other" }],
-          [ACTOR, { ...confirmation, inputDigest: `sha256:${"0".repeat(64)}` }],
-          [ACTOR, { ...confirmation, proof: "wrong-proof" }],
-        ] as const,
-        ([actor, change]) =>
-          refusalCode(confirmUpkeep(services, actor, change)),
-      );
-      expect(codes).toEqual(
-        Array.from({ length: 4 }, () => "storage_conflict"),
-      );
-      expect((yield* codexUpkeep(services))?.policy).toBe("notify");
-    }).pipe(Effect.scoped),
-  );
-
-  it.effect("keeps the policy through a new approval", () =>
-    Effect.gen(function* () {
-      const { fakes, services } = yield* approvedServices();
-      const preview = yield* previewUpkeep(
-        services,
-        ACTOR,
-        policyChange("command_off", "off"),
-      );
-      yield* confirmUpkeep(services, ACTOR, {
-        ...policyChange("command_off", "off"),
-        inputDigest: preview.inputDigest,
-        proof: preview.proof,
-      });
-      yield* writeFake(fakes, "codex", {
-        state: "signed-in",
-        version: "codex-cli 0.161.0",
-      });
-      const update = yield* previewSystemConnections(services, ACTOR, {
-        commandId: "command_update",
-      });
-      yield* confirmSystemConnections(services, ACTOR, update);
-      expect(yield* codexUpkeep(services)).toMatchObject({
-        approved: { launchable: "yes", version: "0.161.0" },
-        policy: "off",
-      });
-    }).pipe(Effect.scoped),
-  );
-
-  it.effect("has no policy to change until the CLI is approved", () =>
-    Effect.gen(function* () {
-      const services: UpkeepServices = yield* openSetup(
-        yield* signedIn("signed-in"),
-      );
-      expect(
-        yield* refusalCode(
-          previewUpkeep(services, ACTOR, policyChange("command_off", "off")),
-        ),
-      ).toBe("resource_not_found");
-    }).pipe(Effect.scoped),
   );
 
   it.effect("refreshes through the registry when the Node has one", () =>
