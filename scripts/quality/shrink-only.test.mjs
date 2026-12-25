@@ -1041,11 +1041,12 @@ void test("a rename fails closed when git cannot list it", () => {
   afterMove(renamed, (root, write) => {
     writeAll(write, entriesOn(to));
     ["exit 128", "kill -TERM $$"].forEach((statement) => {
+      // Six moved entries count as new, and the folder check fails closed.
       assert.equal(
         withFailingGit(root, { command: "diff", statement }, () =>
           checkShrinkOnly(root, "base"),
         ).length,
-        6,
+        7,
         statement,
       );
     });
