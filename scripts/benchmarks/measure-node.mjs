@@ -147,6 +147,21 @@ export const cli = (fixture, arguments_, input) =>
   );
 
 /**
+ * What failed to write a child's standard input. A program that closes it
+ * unread raises no error, because the write then ends in EPIPE and the
+ * program's exit says what it made of its input; any other failure counts.
+ * @param {ChildProcess} child
+ * @returns {{ error?: NodeJS.ErrnoException }}
+ */
+const inputFailure = (child) => {
+  const failed = /** @type {{ error?: NodeJS.ErrnoException }} */ ({});
+  child.stdin?.on("error", (/** @type {NodeJS.ErrnoException} */ error) => {
+    if (error.code !== "EPIPE") failed.error = error;
+  });
+  return failed;
+};
+
+/**
  * One CLI call of `cli`, whose watch, if any, sees both streams it printed.
  * @param {Fixture} fixture @param {ReadonlyArray<string>} arguments_
  * @param {Readonly<{ input: string | undefined; watch: ((texts: ReadonlyArray<string>) => void) | undefined }>} call
@@ -159,6 +174,7 @@ const cliCall = (fixture, arguments_, { input, watch }) => {
     env: fixture.environment,
     stdio: ["pipe", "pipe", "pipe"],
   });
+  const failed = inputFailure(child);
   child.stdin.end(input ?? "");
   const [stdout, stderr] = [child.stdout.toArray(), child.stderr.toArray()];
   /** @type {Promise<Record<string, unknown>>} */
@@ -167,6 +183,7 @@ const cliCall = (fixture, arguments_, { input, watch }) => {
     child.once("close", (code) => {
       Promise.all([stdout, stderr])
         .then(([out, error]) => {
+          if (failed.error !== undefined) throw failed.error;
           const text = Buffer.concat(out).toString("utf8");
           const errorText = Buffer.concat(error).toString("utf8");
           watch?.([text, errorText]);
@@ -600,10 +617,7 @@ const killAt = (child, deadline) => {
  * @returns {Promise<{ code: number | null; stderr: string; stdout: string; timedOut: boolean }>}
  */
 const printedBy = (child, deadline = 120_000) => {
-  const failed = /** @type {{ error?: NodeJS.ErrnoException }} */ ({});
-  child.stdin?.on("error", (/** @type {NodeJS.ErrnoException} */ error) => {
-    if (error.code !== "EPIPE") failed.error = error;
-  });
+  const failed = inputFailure(child);
   const streams = [child.stdout, child.stderr].map((stream) =>
     stream === null ? Promise.resolve([]) : stream.toArray(),
   );
