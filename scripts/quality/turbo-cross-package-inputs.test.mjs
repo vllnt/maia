@@ -45,12 +45,27 @@ const relativeReads = (testPath) =>
       ),
   );
 
+/** The Desktop foundation tests and their fixture: every module below their folder. */
+const foundationSources = () => {
+  const folder = "apps/desktop/scripts/foundation";
+  return readdirSync(join(repositoryRoot, folder), {
+    recursive: true,
+    withFileTypes: true,
+  })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".mjs"))
+    .map((entry) =>
+      source(relative(repositoryRoot, join(entry.parentPath, entry.name))),
+    );
+};
+
 void test("declares the repository files the Desktop foundation test reads", () => {
-  const reads = [
-    ...source("apps/desktop/scripts/foundation.test.mjs").matchAll(
-      /(?:readRepositorySource|dependenciesFor)\(\s*"([^"]+)"/gu,
-    ),
-  ].map((match) => match[1] ?? "");
+  const reads = foundationSources()
+    .flatMap((text) => [
+      ...text.matchAll(
+        /(?:readRepositorySource|dependenciesFor)\(\s*"([^"]+)"/gu,
+      ),
+    ])
+    .map((match) => match[1] ?? "");
   assert.ok(reads.length > 5);
   reads
     .filter((path) => !path.startsWith("apps/desktop/"))
