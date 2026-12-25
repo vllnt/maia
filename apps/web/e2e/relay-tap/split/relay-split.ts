@@ -1,19 +1,18 @@
 /**
- * TEST INFRASTRUCTURE. Splits the time of one slow or failed Node operation
- * request into the legs the relay tap sees. The job log is public, so a line
- * holds integers and closed words: no text of a request, a reply or the
- * Node, and no log of the Node.
+ * TEST INFRASTRUCTURE. Splits the time of each Node operation request into
+ * the legs the relay tap sees, and writes one line when the request ends.
+ * The job log is public, so a line holds integers, wall-clock times and
+ * closed words: no text of a request, a reply or the Node, and no log of
+ * the Node.
  */
 import type { ClientRequest, IncomingMessage, ServerResponse } from "node:http";
 import { performance } from "node:perf_hooks";
+import process from "node:process";
 
 import { methodOf } from "../operations.ts";
 
 const PREFIX = "maestro-node.mjs:";
 const OPERATIONS_PATH = "/api/v1/operations";
-/** A request that ran this long, open or closed, earns a line. */
-export const SLOW_MS = 3000;
-const MAX_LINES = 10;
 /** Samples kept per series: over an hour at one a second. */
 const MAX_KEPT = 4000;
 /** A timer later than this counts as late. */
@@ -37,7 +36,6 @@ export type SplitExchange = {
   /** The method id the body names, once the body has ended. */
   operation?: string;
   outcome?: string;
-  printed: "done" | "none" | "pending";
 };
 
 type LagSample = { readonly at: number; readonly lag: number };
@@ -49,19 +47,25 @@ export type ProbeSample = {
   readonly startedAt: number;
 };
 
+/** Both clocks read at one moment: the tap times legs on `perf` and prints them on `wall`. */
+export type ClockOrigin = { readonly perf: number; readonly wall: number };
+
 export type SplitLog = {
-  readonly done: SplitExchange[];
   readonly lags: LagSample[];
   readonly open: Map<number, SplitExchange>;
+  readonly origin: ClockOrigin;
   readonly probes: ProbeSample[];
   sequence: number;
+  /** Takes each line as its request ends. Without one a log writes nothing. */
+  sink?: ((line: string) => void) | undefined;
   readonly stops: (() => void)[];
 };
 
-export const emptySplitLog = (): SplitLog => ({
-  done: [],
+/** A test passes its own origin to run the log on a fake clock. */
+export const emptySplitLog = (origin?: ClockOrigin): SplitLog => ({
   lags: [],
   open: new Map(),
+  origin: origin ?? { perf: performance.now(), wall: Date.now() },
   probes: [],
   sequence: 0,
   stops: [],
@@ -75,13 +79,71 @@ const keep = <T>(series: T[], sample: T) => {
 const count = (value: number) =>
   Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
 
-const isServerAnswer = (outcome: string | undefined) =>
-  outcome !== undefined && /^2\d\d$/u.test(outcome);
+type Window = {
+  readonly bad: number;
+  readonly lag: number;
+  readonly probe: number;
+};
 
-/** A request is worth a line when it ran long or did not end in a 2xx reply. */
-const worthALine = (exchange: SplitExchange) =>
-  (exchange.closedAt ?? 0) - exchange.openedAt >= SLOW_MS ||
-  !isServerAnswer(exchange.outcome);
+const windowOf = (
+  log: SplitLog,
+  exchange: SplitExchange,
+  now: number,
+): Window => {
+  const from = exchange.openedAt;
+  const to = exchange.closedAt ?? now;
+  const lag = log.lags
+    .filter(({ at }) => at >= from && at <= to)
+    .reduce((worst, sample) => Math.max(worst, sample.lag), 0);
+  const probes = log.probes.filter(
+    ({ endedAt, startedAt }) => startedAt <= to && (endedAt ?? now) >= from,
+  );
+  const probe = probes.reduce(
+    (worst, { endedAt, startedAt }) =>
+      Math.max(worst, (endedAt ?? now) - startedAt),
+    0,
+  );
+  return {
+    bad: probes.filter(({ ok }) => ok === false).length,
+    lag,
+    probe,
+  };
+};
+
+const outcomeWord = (raw: string | undefined) => {
+  if (raw === undefined) return "pending";
+  if (raw === "client_gone") return raw;
+  return STATUS_PATTERN.test(raw) || NAME_PATTERN.test(raw) ? raw : "other";
+};
+
+const legText = (exchange: SplitExchange, leg: Leg) => {
+  const ms = exchange.legs.get(leg);
+  return ms === undefined ? "none" : String(count(ms));
+};
+
+/** A moment on the tap's clock as the wall clock reads it: `17:20:10.627Z`. */
+const wallText = ({ origin }: SplitLog, at: number) =>
+  new Date(origin.wall + at - origin.perf).toISOString().slice(11);
+
+/** The wall-clock time of a leg, or `none` while the leg has not happened. */
+const legClock = (log: SplitLog, exchange: SplitExchange, leg: Leg) => {
+  const ms = exchange.legs.get(leg);
+  return ms === undefined
+    ? "none"
+    : wallText(log, exchange.openedAt + count(ms));
+};
+
+export const relaySplitLine = (
+  log: SplitLog,
+  exchange: SplitExchange,
+  now: number,
+) => {
+  const { bad, lag, probe } = windowOf(log, exchange, now);
+  const leg = (name: Leg) => `${name}=${legText(exchange, name)}`;
+  const stamped = (name: "end" | "first") =>
+    `${leg(name)} ${name}_at=${legClock(log, exchange, name)}`;
+  return `${PREFIX} relay split n=${String(exchange.number)} outcome=${outcomeWord(exchange.outcome)} op=${exchange.operation ?? "none"} start_at=${wallText(log, exchange.openedAt)} ${leg("body")} ${leg("sent")} ${stamped("first")} ${stamped("end")} ${leg("gone")} tap_lag=${String(count(lag))} probe=${String(count(probe))} probe_bad=${String(bad)}`;
+};
 
 export const openExchange = (log: SplitLog, now: number): SplitExchange => {
   log.sequence += 1;
@@ -89,7 +151,6 @@ export const openExchange = (log: SplitLog, now: number): SplitExchange => {
     legs: new Map(),
     number: log.sequence,
     openedAt: now,
-    printed: "none",
   };
   log.open.set(exchange.number, exchange);
   return exchange;
@@ -100,6 +161,7 @@ export const markLeg = (exchange: SplitExchange, leg: Leg, now: number) => {
     exchange.legs.set(leg, count(now - exchange.openedAt));
 };
 
+/** Closes a request once and writes its line then, not at a later report. */
 export const closeExchange = (
   log: SplitLog,
   exchange: SplitExchange,
@@ -109,7 +171,7 @@ export const closeExchange = (
   exchange.closedAt = end.at;
   exchange.outcome = end.outcome;
   log.open.delete(exchange.number);
-  if (worthALine(exchange)) keep(log.done, exchange);
+  log.sink?.(relaySplitLine(log, exchange, end.at));
 };
 
 type Watched = {
@@ -219,78 +281,9 @@ export const watchExchange = (log: SplitLog, watched: Watched) => {
   watchName(tracker.exchange, watched.incoming);
 };
 
-type Window = {
-  readonly bad: number;
-  readonly lag: number;
-  readonly probe: number;
-};
-
-const windowOf = (
-  log: SplitLog,
-  exchange: SplitExchange,
-  now: number,
-): Window => {
-  const from = exchange.openedAt;
-  const to = exchange.closedAt ?? now;
-  const lag = log.lags
-    .filter(({ at }) => at >= from && at <= to)
-    .reduce((worst, sample) => Math.max(worst, sample.lag), 0);
-  const probes = log.probes.filter(
-    ({ endedAt, startedAt }) => startedAt <= to && (endedAt ?? now) >= from,
-  );
-  const probe = probes.reduce(
-    (worst, { endedAt, startedAt }) =>
-      Math.max(worst, (endedAt ?? now) - startedAt),
-    0,
-  );
-  return {
-    bad: probes.filter(({ ok }) => ok === false).length,
-    lag,
-    probe,
-  };
-};
-
-const outcomeWord = (raw: string | undefined) => {
-  if (raw === undefined) return "pending";
-  if (raw === "client_gone") return raw;
-  return STATUS_PATTERN.test(raw) || NAME_PATTERN.test(raw) ? raw : "other";
-};
-
-const legText = (exchange: SplitExchange, leg: Leg) => {
-  const ms = exchange.legs.get(leg);
-  return ms === undefined ? "none" : String(count(ms));
-};
-
-export const relaySplitLine = (
-  log: SplitLog,
-  exchange: SplitExchange,
-  now: number,
-) => {
-  const { bad, lag, probe } = windowOf(log, exchange, now);
-  const legs = (["body", "sent", "first", "end", "gone"] as const)
-    .map((leg) => `${leg}=${legText(exchange, leg)}`)
-    .join(" ");
-  return `${PREFIX} relay split n=${String(exchange.number)} outcome=${outcomeWord(exchange.outcome)} op=${exchange.operation ?? "none"} ${legs} tap_lag=${String(count(lag))} probe=${String(count(probe))} probe_bad=${String(bad)}`;
-};
-
-/** The lines not printed yet: closed requests worth a line, and open ones past the slow mark. */
-export const relaySplitLines = (log: SplitLog, now: number): string[] => {
-  const fresh = [
-    ...log.done.filter(({ printed }) => printed !== "done"),
-    ...[...log.open.values()].filter(
-      ({ openedAt, printed }) =>
-        printed === "none" && now - openedAt >= SLOW_MS,
-    ),
-  ].toSorted((left, right) => left.number - right.number);
-  const shown = fresh.slice(0, MAX_LINES);
-  shown.forEach((exchange) => {
-    exchange.printed = exchange.closedAt === undefined ? "pending" : "done";
-  });
-  const lines = shown.map((exchange) => relaySplitLine(log, exchange, now));
-  const more = fresh.length - shown.length;
-  return more > 0
-    ? [...lines, `${PREFIX} relay split more=${String(more)}`]
-    : lines;
+/** Writes a line to the run's output, where the runner stamps it. */
+export const writeLine = (line: string) => {
+  process.stdout.write(`${line}\n`);
 };
 
 /** Notes how late the tap's own timer runs: a busy host runs it late. */
@@ -378,7 +371,16 @@ export const startProbe = (
   });
 };
 
-export const stopSplit = (log: SplitLog) => {
+/**
+ * Ends the log. A request still open gets its line now, as `pending`: a
+ * run that stops on a request the Node never answered still says so. The
+ * sink stops here, so the closes that follow write nothing.
+ */
+export const stopSplit = (log: SplitLog, now = performance.now()) => {
+  log.open.forEach((exchange) => {
+    log.sink?.(relaySplitLine(log, exchange, now));
+  });
+  log.sink = undefined;
   log.stops.splice(0).forEach((stop) => {
     stop();
   });
