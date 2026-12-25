@@ -25,14 +25,26 @@ const PLANTED_STDERR = "PLANTED_NODE_STDERR";
 const PLANTED_SESSION = "PLANTED_SESSION_FAILURE";
 const PLANTED_ERROR = `The Node exited with 1.\n${PLANTED_STDERR}\nSession failed: ${PLANTED_SESSION}`;
 
-/** The fixed exports of the relay harness the wrapper loads. */
-const HARNESS_BASE = [
-  `import { makeTemporaryDirectory } from ${JSON.stringify(HELPER)};`,
-  "export const BOOT_MAESTRO_ENV = {};",
-  'export const SEEDED_MAESTRO_ENV = { MAIA_EXPECT_REPLY: "", MAIA_SEND_TEXT: "", MAIA_SESSION_TITLE: "seed" };',
-  'export const parseSeededMaestroCommand = () => ({ arguments_: [], command: "true", custom: true, expectedTurns: 0, verifyRelay: false });',
-  'export const verifySeededRelay = () => ({ ok: true, summary: "fixed" });',
-].join("\n");
+/** A report that prints nothing: the default stand-in for the relay's fixed-field lines. */
+const NO_REPORT = "() => Promise.resolve([])";
+
+/**
+ * The fixed exports of the relay harness the wrapper loads.
+ * @param {string} report the stand-in for `relayReportLines`
+ * @param {number} heartbeatMs how often a running flow prints the report
+ */
+const harnessBase = (report, heartbeatMs) =>
+  [
+    `import { makeTemporaryDirectory } from ${JSON.stringify(HELPER)};`,
+    "export const BOOT_MAESTRO_ENV = {};",
+    `export const HEARTBEAT_MS = ${String(heartbeatMs)};`,
+    `export const relayReportLines = ${report};`,
+    'export const SEEDED_MAESTRO_ENV = { MAIA_EXPECT_REPLY: "", MAIA_SEND_TEXT: "", MAIA_SESSION_TITLE: "seed" };',
+    'export const parseSeededMaestroCommand = () => ({ arguments_: [], command: "true", custom: true, expectedTurns: 0, verifyRelay: false });',
+    'export const verifySeededRelay = () => ({ ok: true, summary: "fixed" });',
+  ].join("\n");
+
+const HARNESS_BASE = harnessBase(NO_REPORT, 60_000);
 
 /** A seeding that fails after `delay` ms with the planted text. */
 const failingSeed = (/** @type {number} */ delay) =>
@@ -245,4 +257,97 @@ void test("maestro-node.mjs keeps its SIGTERM handler until its last stop ends, 
     { code: 143, signal: "none", stopped: true },
     "the stop ends before the wrapper exits with 143",
   );
+});
+
+/** A seeded Node that makes no folder, so a run the test kills leaves nothing behind. */
+const FOLDERLESS_SEED = [
+  "export const startSeededMobileNode = () => Promise.resolve({",
+  '  code: "fake",',
+  "  node: { stop: () => Promise.resolve() },",
+  '  tap: { close: () => Promise.resolve(), origin: "http://127.0.0.1:1", stats: {} },',
+  "});",
+].join("\n");
+
+/**
+ * Runs the real maestro-node.mjs against a stand-in harness that has the given
+ * report and flow and makes no folder.
+ * @param {{ flow: string; report: string; signal?: NodeJS.Signals; signalOn: string }} options
+ */
+const runReporting = async ({ flow, report, signal, signalOn }) => {
+  const root = mkdtempSync(join(tmpdir(), "m-report-"));
+  const harness = [
+    harnessBase(report, 50),
+    `export const spawnSeededCommand = ${flow};`,
+    FOLDERLESS_SEED,
+  ].join("\n");
+  try {
+    return await runScript(writeTree(root, harness), { signal, signalOn });
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+};
+
+/** A report whose lines say which kind of report asked. */
+const KIND_REPORT =
+  '(_seeded, _turns, { final }) => Promise.resolve([final ? "maestro-node.mjs: lost turn=2 final" : "maestro-node.mjs: heartbeat relay (beat)"])';
+
+/** A flow that runs 1.5 s unless the wrapper ends first, as a hanging Maestro run does. */
+const HANGING_FLOW = [
+  "() => {",
+  "  process.stdout.write('flow running\\n');",
+  "  return new Promise((resolve) => { setTimeout(() => { resolve(1); }, 1500); });",
+  "}",
+].join("\n");
+
+void test("maestro-node.mjs prints the relay report while a flow runs, so a step the runner kills still says where each turn stood", async () => {
+  const { signal, text } = await runReporting({
+    flow: HANGING_FLOW,
+    report: KIND_REPORT,
+    signal: "SIGKILL",
+    signalOn: "maestro-node.mjs: heartbeat relay",
+  });
+  assert.equal(
+    signal,
+    "SIGKILL",
+    "the wrapper was killed with its flow running",
+  );
+  assert.match(text, /^maestro-node\.mjs: heartbeat relay \(beat\)$/mu);
+});
+
+void test("maestro-node.mjs prints the final report once, after the relay line, and keeps the flow's exit code", async () => {
+  const { code, text } = await runReporting({
+    flow: SLOW_FLOW,
+    report: KIND_REPORT,
+    signalOn: "never",
+  });
+  assert.equal(code, 1, "the flow's code stands");
+  const lines = text.split("\n");
+  assert.equal(
+    lines.filter((line) => line === "maestro-node.mjs: lost turn=2 final")
+      .length,
+    1,
+  );
+  assert.ok(
+    lines.indexOf("maestro-node.mjs: lost turn=2 final") >
+      lines.indexOf("flow running"),
+    "after the flow",
+  );
+});
+
+void test("maestro-node.mjs prints the final report on a SIGTERM and still exits 143; a report that fails changes nothing", async () => {
+  const signalled = await runReporting({
+    flow: HANGING_FLOW,
+    report: KIND_REPORT,
+    signal: "SIGTERM",
+    signalOn: "flow running",
+  });
+  assert.equal(signalled.code, 143);
+  assert.match(signalled.text, /^maestro-node\.mjs: lost turn=2 final$/mu);
+  const failing = await runReporting({
+    flow: SLOW_FLOW,
+    report: "() => Promise.reject(new Error('PLANTED_REPORT_FAILURE'))",
+    signalOn: "never",
+  });
+  assert.equal(failing.code, 1, "the flow's code stands");
+  assert.ok(!failing.text.includes("PLANTED_REPORT_FAILURE"));
 });
