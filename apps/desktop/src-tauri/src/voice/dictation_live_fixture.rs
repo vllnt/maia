@@ -40,7 +40,7 @@ fn build_app(root: &Path) -> PathBuf {
         .args(["-fobjc-arc", "-DMAIA_DICTATION_FIXTURE", "-o"])
         .arg(contents.join("MacOS/maia-dictation-fixture"))
         .arg(native.join("macos_dictation.m"))
-        .arg(native.join("macos_dictation_fixture.m"))
+        .arg(native.join("testing/macos_dictation_fixture.m"))
         .args([
             "-framework",
             "AVFoundation",
