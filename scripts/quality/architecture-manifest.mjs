@@ -229,7 +229,7 @@ export const checks = [
     id: "shrink-only",
     owner: tooling,
     removal: "each baseline it covers is deleted at zero entries",
-    rule: "a legacy baseline file never grows against the merge base",
+    rule: "a legacy baseline file never grows against the merge base; no folder goes over 10 direct files, no folder over it gains one, and no new code file has more than 400 lines",
     runs: "pre-push; CI static checks",
     source: "scripts/quality/shrink-only.mjs",
   }),

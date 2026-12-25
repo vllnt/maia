@@ -10,7 +10,7 @@ const fieldOf = (value: unknown, key: string): unknown =>
     ? (value as Record<string, unknown>)[key]
     : undefined;
 
-const methodOf = (body: unknown): string => {
+export const methodOf = (body: unknown): string => {
   const method = fieldOf(fieldOf(body, "payload"), "method");
   return method === undefined ? "unknown" : String(method);
 };
