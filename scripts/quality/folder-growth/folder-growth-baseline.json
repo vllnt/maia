@@ -2,7 +2,6 @@
   "folders": {
     "apps/cli/src/command-tree": 16,
     "apps/desktop/src-tauri/native": 11,
-    "apps/web/e2e/relay-tap": 12,
     "scripts/benchmarks": 76,
     "scripts/benchmarks/stories": 71,
     "scripts/benchmarks/stories/verifiers": 55,
