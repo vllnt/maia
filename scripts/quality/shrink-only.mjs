@@ -602,13 +602,16 @@ export const checkShrinkOnly = (
 };
 
 if (isDirectRun(import.meta.url)) {
+  // The repository this file is in, or the one an argument names, which the
+  // tests of the check use.
+  const root = process.argv[2] ?? repositoryRoot;
   const { base, required } = comparisonBase(process.env);
   const readable =
-    runGit(repositoryRoot, ["cat-file", "-e", `${base}^{commit}`]).status === 0;
+    runGit(root, ["cat-file", "-e", `${base}^{commit}`]).status === 0;
   if (readable) {
     const findings = [
-      ...checkShrinkOnly(repositoryRoot, base),
-      ...(await checkPolicyCarry(repositoryRoot, base)),
+      ...checkShrinkOnly(root, base),
+      ...(await checkPolicyCarry(root, base)),
     ];
     findings.forEach((finding) => {
       console.error(finding);

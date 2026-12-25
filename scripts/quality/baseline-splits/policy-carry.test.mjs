@@ -5,84 +5,33 @@ import test from "node:test";
 
 import { repositoryRoot } from "../../dev/environment.mjs";
 
+import { adapterEntries, adaptersOf, policyPath } from "./policy-carry.mjs";
+import { abroad, lines, original, part, sibling } from "./testing/fixture.mjs";
 import {
-  adapterEntries,
-  adaptersOf,
-  checkPolicyCarry,
-  policyPath,
-} from "./policy-carry.mjs";
-import {
-  abroad,
-  commit,
-  inRepository,
-  lines,
-  original,
-  part,
-  sibling,
-} from "./testing/fixture.mjs";
+  adapter,
+  body,
+  findingsOf,
+  heads,
+  lacking,
+} from "./testing/policy-fixture.mjs";
 
-const body = {
-  adapter: "Event journal",
-  allows: ["event-journal-reads/eventJournalTable"],
-  reason: "The events module owns every read and write of the journal.",
-};
+/** @param {Record<string, unknown>} changes */
+const entriesOf = (changes) => [
+  ...adapterEntries([adapter(["a.ts"], changes)]).keys(),
+];
 
-/** @param {ReadonlyArray<string>} files @param {Record<string, unknown>} [changes] */
-const adapter = (files, changes = {}) => ({ ...body, ...changes, files });
-
-/** @param {ReadonlyArray<unknown>} adapters */
-const policyText = (adapters) =>
-  `export const effectBoundariesPolicy = { boundaryAdapters: ${JSON.stringify(adapters)} };\n`;
-
-/** The original shrinks and a part appears in its package. */
-const split = { [original]: lines(10), [part]: lines(10, "part") };
-
-/**
- * The findings of a change to a policy that lists `before` at the base:
- * the tree holds `after` (a list of adapters, or the module's text) and
- * writes `files`, which `commit` records.
- * @param {Readonly<{ after: ReadonlyArray<unknown> | string; before: ReadonlyArray<unknown>; files?: Readonly<Record<string, string>> }>} change
- * @returns {Promise<ReadonlyArray<string>>}
- */
-const findingsOf = ({ after, before, files = split }) => {
-  /** @type {Promise<ReadonlyArray<string>>} */
-  let pending = Promise.resolve([]);
-  inRepository(
-    (root, write) => {
-      Object.entries(files).forEach(([path, text]) => {
-        write(path, text);
-      });
-      write(policyPath, typeof after === "string" ? after : policyText(after));
-      commit(root);
-      // The check has read the repository when it returns its promise.
-      pending = checkPolicyCarry(root, "base");
+void test("an entry is its adapter's body, then the file", () => {
+  const entries = entriesOf({ allows: ["x/two", "x/one", "x/two"] });
+  assert.equal(entries.length, 1);
+  assert.ok(entries[0]?.endsWith("\0 › a.ts"));
+  assert.deepEqual(entriesOf({ allows: ["x/one", "x/two"] }), entries);
+  [{ adapter: "Another" }, { allows: ["x/one"] }, { reason: "Else." }].forEach(
+    (changes) => {
+      assert.notDeepEqual(
+        entriesOf({ allows: ["x/one", "x/two"], ...changes }),
+        entries,
+      );
     },
-    { [policyPath]: policyText(before) },
-  );
-  return pending;
-};
-
-/** The finding for a file whose entry the base lacks, without its advice. @param {string} file */
-const lacking = (file) =>
-  `${policyPath}: adapter "${body.adapter}" lists ${file}, an entry the base lacks`;
-
-/** @param {Promise<ReadonlyArray<string>>} findings */
-const heads = async (findings) => {
-  const found = await findings;
-  return found.map((finding) => finding.split("; ")[0]);
-};
-
-void test("an entry is its adapter's name, capabilities and reason, then the file", () => {
-  assert.deepEqual(
-    [
-      ...adapterEntries([
-        adapter(["a.ts", "b.ts"], { allows: ["x/two", "x/one", "x/two"] }),
-      ]),
-    ],
-    [
-      [`Event journal › x/one, x/two › ${body.reason} › a.ts`, 1],
-      [`Event journal › x/one, x/two › ${body.reason} › b.ts`, 1],
-    ],
   );
 });
 
@@ -128,11 +77,11 @@ void test("a path that leaves the policy, with no new one, only shrinks it", asy
   );
 });
 
-void test("a new rule fails, even when it lists only a file the split adds", async () => {
+void test("a new adapter fails, even when it takes the path a split frees", async () => {
   assert.deepEqual(
     await heads(
       findingsOf({
-        after: [adapter([original]), adapter([part], { adapter: "Another" })],
+        after: [adapter([part], { adapter: "Another" })],
         before: [adapter([original])],
       }),
     ),
@@ -243,13 +192,16 @@ void test("a path moved to another adapter's body fails", async () => {
   );
 });
 
-void test("a policy that cannot be read fails closed", async () => {
-  const findings = await findingsOf({
-    after: "export const effectBoundariesPolicy = {",
-    before: [adapter([original])],
-  });
-  assert.equal(findings.length, 1);
-  assert.match(findings[0] ?? "", /^.*: the tree's policy cannot be read \(/u);
+void test("an entry that moves to a file the split did not add fails", async () => {
+  assert.deepEqual(
+    await heads(
+      findingsOf({
+        after: [adapter([sibling])],
+        before: [adapter([original])],
+      }),
+    ),
+    [lacking(sibling)],
+  );
 });
 
 void test("a planted widening fails the split that passed without it", async () => {

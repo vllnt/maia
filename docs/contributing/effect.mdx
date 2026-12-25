@@ -244,8 +244,9 @@ A thin adapter lifts a native, framework or vendor API into Effect. The
 each adapter file with the exact `rule/messageId` capabilities it may use;
 every other rule still applies to it. The list only shrinks: the
 [shrink-only check](./development.mdx#baselines-never-grow) lets a split
-move a file's path to the file the split adds, with its adapter unchanged,
-and fails any other entry the list gains.
+move a file's path to a file the split adds in its folder or below it, with
+its adapter unchanged, and fails any other entry the list gains and any edit
+to the code around it.
 
 - **SDK Promise facade:** the public SDK API and its `MaiaTransport` return
   Promises and take `AbortSignal`; its two public error classes extend `Error`
