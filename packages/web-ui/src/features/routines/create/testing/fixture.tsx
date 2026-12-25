@@ -1,5 +1,4 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { vi } from "vitest";
 
 import { agentId } from "../../../../testing/fixture-node.js";
 import {
@@ -59,18 +58,20 @@ export const CREATED: Created = {
   },
 };
 
+const noop = (): void => undefined;
+
 export const view = (overrides: Partial<CreateRoutineViewProps> = {}): string =>
   renderToStaticMarkup(
     <CreateRoutineView
       agents={AGENTS}
       errors={{}}
       form={CRON_FORM}
-      onAnother={vi.fn()}
-      onBack={vi.fn()}
-      onChange={vi.fn()}
-      onConfirm={vi.fn()}
-      onPreview={vi.fn()}
-      onRetry={vi.fn()}
+      onAnother={noop}
+      onBack={noop}
+      onChange={noop}
+      onConfirm={noop}
+      onPreview={noop}
+      onRetry={noop}
       state={{ status: "idle" }}
       {...overrides}
     />,
