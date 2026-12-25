@@ -4,8 +4,8 @@ import { expect, type Page, test } from "@playwright/test";
 import {
   type CodeHostCall,
   fakePullRequests,
-  layNodeStatus,
-} from "../../codex/faked.ts";
+} from "../../codex/faked/code-host.ts";
+import { layNodeStatus } from "../../codex/faked/lay.ts";
 import { nodeClientOf } from "../../stack/node.ts";
 import { expectLayoutHolds } from "../layout/layout.ts";
 import {

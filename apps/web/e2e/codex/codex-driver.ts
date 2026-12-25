@@ -1,10 +1,13 @@
+import {
+  CODEX_DRIVER_DEFAULT_MODEL,
+  CODEX_DRIVER_MODEL_ENTRIES,
+} from "./codex-driver-models.ts";
+
 /**
  * The Codex version the stand-in reports; every test Node that runs it
  * expects this version.
  */
 export const CODEX_DRIVER_VERSION = "0.153.4";
-
-const CODEX_DRIVER_DEFAULT_MODEL = "gpt-stand-in-large";
 
 /** The visible models the stand-in lists. */
 export const CODEX_DRIVER_MODELS = [
@@ -18,52 +21,6 @@ export const CODEX_DRIVER_MODEL_NAMES = [
   "Stand-in large",
   "Stand-in small",
   "Stand-in fixed",
-];
-
-const CODEX_DRIVER_MODEL_ENTRIES = [
-  {
-    defaultReasoningEffort: "medium",
-    displayName: "Stand-in large",
-    hidden: false,
-    id: "large",
-    isDefault: true,
-    model: CODEX_DRIVER_DEFAULT_MODEL,
-    supportedReasoningEfforts: [
-      { description: "Light", reasoningEffort: "low" },
-      { description: "Balanced", reasoningEffort: "medium" },
-      { description: "Deep", reasoningEffort: "high" },
-      { description: "Deeper", reasoningEffort: "xhigh" },
-      { description: "Deepest", reasoningEffort: "max" },
-      { description: "Unbounded", reasoningEffort: "ultra" },
-    ],
-  },
-  {
-    defaultReasoningEffort: "low",
-    displayName: "Stand-in small",
-    hidden: false,
-    id: "small",
-    isDefault: false,
-    model: "gpt-stand-in-small",
-    supportedReasoningEfforts: [
-      { description: "Light", reasoningEffort: "low" },
-      { description: "Balanced", reasoningEffort: "medium" },
-    ],
-  },
-  {
-    displayName: "Stand-in fixed",
-    hidden: false,
-    id: "fixed",
-    isDefault: false,
-    model: "gpt-stand-in-fixed",
-    supportedReasoningEfforts: [],
-  },
-  {
-    displayName: "Stand-in hidden",
-    hidden: true,
-    id: "hidden",
-    isDefault: false,
-    model: "gpt-stand-in-hidden",
-  },
 ];
 
 /**
