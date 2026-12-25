@@ -7,7 +7,8 @@ import {
   test,
 } from "@playwright/test";
 
-import { fakeReads, fakeUsage, refuseRead } from "../codex/faked.ts";
+import { fakeReads, refuseRead } from "../codex/faked.ts";
+import { fakeUsage } from "../codex/faked/usage.ts";
 import {
   chooseTheme,
   closeSidebar,
