@@ -20,8 +20,19 @@ import { sessionWhen } from "../seed/seed-sessions.ts";
 import type { TestNode } from "../stack/node.ts";
 import { startNode } from "../stack/node.ts";
 
+import {
+  lostTurnLines,
+  type RelayFailure,
+  relayFailureLine,
+  type StreamSpan,
+  type TurnEvent,
+} from "./relay-report.ts";
+
 const ACK_HEX = /^[0-9a-f]{8}$/u;
 const TURN_REPLY_PREFIX = "Heard: Live turn check #";
+/** The cap on the failures and the event streams the relay remembers; a run makes far fewer. */
+const REMEMBERED = 200;
+const OBSERVATIONS_PATH = "/api/v1/observations";
 
 const UTF8 = new TextEncoder();
 
@@ -40,8 +51,16 @@ export type RelayTapStats = {
   readonly ackedDigests: Set<string>;
   readonly ackedTurns: Set<number>;
   attach: number;
+  /** Responses that were not 2xx and requests the Node did not answer, oldest first. */
+  readonly failures: RelayFailure[];
+  /** The count of `failures` a report has printed. */
+  failuresPrinted: number;
   readonly httpStatuses: Map<number, number>;
   observe: number;
+  /** When each turn's reply frame first crossed the relay, in epoch milliseconds. */
+  readonly seenAt: Map<number, number>;
+  /** The spans in which a renderer's event stream was open. */
+  readonly streams: StreamSpan[];
   readonly turnDigests: Map<number, Set<string>>;
   upgrades: number;
 };
@@ -83,6 +102,7 @@ const noteTurnFrame = (
     const set = stats.turnDigests.get(turn) ?? new Set<string>();
     set.add(digest);
     stats.turnDigests.set(turn, set);
+    if (!stats.seenAt.has(turn)) stats.seenAt.set(turn, Date.now());
   });
   reconcileTurns(stats);
 };
@@ -234,6 +254,42 @@ type HttpContext = {
   readonly response: ServerResponse;
 };
 
+/** One request through the relay: the request and when it started. */
+type Exchange = {
+  readonly incoming: IncomingMessage;
+  readonly startedAt: number;
+};
+
+const countStatus = (stats: RelayTapStats, status: number) => {
+  stats.httpStatuses.set(status, (stats.httpStatuses.get(status) ?? 0) + 1);
+};
+
+/** Remembers a response that was not a 2xx, or a request the Node did not answer. */
+const noteFailure = (
+  stats: RelayTapStats,
+  { incoming, startedAt }: Exchange,
+  outcome: string,
+) => {
+  if (stats.failures.length < REMEMBERED)
+    stats.failures.push({
+      method: incoming.method ?? "",
+      ms: Date.now() - startedAt,
+      outcome,
+      path: incoming.url ?? "",
+    });
+};
+
+/** Counts a response by its status and remembers one that was not a 2xx. */
+const noteStatus = (
+  stats: RelayTapStats,
+  exchange: Exchange,
+  status: number,
+) => {
+  countStatus(stats, status);
+  if (status < 200 || status > 299)
+    noteFailure(stats, exchange, String(status));
+};
+
 const forwardHttp = (
   target: URL,
   stats: RelayTapStats,
@@ -248,15 +304,17 @@ const forwardHttp = (
     path: incoming.url,
     port: target.port,
   };
+  const exchange = { incoming, startedAt: Date.now() };
   const upstream = httpRequest(options, (reply) => {
     const status = reply.statusCode ?? 502;
-    stats.httpStatuses.set(status, (stats.httpStatuses.get(status) ?? 0) + 1);
+    noteStatus(stats, exchange, status);
     const headers = { ...reply.headers, ["x-maia-relay-tap"]: "1" };
     response.writeHead(status, headers);
     reply.pipe(response);
   });
-  upstream.on("error", () => {
-    stats.httpStatuses.set(502, (stats.httpStatuses.get(502) ?? 0) + 1);
+  upstream.on("error", (error: NodeJS.ErrnoException) => {
+    countStatus(stats, 502);
+    noteFailure(stats, exchange, error.code ?? "ERROR");
     if (!response.headersSent) response.writeHead(502);
     response.end();
   });
@@ -270,14 +328,32 @@ type UpgradeContext = {
   readonly socket: Duplex;
 };
 
+/** Notes when a renderer's event stream opens and when its socket closes. */
+const noteStream = (
+  stats: RelayTapStats,
+  incoming: IncomingMessage,
+  socket: Duplex,
+) => {
+  if (incoming.url !== OBSERVATIONS_PATH || stats.streams.length >= REMEMBERED)
+    return;
+  const span: { closedAt?: number; openedAt: number } = {
+    openedAt: Date.now(),
+  };
+  stats.streams.push(span);
+  socket.once("close", () => {
+    span.closedAt = Date.now();
+  });
+};
+
 const forwardUpgrade = (
   target: URL,
   stats: RelayTapStats,
   { head, incoming, replyPrefix, socket }: UpgradeContext,
 ) => {
   const paired =
-    incoming.url === "/api/v1/observations" &&
+    incoming.url === OBSERVATIONS_PATH &&
     /^Maia-Pairing\s+\S+/u.test(incoming.headers.authorization ?? "");
+  noteStream(stats, incoming, socket);
   const upstream = tcpConnect(Number(target.port), target.hostname);
   const headers = forwardedHeaders(incoming.rawHeaders, target.host);
   upstream.write(
@@ -321,8 +397,12 @@ const emptyStats = (): RelayTapStats => ({
   ackedDigests: new Set(),
   ackedTurns: new Set(),
   attach: 0,
+  failures: [],
+  failuresPrinted: 0,
   httpStatuses: new Map(),
   observe: 0,
+  seenAt: new Map(),
+  streams: [],
   turnDigests: new Map(),
   upgrades: 0,
 });
@@ -405,6 +485,7 @@ const seedMobileSession = async (node: TestNode, title: string) => {
     { client: node.client, id: session.id, key: "mobile" },
     ({ state }) => state === "running",
   );
+  return session.id;
 };
 
 /** Starts a seeded loopback test Node, creates a running stand-in Codex Session, and mints an operator pairing code. */
@@ -414,7 +495,7 @@ export const startSeededMobileNode = async (title: string) => {
     nodeSettings: ["compile_cache = false", "headroom_enabled = false"],
   });
   const tap = await startRelayTap(node.origin);
-  await seedMobileSession(node, title);
+  const sessionId = await seedMobileSession(node, title);
   const { method: _method, ...confirm } = await node.client.previewPairing(
     { change: { kind: "create", role: "operator" }, commandId: "cmd_pair" },
     maestroRequest("pair_preview"),
@@ -425,7 +506,122 @@ export const startSeededMobileNode = async (title: string) => {
   );
   if (code === undefined)
     throw new Error("Seeded Node minted no pairing code.");
-  return { code, node, tap };
+  return { code, node, sessionId, tap };
+};
+
+type SeededMobile = Awaited<ReturnType<typeof startSeededMobileNode>>;
+
+/** The wait for the Node's events, and the cap on the pages of them the report reads. */
+const READ_TIMEOUT_MS = 5000;
+const READ_PAGES = 5;
+/** A turn this young still runs; an older one the renderer never acknowledged counts as lost. */
+const LOST_AFTER_MS = 60_000;
+const MAX_FAILURE_LINES = 10;
+/** How often a running flow prints the relay's report. */
+export const HEARTBEAT_MS = 60_000;
+
+let readSequence = 0;
+
+const turnEventOf = (item: {
+  readonly eventType: string;
+  readonly payload: object;
+  readonly recordedAt: string;
+}): TurnEvent => {
+  const { failure, reason, turnId } = item.payload as {
+    failure?: { code?: string };
+    reason?: string;
+    turnId?: string;
+  };
+  return {
+    eventType: item.eventType,
+    payload: {
+      ...(failure?.code === undefined
+        ? {}
+        : { failure: { code: failure.code } }),
+      ...(reason === undefined ? {} : { reason }),
+      turnId: turnId ?? "",
+    },
+    recordedAt: item.recordedAt,
+  };
+};
+
+const readPages = async (
+  seeded: SeededMobile,
+  cursor: string,
+  pagesLeft: number,
+): Promise<TurnEvent[]> => {
+  readSequence += 1;
+  const page = await seeded.node.client.listSessionEvents(
+    { afterSessionCursor: cursor, limit: 32, sessionId: seeded.sessionId },
+    maestroRequest(`events_${String(readSequence)}`),
+  );
+  const events = page.items.map(turnEventOf);
+  return page.nextSessionCursor === undefined || pagesLeft <= 1
+    ? events
+    : [
+        ...events,
+        ...(await readPages(seeded, page.nextSessionCursor, pagesLeft - 1)),
+      ];
+};
+
+/** The Session's events, or `false` when the Node does not answer in time or at all. */
+const readTurnEvents = (seeded: SeededMobile) =>
+  new Promise<false | TurnEvent[]>((resolve) => {
+    const timer = setTimeout(() => {
+      resolve(false);
+    }, READ_TIMEOUT_MS);
+    readPages(seeded, "0", READ_PAGES).then(
+      (events) => {
+        clearTimeout(timer);
+        resolve(events);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(false);
+      },
+    );
+  });
+
+const newFailureLines = (stats: RelayTapStats) => {
+  const fresh = stats.failures.slice(stats.failuresPrinted);
+  stats.failuresPrinted = stats.failures.length;
+  const lines = fresh.slice(0, MAX_FAILURE_LINES).map(relayFailureLine);
+  const more = fresh.length - lines.length;
+  return more > 0
+    ? [...lines, `maestro-node.mjs: relay failure more=${String(more)}`]
+    : lines;
+};
+
+/**
+ * The lines a run may print about its relay: the summary on a heartbeat, each
+ * failure the relay has not yet printed, and each lost turn. Fixed fields alone
+ * reach them (`relay-report.ts`); the Node's own log stays on the runner.
+ */
+export const relayReportLines = async (
+  seeded: SeededMobile,
+  expectedTurns: number,
+  { final }: { readonly final: boolean },
+): Promise<string[]> => {
+  const { stats } = seeded.tap;
+  const events = await readTurnEvents(seeded);
+  return [
+    ...(final
+      ? []
+      : [
+          `maestro-node.mjs: heartbeat relay (${verifySeededRelay(stats, expectedTurns).summary})`,
+        ]),
+    ...newFailureLines(stats),
+    ...lostTurnLines({
+      acked: stats.ackedTurns,
+      ...(events === false ? {} : { events }),
+      expectedTurns,
+      final,
+      minimumAgeMs: LOST_AFTER_MS,
+      now: Date.now(),
+      seenAt: stats.seenAt,
+      streams: stats.streams,
+    }),
+  ];
 };
 
 export const SEEDED_MAESTRO_ENV = {

@@ -619,7 +619,7 @@ What an opened page can still do:
   web view runs the frame in the app's process, so the same limit applies
   there when a shell offers the preview.
 
-What was measured, and where: `e2e/shell/html-preview-pages/html-preview.spec.ts` is the escape
+What was measured, and where: `e2e/shell/html-preview-pages/html-preview/sandbox.spec.ts` is the escape
 suite, in Chromium at four widths against the standalone server, and
 `e2e/export/export.spec.ts` repeats the navigation cases on the static export,
 whose host sends no header. Each claim above is a check there: pages that
