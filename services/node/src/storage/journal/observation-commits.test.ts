@@ -424,7 +424,8 @@ const readProductionSources = Effect.gen(function* () {
 }).pipe(Effect.provide(NodeFileSystem.layer));
 
 const opensConnection = (text: string): boolean =>
-  /new\s+[\w.]*(?:DatabaseSync|databaseConstructor)\s*\(/u.test(text);
+  /new\s+[\w.]*(?:DatabaseSync|databaseConstructor)\s*\(/u.test(text) ||
+  /makeOpenDatabase|loadSqliteModule/u.test(text);
 // A cheap warning, not the guarantee: text misses concatenated or computed
 // table names. The runtime guard (events/append.ts) aborts any raw insert.
 // The one statement that watches appends: a temporary trigger.
@@ -483,22 +484,21 @@ describe("observation commit writers", () => {
           .filter(({ text }) => opensConnection(text))
           .map(({ path }) => path);
         expect(connections).toEqual([
-          // Generated restore script: opens the database while the Node is
-          // stopped, to read user_version and quick_check a backup copy; never
-          // writes journal-observed tables.
+          // Generated restore script: opens the stopped Node's database to read
+          // user_version and quick_check a backup copy; never writes journal tables.
           "remote/host/script.ts",
           // Query the restore script runs on the stopped Node: opens the
-          // restored and the kept database without write access to count the
-          // events written after the backup.
+          // restored and kept database without write access to count later events.
           "remote/host/written-query.ts",
           // Writes integration authorization tables alone; checked below.
           "runtime/process/resource/integration-authorization-manager.ts",
-          // Opens a migration backup without write access to verify it.
+          // Opens without write access: a migration backup to verify, the database file to report compatibility.
           "storage/database/file/files.ts",
-          // Opens the database file without write access to report compatibility.
           "storage/database/file/inspect.ts",
-          // The Node resource connection; acquires the commit signal.
+          // The Node connection: open/ makes it, and node-database.ts alone takes it.
           "storage/database/node-database.ts",
+          "storage/database/open/index.ts",
+          "storage/database/open/sqlite.ts",
         ]);
         expect(
           sources
