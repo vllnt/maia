@@ -123,7 +123,10 @@ pnpm --filter @maiaos/client test:maestro --seeded iphone   # starts a seeded lo
 
 `MAIA_PAIR_CODE` comes from `maia node pair --role operator`; each call of
 `test:maestro` clears the Keychain first, so it needs a fresh code, which its
-first pairing run redeems and its later runs reuse. The Node needs one Project, or
+first pairing run redeems and its later runs reuse. Only that first run sends
+the code: `maestro.sh` gives every later run a `MAIA_PAIR_FORM_TEXT` that the
+form never shows, so a run that finds the pairing form again fails within
+seconds instead of sending a spent code. The Node needs one Project, or
 the page opens onboarding instead of Workspace Home. `--seeded` starts a
 loopback Node with one Project, one running Session on the stand-in Codex
 driver and a fresh operator pairing code (`scripts/maestro-node.mjs`), and
