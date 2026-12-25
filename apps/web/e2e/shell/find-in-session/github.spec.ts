@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { fakeCodeHost } from "../../codex/faked.ts";
+import { fakeCodeHost } from "../../codex/faked/code-host.ts";
 import { expectLayoutHolds } from "../layout/layout.ts";
 import { expectQuiet, seededOf, shotOf, watchPage } from "../layout/shell.ts";
 

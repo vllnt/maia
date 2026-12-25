@@ -1,12 +1,8 @@
 import { EXECUTOR_IDS } from "@maiaos/sdk";
 import { expect, type Page, test } from "@playwright/test";
 
-import {
-  calmHost,
-  keepInboxOf,
-  layNodeStatus,
-  requestedOperation,
-} from "../../codex/faked.ts";
+import { requestedOperation } from "../../codex/faked.ts";
+import { calmHost, keepInboxOf, layNodeStatus } from "../../codex/faked/lay.ts";
 import { PROJECTS } from "../../flows/fixture.ts";
 import { nodeClientOf, stopSession } from "../../stack/node.ts";
 

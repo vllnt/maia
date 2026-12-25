@@ -1,13 +1,11 @@
 import { EXECUTOR_IDS } from "@maiaos/sdk";
 import { expect, type Page, test } from "@playwright/test";
 
+import { answer, operationOf, type Refusal } from "../../codex/faked.ts";
 import {
-  answer,
   type CodeHostCall,
   fakePullRequests,
-  operationOf,
-  type Refusal,
-} from "../../codex/faked.ts";
+} from "../../codex/faked/code-host.ts";
 import { nodeClientOf } from "../../stack/node.ts";
 import { expectLayoutHolds } from "../layout/layout.ts";
 import {
