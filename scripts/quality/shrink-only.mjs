@@ -10,6 +10,7 @@ import {
   renameDiff,
   splitsSince,
 } from "./baseline-splits/baseline-splits.mjs";
+import { checkPolicyCarry } from "./baseline-splits/policy-carry.mjs";
 import { runGit } from "./change-scope.mjs";
 import { isCalendarDate } from "./dependency-graph.mjs";
 import { comparisonBase } from "./known-test-failures.mjs";
@@ -24,8 +25,10 @@ import { comparisonBase } from "./known-test-failures.mjs";
  * passes. An entry on a file git sees as renamed since the base counts at
  * the file's new path, so a move carries its entries and adds none. A
  * split moves entries too: `baseline-splits.mjs` says when an entry may
- * take a new file's path. The known test failures and the instruction
- * budgets have their own base checks and are not listed here.
+ * take a new file's path. The Effect boundary adapters' allow-list holds to
+ * its base the same way, through `policy-carry.mjs`. The known test failures
+ * and the instruction budgets have their own base checks and are not listed
+ * here.
  */
 
 /**
@@ -603,14 +606,17 @@ if (isDirectRun(import.meta.url)) {
   const readable =
     runGit(repositoryRoot, ["cat-file", "-e", `${base}^{commit}`]).status === 0;
   if (readable) {
-    const findings = checkShrinkOnly(repositoryRoot, base);
+    const findings = [
+      ...checkShrinkOnly(repositoryRoot, base),
+      ...(await checkPolicyCarry(repositoryRoot, base)),
+    ];
     findings.forEach((finding) => {
       console.error(finding);
     });
     if (findings.length > 0) process.exitCode = 1;
     else
       console.info(
-        `Shrink-only baselines: ${String(baselines.length)} files, none grew since ${base}.`,
+        `Shrink-only baselines: ${String(baselines.length)} files and the effect-boundaries allow-list, none grew since ${base}.`,
       );
   } else {
     const note = `Shrink-only baselines: the base ${base} is not in this clone, so the baselines cannot be compared with it.`;
