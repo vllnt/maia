@@ -9,6 +9,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { connect as tcpConnect } from "node:net";
+import { performance } from "node:perf_hooks";
 import type { Duplex } from "node:stream";
 
 import { EXECUTOR_IDS } from "@maiaos/sdk";
@@ -23,6 +24,7 @@ import { startNode } from "../stack/node.ts";
 import type { SplitLog } from "./relay-split.ts";
 import {
   emptySplitLog,
+  relaySplitLines,
   startLagSampler,
   startProbe,
   stopSplit,
@@ -377,6 +379,10 @@ export const startRelayTap = async (
     stats,
   };
 };
+
+/** The relay split's lines for the run log: fixed fields, one line per slow or failed request. */
+export const relaySplitReport = (stats: RelayTapStats) =>
+  relaySplitLines(stats.split, performance.now());
 
 const maestroRequest = (id: string) => ({ messageId: `req_maestro_${id}` });
 
