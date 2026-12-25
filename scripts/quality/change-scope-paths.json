@@ -32,7 +32,7 @@
     "services/node/native/**",
     "services/node/src/agents/detection/skills-*",
     "services/node/src/runtime/process/resource/manager/skills-*",
-    "services/node/src/runtime/process/resource/launch/artifacts/skills-package{.ts,.test.ts}",
+    "services/node/src/runtime/process/resource/launch/artifacts/skills-package{.ts,-closure.ts,-inspect.ts,.test.ts}",
     "services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts",
     "services/node/src/runtime/process/resource/launch/index.ts",
     "services/node/src/runtime/process/resource/contract/contract{.ts,/**}",

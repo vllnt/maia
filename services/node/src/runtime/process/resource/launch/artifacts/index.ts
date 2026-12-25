@@ -11,7 +11,6 @@ export {
   writablePackagesRefusal,
 } from "./managed-pi-artifact.js";
 export {
-  insideDirectory,
   inspectSkillsFiles,
   type ResolvedSkillsPackage,
   SKILLS_PACKAGE_VERSION,
@@ -19,3 +18,4 @@ export {
   skillsPackageFolders,
   verifySkillsPackage,
 } from "./skills-package.js";
+export { insideDirectory } from "./skills-package-inspect.js";
