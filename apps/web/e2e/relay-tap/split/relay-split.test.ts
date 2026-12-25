@@ -17,7 +17,7 @@ import {
 
 /** What every line may hold: integers and closed words, nothing else. */
 const LINE =
-  /^maestro-node\.mjs: relay split n=\d+ outcome=(?:[1-5]\d\d|[A-Z][A-Z0-9_]{0,23}|client_gone|pending|other) body=(?:\d+|none) sent=(?:\d+|none) first=(?:\d+|none) end=(?:\d+|none) gone=(?:\d+|none) tap_lag=\d+ probe=\d+ probe_bad=\d+$/u;
+  /^maestro-node\.mjs: relay split n=\d+ outcome=(?:[1-5]\d\d|[A-Z][A-Z0-9_]{0,23}|client_gone|pending|other) op=(?:[a-z][a-z0-9._-]{0,63}|none|other) body=(?:\d+|none) sent=(?:\d+|none) first=(?:\d+|none) end=(?:\d+|none) gone=(?:\d+|none) tap_lag=\d+ probe=\d+ probe_bad=\d+$/u;
 
 const field = (line: string, name: string) =>
   new RegExp(`${name}=(\\S+)`, "u").exec(line)?.[1] ?? "";
@@ -28,6 +28,7 @@ describe("relaySplitLines on a fake clock", () => {
   it("prints the shape of a 504 that took 12.9 s with the Node answering late", () => {
     const log = emptySplitLog();
     const exchange = openExchange(log, 1000);
+    exchange.operation = "turn.send";
     markLeg(exchange, "body", 1004);
     markLeg(exchange, "sent", 1006);
     markLeg(exchange, "first", 13_912);
@@ -35,7 +36,7 @@ describe("relaySplitLines on a fake clock", () => {
     log.probes.push({ endedAt: 13_900, ok: true, startedAt: 2000 });
     log.lags.push({ at: 5000, lag: 120 });
     expect(relaySplitLines(log, 14_000)).toEqual([
-      "maestro-node.mjs: relay split n=1 outcome=504 body=4 sent=6 first=12912 end=none gone=none tap_lag=120 probe=11900 probe_bad=0",
+      "maestro-node.mjs: relay split n=1 outcome=504 op=turn.send body=4 sent=6 first=12912 end=none gone=none tap_lag=120 probe=11900 probe_bad=0",
     ]);
   });
 
@@ -61,7 +62,7 @@ describe("relaySplitLines on a fake clock", () => {
     expect(relaySplitLines(log, 4000)).toEqual([]);
     closeExchange(log, exchange, { at: 5300, outcome: "ECONNRESET" });
     const [line = ""] = relaySplitLines(log, 6000);
-    expect(line).toContain("n=1 outcome=ECONNRESET body=none sent=3 ");
+    expect(line).toContain("n=1 outcome=ECONNRESET op=none body=none sent=3");
     expect(relaySplitLines(log, 7000)).toEqual([]);
   });
 
@@ -200,6 +201,8 @@ const startUpstream = async (plan: Plan) => {
 type Shell = {
   /** Drop the connection this long after sending. */
   readonly abortAfterMs?: number;
+  /** Send this text instead of the envelope that names the operation. */
+  readonly body?: string;
   /** Send the body this long after the headers. */
   readonly bodyAfterMs?: number;
   readonly operation: "node.status" | "turn.send";
@@ -208,7 +211,8 @@ type Shell = {
 const post = (origin: string, shell: Shell) =>
   new Promise<number>((resolve) => {
     const url = new URL(origin);
-    const body = JSON.stringify({ method: shell.operation });
+    const body =
+      shell.body ?? JSON.stringify({ payload: { method: shell.operation } });
     const request = httpRequest(
       {
         headers: { "content-length": String(Buffer.byteLength(body)) },
@@ -320,6 +324,52 @@ describe("each reading rule lands on its own field", () => {
     const { tap } = await startRig({ otherMs: 0, turnMs: 20 });
     const status = await post(tap.origin, { operation: "turn.send" });
     expect(status).toBe(504);
+  });
+});
+
+/** Bodies the shell could send that name no method id in the grammar. */
+const unreadable = [
+  JSON.stringify({ payload: { method: "turn.send Bearer abc123" } }),
+  "turn.send {not json",
+  JSON.stringify({
+    filler: "x".repeat(300_000),
+    payload: { method: "turn.send" },
+  }),
+];
+
+describe("each line names its operation", () => {
+  it("prints the method id the body carries", async () => {
+    const { tap } = await startRig({ otherMs: 0, turnMs: 20 });
+    expect(await post(tap.origin, { operation: "turn.send" })).toBe(504);
+    const line = only(relaySplitLines(tap.stats.split, performance.now()));
+    expect(line).toMatch(LINE);
+    expect(field(line, "op")).toBe("turn.send");
+  });
+
+  it("prints other for text outside the grammar and none before the body ends", async () => {
+    const { tap } = await startRig({ otherMs: 0, turnMs: 20 });
+    await Promise.all([
+      ...unreadable.map((body) =>
+        post(tap.origin, { body, operation: "turn.send" }),
+      ),
+      post(tap.origin, {
+        abortAfterMs: 300,
+        bodyAfterMs: 1500,
+        operation: "turn.send",
+      }),
+    ]);
+    await wait(200);
+    const lines = relaySplitLines(tap.stats.split, performance.now() + 4000);
+    expect(lines).toHaveLength(4);
+    lines.forEach((line) => {
+      expect(line).toMatch(LINE);
+    });
+    expect(lines.map((line) => field(line, "op")).toSorted()).toEqual([
+      "none",
+      "other",
+      "other",
+      "other",
+    ]);
   });
 });
 
