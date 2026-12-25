@@ -9,7 +9,6 @@ import type { ClientRequest, IncomingMessage, ServerResponse } from "node:http";
 import { createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { connect as tcpConnect } from "node:net";
-import { performance } from "node:perf_hooks";
 import type { Duplex } from "node:stream";
 
 import { EXECUTOR_IDS } from "@maiaos/sdk";
@@ -31,11 +30,11 @@ import {
 import type { SplitLog } from "./split/relay-split.ts";
 import {
   emptySplitLog,
-  relaySplitLines,
   startLagSampler,
   startProbe,
   stopSplit,
   watchExchange,
+  writeLine,
 } from "./split/relay-split.ts";
 
 const ACK_HEX = /^[0-9a-f]{8}$/u;
@@ -552,6 +551,7 @@ export const startSeededMobileNode = async (title: string) => {
     nodeSettings: ["compile_cache = false", "headroom_enabled = false"],
   });
   const tap = await startRelayTap(node.origin);
+  tap.stats.split.sink = writeLine;
   startProbe(tap.stats.split, probeStatus(node));
   const sessionId = await seedMobileSession(node, title);
   const { method: _method, ...confirm } = await node.client.previewPairing(
@@ -659,9 +659,10 @@ const newFailureLines = (stats: RelayTapStats) => {
 
 /**
  * The lines a run may print about its relay: the summary on a heartbeat, each
- * failure the relay has not yet printed, the timing of each slow or failed
- * operation request (`split/relay-split.ts`), and each lost turn. Fixed fields alone
- * reach them (`relay-report.ts`); the Node's own log stays on the runner.
+ * failure the relay has not yet printed, and each lost turn. Fixed fields
+ * alone reach them (`relay-report.ts`); the Node's own log stays on the
+ * runner. The timing of each operation request is not here: the relay writes
+ * its line as the request ends (`split/relay-split.ts`).
  */
 export const relayReportLines = async (
   seeded: ReportSource,
@@ -677,7 +678,6 @@ export const relayReportLines = async (
           `maestro-node.mjs: heartbeat relay (${verifySeededRelay(stats, expectedTurns).summary})`,
         ]),
     ...newFailureLines(stats),
-    ...relaySplitLines(stats.split, performance.now()),
     ...lostTurnLines({
       acked: stats.ackedTurns,
       ...(events === false ? {} : { events }),
