@@ -1,22 +1,26 @@
 export {
-  absolutePathSpelling,
-  type CheckedFolder,
-  type DenialReach,
-  denialSpellings,
-  type FileIdentity,
-  fileIdentity,
   locatePath,
   locationPath,
   locationWithin,
-  nativeRealpath,
   type PathLocation,
+} from "./path-location.js";
+export {
+  absolutePathSpelling,
+  type FileIdentity,
+  fileIdentity,
+  nativeRealpath,
+  type ResolverFiles,
+  type ResolverPlatform,
+  sameFile,
+} from "./resolver-host.js";
+export {
+  type CheckedFolder,
+  type DenialReach,
+  denialSpellings,
   reachesDenial,
   requireFoldersUnchanged,
   requireWorkerOutsideDenials,
   resolvedLocation,
-  type ResolverFiles,
-  type ResolverPlatform,
-  sameFile,
   temporaryRootLocation,
   type WorkerFolders,
 } from "./worker-folders.js";
