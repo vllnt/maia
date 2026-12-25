@@ -497,8 +497,8 @@ describe("observation commit writers", () => {
           "storage/database/file/files.ts",
           // Opens the database file without write access to report compatibility.
           "storage/database/file/inspect.ts",
-          // The Node resource connection; acquires the commit signal.
-          "storage/database/node-database.ts",
+          // Opens the Node connection; node-database.ts acquires its signal.
+          "storage/database/open/sqlite.ts",
         ]);
         expect(
           sources

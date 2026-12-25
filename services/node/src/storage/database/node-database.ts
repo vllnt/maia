@@ -1,5 +1,4 @@
 import { join } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type {
@@ -110,7 +109,6 @@ import {
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
-  makeStorageIncompatibleError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { ResolvedProfilePaths } from "../../runtime/index.js";
@@ -219,10 +217,7 @@ import { makeSessionCredentialDatabaseOperations } from "../../session-credentia
 import { makeProjectGuardDatabaseOperations } from "../../session-guard/index.js";
 import { makeShipDatabaseOperations } from "../../ship/storage/index.js";
 import { makeSkillsSyncDatabaseOperations } from "../../skills-sync/index.js";
-import {
-  coordinationStoreHistory,
-  sqliteCoordinationStoreLayer,
-} from "../../store/index.js";
+import { sqliteCoordinationStoreLayer } from "../../store/index.js";
 import { makeTeamWorkspaceDatabaseOperations } from "../../team-workspace/index.js";
 import {
   acknowledgeLiveTerminalCreate,
@@ -273,17 +268,7 @@ import {
   type PersistedCommandResult,
   withProposer,
 } from "../journal/index.js";
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-  readPragmaNumber,
-  readPragmaString,
-  readSchemaTag,
-  rewriteIfScrubPending,
-  schemaTagForVersion,
-  verifyIntegrity,
-} from "../schema/index.js";
+import { LATEST_SCHEMA_VERSION, schemaTagForVersion } from "../schema/index.js";
 import {
   inImmediateTransaction,
   storeConnection,
@@ -296,12 +281,9 @@ import {
   makeEventJournalStatus,
 } from "./event-journal-operations.js";
 import {
-  createMigrationBackup,
   ensureOwnedRegularFile,
-  inspectDatabaseFile,
   prepareDatabaseFile,
   releaseDatabase,
-  scrubMigrationBackups,
 } from "./file/index.js";
 import {
   type AcpIntegrationDatabaseOperations,
@@ -310,6 +292,17 @@ import {
   makeIntegrationAuthorizationOperations,
   type PiIntegrationDatabaseOperations,
 } from "./integration-authorization-operations.js";
+import {
+  backUpIfRequired,
+  configureAndInspect,
+  loadSqliteModule,
+  makeOpenDatabase,
+  migrateAndVerify,
+  requireCompatibleStorage,
+  scrubBackupsIfPending,
+  type SqliteDatabase,
+  storeMigrates,
+} from "./open/index.js";
 import type {
   NodeDatabaseOperations,
   RecoveryAfterExit,
@@ -364,176 +357,7 @@ export type NodeDatabaseResource = NodeDatabaseOperations &
     readonly runLedger: RunLedgerStore;
   };
 
-type NodeSqliteRuntime = readonly [database: typeof DatabaseSync];
-
-const loadSqliteModule = Effect.tryPromise({
-  catch: (error) =>
-    asNodeRuntimeError(
-      error,
-      "storage_corrupt",
-      "The Maia database runtime could not be loaded.",
-    ),
-  try: () => import("node:sqlite"),
-}).pipe(
-  Effect.map((sqlite) => [sqlite.DatabaseSync] satisfies NodeSqliteRuntime),
-);
-
-const makeOpenDatabase =
-  (load: Effect.Effect<NodeSqliteRuntime, NodeRuntimeError>) =>
-  (path: string) =>
-    load.pipe(
-      Effect.flatMap(([databaseConstructor]) =>
-        Effect.try({
-          catch: (error) =>
-            asNodeRuntimeError(
-              error,
-              "storage_corrupt",
-              "The Maia database could not be opened.",
-            ),
-          try: () =>
-            new databaseConstructor(path, {
-              allowExtension: false,
-              enableDoubleQuotedStringLiterals: false,
-              enableForeignKeyConstraints: true,
-            }),
-        }),
-      ),
-    );
-
-const configureAndInspect = (database: DatabaseSync) =>
-  Effect.try({
-    catch: (error) =>
-      asNodeRuntimeError(
-        error,
-        "storage_corrupt",
-        "The Maia database could not be configured or inspected.",
-      ),
-    try: () => {
-      configureDatabase(database);
-      verifyIntegrity(database);
-      return readPragmaNumber(database, "PRAGMA user_version");
-    },
-  });
-
-/**
- * Refuses data this build cannot use before the writable open, so a newer,
- * diverged or unreadable database keeps its bytes, permissions, journal mode
- * and log: the check reads through its own connection that cannot write,
- * before `configureDatabase`, the backup, the permission change and the
- * instance's other first steps.
- */
-const requireCompatibleStorage = (
-  databasePath: string,
-  targetVersion: number,
-) =>
-  inspectDatabaseFile(databasePath, targetVersion).pipe(
-    Effect.provide(NodeFileSystem.layer),
-    Effect.flatMap(({ schemaVersion, verdict }) => {
-      if (verdict === "unreadable") {
-        return Effect.fail(
-          asNodeRuntimeError(
-            undefined,
-            "storage_corrupt",
-            "The Maia database could not be read before opening it.",
-          ),
-        );
-      }
-      return verdict === "newer" || verdict === "diverged"
-        ? Effect.fail(
-            makeStorageIncompatibleError({
-              databaseSchemaVersion: schemaVersion ?? 0,
-              reason: verdict,
-              supportedSchemaVersion: targetVersion,
-            }),
-          )
-        : Effect.void;
-    }),
-  );
-
-type MigrationBackupInput = {
-  readonly currentVersion: number;
-  readonly database: DatabaseSync;
-  readonly paths: ResolvedProfilePaths;
-  /** The coordination store has migrations to apply at this start. */
-  readonly storeMigrates: boolean;
-  readonly targetVersion: number;
-};
-
-/** A Node opens and migrates the coordination store at the latest schema alone. */
-const storeMigrates = (database: DatabaseSync, targetVersion: number) =>
-  Effect.try({
-    catch: (error) =>
-      asNodeRuntimeError(
-        error,
-        "storage_corrupt",
-        "The coordination store's migration history could not be read.",
-      ),
-    try: () =>
-      targetVersion === LATEST_SCHEMA_VERSION &&
-      coordinationStoreHistory(storeConnection(database)) === "migrates",
-  });
-
-const backUpIfRequired = (input: MigrationBackupInput) =>
-  input.currentVersion > 0 &&
-  (input.currentVersion < input.targetVersion || input.storeMigrates)
-    ? Effect.tryPromise({
-        catch: (error) =>
-          asNodeRuntimeError(
-            error,
-            "storage_failed",
-            "The Maia database migration backup could not be created.",
-          ),
-        try: () =>
-          createMigrationBackup(
-            input.database,
-            input.paths,
-            input.currentVersion,
-          ),
-      })
-    : Effect.void;
-
-const scrubBackupsIfPending = (
-  database: DatabaseSync,
-  paths: ResolvedProfilePaths,
-) =>
-  scrubMigrationBackups(database, paths).pipe(
-    Effect.mapError((error) =>
-      asNodeRuntimeError(
-        error,
-        "storage_failed",
-        "The terminal output could not be scrubbed from the Maia migration backups. The next start retries.",
-      ),
-    ),
-  );
-
-const migrateAndVerify = (
-  database: DatabaseSync,
-  targetVersion: number,
-  appliedAt: string,
-) =>
-  Effect.try({
-    catch: (error) =>
-      asNodeRuntimeError(
-        error,
-        "storage_corrupt",
-        "The Maia database migration could not be applied.",
-      ),
-    try: () => {
-      applyMigrations(database, targetVersion, appliedAt);
-      rewriteIfScrubPending(database);
-      verifyIntegrity(database);
-      if (readPragmaString(database, "PRAGMA journal_mode") !== "wal") {
-        throw new TypeError(
-          "The Maia database did not enter WAL journal mode.",
-        );
-      }
-      if (readSchemaTag(database) !== schemaTagForVersion(targetVersion)) {
-        throw new TypeError("The Maia database schema tag is invalid.");
-      }
-    },
-  });
-
-const makeCommit = (database: DatabaseSync, semaphore: Semaphore.Semaphore) =>
+const makeCommit = (database: SqliteDatabase, semaphore: Semaphore.Semaphore) =>
   Effect.fn("NodeDatabase.commit")(function* (
     input: PersistedCommand,
   ): Effect.fn.Return<PersistedCommandResult, NodeRuntimeError> {
@@ -551,7 +375,7 @@ const makeCommit = (database: DatabaseSync, semaphore: Semaphore.Semaphore) =>
     );
   });
 
-const makeObservationRecordReader = (database: DatabaseSync) =>
+const makeObservationRecordReader = (database: SqliteDatabase) =>
   Effect.fn("NodeDatabase.listObservationRecords")(
     (input: { readonly afterCursor: string; readonly limit: number }) =>
       Effect.try({
@@ -566,7 +390,7 @@ const makeObservationRecordReader = (database: DatabaseSync) =>
   );
 
 const makeEventJournalSnapshotReader = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ) =>
   Effect.fn("NodeDatabase.readEventJournalSnapshot")(
@@ -589,7 +413,7 @@ const makeEventJournalSnapshotReader = (
       ),
   );
 
-const makeCommandReader = (database: DatabaseSync) =>
+const makeCommandReader = (database: SqliteDatabase) =>
   Effect.fn("NodeDatabase.findCommand")(
     (input: {
       readonly actorId: string;
@@ -608,7 +432,7 @@ const makeCommandReader = (database: DatabaseSync) =>
       }),
   );
 
-const makeReceiptLister = (database: DatabaseSync) =>
+const makeReceiptLister = (database: SqliteDatabase) =>
   Effect.fn("NodeDatabase.listReceipts")((input: ReceiptListParameters) =>
     Effect.try({
       catch: (error) =>
@@ -621,7 +445,7 @@ const makeReceiptLister = (database: DatabaseSync) =>
     }),
   );
 
-const readOldestEventCursor = (database: DatabaseSync) =>
+const readOldestEventCursor = (database: SqliteDatabase) =>
   Effect.try({
     catch: (error) =>
       asNodeRuntimeError(
@@ -634,7 +458,7 @@ const readOldestEventCursor = (database: DatabaseSync) =>
   });
 
 /** The receipt of a command ID; a denied bot proposal's command ID, which never runs, gives the person's decision. */
-const readReceipt = (database: DatabaseSync, commandId: string) =>
+const readReceipt = (database: SqliteDatabase, commandId: string) =>
   Effect.try({
     catch: (error) =>
       asNodeRuntimeError(
@@ -650,7 +474,7 @@ const readReceipt = (database: DatabaseSync, commandId: string) =>
     },
   });
 
-const makeReceiptReader = (database: DatabaseSync) =>
+const makeReceiptReader = (database: SqliteDatabase) =>
   Effect.fn("NodeDatabase.getReceipt")(function* (commandId: string) {
     const found = yield* readReceipt(database, commandId);
     if (found === undefined) return yield* Effect.fail(receiptNotFound());
@@ -733,7 +557,7 @@ type SessionActivationMutationOperations = Omit<
 >;
 
 /** A cut turn that continues waits in its queue with its note. */
-const queuedAgain = (database: DatabaseSync, turnId: string): boolean =>
+const queuedAgain = (database: SqliteDatabase, turnId: string): boolean =>
   database
     .prepare(
       `SELECT 1 AS found FROM session_turns
@@ -742,7 +566,7 @@ const queuedAgain = (database: DatabaseSync, turnId: string): boolean =>
     .get(turnId) !== undefined;
 
 const recoverAfterExit = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   input: { limit: number; recordedAt: string; sessionId: string },
 ): RecoveryAfterExit => {
   const outcomes = claimRecoveryAfterExit(database, {
@@ -764,7 +588,7 @@ const recoverAfterExit = (
 };
 
 const makeSessionRecoveryAfterExitOperation = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<
   SessionActivationMutationOperations,
@@ -780,7 +604,7 @@ const makeSessionRecoveryAfterExitOperation = (
 });
 
 const makeSessionActivationClaimOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<
   SessionActivationMutationOperations,
@@ -811,7 +635,7 @@ const makeSessionActivationClaimOperations = (
 });
 
 const makeSyncedSkillsOperation = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<SessionActivationOperations, "recordSyncedSkills"> => ({
   recordSyncedSkills: (sessionId, syncedSkills) =>
@@ -829,7 +653,7 @@ const makeSyncedSkillsOperation = (
 });
 
 const makeSessionToolRefresh = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<SessionActivationOperations, "claimSessionToolRefresh"> => ({
   claimSessionToolRefresh: (sessionId, refresh) =>
@@ -845,7 +669,7 @@ const makeSessionToolRefresh = (
 });
 
 const makeSessionRecoveryOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<SessionActivationOperations, "setRecoveryExhausted"> => ({
   setRecoveryExhausted: (activation, failure) =>
@@ -865,7 +689,7 @@ const makeSessionRecoveryOperations = (
 
 /** Fails the activation unless a later stop replaced its attempt; answers whether it did. */
 const failCurrentActivation = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   input: Parameters<typeof failSessionActivation>[1],
   recordedAt: string,
 ): boolean => {
@@ -876,7 +700,7 @@ const failCurrentActivation = (
 };
 
 const makeSessionActivationCompletionOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<
   SessionActivationMutationOperations,
@@ -899,7 +723,7 @@ const makeSessionActivationCompletionOperations = (
 });
 
 const makeSessionActivationRejectionOperation = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<
   SessionActivationMutationOperations,
@@ -915,7 +739,7 @@ const makeSessionActivationRejectionOperation = (
     ),
 });
 
-const makeSessionActivationReadOperations = (database: DatabaseSync) => ({
+const makeSessionActivationReadOperations = (database: SqliteDatabase) => ({
   readSessionActivation: (sessionId: string) =>
     wrapSessionRead(() => readSessionActivation(database, sessionId)),
   readSessionWorkingDirectory: (sessionId: string) =>
@@ -925,7 +749,7 @@ const makeSessionActivationReadOperations = (database: DatabaseSync) => ({
 });
 
 const makeSessionActivationOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): SessionActivationOperations => ({
   ...makeSessionActivationClaimOperations(database, semaphore),
@@ -981,7 +805,7 @@ const noTurn: ReturnType<typeof claimNextQueuedTurn> = undefined;
 /** Reads the refusal after taking the lock, so a claim that waited for the lock obeys it. */
 const makeClaimNextTurn =
   (
-    database: DatabaseSync,
+    database: SqliteDatabase,
     semaphore: Semaphore.Semaphore,
   ): SessionTurnLifecycleOperations["claimNextQueuedTurn"] =>
   (sessionId, refuseWhen = Effect.succeed(false), adoptedTurnId) =>
@@ -1005,7 +829,7 @@ const makeClaimNextTurn =
     );
 
 const makeTurnDispatchOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<
   SessionTurnLifecycleOperations,
@@ -1037,7 +861,7 @@ const makeTurnDispatchOperations = (
 
 /** An automatic resume is a turn the Node sends as itself. */
 const sendResumeAsNode =
-  (database: DatabaseSync, recordedAt: string): ResumeSender =>
+  (database: SqliteDatabase, recordedAt: string): ResumeSender =>
   ({ commandId, expectedRevision, first, sessionId, text }) => {
     const parameters = {
       commandId,
@@ -1060,7 +884,7 @@ const sendResumeAsNode =
 
 /** How an automatic resume writes, as the Node: the cut turn continues as itself; a settled one gets a note turn. */
 const resumeWritersOf = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   recordedAt: string,
 ): ResumeWriters => ({
   continueTurn: ({ sessionId, text, turnId }) => {
@@ -1076,7 +900,7 @@ const resumeWritersOf = (
 });
 
 const makeTurnResumeOperation = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<SessionTurnLifecycleOperations, "resumeCutSessions"> => ({
   resumeCutSessions: (input) =>
@@ -1093,7 +917,7 @@ const makeTurnResumeOperation = (
 });
 
 const makeTurnSignalOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<
   SessionTurnLifecycleOperations,
@@ -1114,7 +938,7 @@ const makeTurnSignalOperations = (
 });
 
 const makePendingTurnFailureOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<
   SessionTurnLifecycleOperations,
@@ -1140,7 +964,7 @@ const makePendingTurnFailureOperations = (
 });
 
 const makeTurnFailureOperation = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<SessionTurnLifecycleOperations, "failTurn"> => ({
   failTurn: (input) =>
@@ -1152,7 +976,7 @@ const makeTurnFailureOperation = (
 });
 
 const makeTurnCompletionOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<SessionTurnLifecycleOperations, "completeTurn" | "interruptTurn"> => ({
   completeTurn: (input) =>
@@ -1170,7 +994,7 @@ const makeTurnCompletionOperations = (
 });
 
 const makeTurnInterruptPrepareOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<
   SessionTurnLifecycleOperations,
@@ -1189,7 +1013,7 @@ const makeTurnInterruptPrepareOperations = (
 });
 
 const makeTurnInterruptClaimOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<
   SessionTurnLifecycleOperations,
@@ -1218,7 +1042,7 @@ const makeTurnInterruptClaimOperations = (
 });
 
 const makeTurnInterruptFenceOperation = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<SessionTurnLifecycleOperations, "fenceTurnInterruptUnknown"> => ({
   fenceTurnInterruptUnknown: Effect.fn("Turn.interrupt.fenceUnknown")(
@@ -1234,7 +1058,7 @@ const makeTurnInterruptFenceOperation = (
 });
 
 const makeTurnInterruptRuntimeSettleOperation = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<SessionTurnLifecycleOperations, "settleRuntimeTurnInterrupt"> => ({
   settleRuntimeTurnInterrupt: Effect.fn("Turn.interrupt.settleRuntime")(
@@ -1250,7 +1074,7 @@ const makeTurnInterruptRuntimeSettleOperation = (
 });
 
 const makeTurnInterruptCommandSettleOperation = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<SessionTurnLifecycleOperations, "settleTurnInterrupt"> => ({
   settleTurnInterrupt: Effect.fn("Turn.interrupt.settle")(
@@ -1265,7 +1089,7 @@ const makeTurnInterruptCommandSettleOperation = (
 });
 
 const makeTurnInterruptSettleOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<
   SessionTurnLifecycleOperations,
@@ -1279,7 +1103,7 @@ const makeTurnInterruptSettleOperations = (
 });
 
 const makeTurnInterruptProgressOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<
   SessionTurnLifecycleOperations,
@@ -1294,7 +1118,7 @@ const makeTurnInterruptProgressOperations = (
 });
 
 const makeTurnInterruptOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<
   SessionTurnLifecycleOperations,
@@ -1311,7 +1135,7 @@ const makeTurnInterruptOperations = (
 });
 
 const makeSessionTurnLifecycleOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): SessionTurnLifecycleOperations => ({
   ...makeTurnDispatchOperations(database, semaphore),
@@ -1352,7 +1176,7 @@ type SessionLedgerOperations = Pick<
   | "startSession"
 >;
 
-const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
+const makeSessionLedgerReadOperations = (database: SqliteDatabase) => ({
   findSessionGrantRefusal: (sessionId: string) =>
     wrapSessionRead(() => findSessionGrantRefusal(database, sessionId)),
   findSessionHold: (sessionId: string) =>
@@ -1384,7 +1208,7 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
 });
 
 /** A file a turn of the Session carried, by the digest of its bytes (HTML-ATTACH). */
-const makeSessionAttachmentOperations = (database: DatabaseSync) => ({
+const makeSessionAttachmentOperations = (database: SqliteDatabase) => ({
   readSessionAttachment: (sessionId: string, sha256: string) =>
     wrapSessionRead(() => readSessionAttachment(database, sessionId, sha256)),
   readSessionContextBreakdown: (sessionId: string) =>
@@ -1392,7 +1216,7 @@ const makeSessionAttachmentOperations = (database: DatabaseSync) => ({
 });
 
 /** The full-text search over Session titles and turn text (THREAD-SEARCH). */
-const makeSessionSearchOperations = (database: DatabaseSync) => ({
+const makeSessionSearchOperations = (database: SqliteDatabase) => ({
   searchSessions: (input: SessionSearchParameters) =>
     wrapSessionRead(() => searchSessions(database, input)),
 });
@@ -1412,7 +1236,7 @@ const readSessionSettings = Effect.all({
 
 const makeSessionStartOperation =
   (
-    database: DatabaseSync,
+    database: SqliteDatabase,
     semaphore: Semaphore.Semaphore,
     caps: AdmissionCaps,
   ): SessionLedgerOperations["startSession"] =>
@@ -1430,7 +1254,7 @@ const makeSessionStartOperation =
 
 const makeSessionPlacementOperation =
   (
-    database: DatabaseSync,
+    database: SqliteDatabase,
     caps: AdmissionCaps,
   ): SessionLedgerOperations["readPlacement"] =>
   (input) =>
@@ -1443,7 +1267,7 @@ const makeSessionPlacementOperation =
 
 const makeSuccessorStartCheck =
   (
-    database: DatabaseSync,
+    database: SqliteDatabase,
     caps: AdmissionCaps,
   ): SessionLedgerOperations["requireSuccessorStart"] =>
   (input) =>
@@ -1456,7 +1280,7 @@ const makeSuccessorStartCheck =
 
 const makeTurnSendCheck =
   (
-    database: DatabaseSync,
+    database: SqliteDatabase,
     semaphore: Semaphore.Semaphore,
   ): NodeDatabaseResource["checkTurnSend"] =>
   (parameters, resumeStopRevision, usageLimitTurnId) =>
@@ -1473,7 +1297,7 @@ const makeTurnSendCheck =
     );
 
 const makeSessionLedgerOperations: (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
   settings: SessionSettings,
 ) => SessionLedgerOperations = (
@@ -1517,7 +1341,7 @@ type TurnQueueOperations = Pick<
 >;
 
 const makeTurnQueueOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): TurnQueueOperations => ({
   cancelTurn: (input) =>
@@ -1552,7 +1376,7 @@ type SessionOperations = SessionActivationOperations &
   TurnQueueOperations;
 
 const makeSessionOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
   settings: SessionSettings,
 ): SessionOperations => ({
@@ -1563,7 +1387,7 @@ const makeSessionOperations = (
 });
 
 const makeTerminalOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<
   NodeDatabaseResource,
@@ -1643,7 +1467,7 @@ type LiveTerminalSettlementOperations = Pick<
 >;
 
 const makeLiveTerminalAcknowledgementOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): LiveTerminalAcknowledgementOperations => ({
   acknowledgeLiveTerminalCreate: (input) =>
@@ -1666,7 +1490,7 @@ const makeLiveTerminalAcknowledgementOperations = (
 });
 
 const makeLiveTerminalPreparationOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): LiveTerminalPreparationOperations => ({
   prepareLiveTerminalCreate: (input) =>
@@ -1686,7 +1510,7 @@ const makeLiveTerminalPreparationOperations = (
 });
 
 const makeLiveTerminalControllerMutationOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): LiveTerminalControllerMutationOperations => ({
   acquireLiveTerminalController: (input) =>
@@ -1713,7 +1537,7 @@ const makeLiveTerminalControllerMutationOperations = (
 });
 
 const makeLiveTerminalControllerPolicyOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): LiveTerminalControllerPolicyOperations => ({
   reconcileLiveTerminalControllerPolicy: (input) =>
@@ -1737,7 +1561,7 @@ const makeLiveTerminalControllerPolicyOperations = (
 });
 
 const makeLiveTerminalSettlementOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): LiveTerminalSettlementOperations => ({
   recordLiveTerminalNativeOutcomeUnknown: (input) =>
@@ -1763,7 +1587,7 @@ const makeLiveTerminalSettlementOperations = (
 });
 
 const makeLiveTerminalCommandOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<
   LiveTerminalStorageOperations,
@@ -1787,7 +1611,7 @@ const makeLiveTerminalCommandOperations = (
 });
 
 const persistLiveTerminalDispatchClaim = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   input: LiveTerminalMutationIdentity,
   recordedAt: string,
 ) =>
@@ -1803,7 +1627,7 @@ const persistLiveTerminalDispatchClaim = (
   });
 
 const makeClaimLiveTerminalMutationDispatch = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ) =>
   Effect.fn("NodeDatabase.claimLiveTerminalMutationDispatch")(function* (
@@ -1825,7 +1649,7 @@ const makeClaimLiveTerminalMutationDispatch = (
   });
 
 const makeMarkLiveTerminalMutationAttempted = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ) =>
   Effect.fn("NodeDatabase.markLiveTerminalMutationAttempted")(function* (
@@ -1840,7 +1664,7 @@ const makeMarkLiveTerminalMutationAttempted = (
   });
 
 const makePrepareLiveTerminalRestart = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ) =>
   Effect.fn("NodeDatabase.prepareLiveTerminalRestart")(function* (
@@ -1854,7 +1678,7 @@ const makePrepareLiveTerminalRestart = (
     );
   });
 
-const makeReadLiveTerminalSession = (database: DatabaseSync) =>
+const makeReadLiveTerminalSession = (database: SqliteDatabase) =>
   Effect.fn("NodeDatabase.readLiveTerminalSession")(function* (
     terminalId: string,
   ) {
@@ -1863,7 +1687,7 @@ const makeReadLiveTerminalSession = (database: DatabaseSync) =>
     );
   });
 
-const makeReadLiveTerminalAdoptionPoint = (database: DatabaseSync) =>
+const makeReadLiveTerminalAdoptionPoint = (database: SqliteDatabase) =>
   Effect.fn("NodeDatabase.readLiveTerminalAdoptionPoint")(function* (
     terminalId: string,
   ) {
@@ -1872,7 +1696,7 @@ const makeReadLiveTerminalAdoptionPoint = (database: DatabaseSync) =>
     );
   });
 
-const makeReadLiveTerminalLaunchContext = (database: DatabaseSync) =>
+const makeReadLiveTerminalLaunchContext = (database: SqliteDatabase) =>
   Effect.fn("NodeDatabase.readLiveTerminalLaunchContext")(function* (
     workspaceId: string,
   ) {
@@ -1882,7 +1706,7 @@ const makeReadLiveTerminalLaunchContext = (database: DatabaseSync) =>
   });
 
 const makeRecordLiveTerminalRestartSourceCleanup = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ) =>
   Effect.fn("NodeDatabase.recordLiveTerminalRestartSourceCleanup")(function* (
@@ -1902,7 +1726,7 @@ const makeRecordLiveTerminalRestartSourceCleanup = (
   });
 
 const makeLiveTerminalStorageOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): LiveTerminalStorageOperations => ({
   ...makeLiveTerminalCommandOperations(database, semaphore),
@@ -1942,7 +1766,7 @@ type OrchestrationOperations = Pick<
 >;
 
 const makeOrchestrationMailboxOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<
   OrchestrationOperations,
@@ -1964,7 +1788,7 @@ const makeOrchestrationMailboxOperations = (
 });
 
 const makeOrchestrationRunOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<
   OrchestrationOperations,
@@ -1993,14 +1817,14 @@ const makeOrchestrationRunOperations = (
 });
 
 const makeOrchestrationDispatchShowOperation = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
 ): Pick<OrchestrationOperations, "showOrchestrationDispatch"> => ({
   showOrchestrationDispatch: (parameters) =>
     wrapSessionRead(() => showOrchestrationDispatch(database, parameters)),
 });
 
 const makeOrchestrationTaskOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
 ): Pick<
   OrchestrationOperations,
   "listOrchestrationTasks" | "showOrchestrationTask"
@@ -2012,7 +1836,7 @@ const makeOrchestrationTaskOperations = (
 });
 
 const makeOrchestrationQuestionOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): Pick<
   OrchestrationOperations,
@@ -2041,7 +1865,7 @@ const makeOrchestrationQuestionOperations = (
 });
 
 const makeOrchestrationOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): OrchestrationOperations => ({
   ...makeOrchestrationMailboxOperations(database, semaphore),
@@ -2052,7 +1876,7 @@ const makeOrchestrationOperations = (
 });
 
 const databaseHealth = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   schemaVersion: number,
   /** Given when the caller asked for retention: none then means the journal is unreadable. */
   events?: Option.Option<EventJournalHealth>,
@@ -2077,7 +1901,7 @@ type AcquireOptions = {
 type OpenTarget = AcquireOptions & { readonly schemaVersion: number };
 
 type ResourceCoreInput = AcquireOptions & {
-  readonly database: DatabaseSync;
+  readonly database: SqliteDatabase;
   readonly eventStatus: EventJournalStatus;
   readonly paths: ResolvedProfilePaths;
   readonly schemaVersion: number;
@@ -2201,7 +2025,7 @@ const resourceCore = (
 
 /** Session storage stays the owner of each stop an emergency hold makes. */
 const makeEmergencyHoldOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ): HoldDatabaseOperations =>
   makeHoldDatabaseOperations(database, semaphore, {
@@ -2210,7 +2034,7 @@ const makeEmergencyHoldOperations = (
   });
 
 const makeSessionStorageOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
   settings: SessionSettings,
 ) => {
@@ -2242,7 +2066,7 @@ const makeSessionStorageOperations = (
 
 /** Project instructions and spawn caps confirm with the Session storage's one set of preview proofs: a second set would retire its open previews. */
 const makeSessionContextOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
   settings: SessionSettings,
 ) => {
@@ -2271,7 +2095,7 @@ const makeSessionContextOperations = (
 
 /** Guards, holds, routines and Agent definitions: what a Project allows and schedules. */
 const makeProjectPolicyOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
 ) => ({
   ...makeProjectGuardDatabaseOperations(database, semaphore),
@@ -2302,7 +2126,7 @@ type ContextConfiguration = SessionSettings & {
 
 /** Each bounded context's storage operations over the one Node connection. */
 const makeContextOperations = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
   { cursorSecret, paths, ...settings }: ContextConfiguration,
 ) => ({
@@ -2343,7 +2167,7 @@ const UNREADABLE_FAILURE_EVENTS = {
  * Every Session or turn read, public or inside a write, drops a stored
  * failure the protocol cannot carry and warns once per record.
  */
-const registerUnreadableFailureReporter = (database: DatabaseSync) =>
+const registerUnreadableFailureReporter = (database: SqliteDatabase) =>
   Effect.map(Effect.context(), (services) => {
     const run = Effect.runForkWith(services);
     reportUnreadableFailures(database, ({ id, kind }) => {
@@ -2353,7 +2177,7 @@ const registerUnreadableFailureReporter = (database: DatabaseSync) =>
   });
 
 const makeEngineStore = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   key: Parameters<typeof makeJournalReader>[0]["key"],
   semaphore: Semaphore.Semaphore,
 ) =>
@@ -2377,7 +2201,7 @@ const loadCursorKey = (paths: ResolvedProfilePaths) =>
  * `storage_metadata` alone.
  */
 const keepCursorSecret = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   semaphore: Semaphore.Semaphore,
   schemaVersion: number,
 ) =>
@@ -2413,7 +2237,7 @@ const keepCursorSecret = (
  */
 const eventJournal = (input: {
   readonly cursorKey: Effect.Effect<Buffer, NodeRuntimeError>;
-  readonly database: DatabaseSync;
+  readonly database: SqliteDatabase;
   readonly semaphore: Semaphore.Semaphore;
   readonly status: EventJournalStatus;
 }) =>
@@ -2428,7 +2252,7 @@ const eventJournal = (input: {
   });
 
 const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   paths: ResolvedProfilePaths,
   { schemaVersion, ...options }: OpenTarget,
 ) {
@@ -2463,7 +2287,7 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
  * opened.
  */
 const recordRestore = (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   restore: AppliedRestore,
   appliedAt: string,
 ) =>
@@ -2489,7 +2313,7 @@ const recordRestore = (
   );
 
 const initializeDatabase = Effect.fn("NodeDatabase.initialize")(function* (
-  database: DatabaseSync,
+  database: SqliteDatabase,
   paths: ResolvedProfilePaths,
   target: OpenTarget & { readonly restore?: AppliedRestore },
 ): Effect.fn.Return<NodeDatabaseResource, NodeRuntimeError> {
@@ -2519,7 +2343,7 @@ const initializeDatabase = Effect.fn("NodeDatabase.initialize")(function* (
   return yield* makeResource(database, paths, target);
 });
 
-const closeAfterFailedInitialization = (database: DatabaseSync) =>
+const closeAfterFailedInitialization = (database: SqliteDatabase) =>
   Effect.sync(() => {
     try {
       database.close();
