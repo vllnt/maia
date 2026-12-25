@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { makeScriptedTestProcess } from "../../../runtime/process/resource/index.js";
 
-import { CodexJsonLineTransport, makeCodexTransport } from "./transport.js";
+import { CodexJsonLineTransport } from "./json-line-transport.js";
+import { makeCodexTransport } from "./supervise.js";
 
 const makeTransport = (
   offerInput: (bytes: Uint8Array) => boolean = () => true,
