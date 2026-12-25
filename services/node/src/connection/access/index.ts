@@ -4,7 +4,7 @@ export {
   grantedConnectionIds,
   requireConnectionGrant,
   resolveConnectionChoice,
-} from "./admission.js";
+} from "./admission/index.js";
 export {
   type AccessRequest,
   executeAccessStoreRequest,
