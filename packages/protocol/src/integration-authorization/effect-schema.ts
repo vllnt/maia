@@ -13,10 +13,7 @@ import {
   MAX_INTEGRATION_AUTHORIZATION_UNSETTLED_PERMITS,
   MAX_PI_RPC_PACKAGE_CLOSURE_ENTRIES,
 } from "./policy.js";
-import {
-  INTEGRATION_AUTHORIZATION_SCHEMA_VERSION,
-  type PiRpcStoredInterpreterVersion,
-} from "./version.js";
+import { INTEGRATION_AUTHORIZATION_SCHEMA_VERSION } from "./version.js";
 
 /** What an authorization covers; Claude Code, maia-agent, pi and the ACP agents share their ids with their executors. */
 type IntegrationId =
@@ -243,11 +240,6 @@ const grokCliAuthorizationIdentityFields = {
   ownerKinds: grokCliOwnerKindsEffectSchema,
 } as const;
 
-// A stored authorization names the Node release that planned it; a new plan
-// always names the pinned one (the interpreter version below).
-const piRpcStoredInterpreterVersions: readonly PiRpcStoredInterpreterVersion[] =
-  ["24.19.0", "24.22.1", "24.24.0"];
-
 const piRpcAuthorizationIdentityFields = {
   adapterVersion: piRpcRevisionEffectSchema,
   conversationPolicyRevision: piRpcRevisionEffectSchema,
@@ -256,7 +248,7 @@ const piRpcAuthorizationIdentityFields = {
   interpreterArchitecture: piRpcArchitectureEffectSchema,
   interpreterFileIdentity: piRpcFileIdentityEffectSchema,
   interpreterSha256: sha256EffectSchema,
-  interpreterVersion: Schema.Literals(piRpcStoredInterpreterVersions),
+  interpreterVersion: Schema.Literals(["24.19.0", "24.22.1", "24.24.0"]),
   ownerKinds: piRpcOwnerKindsEffectSchema,
   packageClosureBytes: piRpcUnsigned64EffectSchema,
   packageClosureEntries: piRpcPackageClosureEntriesEffectSchema,

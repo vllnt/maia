@@ -1,17 +1,6 @@
-import { createHash } from "node:crypto";
-import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
-
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  applyMigrations,
-  configureDatabase,
-  LATEST_SCHEMA_VERSION,
-} from "../../../storage/schema/index.js";
-import {
-  makeMigratedTestDatabase,
-  shadowTableWithLooseCopy,
-} from "../../../testing/database.js";
+import { shadowTableWithLooseCopy } from "../../../testing/database.js";
 
 import {
   applyPiRpcIntegrationAuthorization,
@@ -20,8 +9,6 @@ import {
   dispatchPiRpcIntegrationPermit,
   issuePiRpcIntegrationPermit,
   listPiRpcUnsettledPermits,
-  type PiRpcArtifactManifestEntry,
-  type PiRpcIntegrationPlanTarget,
   readPiRpcIntegrationPlan,
   recoverPiRpcAuthorizationStorage,
   settlePiRpcIntegrationPermit,
@@ -35,193 +22,18 @@ import {
   PI_RPC_PLAN_TTL_MS,
   PI_RPC_TERMINAL_RETENTION_MS,
 } from "./records/index.js";
-
-const databases: DatabaseSync[] = [];
-const recordedAt = "2026-08-17T18:00:00.000Z";
-const later = (milliseconds: number): string =>
-  new Date(Date.parse(recordedAt) + milliseconds).toISOString();
-const digest = (value: string): string =>
-  createHash("sha256").update(value).digest("hex");
-
-const makeDatabase = (): DatabaseSync => {
-  const database = makeMigratedTestDatabase(recordedAt);
-  databases.push(database);
-  return database;
-};
-
-const manifestEntries = (): readonly PiRpcArtifactManifestEntry[] => [
-  {
-    byteCount: 20,
-    executable: false,
-    ordinal: 0,
-    relativePath: "dist/cli.js",
-    sha256: digest("entry"),
-  },
-  {
-    byteCount: 30,
-    executable: false,
-    ordinal: 1,
-    relativePath: "package.json",
-    sha256: digest("package"),
-  },
-];
-
-const canonicalManifest = (entries: readonly PiRpcArtifactManifestEntry[]) =>
-  JSON.stringify(
-    entries.map((entry) => ({
-      byteCount: entry.byteCount,
-      executable: entry.executable,
-      relativePath: entry.relativePath,
-      sha256: entry.sha256,
-    })),
-  );
-
-const target = (): PiRpcIntegrationPlanTarget => {
-  const entries = manifestEntries();
-  const canonical = canonicalManifest(entries);
-  return {
-    adapterVersion: "pi-rpc-v1",
-    artifact: {
-      closureSha256: digest(canonical),
-      entries,
-      entryIdentity: { device: 17, inode: 18, sizeBytes: 20 },
-      entryPath: "/opt/pi/dist/cli.js",
-      entrySha256: entries[0]?.sha256 ?? digest("entry"),
-      excludedBinEntryCount: 8,
-      fileCount: entries.length,
-      interpreterArchitecture: "arm64",
-      interpreterIdentity: { device: 19, inode: 20, sizeBytes: 1000 },
-      interpreterPath: "/opt/node/bin/node",
-      interpreterSha256: digest("node"),
-      interpreterVersion: "24.24.0",
-      manifestBytes: Buffer.byteLength(canonical),
-      packageManifestSha256: entries[1]?.sha256 ?? digest("package"),
-      packageName: "@earendil-works/pi-coding-agent",
-      packageRootIdentity: { device: 17, inode: 16 },
-      packageRootPath: "/opt/pi",
-      packageVersion: "0.84.2",
-      totalBytes: 50,
-    },
-    conversationPolicyRevision: "adr-009-pi-rpc-conversation-v1",
-    ownerKinds: ["pi-rpc-probe"],
-    vouchPolicyRevision: "adr-009-pi-rpc-vouch-v1",
-  };
-};
-
-const makePlan = (database: DatabaseSync) =>
-  createPiRpcIntegrationPlan(database, {
-    commandId: "plan_command_01",
-    planId: "plan_pi_rpc_01",
-    recordedAt,
-    requestDigest: digest("plan request"),
-    target: target(),
-  });
-
-const policy = {
-  adapterVersion: "pi-rpc-v1",
-  conversationPolicyRevision: "adr-009-pi-rpc-conversation-v1",
-  vouchPolicyRevision: "adr-009-pi-rpc-vouch-v1",
-} as const;
-
-const applyPlan = (database: DatabaseSync) =>
-  applyPiRpcIntegrationAuthorization(database, {
-    commandId: "apply_command_01",
-    planId: "plan_pi_rpc_01",
-    policy,
-    recordedAt: later(1000),
-    requestDigest: digest("apply request"),
-  });
-
-const permitIdentity = (
-  plan: ReturnType<typeof makePlan>["plan"],
-  authorization: ReturnType<typeof applyPlan>["authorization"],
-) => ({
-  authorizationRevision: authorization.revision,
-  closureSha256: plan.target.artifact.closureSha256,
-  entrySha256: plan.target.artifact.entrySha256,
-  interpreterSha256: plan.target.artifact.interpreterSha256,
+import {
+  applyPlan,
+  databases,
+  digest,
+  later,
+  makeDatabase,
+  makePlan,
+  permitIdentity,
   policy,
-});
-
-/** Copies rows into a table of another database, column by column. */
-const copyRows = (
-  database: DatabaseSync,
-  table: string,
-  rows: readonly Record<string, SQLOutputValue>[],
-): void => {
-  rows.forEach((row) => {
-    const columns = Object.keys(row);
-    database
-      .prepare(
-        `INSERT INTO ${table}(${columns.join(", ")})
-         VALUES (${columns.map(() => "?").join(", ")})`,
-      )
-      .run(...Object.values(row));
-  });
-};
-
-/** A row with some of its columns replaced. */
-const withColumns = (
-  row: Record<string, SQLOutputValue>,
-  columns: readonly (readonly [string, SQLOutputValue])[],
-): Record<string, SQLOutputValue> =>
-  Object.fromEntries([...Object.entries(row), ...columns]);
-
-/**
- * A version-159 database, upgraded to the latest schema, that holds the
- * plan and the active authorization a Node on the previous pin wrote. The
- * rows are the current writer's with the interpreter version and the plan
- * digest swapped, which is all that differs between the two releases.
- */
-const openWithPreviousPinAuthorization = (
-  version: "24.19.0" | "24.22.1" = "24.22.1",
-): DatabaseSync => {
-  const current = makeDatabase();
-  makePlan(current);
-  applyPlan(current);
-  const rowsOf = (table: string) =>
-    current.prepare(`SELECT * FROM ${table}`).all();
-  const [plan] = rowsOf("pi_rpc_authorization_plans");
-  if (plan === undefined) throw new Error("The plan was not stored.");
-  const writtenJson = String(plan.plan_json);
-  const planJson = writtenJson.replace(
-    '"interpreterVersion":"24.24.0"',
-    `"interpreterVersion":"${version}"`,
-  );
-  expect(planJson).not.toBe(writtenJson);
-  const planDigest = digest(planJson);
-  const previous = new DatabaseSync(":memory:");
-  databases.push(previous);
-  configureDatabase(previous);
-  applyMigrations(previous, 159, recordedAt);
-  copyRows(
-    previous,
-    "pi_rpc_artifact_manifests",
-    rowsOf("pi_rpc_artifact_manifests"),
-  );
-  copyRows(
-    previous,
-    "pi_rpc_artifact_manifest_entries",
-    rowsOf("pi_rpc_artifact_manifest_entries"),
-  );
-  copyRows(previous, "pi_rpc_authorization_plans", [
-    withColumns(plan, [
-      ["interpreter_version", version],
-      ["plan_bytes", Buffer.byteLength(planJson)],
-      ["plan_digest", planDigest],
-      ["plan_json", planJson],
-    ]),
-  ]);
-  copyRows(
-    previous,
-    "pi_rpc_authorization_revisions",
-    rowsOf("pi_rpc_authorization_revisions").map((row) =>
-      withColumns(row, [["plan_digest", planDigest]]),
-    ),
-  );
-  applyMigrations(previous, LATEST_SCHEMA_VERSION, recordedAt);
-  return previous;
-};
+  recordedAt,
+  target,
+} from "./testing/plans.js";
 
 const expectRuntimeCode = (operation: () => unknown, code: string): void => {
   try {
@@ -862,70 +674,6 @@ describe("Pi RPC authorization storage", () => {
         .get(),
     ).toBeUndefined();
   });
-  it("reads the previous Node pin's plan and authorization, and re-plans on the current one", () => {
-    const database = openWithPreviousPinAuthorization();
-    expect(
-      readPiRpcIntegrationPlan(database, "plan_pi_rpc_01")?.target.artifact
-        .interpreterVersion,
-    ).toBe("24.22.1");
-    expect(showPiRpcIntegrationAuthorization(database)).toMatchObject({
-      authorization: {
-        artifact: { interpreterVersion: "24.22.1" },
-        planId: "plan_pi_rpc_01",
-        state: "active",
-      },
-    });
-    const replanned = createPiRpcIntegrationPlan(database, {
-      commandId: "plan_command_02",
-      planId: "plan_pi_rpc_02",
-      recordedAt: later(2000),
-      requestDigest: digest("replan request"),
-      target: target(),
-    });
-    expect(replanned.plan.target.artifact.interpreterVersion).toBe("24.24.0");
-    applyPiRpcIntegrationAuthorization(database, {
-      commandId: "apply_command_02",
-      planId: "plan_pi_rpc_02",
-      policy,
-      recordedAt: later(3000),
-      requestDigest: digest("reapply request"),
-    });
-    expect(showPiRpcIntegrationAuthorization(database)).toMatchObject({
-      authorization: {
-        artifact: { interpreterVersion: "24.24.0" },
-        planId: "plan_pi_rpc_02",
-        state: "active",
-      },
-    });
-  });
-
-  it("reads a plan stored on Node.js 24.19.0", () => {
-    const database = openWithPreviousPinAuthorization("24.19.0");
-    expect(
-      readPiRpcIntegrationPlan(database, "plan_pi_rpc_01")?.target.artifact
-        .interpreterVersion,
-    ).toBe("24.19.0");
-  });
-
-  it("refuses to apply an unexpired plan stored on the previous Node pin", () => {
-    const database = openWithPreviousPinAuthorization();
-    expect(() =>
-      applyPiRpcIntegrationAuthorization(database, {
-        commandId: "apply_command_02",
-        planId: "plan_pi_rpc_01",
-        policy,
-        recordedAt: later(1500),
-        requestDigest: digest("apply previous pin"),
-      }),
-    ).toThrow(
-      expect.objectContaining({
-        code: "storage_conflict",
-        message:
-          "The Pi RPC integration plan names another Node.js version; plan again.",
-      }),
-    );
-  });
-
   it("refuses an aged terminal permit with an unknown reason instead of rolling it up", () => {
     const database = makeDatabase();
     const plan = makePlan(database).plan;
@@ -961,34 +709,6 @@ describe("Pi RPC authorization storage", () => {
           "A stored row of pi_rpc_authorization_permits (key sequence) is malformed.",
       }),
     );
-  });
-
-  it("revokes and removes an authorization the previous Node pin applied", () => {
-    const database = openWithPreviousPinAuthorization();
-    expect(
-      beginPiRpcIntegrationRevocation(database, {
-        commandId: "remove_command_01",
-        recordedAt: later(2000),
-        requestDigest: digest("remove"),
-      }).authorization,
-    ).toMatchObject({
-      artifact: { interpreterVersion: "24.22.1" },
-      state: "revoking",
-    });
-    expect(
-      settlePiRpcIntegrationRevocation(database, {
-        commandId: "remove_settle_01",
-        outcome: "revoked",
-        recordedAt: later(2100),
-        requestDigest: digest("remove settle"),
-      }),
-    ).toMatchObject({
-      authorization: {
-        artifact: { interpreterVersion: "24.22.1" },
-        state: "revoked",
-      },
-      remainingUnsettledPermits: 0,
-    });
   });
 
   it("refuses an unsettled permit row without a permit id", () => {

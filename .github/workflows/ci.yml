@@ -1083,6 +1083,9 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
+      - name: Remove group and other write access from Node.js
+        run: n="$(realpath "$(type -P node)")" && [[ $n == "${RUNNER_TOOL_CACHE:?}"/?*/bin/node ]] && chmod -R go-w "${n%/bin/node}"
+        timeout-minutes: 1
       # The web app, what it builds from, and Desktop for its script.
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts --filter . --filter "@maiaos/web..." --filter @maiaos/desktop

@@ -23,6 +23,10 @@ import {
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../lib/process.mjs";
+import {
+  nodeWriteAccessStep,
+  requireRecord,
+} from "../quality/workflows/testing/workflows.mjs";
 
 import {
   checkChangelog,
@@ -47,22 +51,12 @@ const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const workflowPath = `${repositoryRoot}/.github/workflows/publish.yml`;
 const source = readFileSync(workflowPath, "utf8");
 
-/** @param {unknown} value @returns {Record<string, unknown>} */
-const requireRecord = (value) => {
-  assert.equal(typeof value, "object");
-  assert.ok(value && !Array.isArray(value));
-  return /** @type {Record<string, unknown>} */ (value);
-};
-
 // The release job reads pull requests to fill the changelog and pushes the tag.
 const releasePermissions = { contents: "write", ["pull-requests"]: "read" };
 /** The GitHub-hosted runner every Linux job runs on. */
 const hosted = "ubuntu-latest";
 // The one install a job that writes to npm may run: npm itself, pinned, with
 // no lifecycle script of the package or of what it carries.
-/** Runs right after every setup-node step (ci-workflow.test.mjs requires it). */
-const NODE_WRITE_ACCESS =
-  'n="$(realpath "$(type -P node)")" && [[ $n == "${RUNNER_TOOL_CACHE:?}"/?*/bin/node ]] && chmod -R go-w "${n%/bin/node}"';
 const PINNED_NPM = `npm install --global --ignore-scripts npm@${minimumNpm.join(".")}`;
 // The digest list a job downloaded must be the one the build job reported.
 const LIST_CHECK =
@@ -824,7 +818,7 @@ void test("waits for npm, then installs the release, with no token and no id-tok
     "!cancelled() && needs.build.result == 'success' && needs.publish.result == 'success'",
   );
   assert.deepEqual(commandsOf("verify"), [
-    NODE_WRITE_ACCESS,
+    nodeWriteAccessStep.run,
     LIST_CHECK,
     FILE_CHECK,
     'node scripts/release/publish/publish-npm.mjs served --directory "$ARTIFACTS" --version "$VERSION"',

@@ -188,6 +188,15 @@ const requests = [
   },
 ] as const;
 
+const storedReleases = ["24.19.0", "24.22.1", "24.24.0"];
+const otherReleases = ["24.18.0", "24.23.0", "24.24.1", "v24.24.0", ""];
+/** Whether an authorization naming this interpreter release decodes. */
+const acceptsRelease = (interpreterVersion: string): boolean =>
+  piRpcIntegrationAuthorizationSchema.safeParse({
+    ...authorization,
+    interpreterVersion,
+  }).success;
+
 describe("Pi RPC integration authorization contract", () => {
   it("accepts only the four target-specific public request shapes", () => {
     expect(
@@ -251,7 +260,7 @@ describe("Pi RPC integration authorization contract", () => {
             ...planResult.plan.target,
             interpreter: {
               ...planResult.plan.target.interpreter,
-              version: "24.18.0",
+              version: "24.22.1",
             },
           },
         },
@@ -373,40 +382,9 @@ describe("Pi RPC integration authorization contract", () => {
     ).toBe(false);
   });
 
-  it("names the stored interpreter release of an authorization, and only the pin in a new plan", () => {
-    ["24.19.0", "24.22.1", "24.24.0"].forEach((interpreterVersion) => {
-      expect(
-        piRpcIntegrationAuthorizationSchema.safeParse({
-          ...authorization,
-          interpreterVersion,
-        }).success,
-      ).toBe(true);
-    });
-    ["24.18.0", "24.23.0", "24.24.1", "v24.24.0", ""].forEach(
-      (interpreterVersion) => {
-        expect(
-          piRpcIntegrationAuthorizationSchema.safeParse({
-            ...authorization,
-            interpreterVersion,
-          }).success,
-        ).toBe(false);
-      },
-    );
-    expect(
-      integrationPlanPiRpcResultSchema.safeParse({
-        ...planResult,
-        plan: {
-          ...planResult.plan,
-          target: {
-            ...planResult.plan.target,
-            interpreter: {
-              ...planResult.plan.target.interpreter,
-              version: "24.22.1",
-            },
-          },
-        },
-      }).success,
-    ).toBe(false);
+  it("names the stored interpreter release of an authorization", () => {
+    expect(storedReleases.every(acceptsRelease)).toBe(true);
+    expect(otherReleases.some(acceptsRelease)).toBe(false);
   });
 
   it("preserves all Pi results in the local-node success union", () => {

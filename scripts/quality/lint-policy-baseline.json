@@ -86,7 +86,8 @@
       "services/node/src/harness/claude/messages/sdk-values.ts": 1,
       "services/node/src/harness/claude/session/session.ts": 1,
       "services/node/src/harness/codex/probe/service.ts": 5,
-      "services/node/src/harness/codex/transport/transport.ts": 2,
+      "services/node/src/harness/codex/transport/json-line-transport.ts": 1,
+      "services/node/src/harness/codex/transport/process-owner.ts": 1,
       "services/node/src/harness/pi-managed/jsonl/jsonl.ts": 1,
       "services/node/src/harness/pi-rpc/authorization/records/projection.ts": 2,
       "services/node/src/harness/pi-rpc/authorization/records/replay-store.ts": 1,
@@ -167,7 +168,7 @@
       "packages/agent/src/managed-worker/protocol.ts": 1,
       "packages/agent/src/resources/resources.ts": 1,
       "services/node/src/execution/file-reader/file-reader.ts": 1,
-      "services/node/src/harness/codex/transport/transport.ts": 2,
+      "services/node/src/harness/codex/transport/json-route.ts": 2,
       "services/node/src/runtime/errors/errors.ts": 1,
       "services/node/src/runtime/instance-lock/instance-lock.ts": 2,
       "services/node/src/runtime/process/resource/native-host/wire/contract.ts": 1

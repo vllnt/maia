@@ -1554,7 +1554,6 @@
     "piRpcIntegrationAuthorizationStatusItemSchema": "value",
     "PiRpcRuntimeProbeParameters": "type",
     "PiRpcRuntimeProbeResult": "type",
-    "PiRpcStoredInterpreterVersion": "type",
     "PlacementPolicy": "type",
     "placementPolicySchema": "value",
     "PORT_LEASE_AGGREGATE_TYPE": "value",
