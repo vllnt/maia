@@ -31,7 +31,8 @@ describe("the path refusals", () => {
       "The Node.js runtime /opt/node/bin/node is writable by group or others. Remove that access, then start the Node again: chmod go-w '/opt/node/bin/node'. Or use a Node.js installation that only you or root can write.",
     );
     expect(
-      runtimeRefusal("/opt/node/bin/node", { ...safe, linkCount: 2n })?.message,
+      runtimeRefusal("/opt/node/bin/node", { ...safe, linkCount: 2n }, false)
+        ?.message,
     ).toContain("has more than one hard link");
   });
 
