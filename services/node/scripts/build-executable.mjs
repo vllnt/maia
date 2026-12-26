@@ -8,11 +8,11 @@ import { fileURLToPath, URL } from "node:url";
 import {
   releaseBuildFromEnvironment,
   sourceCommitFromEnvironment,
-} from "../../../scripts/lib/release-build.mjs";
+} from "../../../scripts/lib/release/release-build.mjs";
 import {
   buildStandaloneExecutable,
   npmPackageVersionOverrideFromEnvironment,
-} from "../../../scripts/lib/standalone-executable.mjs";
+} from "../../../scripts/lib/release/standalone-executable.mjs";
 import { NODE_BUNDLE_FILES } from "../dist/bundle/index.js";
 import {
   inspectManagedPiWorkerArtifact,
@@ -25,10 +25,10 @@ import {
   linuxProcessHostTarget,
 } from "./build-linux-process-host.mjs";
 import { buildDarwinProcessHost } from "./build-process-host.mjs";
-import { buildWindowsProcessHost } from "./build-windows-process-host.mjs";
-import { bundlePanel } from "./bundle-panel.mjs";
-import { planNativeProcessHosts } from "./native-host-plan.mjs";
-import { placePrebuiltProcessHost } from "./prebuilt-process-host.mjs";
+import { bundlePanel } from "./bundle/bundle-panel.mjs";
+import { buildWindowsProcessHost } from "./process-host/build-windows-process-host.mjs";
+import { planNativeProcessHosts } from "./process-host/native-host-plan.mjs";
+import { placePrebuiltProcessHost } from "./process-host/prebuilt-process-host.mjs";
 
 const packageDirectory = fileURLToPath(new URL("../", import.meta.url));
 const repositoryRoot = resolve(packageDirectory, "../..");
@@ -101,7 +101,7 @@ const nativeTargets = {
       "The source-only Windows candidate is linked with the static MSVC runtime; its redistribution/license review, signatures, protected installation, and real-boundary matrix remain explicitly unqualified. Dynamic system libraries are recorded above.",
   },
 };
-/** @param {import("./native-host-plan.mjs").NativeHostBuild} planned */
+/** @param {import("./process-host/native-host-plan.mjs").NativeHostBuild} planned */
 const buildNativeProcessHost = async ({ prebuiltPath, target }) => {
   const artifactPath = resolve(
     packageDirectory,
@@ -186,7 +186,7 @@ await buildStandaloneExecutable({
   // package dependency and the Node imports it on the first browser.open.
   external: ["playwright-core"],
   generatorPath: "services/node/scripts/build-executable.mjs",
-  launcher: "scripts/maia-node-launcher.mjs",
+  launcher: "scripts/bundle/maia-node-launcher.mjs",
   legacyArtifacts: ["maia-node.js", "maia-node.js.map"],
   missingReleaseEvidence: missingNpmReleaseEvidence,
   nativeArtifacts: nativeHosts.map(({ artifact }) => artifact),

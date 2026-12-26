@@ -13,12 +13,12 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
-import { gitFixtureInjectedEnvironmentEntries } from "../../lib/git-fixture-environment.mjs";
 import {
   initializeFixtureRepository,
   runCommand,
   runIsolatedGit,
 } from "../../lib/process.mjs";
+import { gitFixtureInjectedEnvironmentEntries } from "../../lib/testing/git-fixture-environment.mjs";
 import { secretScannerVersion } from "../secret-scan.mjs";
 
 import { checkStagedFiles, formatFix } from "./pre-commit.mjs";

@@ -6,14 +6,14 @@ import process from "node:process";
 import { parseArgs } from "node:util";
 
 import { isDirectRun } from "../dev/environment.mjs";
-import { inflateStandalonePayload } from "../lib/standalone-payload.mjs";
+import { inflateStandalonePayload } from "../lib/release/standalone-payload.mjs";
 
 import { inspectNpmTarball } from "./npm-packages.mjs";
 
 /**
  * Lists the environment variables the built release artifacts read, and
  * fails when one is a test switch: a release build compiles every test hook
- * out (`scripts/lib/release-build.mjs`), so no artifact may name one.
+ * out (`scripts/lib/release/release-build.mjs`), so no artifact may name one.
  *
  * A name is a test switch when one of its `_`-separated words is TEST,
  * FIXTURE or LIVE. The scan reads names, not read sites: a `process.env.NAME`

@@ -6,7 +6,7 @@ import { parse } from "yaml";
 
 import { nodeBundleFiles } from "../../../lib/node-bundle-files.mjs";
 import { runCommand } from "../../../lib/process.mjs";
-import { readPayloadSizes } from "../../../lib/standalone-payload.mjs";
+import { readPayloadSizes } from "../../../lib/release/standalone-payload.mjs";
 import { measureProtocolDeclarationGraph } from "../../../quality/verify-protocol-public-declarations.mjs";
 import { throwIfInterrupted } from "../checks/interrupt.mjs";
 import { measured, unavailable } from "../checks/measurement.mjs";

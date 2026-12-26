@@ -103,7 +103,7 @@ jobs:
       - name: Refuse a release that holds deployment-specific identifiers
         env:
           MAIA_GEN_DENYLIST: ${{ secrets.MAIA_GEN_DENYLIST }}
-        run: node scripts/quality/genericity.mjs --commits "$RELEASE_SHA^!"
+        run: node scripts/quality/genericity/genericity.mjs --commits "$RELEASE_SHA^!"
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
       - id: plan

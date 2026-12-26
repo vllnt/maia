@@ -120,7 +120,7 @@ void test("the summary counts each test once per run, the most frequent first, a
 const fakeApi = (answers) => {
   /** @type {Array<string>} */
   const requests = [];
-  /** @type {import("../../lib/github-api.mjs").FetchJson} */
+  /** @type {import("../../lib/github/api.mjs").FetchJson} */
   const fetchJson = (url, token) => {
     assert.equal(token, "test-token");
     const path =

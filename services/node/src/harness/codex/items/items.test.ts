@@ -20,8 +20,8 @@ import {
   type SessionItemSink,
 } from "../../../session/stream/index.js";
 import { makeSessionTestDatabase } from "../../../testing/database.js";
+import { workspaceWorkerCli } from "../../../testing/executor-node/index.js";
 import { sessionStreamOrderingViolations } from "../../../testing/session-stream-ordering.js";
-import { workspaceWorkerCli } from "../../../testing/worker-cli.js";
 import type { ExecutorSessionActivationInput } from "../../conversation/index.js";
 import { openCodexConversation } from "../session/index.js";
 import { classifyCodexRecord } from "../session-channel/index.js";

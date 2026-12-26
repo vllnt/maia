@@ -30,7 +30,7 @@ import { fileURLToPath, URL } from "node:url";
 
 import { Clock, Effect } from "effect";
 
-import { verifyReleaseManifest } from "../../../../scripts/lib/release-manifest-verifier.mjs";
+import { verifyReleaseManifest } from "../../../../scripts/lib/release/release-manifest-verifier.mjs";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,

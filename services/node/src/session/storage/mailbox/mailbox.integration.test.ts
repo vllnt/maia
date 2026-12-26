@@ -50,14 +50,14 @@ import {
   LATEST_SCHEMA_VERSION,
 } from "../../../storage/schema/index.js";
 import { builtNodeHomeEnvironment } from "../../../testing/built-node-environment.js";
+import { seedSessionTestProject } from "../../../testing/database.js";
 import {
   codexFixtureTarget,
   collectText,
   managerLayer,
   request,
   supportsDarwinHost,
-} from "../../../testing/darwin-native-host.js";
-import { seedSessionTestProject } from "../../../testing/database.js";
+} from "../../../testing/native-host/index.js";
 import { quietObservationCommits } from "../../../testing/observation-commits.js";
 
 import { createSessionMailbox } from "./mailbox.js";

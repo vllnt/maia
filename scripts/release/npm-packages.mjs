@@ -18,7 +18,7 @@ import { nodeBundleFiles } from "../lib/node-bundle-files.mjs";
 import {
   privateDataMatcher,
   readTerms,
-} from "../quality/private-data-policy.mjs";
+} from "../quality/genericity/private-data-policy.mjs";
 
 import { publishedChannelOf } from "./publish/version.mjs";
 

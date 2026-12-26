@@ -235,7 +235,7 @@ void test("every package that runs Vitest runs its tests with the quarantine run
     );
     assert.match(
       read(`${directory}/vitest.runner.mjs`),
-      /import \{ TestRunner \} from "vitest";[\s\S]*scripts\/lib\/test-quarantine\.mjs[\s\S]*export default withQuarantine\(TestRunner\);/u,
+      /import \{ TestRunner \} from "vitest";[\s\S]*scripts\/lib\/testing\/test-quarantine\.mjs[\s\S]*export default withQuarantine\(TestRunner\);/u,
       `${directory}: vitest.runner.mjs must export withQuarantine(TestRunner)`,
     );
   });

@@ -62,20 +62,20 @@ jobs:
       # full checkout above lets the check read every root. A pull request's
       # checkout is its merge commit, which reaches the head's roots too.
       - name: Check that the history grows from the public root
-        run: node scripts/quality/history-root.mjs HEAD
+        run: node scripts/quality/genericity/history-root.mjs HEAD
       # The planted fixture holds the canary term. This step fails when the
       # secret lacks it, so a secret that matches nothing never reads as a pass.
       - name: Check that the denylist detects the planted fixture
         env:
           MAIA_GEN_DENYLIST: ${{ secrets.MAIA_GEN_DENYLIST }}
-        run: node scripts/quality/genericity.mjs --self-test
+        run: node scripts/quality/genericity/genericity.mjs --self-test
       - name: Scan the files, commits, title and description of the pull request
         if: ${{ github.event_name == 'pull_request' }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           MAIA_GEN_DENYLIST: ${{ secrets.MAIA_GEN_DENYLIST }}
-        run: node scripts/quality/genericity.mjs --commits "$BASE_SHA..$HEAD_SHA" --event "$GITHUB_EVENT_PATH"
+        run: node scripts/quality/genericity/genericity.mjs --commits "$BASE_SHA..$HEAD_SHA" --event "$GITHUB_EVENT_PATH"
       # A new branch has an all-zero before; the scan then reads the pushed
       # commit alone.
       - name: Scan the files and commits of the push
@@ -89,7 +89,7 @@ jobs:
             *[!0]*) range="$BEFORE_SHA..$AFTER_SHA" ;;
             *) range="$AFTER_SHA^!" ;;
           esac
-          node scripts/quality/genericity.mjs --commits "$range"
+          node scripts/quality/genericity/genericity.mjs --commits "$range"
       # The files are the group's commit; the commits are every one the group
       # adds to its base.
       - name: Scan the files and commits of the merge group
@@ -98,4 +98,4 @@ jobs:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
           MAIA_GEN_DENYLIST: ${{ secrets.MAIA_GEN_DENYLIST }}
-        run: node scripts/quality/genericity.mjs --commits "$BASE_SHA..$HEAD_SHA"
+        run: node scripts/quality/genericity/genericity.mjs --commits "$BASE_SHA..$HEAD_SHA"

@@ -70,7 +70,7 @@ import {
   buildHelper,
   type BuiltHelper,
   describeHost,
-} from "./linux-native-host.js";
+} from "./native-host/index.js";
 import {
   allApprovalIds,
   answerAsPerson,

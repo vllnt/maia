@@ -60,11 +60,11 @@ import {
 } from "../../runtime/process/resource/native-host/index.js";
 import type { SessionSkill } from "../../skills-sync/index.js";
 import { makeMigratedTestDatabaseFile } from "../../testing/database.js";
+import { workspaceWorkerCli } from "../../testing/executor-node/index.js";
 import {
   FAKE_CODEX_APP_SERVER_SOURCE,
   FAKE_CODEX_HANG_MARKER,
 } from "../../testing/fake-codex-app-server.js";
-import { workspaceWorkerCli } from "../../testing/worker-cli.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import { forbiddenGatewayProxy } from "../testing/gateway-proxy.js";

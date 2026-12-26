@@ -16,7 +16,7 @@ import { sessionLifecycleRequestDigest } from "../../session/storage/record/inde
 import {
   steerUnsupported,
   vendorExecutorRegistry,
-} from "../../testing/executor-registry.js";
+} from "../../testing/fake-runtimes/index.js";
 import {
   adoptionGuardOf,
   type DiscoveryRequest,

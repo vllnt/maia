@@ -22,7 +22,7 @@ import {
   interactionTestPlatform,
   interactionTestProfile,
 } from "../testing/built-interaction.js";
-import { startCoordinatorMcp } from "../testing/coordinator-mcp.js";
+import { startCoordinatorMcp } from "../testing/executor-node/index.js";
 import {
   setUpAsPerson,
   startFakeExecutorNode,
