@@ -12,7 +12,7 @@ import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import {
   insertSession,
   openPortLeaseDatabase,
-} from "../testing/port-lease-database.js";
+} from "../testing/seeds/index.js";
 
 import { makeInboxService } from "./service.js";
 import { INBOX_PERSON_PRINCIPAL, postInboxItem } from "./store.js";

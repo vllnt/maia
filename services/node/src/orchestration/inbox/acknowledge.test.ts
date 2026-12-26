@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "vitest";
 
 import { MAX_SIGNED_SQLITE_INTEGER } from "../../storage/journal/index.js";
-import { makeSessionTestDatabase } from "../../testing/database.js";
+import { makeSessionTestDatabase } from "../../testing/database/index.js";
 import {
   openOrchestrationQuestion,
   replyOrchestrationQuestion,

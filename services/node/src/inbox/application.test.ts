@@ -6,7 +6,7 @@ import { describe, expect } from "vitest";
 import { makeApprovalService } from "../approval/index.js";
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
-import { openPortLeaseDatabase } from "../testing/port-lease-database.js";
+import { openPortLeaseDatabase } from "../testing/seeds/index.js";
 
 import { executeInboxRequest, type InboxRequest } from "./application.js";
 import { makeInboxService } from "./service.js";

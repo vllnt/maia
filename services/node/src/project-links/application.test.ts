@@ -9,7 +9,7 @@ import { Effect, Semaphore } from "effect";
 import { describe, expect } from "vitest";
 
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
-import { makeSessionTestDatabase } from "../testing/database.js";
+import { makeSessionTestDatabase } from "../testing/database/index.js";
 
 import {
   executeProjectLinksRequest,

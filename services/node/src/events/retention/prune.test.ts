@@ -20,7 +20,7 @@ import {
   LATEST_SCHEMA_VERSION,
   sqlitePolicy,
 } from "../../storage/schema/index.js";
-import { makeMigratedTestDatabase } from "../../testing/database.js";
+import { makeMigratedTestDatabase } from "../../testing/database/index.js";
 import { appendEvent } from "../index.js";
 import { listObservationRecords, readEventJournalSnapshot } from "../index.js";
 import { readEvents } from "../index.js";

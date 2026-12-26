@@ -7,14 +7,14 @@ import { appendAgentRevision, readAgent } from "../../agents/index.js";
 import { listObservationRecords } from "../../events/index.js";
 import { storeConnection } from "../../storage/transaction/index.js";
 import {
+  makeSessionTestDatabase,
+  seedSessionTestProject,
+} from "../../testing/database/index.js";
+import {
   disableTestAgent,
   seedTestAgent,
   seedTestAgentSession,
-} from "../../testing/agent.js";
-import {
-  makeSessionTestDatabase,
-  seedSessionTestProject,
-} from "../../testing/database.js";
+} from "../../testing/seeds/index.js";
 import type { RoutineRequest } from "../base/index.js";
 import {
   claimDueFires,

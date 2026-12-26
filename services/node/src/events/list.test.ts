@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import { makeMigratedTestDatabase } from "../testing/database.js";
+import { makeMigratedTestDatabase } from "../testing/database/index.js";
 
 import {
   appendEvent,

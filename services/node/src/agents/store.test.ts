@@ -26,7 +26,7 @@ import {
   seedSessionTestPrimaryCheckout,
   seedSessionTestProject,
   seedSessionTestWorkspace,
-} from "../testing/database.js";
+} from "../testing/database/index.js";
 
 import type { AgentsStoreRequest as AgentsRequest } from "./contract.js";
 import { executeAgentsStoreRequest } from "./store.js";

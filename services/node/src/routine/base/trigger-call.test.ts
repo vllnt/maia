@@ -12,7 +12,7 @@ import {
   makeTriggerFixture,
   signingSecret,
   type TriggerOptions,
-} from "../../testing/routine-trigger.js";
+} from "../../testing/seeds/index.js";
 import { signBody } from "../../webhooks/index.js";
 
 import {

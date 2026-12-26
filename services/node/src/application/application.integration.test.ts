@@ -29,7 +29,7 @@ import { makeCodeHostListing } from "../github/listing/index.js";
 import { goalDeliveryFor } from "../goal/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import { nodeDatabaseInternals } from "../storage/database/index.js";
-import { seedTestAgent } from "../testing/agent.js";
+import { seedTestAgent } from "../testing/seeds/index.js";
 
 import { runDesktopNode } from "./run-desktop-node.js";
 import {

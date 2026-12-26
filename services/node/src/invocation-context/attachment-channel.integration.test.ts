@@ -47,7 +47,7 @@ import {
   request,
   supportsDarwinHost,
 } from "../testing/native-host/index.js";
-import { quietObservationCommits } from "../testing/observation-commits.js";
+import { quietObservationCommits } from "../testing/seeds/index.js";
 
 import { makeInvocationAttachmentContextResolver } from "./application.js";
 import { makeInvocationAttachmentStore } from "./attachment-store.js";

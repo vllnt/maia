@@ -8,8 +8,8 @@ import { it } from "@effect/vitest";
 import { Effect, Exit } from "effect";
 import { afterAll, describe, expect } from "vitest";
 
-import { seedSessionTestProject } from "../testing/database.js";
-import { openPortLeaseDatabase } from "../testing/port-lease-database.js";
+import { seedSessionTestProject } from "../testing/database/index.js";
+import { openPortLeaseDatabase } from "../testing/seeds/index.js";
 
 import { executeReferenceRequest } from "./application.js";
 import { makeReferenceStore } from "./store.js";

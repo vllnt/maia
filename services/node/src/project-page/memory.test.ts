@@ -5,8 +5,8 @@ import { MAX_PROJECT_PAGES, MAX_PROJECT_PAGES_TOTAL } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import { seedTestAgent, seedTestAgentSession } from "../testing/agent.js";
-import { sessionTestRecordedAt } from "../testing/database.js";
+import { sessionTestRecordedAt } from "../testing/database/index.js";
+import { seedTestAgent, seedTestAgentSession } from "../testing/seeds/index.js";
 
 import {
   AGENT_MEMORY_BLOCK_ID,

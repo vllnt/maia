@@ -11,7 +11,7 @@ import {
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
-} from "../../../testing/database.js";
+} from "../../../testing/database/index.js";
 import { sessionStreamOrderingViolations } from "../../../testing/session-stream-ordering.js";
 import {
   type ClaudeRecording,

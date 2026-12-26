@@ -5,7 +5,7 @@ import type { RemoteNodeInstallPlan } from "@maiaos/protocol";
 import { ConfigProvider, Effect, FileSystem, Semaphore } from "effect";
 import { afterAll, beforeAll, describe, expect } from "vitest";
 
-import { openPortLeaseDatabase } from "../../testing/port-lease-database.js";
+import { openPortLeaseDatabase } from "../../testing/seeds/index.js";
 import { localRemoteCommand } from "../command/index.js";
 import {
   makeTestHome,

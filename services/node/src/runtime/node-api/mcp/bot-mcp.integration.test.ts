@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { makeApprovalService } from "../../../approval/index.js";
 import { makeInboxService } from "../../../inbox/index.js";
 import { makePrincipalDatabaseOperations } from "../../../principal/index.js";
-import { makeSessionTestDatabase } from "../../../testing/database.js";
+import { makeSessionTestDatabase } from "../../../testing/database/index.js";
 import { freePort } from "../../../testing/processes/index.js";
 import { makeNodeRuntimeError } from "../../errors/index.js";
 import { NodeApiServer } from "../index.js";

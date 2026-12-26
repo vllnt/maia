@@ -17,7 +17,7 @@ import {
 import {
   makeSessionTestDatabase,
   seedSessionTestWorkspace,
-} from "../../testing/database.js";
+} from "../../testing/database/index.js";
 import { createOrchestrationRun } from "../run-create/index.js";
 import {
   actorId,

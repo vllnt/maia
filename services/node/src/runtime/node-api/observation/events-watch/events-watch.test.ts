@@ -11,7 +11,7 @@ import { TestClock } from "effect/testing";
 import { expect, it } from "vitest";
 
 import type { ObservationCommitSignal } from "../../../../storage/journal/index.js";
-import { quietObservationCommits } from "../../../../testing/observation-commits.js";
+import { quietObservationCommits } from "../../../../testing/seeds/index.js";
 import { token } from "../../testing/observation-socket.js";
 
 import { serveEventsWatch } from "./events-watch.js";

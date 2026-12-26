@@ -14,7 +14,7 @@ import {
   makeMigratedTestDatabaseFile,
   makeSessionTestDatabase,
   sessionTestRecordedAt,
-} from "../testing/database.js";
+} from "../testing/database/index.js";
 
 import {
   makeProjectLinksDatabaseOperations,

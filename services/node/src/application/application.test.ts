@@ -24,7 +24,7 @@ import {
   makeSessionTestDatabase,
   seedSessionTestProject,
   sessionTestRecordedAt,
-} from "../testing/database.js";
+} from "../testing/database/index.js";
 import { makeWebhooksDatabaseOperations } from "../webhooks/index.js";
 
 import {

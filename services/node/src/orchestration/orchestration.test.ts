@@ -9,7 +9,7 @@ import {
   createTerminal,
   terminalCreateRequestDigest,
 } from "../terminal/storage/index.js";
-import { makeSessionTestDatabase } from "../testing/database.js";
+import { makeSessionTestDatabase } from "../testing/database/index.js";
 
 import {
   acknowledgeOrchestrationDelivery,

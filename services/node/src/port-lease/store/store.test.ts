@@ -15,7 +15,7 @@ import {
   openPortLeaseDatabase,
   operator,
   setSessionState,
-} from "../../testing/port-lease-database.js";
+} from "../../testing/seeds/index.js";
 
 import type { PortLeaseRequest } from "./contract.js";
 

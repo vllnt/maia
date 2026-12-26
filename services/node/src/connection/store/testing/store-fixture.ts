@@ -1,6 +1,6 @@
 import { Effect, Semaphore } from "effect";
 
-import { makeMigratedTestDatabase } from "../../../testing/database.js";
+import { makeMigratedTestDatabase } from "../../../testing/database/index.js";
 import { makeConnectionDatabaseOperations } from "../../index.js";
 import type { ConnectionRequest } from "../../records/index.js";
 

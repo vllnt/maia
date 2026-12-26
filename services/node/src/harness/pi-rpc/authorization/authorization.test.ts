@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { shadowTableWithLooseCopy } from "../../../testing/database.js";
+import { shadowTableWithLooseCopy } from "../../../testing/database/index.js";
 
 import {
   applyPiRpcIntegrationAuthorization,

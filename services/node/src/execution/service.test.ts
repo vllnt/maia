@@ -19,7 +19,7 @@ import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../storage/database/index.js";
-import { seedSessionTestProject } from "../testing/database.js";
+import { seedSessionTestProject } from "../testing/database/index.js";
 
 import {
   executionCommandRunRequestDigest,

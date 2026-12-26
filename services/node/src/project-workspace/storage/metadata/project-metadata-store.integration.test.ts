@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { expect } from "vitest";
 
 import { readWorkspaceSnapshot } from "../../../session/storage/index.js";
-import { makeMigratedTestDatabase } from "../../../testing/database.js";
+import { makeMigratedTestDatabase } from "../../../testing/database/index.js";
 import type { ProjectMetadataRequest } from "../../contract/index.js";
 import { executeContainerStoreRequest } from "../store/index.js";
 import { projectWorkspaceRequestDigest } from "../store/index.js";
