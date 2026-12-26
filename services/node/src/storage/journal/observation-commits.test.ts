@@ -491,7 +491,7 @@ describe("observation commit writers", () => {
           // restored and kept database without write access to count later events.
           "remote/host/written-query.ts",
           // Writes integration authorization tables alone; checked below.
-          "runtime/process/resource/integration-authorization-manager.ts",
+          "runtime/process/resource/integration-authorization-manager/connection.ts",
           // Opens without write access: a migration backup to verify, the database file to report compatibility.
           "storage/database/file/files.ts",
           "storage/database/file/inspect.ts",
