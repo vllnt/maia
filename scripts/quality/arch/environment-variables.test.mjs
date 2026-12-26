@@ -13,8 +13,8 @@ import test from "node:test";
 import {
   MIN_WEBHOOK_SECRET_BYTES,
   WEBHOOK_SECRET_ENV_PREFIX,
-} from "../../packages/protocol/src/webhooks/policy.ts";
-import { repositoryRoot } from "../dev/environment.mjs";
+} from "../../../packages/protocol/src/webhooks/policy.ts";
+import { repositoryRoot } from "../../dev/environment.mjs";
 
 import {
   ALL_VARIABLES,
@@ -26,7 +26,7 @@ import {
   USER_FACING_LIMIT,
 } from "./environment-variables.mjs";
 
-const SELF = "scripts/quality/environment-variables.mjs";
+const SELF = "scripts/quality/arch/environment-variables.mjs";
 
 /** @param {ReadonlyArray<string>} names @returns {ReadonlyArray<{ name: string; where: string }>} */
 const readsOf = (names) =>

@@ -438,7 +438,7 @@ lists the old spelling.
 ### Environment variables
 
 `pnpm check:static` (so CI too) and `pnpm check:changed` run
-`node scripts/quality/environment-variables.mjs`. A person runs Maia with no
+`node scripts/quality/arch/environment-variables.mjs`. A person runs Maia with no
 environment variable, and at most 4 `MAIA_` variables are ever theirs to set;
 every other setting is a `config.toml` key. The check reads shipped source (the
 `src` of each app, package and service, the Node's `native` C sources,
@@ -1384,7 +1384,7 @@ A branch can name its pull request draft:
 `git config branch.<name>.pullRequestBodyFile <file>`, and
 `branch.<name>.pullRequestTitle <title>` for its title. Before the quick
 checks, pre-push then runs
-`node scripts/quality/pre-critic.mjs <file> --text` on the draft and
+`node scripts/quality/gate/pre-critic.mjs <file> --text` on the draft and
 refuses the push on what CI's checks of a pull request's text would fail: the title as the subject that lands on main,
 the public-data rules, an acceptance paragraph Git reads differently and
 an acceptance trailer of the commits that the last paragraph lacks. A
@@ -1775,7 +1775,7 @@ Before you ask for a review, run this with the description you will
 squash with:
 
 ```sh
-node scripts/quality/pre-critic.mjs <description-file>
+node scripts/quality/gate/pre-critic.mjs <description-file>
 ```
 
 It lists every finding at once: a missing row or proof, an acceptance

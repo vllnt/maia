@@ -4,37 +4,37 @@ import { basename, join } from "node:path";
 import process from "node:process";
 import { parseArgs } from "node:util";
 
-import { CANARY_PLAN } from "../benchmarks/canary-verify.mjs";
-import { KPIS } from "../benchmarks/measure.mjs";
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { descriptionTrailerValues } from "../lib/github/commit-message.mjs";
-import { runCommand, runRepositoryGit } from "../lib/process.mjs";
-import { metricsDirectory } from "../metrics/history/history.mjs";
+import { CANARY_PLAN } from "../../benchmarks/canary-verify.mjs";
+import { KPIS } from "../../benchmarks/measure.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { descriptionTrailerValues } from "../../lib/github/commit-message.mjs";
+import { runCommand, runRepositoryGit } from "../../lib/process.mjs";
+import { metricsDirectory } from "../../metrics/history/history.mjs";
 import {
   acceptanceTrailer,
   parseAcceptances,
-} from "../metrics/verdict/acceptance.mjs";
-
-import { checkSubject, titleVariable } from "./change-guard.mjs";
+} from "../../metrics/verdict/acceptance.mjs";
+import { checkSubject, titleVariable } from "../change-guard.mjs";
 import {
   describeScope,
   localChangedPaths,
   resolveChangeScope,
   runGit,
-} from "./change-scope.mjs";
+} from "../change-scope.mjs";
 import {
   acceptanceKeys,
   commitLog,
   missingTrailers,
-} from "./ci-guards/description-trailers.mjs";
-import { defaultBase } from "./gate/check-changed.mjs";
-import { coveringStamp } from "./gate/gate-stamp.mjs";
-import { changeGrowth, failLines } from "./growth.mjs";
-import { draftProblems } from "./public-check/outgoing.mjs";
+} from "../ci-guards/description-trailers.mjs";
+import { changeGrowth, failLines } from "../growth.mjs";
+import { draftProblems } from "../public-check/outgoing.mjs";
+
+import { defaultBase } from "./check-changed.mjs";
+import { coveringStamp } from "./gate-stamp.mjs";
 
 /**
  * The hygiene a critic would send back, checked before a builder asks for a
- * review and reported all at once: `node scripts/quality/pre-critic.mjs
+ * review and reported all at once: `node scripts/quality/gate/pre-critic.mjs
  * <description-file> [--base <ref>] [--title <title>]`, with the pull
  * request description the merge queue squashes with. It checks that
  * - the title passes as the subject that lands on main, and the title and
@@ -638,7 +638,7 @@ export const preCritic = (draft) => {
 };
 
 const usage =
-  "Usage: node scripts/quality/pre-critic.mjs <description-file> [--base <ref>] [--title <title>] [--text]";
+  "Usage: node scripts/quality/gate/pre-critic.mjs <description-file> [--base <ref>] [--title <title>] [--text]";
 
 /** @param {ReadonlyArray<string>} arguments_ */
 const parseArguments = (arguments_) => {
