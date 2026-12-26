@@ -5,12 +5,12 @@ import type {
 } from "@maiaos/protocol";
 import { Cause, Effect } from "effect";
 
-import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import type { NodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   sessionInboxAckRequestDigest,
   type SessionMailboxDatabaseOperations,
   sessionMessageRequestDigest,
-} from "../storage/mailbox/index.js";
+} from "../../storage/mailbox/index.js";
 
 export type SessionMailboxRequest = Extract<
   LocalNodeRequestPayload,

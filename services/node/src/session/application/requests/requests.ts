@@ -9,26 +9,26 @@ import type {
 import { EXECUTOR_IDS, MANAGER_EXISTS_ERROR_CODE } from "@maiaos/protocol";
 import { Clock, Effect, Option } from "effect";
 
-import { AgentDefinitionResolver } from "../../agent/index.js";
+import { AgentDefinitionResolver } from "../../../agent/index.js";
 import type {
   ExecutorKind,
   ExecutorRegistry,
   PiManagedRuntimeService,
-} from "../../harness/conversation/index.js";
-import { isVendorExecutor } from "../../harness/registry/index.js";
-import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
-import type { ProviderPoolService } from "../../provider/index.js";
+} from "../../../harness/conversation/index.js";
+import { isVendorExecutor } from "../../../harness/registry/index.js";
+import type { RepositoryInspector } from "../../../project-workspace/repository/index.js";
+import type { ProviderPoolService } from "../../../provider/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
-import { createsWritingSession } from "../../session-guard/index.js";
-import type { NodeDatabaseOperations } from "../../storage/database/operations/index.js";
+} from "../../../runtime/errors/index.js";
+import { createsWritingSession } from "../../../session-guard/index.js";
+import type { NodeDatabaseOperations } from "../../../storage/database/operations/index.js";
 import {
   carriedBy,
   FORK_HANDOFF_TURN_LIMIT,
   forkHandoff,
-} from "../handoff/index.js";
+} from "../../handoff/index.js";
 import {
   hostAuthorityDeniedToSessions,
   type HostAuthoritySetting,
@@ -38,14 +38,14 @@ import {
   requireHostAuthorityExecutor,
   requireLaunchAllowed,
   requirePermissionForExecutor,
-} from "../host-authority/index.js";
+} from "../../host-authority/index.js";
 import {
   previewConflict,
   previewDeadline,
   previewProofBinding,
   requireConfirmation,
   requireMintedPreview,
-} from "../preview-proof/index.js";
+} from "../../preview-proof/index.js";
 import {
   claimsManagerSlot,
   type CreateSessionWorktree,
@@ -54,7 +54,7 @@ import {
   sessionStartResultFromCommand,
   type SessionToolSelection,
   successorToolSelection,
-} from "../storage/index.js";
+} from "../../storage/index.js";
 import {
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
@@ -63,40 +63,41 @@ import {
   sessionSettingsSetRequestDigest,
   sessionStartRequestDigest,
   sessionUnarchiveRequestDigest,
-} from "../storage/record/index.js";
-import type { SessionWorktreeService } from "../worktree/index.js";
-
+} from "../../storage/record/index.js";
+import type { SessionWorktreeService } from "../../worktree/index.js";
 import {
   scheduleNewSessionActivation,
   scheduleResumedSession,
   type SessionActivationServices,
-} from "./activation.js";
-import { archiveSession, codingSessionsUnavailable } from "./archive.js";
+} from "../activation/index.js";
 import {
   requireDelegationAdmission,
   spawnCreateRequest,
   spawnDelegation,
   spawnDigest,
-} from "./delegate.js";
-import { forkDigest, type ForkRerun, rerunLabel } from "./fork/index.js";
+} from "../delegation/index.js";
+import { waitSession } from "../delegation/index.js";
+import { forkDigest, type ForkRerun, rerunLabel } from "../fork/index.js";
 import {
   type SessionShowReads,
   showSessionHolding,
   showSessionWithWorktree,
   withSessionHeldTasks,
-} from "./held.js";
+} from "../observation/index.js";
 import {
   listSessionsWithAttention,
   observeSessions,
   personListReads,
   type SessionListServices,
-} from "./observe.js";
-import { type PlacementServices, showPlacement } from "./placement.js";
+} from "../observation/index.js";
 import {
   type SessionSettingsServices,
   setSessionSettingsRequest,
-} from "./settings/index.js";
-import { executeSetupRequest } from "./setup/index.js";
+} from "../settings/index.js";
+import { executeSetupRequest } from "../setup/index.js";
+
+import { archiveSession, codingSessionsUnavailable } from "./archive.js";
+import { type PlacementServices, showPlacement } from "./placement.js";
 import {
   confirmInPlaceSwitch,
   drainRuntimeUnder,
@@ -107,7 +108,6 @@ import {
   switchedExecutor,
   type SwitchTarget,
 } from "./switch.js";
-import { waitSession } from "./wait.js";
 
 type SessionRequest = Extract<
   LocalNodeRequestPayload,

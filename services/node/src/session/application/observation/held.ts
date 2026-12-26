@@ -7,7 +7,7 @@ import {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import type { NodeRuntimeError } from "../../../runtime/errors/index.js";
 
 /** The board tasks each Session holds now, read in one query for every Session asked. */
 export type ReadHeldTasks = (

@@ -7,7 +7,7 @@ import {
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 
 import {
   type DelegationServices,

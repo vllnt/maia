@@ -10,69 +10,69 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   makeConversationRuntimeService,
   type SessionConversation,
-} from "../../harness/conversation/index.js";
+} from "../../../harness/conversation/index.js";
 import type {
   PiManagedRuntimeService,
   PiManagedSessionActivationInput,
-} from "../../harness/pi-managed/index.js";
-import { RepositoryInspector } from "../../project-workspace/repository/index.js";
-import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
-import type { ResolvedProfilePaths } from "../../runtime/index.js";
+} from "../../../harness/pi-managed/index.js";
+import { RepositoryInspector } from "../../../project-workspace/repository/index.js";
+import { projectWorkspaceRequestDigest } from "../../../project-workspace/storage/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import type { ResolvedProfilePaths } from "../../../runtime/index.js";
 import {
   CurrentNodeSettings,
   defaultNodeSettings,
-} from "../../settings/index.js";
+} from "../../../settings/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../../storage/database/index.js";
+} from "../../../storage/database/index.js";
 import {
   migrationThirtyFourSql,
   migrationThirtyOneSql,
   sessionExecutorBindingsTableSql,
-} from "../../storage/migrations/v030-v039/index.js";
+} from "../../../storage/migrations/v030-v039/index.js";
 import {
   migrationFortyEightSql,
   migrationFortyFourSql,
   migrationFortySevenSql,
   sessionExecutorBindingModelSql,
-} from "../../storage/migrations/v040-v049/index.js";
+} from "../../../storage/migrations/v040-v049/index.js";
 import {
   migrationFiftyEightSql,
   migrationFiftyFiveSql,
   migrationFiftyFourSql,
   runtimeFailureColumnsSql,
-} from "../../storage/migrations/v050-v059/index.js";
+} from "../../../storage/migrations/v050-v059/index.js";
 import {
   migrationSixtyNineSql,
   migrationSixtyTwoSql,
   runEventJournalMigration,
-} from "../../storage/migrations/v060-v069/index.js";
+} from "../../../storage/migrations/v060-v069/index.js";
 import {
   migrationSeventyEightSql,
   migrationSeventyNineSql,
   migrationSeventySql,
   migrationSeventyThreeSql,
   migrationSeventyTwoSql,
-} from "../../storage/migrations/v070-v079/index.js";
-import { migrationEightySql } from "../../storage/migrations/v080-v089/index.js";
-import { migrationOneHundredOneSql } from "../../storage/migrations/v100-v109/index.js";
+} from "../../../storage/migrations/v070-v079/index.js";
+import { migrationEightySql } from "../../../storage/migrations/v080-v089/index.js";
+import { migrationOneHundredOneSql } from "../../../storage/migrations/v100-v109/index.js";
 import {
   migrationOneHundredTwentyEightSql,
   sessionWakeOnChildSettleColumnSql,
-} from "../../storage/migrations/v120-v129/index.js";
+} from "../../../storage/migrations/v120-v129/index.js";
 import {
   migrationOneHundredFortyFourSql,
   migrationOneHundredFortyNineSql,
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySql,
-} from "../../storage/migrations/v140-v149/index.js";
-import { migrationOneHundredFiftyThreeSql } from "../../storage/migrations/v150-v159/index.js";
+} from "../../../storage/migrations/v140-v149/index.js";
+import { migrationOneHundredFiftyThreeSql } from "../../../storage/migrations/v150-v159/index.js";
 import {
   seedSessionTestPrimaryCheckout,
   seedTriggersTableSql,
-} from "../../testing/database.js";
+} from "../../../testing/database.js";
 import {
   addSessionActivityColumnsSql,
   addSessionBindingSequenceSql,
@@ -94,26 +94,26 @@ import {
   dropSessionUsageLimitSql,
   dropSessionWakeOptInSql,
   dropTurnUsageRecordSql,
-} from "../../testing/legacy-session.js";
+} from "../../../testing/legacy-session.js";
 import {
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
   sessionStartRequestDigest,
-} from "../storage/record/index.js";
+} from "../../storage/record/index.js";
 import {
   turnInterruptRequestDigest,
   turnSendRequestDigest,
-} from "../turn/storage/index.js";
+} from "../../turn/storage/index.js";
+import {
+  endStoppedSessionRuntime,
+  executeSessionRequest,
+  startSessionRequest,
+} from "../requests/index.js";
 
 import {
   reconcileSessionActivations,
   scheduleNewSessionActivation,
 } from "./activation.js";
-import {
-  endStoppedSessionRuntime,
-  executeSessionRequest,
-  startSessionRequest,
-} from "./requests.js";
 
 const actorId = "actor_local_user";
 

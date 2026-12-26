@@ -17,12 +17,12 @@ import type {
   PiManagedRuntimeService,
   RuntimeSessionObservation,
   RuntimeTurnObservation,
-} from "../../harness/conversation/index.js";
-import type { NodeRuntimeError } from "../../runtime/errors/index.js";
-import type { SessionListAttentionContext } from "../storage/index.js";
+} from "../../../harness/conversation/index.js";
+import type { NodeRuntimeError } from "../../../runtime/errors/index.js";
+import type { SessionListAttentionContext } from "../../storage/index.js";
+import { PERSON_ACTOR_ID } from "../triage/index.js";
 
 import { type ReadHeldTasks, withHeldTasks } from "./held.js";
-import { PERSON_ACTOR_ID } from "./triage/index.js";
 
 const MAX_OBSERVED_SESSIONS = 64;
 
