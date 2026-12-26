@@ -175,7 +175,7 @@ the Maia site per release tag:
 ### For AI tools
 
 - [`llms.txt`](./llms.txt): an index of the documentation and the component
-  READMEs, one line each. `node scripts/quality/llms-files.mjs --full <path>`
+  READMEs, one line each. `node scripts/quality/documentation/llms-files.mjs --full <path>`
   writes that index followed by the full text of every docs page.
 - [`AGENTS.md`](./AGENTS.md): the rules for every change, with the
   documentation and component maps.

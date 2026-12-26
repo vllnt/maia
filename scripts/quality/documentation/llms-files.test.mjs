@@ -73,7 +73,7 @@ const createTree = (context) => {
 };
 
 const drift =
-  "llms.txt:1: [llms-files] differs from docs/nav.json, the pages' titles and descriptions and the README's repository map; run node scripts/quality/llms-files.mjs and commit the result";
+  "llms.txt:1: [llms-files] differs from docs/nav.json, the pages' titles and descriptions and the README's repository map; run node scripts/quality/documentation/llms-files.mjs and commit the result";
 
 const indexStart = [
   "# Maia OS",
@@ -143,7 +143,7 @@ void test("a nav.json change, a missing index and a missing linked file each fai
   rmSync(join(root, ".github/SUPPORT.md"));
   assert.deepEqual(checkLlmsFiles({ root }), [
     drift,
-    "scripts/quality/llms-files.mjs:1: [llms-files] .github/SUPPORT.md does not exist; fix its entry in repositoryLinks or its row in the README's repository map",
+    "scripts/quality/documentation/llms-files.mjs:1: [llms-files] .github/SUPPORT.md does not exist; fix its entry in repositoryLinks or its row in the README's repository map",
   ]);
 });
 
@@ -157,6 +157,6 @@ void test("a changed README map row, a missing component README and a page witho
   generate(root);
   assert.deepEqual(checkLlmsFiles({ root }), [
     'docs/index.mdx:1: [llms-files] no paragraph under "## What works today"; the index quotes it as Maia\'s status',
-    "scripts/quality/llms-files.mjs:1: [llms-files] apps/cli/README.md does not exist; fix its entry in repositoryLinks or its row in the README's repository map",
+    "scripts/quality/documentation/llms-files.mjs:1: [llms-files] apps/cli/README.md does not exist; fix its entry in repositoryLinks or its row in the README's repository map",
   ]);
 });

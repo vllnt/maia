@@ -284,7 +284,7 @@ export const checks = [
     removal: "when the docs site no longer imports docs/ from this repository",
     rule: "docs/ follows the layout the docs site imports",
     runs: "pre-push; CI static checks",
-    source: "scripts/quality/documentation-contract.mjs",
+    source: "scripts/quality/documentation/documentation-contract.mjs",
   }),
   {
     ci: "static checks job",
@@ -297,7 +297,7 @@ export const checks = [
         owner: documentation,
         removal: "never: extend it to AGENTS.md",
         rule: "counts and lists in docs match the code; the architecture page names the published packages and the checks below",
-        source: "scripts/quality/documentation-drift.mjs",
+        source: "scripts/quality/documentation/documentation-drift.mjs",
       },
       {
         id: "instruction-budget",

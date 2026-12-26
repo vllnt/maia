@@ -201,8 +201,8 @@ const generatedChecks = [
   },
   {
     arguments: ["--check"],
-    note: "llms.txt: `node scripts/quality/llms-files.mjs`",
-    script: "scripts/quality/llms-files.mjs",
+    note: "llms.txt: `node scripts/quality/documentation/llms-files.mjs`",
+    script: "scripts/quality/documentation/llms-files.mjs",
   },
   {
     arguments: [],

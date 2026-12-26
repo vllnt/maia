@@ -1,13 +1,12 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { repositoryRoot } from "../dev/environment.mjs";
-
+import { repositoryRoot } from "../../dev/environment.mjs";
 import {
   parseDesktopConfirmationExemptions,
   parseDesktopReviewedMethods,
   parseProtocolMethods,
-} from "./registry/registry-parity.mjs";
+} from "../registry/registry-parity.mjs";
 
 const desktopReadme = "apps/desktop/README.md";
 const tauriHandlers = "apps/desktop/src-tauri/src/lib.rs";
@@ -138,7 +137,7 @@ const checkCountClaim = (
   const stated = pattern.exec(text)?.[1];
   if (stated === undefined) {
     return [
-      `${document}: no statement of the ${subject} count matches ${String(pattern)}; update the claim table in scripts/quality/documentation-drift.mjs`,
+      `${document}: no statement of the ${subject} count matches ${String(pattern)}; update the claim table in scripts/quality/documentation/documentation-drift.mjs`,
     ];
   }
   const actual = count(code);
@@ -330,7 +329,7 @@ export const checkArchitecturePageDrift = ({
   const stages = labelledList(page, "Where each check runs in CI:");
   if (packages === null || stages === false)
     return [
-      `${architecturePage}: no ${packages === null ? '"The <count> published package names stay: ..." sentence' : '"Where each check runs in CI:" list'}; restore it or update scripts/quality/documentation-drift.mjs`,
+      `${architecturePage}: no ${packages === null ? '"The <count> published package names stay: ..." sentence' : '"Where each check runs in CI:" list'}; restore it or update scripts/quality/documentation/documentation-drift.mjs`,
     ];
   return [...packageFindings(root, packages), ...stageFindings(stages, checks)];
 };

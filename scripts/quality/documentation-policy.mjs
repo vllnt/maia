@@ -19,7 +19,7 @@ import { checks } from "./architecture-manifest.mjs";
 import {
   checkArchitecturePageDrift,
   checkDocumentationDrift,
-} from "./documentation-drift.mjs";
+} from "./documentation/documentation-drift.mjs";
 import {
   checkGuidePairs,
   checkInstructionBudgets,

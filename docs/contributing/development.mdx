@@ -351,7 +351,7 @@ temporary repositories.
 ### Documentation contract
 
 `pnpm check:static` (so CI too) and `pnpm check:changed` run
-`scripts/quality/documentation-contract.mjs`; `pnpm lint:documentation-contract`
+`scripts/quality/documentation/documentation-contract.mjs`; `pnpm lint:documentation-contract`
 runs it alone. It checks what the external docs site imports from `docs/` at a
 release tag: pages at `docs/index.mdx` and `docs/<section>/<slug>.mdx` with
 frontmatter, plain MDX (no import, export, HTML, JSX or `{` expression outside
@@ -365,10 +365,10 @@ when `llms.txt` at the root, the index of the docs for AI tools, differs from
 what `docs/nav.json`, the pages' titles and descriptions, the status paragraph
 of `docs/index.mdx` and the README's repository map give: a pull request that
 adds, renames or re-describes a docs page, or changes a row of that map, runs
-`node scripts/quality/llms-files.mjs` and commits `llms.txt`. The
+`node scripts/quality/documentation/llms-files.mjs` and commits `llms.txt`. The
 repository commits the index alone. The index followed by the text of every
 page is produced on demand, at a path you name:
-`node scripts/quality/llms-files.mjs --full <path>`. A finding names
+`node scripts/quality/documentation/llms-files.mjs --full <path>`. A finding names
 the file, the line and the rule, and the comment at the top of the script
 states the whole contract. The genericity check scans `docs/` for
 deployment-specific and third-party names.
