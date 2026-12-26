@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   makeSessionTestDatabase,
   seedSessionTestWorkspace,
-} from "../../../testing/database.js";
+} from "../../../testing/database/index.js";
 import { createSession } from "../index.js";
 import { sessionCreateRequestDigest } from "../record/index.js";
 

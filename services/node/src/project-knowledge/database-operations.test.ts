@@ -16,7 +16,7 @@ import {
 import {
   seedSessionTestProject,
   sessionTestRecordedAt,
-} from "../testing/database.js";
+} from "../testing/database/index.js";
 
 import { searchKnowledge } from "./read/index.js";
 import {

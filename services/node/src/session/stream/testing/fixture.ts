@@ -9,7 +9,7 @@ import { Effect, Semaphore } from "effect";
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
-} from "../../../testing/database.js";
+} from "../../../testing/database/index.js";
 import { makeSessionStreamDatabaseOperations } from "../database-operations.js";
 
 /** A Session row the attach operation can find, in the seeded test Workspace. */

@@ -9,7 +9,7 @@ import { expect } from "vitest";
 import { startSession } from "../session/storage/index.js";
 import { showSession } from "../session/storage/record/index.js";
 import { configureDatabase } from "../storage/schema/index.js";
-import { sessionTestRecordedAt } from "../testing/database.js";
+import { sessionTestRecordedAt } from "../testing/database/index.js";
 
 import { makeAgentPermissionDatabaseOperations } from "./permission-database-operations.js";
 import { preflightAgentPermissions } from "./permission-preflight.js";

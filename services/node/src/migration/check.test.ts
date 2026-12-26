@@ -17,8 +17,8 @@ import {
   grantTestConnection,
   seedTestConnection,
 } from "../testing/access/index.js";
-import { seedTestAgent } from "../testing/agent.js";
-import { makeSessionTestDatabase } from "../testing/database.js";
+import { makeSessionTestDatabase } from "../testing/database/index.js";
+import { seedTestAgent } from "../testing/seeds/index.js";
 
 import { checkMigrationPlan, type MigrationCheckServices } from "./check.js";
 

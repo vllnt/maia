@@ -10,7 +10,7 @@ import {
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
-} from "../../../testing/database.js";
+} from "../../../testing/database/index.js";
 import {
   listSessions,
   sessionCreateRequestDigest,

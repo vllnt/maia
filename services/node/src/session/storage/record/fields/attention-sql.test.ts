@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   makeMigratedTestDatabase,
   seedSessionTestProject,
-} from "../../../../testing/database.js";
+} from "../../../../testing/database/index.js";
 
 import { lastTurnFailedSql } from "./attention-sql.js";
 

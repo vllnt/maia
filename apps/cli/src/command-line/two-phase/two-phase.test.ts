@@ -251,8 +251,8 @@ const NOT_A_RAW_PREVIEW = new Set([
   "remote-node/commands.ts remoteNodeInstallConfirmParametersSchema",
   "remote-node/commands.ts remoteNodeRegisterConfirmParametersSchema",
   "remote-node/commands.ts remoteNodeRemoveConfirmParametersSchema",
-  "routine/commands.ts change.schema",
-  "routine/commands.ts schema",
+  "routine/commands/previewed.ts change.schema",
+  "routine/commands/previewed.ts schema",
 ]);
 
 /** A catalog node: a schema, or a reference the catalog shares between schemas, even for a field list. */

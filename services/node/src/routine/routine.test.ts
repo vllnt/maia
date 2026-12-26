@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { appendEvent, pruneOldest } from "../events/index.js";
 import { storeConnection } from "../storage/transaction/index.js";
-import { makeSessionTestDatabase } from "../testing/database.js";
+import { makeSessionTestDatabase } from "../testing/database/index.js";
 
 import type { RoutineRequest } from "./base/index.js";
 import {

@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { listAggregateEvents, pruneOldest } from "../events/index.js";
-import { makeSessionTestDatabase } from "../testing/database.js";
+import { makeSessionTestDatabase } from "../testing/database/index.js";
 
 import { makeRefusalLimiter } from "./database-operations.js";
 import {

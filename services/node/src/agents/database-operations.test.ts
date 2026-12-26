@@ -2,7 +2,7 @@ import { it } from "@effect/vitest";
 import { Clock, Effect, Semaphore } from "effect";
 import { describe, expect } from "vitest";
 
-import { makeSessionTestDatabase } from "../testing/database.js";
+import { makeSessionTestDatabase } from "../testing/database/index.js";
 
 import { makeAgentsDatabaseOperations } from "./database-operations.js";
 

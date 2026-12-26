@@ -17,8 +17,8 @@ import {
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
-} from "../../../testing/database.js";
-import { makeReadySession } from "../../../testing/ready-session.js";
+} from "../../../testing/database/index.js";
+import { makeReadySession } from "../../../testing/seeds/index.js";
 import {
   claimQueuedSessionActivation,
   completeSessionActivation,

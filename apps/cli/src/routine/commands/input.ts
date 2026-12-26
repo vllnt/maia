@@ -8,7 +8,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { decodeJsonText } from "../command-line/emit/index.js";
+import { decodeJsonText } from "../../command-line/emit/index.js";
 import {
   CliArgumentError,
   type ParsedOptions,
@@ -16,11 +16,10 @@ import {
   readOptionalRevision,
   readPageSize,
   requirePositionals,
-} from "../command-line/input/index.js";
-import { commandIdentifier } from "../local-node/index.js";
-import { readTextFile } from "../text-input/index.js";
-
-import { issueListOf } from "./portable/index.js";
+} from "../../command-line/input/index.js";
+import { commandIdentifier } from "../../local-node/index.js";
+import { readTextFile } from "../../text-input/index.js";
+import { issueListOf } from "../portable/index.js";
 
 const STATES = ["active", "disabled", "paused"] as const;
 

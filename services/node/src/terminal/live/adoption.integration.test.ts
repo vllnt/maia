@@ -30,11 +30,6 @@ import {
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
 import {
-  profilePaths,
-  runGit,
-  seedWorkspace,
-} from "../../testing/live-terminal-workspace.js";
-import {
   BUILD_TIMEOUT_MILLISECONDS,
   buildHelper,
   type BuiltHelper,
@@ -53,6 +48,11 @@ import {
   readFrom,
   readUntilShown,
 } from "../../testing/restarts/index.js";
+import {
+  profilePaths,
+  runGit,
+  seedWorkspace,
+} from "../../testing/seeds/index.js";
 import {
   keptTerminalDirectory,
   makeKeptTerminalRecords,

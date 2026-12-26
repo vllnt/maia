@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Option } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { seedSessionTestWorkspace } from "../../../../testing/database.js";
+import { seedSessionTestWorkspace } from "../../../../testing/database/index.js";
 import { applyMigrations, configureDatabase } from "../../../schema/index.js";
 
 const VERSION = 108;

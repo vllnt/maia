@@ -8,7 +8,7 @@ import {
   OPERATOR,
   REPOSITORY,
   type ShipFixture,
-} from "../../testing/ship.js";
+} from "../../testing/seeds/index.js";
 import type { ShipInput } from "../contract.js";
 import { previewMerge } from "../merge.js";
 

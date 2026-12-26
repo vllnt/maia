@@ -13,7 +13,7 @@ import {
   databaseFilesHoldOutput,
   tablesHoldingOutput,
 } from "../../../testing/access/index.js";
-import { seedSessionTestWorkspace } from "../../../testing/database.js";
+import { seedSessionTestWorkspace } from "../../../testing/database/index.js";
 import { seedRunningLiveTerminal } from "../../../testing/processes/index.js";
 import { scopedDirectory } from "../../../testing/storage/index.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";

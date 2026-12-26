@@ -15,7 +15,7 @@ import {
   makeSessionStreamDatabaseOperations,
   makeSessionStreamHub,
 } from "../../session/stream/index.js";
-import { makeSessionTestDatabase } from "../../testing/database.js";
+import { makeSessionTestDatabase } from "../../testing/database/index.js";
 
 import type { ExecutorSessionActivationInput } from "./executor.js";
 import {

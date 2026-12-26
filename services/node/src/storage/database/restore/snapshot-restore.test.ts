@@ -19,7 +19,7 @@ import { describe, expect } from "vitest";
 
 import type { ResolvedProfilePaths } from "../../../runtime/index.js";
 import { seedTestConnection } from "../../../testing/access/index.js";
-import { seedSessionTestWorkspace } from "../../../testing/database.js";
+import { seedSessionTestWorkspace } from "../../../testing/database/index.js";
 import { scopedDirectory } from "../../../testing/storage/index.js";
 import { crashingFileSystem } from "../../../testing/update/index.js";
 import { nodeDatabaseInternals } from "../index.js";

@@ -1,7 +1,7 @@
 import { Option } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { makeMigratedTestDatabase } from "../../testing/database.js";
+import { makeMigratedTestDatabase } from "../../testing/database/index.js";
 
 import { nativeKey } from "./model.js";
 import { readKnowledge, readNativeIdentity, readTurnKeys } from "./reads.js";

@@ -24,14 +24,14 @@ import {
 } from "../../runtime/process/resource/index.js";
 import { nodeDatabaseInternals } from "../../storage/database/index.js";
 import { configureDatabase } from "../../storage/schema/index.js";
-import { seedSessionTestWorkspace } from "../../testing/database.js";
-import { profilePaths } from "../../testing/live-terminal-workspace.js";
+import { seedSessionTestWorkspace } from "../../testing/database/index.js";
 import {
   keptTerminalAdoption,
   keptTerminalRecord,
   prepareLiveTerminalOperation,
   seedRunningLiveTerminal,
 } from "../../testing/processes/index.js";
+import { profilePaths } from "../../testing/seeds/index.js";
 import {
   runningTerminalProcess,
   terminalControlUnavailable,

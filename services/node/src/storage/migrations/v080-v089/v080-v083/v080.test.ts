@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
 import { requireManagerSlot } from "../../../../session-guard/index.js";
-import { insertSession } from "../../../../testing/port-lease-database.js";
+import { insertSession } from "../../../../testing/seeds/index.js";
 import { applyMigrations, configureDatabase } from "../../../schema/index.js";
 
 const now = "2026-11-03T10:00:00.000Z";

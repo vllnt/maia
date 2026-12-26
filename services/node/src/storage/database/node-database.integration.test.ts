@@ -14,8 +14,8 @@ import {
   CurrentNodeSettings,
   defaultNodeSettings,
 } from "../../settings/index.js";
-import { seedSessionTestWorkspace } from "../../testing/database.js";
-import { makeReadySession } from "../../testing/ready-session.js";
+import { seedSessionTestWorkspace } from "../../testing/database/index.js";
+import { makeReadySession } from "../../testing/seeds/index.js";
 import {
   configuredConnection,
   scopedConnection,

@@ -2,7 +2,7 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import { sessionTestRecordedAt } from "../../testing/database.js";
+import { sessionTestRecordedAt } from "../../testing/database/index.js";
 import { ensureAgentMemoryPage, sessionPageCaller } from "../index.js";
 import {
   createdPageId,

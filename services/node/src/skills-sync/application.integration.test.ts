@@ -20,7 +20,7 @@ import {
 } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { makeSessionTestDatabase } from "../testing/database.js";
+import { makeSessionTestDatabase } from "../testing/database/index.js";
 import {
   setOf,
   skillDigestOfFolder,

@@ -1,5 +1,4 @@
 export type {
-  Dictation,
   DictationCommit,
   DictationEngine,
   DictationErrorReason,
@@ -20,10 +19,11 @@ export {
   dictationField,
   dictationLocaleName,
   dictationStatus,
-  makeDictation,
   MAX_DICTATION_TEXT_BYTES,
   nextDictationLocale,
   placeResult,
   transition,
   unavailableDictationEngine,
 } from "./dictation.js";
+export type { Dictation } from "./service.js";
+export { makeDictation } from "./service.js";

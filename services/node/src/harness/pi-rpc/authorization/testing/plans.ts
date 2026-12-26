@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { makeMigratedTestDatabase } from "../../../../testing/database.js";
+import { makeMigratedTestDatabase } from "../../../../testing/database/index.js";
 import {
   applyPiRpcIntegrationAuthorization,
   createPiRpcIntegrationPlan,

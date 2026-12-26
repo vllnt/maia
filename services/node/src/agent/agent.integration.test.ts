@@ -13,7 +13,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import { expect } from "vitest";
 
 import { builtNodeHomeEnvironment } from "../testing/binaries/index.js";
-import { seedSessionTestWorkspace } from "../testing/database.js";
+import { seedSessionTestWorkspace } from "../testing/database/index.js";
 
 import { SHIPPED_MAIA } from "./shipped-definitions/index.js";
 

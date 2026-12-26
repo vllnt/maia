@@ -6,7 +6,7 @@ import {
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import { sessionTestRecordedAt } from "../../testing/database.js";
+import { sessionTestRecordedAt } from "../../testing/database/index.js";
 import { ensureAgentMemoryPage, sessionPageCaller } from "../index.js";
 import type { ProjectPageRequest, ProjectPageResult } from "../stored/index.js";
 import {

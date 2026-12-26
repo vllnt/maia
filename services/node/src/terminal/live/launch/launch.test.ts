@@ -54,7 +54,7 @@ import {
   type NodeDatabaseResource,
 } from "../../../storage/database/index.js";
 import { configureDatabase } from "../../../storage/schema/index.js";
-import { seedSessionTestProject } from "../../../testing/database.js";
+import { seedSessionTestProject } from "../../../testing/database/index.js";
 import { keptTerminalAdoption } from "../../../testing/processes/index.js";
 import { lostHelperTerminalProcess } from "../../../testing/terminal-process.js";
 import {

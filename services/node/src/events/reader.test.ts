@@ -6,11 +6,8 @@ import { describe, expect, it } from "vitest";
 
 import { markSessionActivity } from "../session/activity/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
-import { makeMigratedTestDatabase } from "../testing/database.js";
-import {
-  insertSession,
-  setSessionState,
-} from "../testing/port-lease-database.js";
+import { makeMigratedTestDatabase } from "../testing/database/index.js";
+import { insertSession, setSessionState } from "../testing/seeds/index.js";
 
 import { appendEvent } from "./append.js";
 import { makeJournalReader } from "./reader.js";

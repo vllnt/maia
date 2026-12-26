@@ -10,7 +10,7 @@ import {
   openPortLeaseDatabase,
   operator,
   setSessionState,
-} from "../testing/port-lease-database.js";
+} from "../testing/seeds/index.js";
 
 import { makePortLeaseService } from "./service.js";
 import type { PortLeaseRequest, PortLeaseResult } from "./store/index.js";

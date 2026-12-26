@@ -3,7 +3,7 @@ import { Effect, Semaphore } from "effect";
 import { expect } from "vitest";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
-import { makeMigratedTestDatabase } from "../../testing/database.js";
+import { makeMigratedTestDatabase } from "../../testing/database/index.js";
 import {
   parseContainerResult,
   parseProjectMetadataResult,

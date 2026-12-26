@@ -15,7 +15,7 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../storage/schema/index.js";
-import { insertSession } from "../../testing/port-lease-database.js";
+import { insertSession } from "../../testing/seeds/index.js";
 import { makePreviewProofs } from "../preview-proof/index.js";
 
 import { makeSessionBackgroundDatabaseOperations } from "./operations.js";

@@ -10,7 +10,7 @@ import { Effect, Semaphore } from "effect";
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
-} from "../../testing/database.js";
+} from "../../testing/database/index.js";
 import { makeGithubDatabaseOperations } from "../database-operations.js";
 
 import { APP_ID, INSTALLATION_ID } from "./api-fixtures.js";

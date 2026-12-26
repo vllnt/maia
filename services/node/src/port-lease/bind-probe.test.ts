@@ -7,7 +7,7 @@ import {
   makeTestService,
   openPortLeaseDatabase,
   operator,
-} from "../testing/port-lease-database.js";
+} from "../testing/seeds/index.js";
 
 import { listeningPortsFromProcTable, systemPortProbe } from "./bind-probe.js";
 

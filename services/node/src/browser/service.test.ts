@@ -28,7 +28,7 @@ import {
   insertSession,
   openPortLeaseDatabase,
   setSessionState,
-} from "../testing/port-lease-database.js";
+} from "../testing/seeds/index.js";
 
 import type { BrowserAutomation } from "./automation/index.js";
 import {

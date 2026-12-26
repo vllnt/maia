@@ -14,7 +14,7 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../../storage/schema/index.js";
-import { makeMigratedTestDatabaseFile } from "../../../testing/database.js";
+import { makeMigratedTestDatabaseFile } from "../../../testing/database/index.js";
 import {
   keptTerminalAdoption,
   keptTerminalRecord,

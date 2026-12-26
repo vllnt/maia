@@ -11,7 +11,7 @@ import {
   LATEST_SCHEMA_VERSION,
 } from "../../storage/schema/index.js";
 import { inImmediateTransaction } from "../../storage/transaction/index.js";
-import { insertSession } from "../../testing/port-lease-database.js";
+import { insertSession } from "../../testing/seeds/index.js";
 import { listSessions, showSession } from "../storage/index.js";
 import {
   claimNextQueuedTurn,

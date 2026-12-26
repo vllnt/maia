@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import { CurrentNodeSettings, defaultNodeSettings } from "../settings/index.js";
-import { makeSessionTestDatabase } from "../testing/database.js";
+import { makeSessionTestDatabase } from "../testing/database/index.js";
 
 import {
   executePairingRequest,

@@ -6,9 +6,8 @@ import {
   appendAgentRevision,
   insertAgent,
   readAgent,
-} from "../agents/index.js";
-
-import { sessionTestRecordedAt } from "./database.js";
+} from "../../agents/index.js";
+import { sessionTestRecordedAt } from "../database/index.js";
 
 type TestAgent = {
   readonly agentId: string;

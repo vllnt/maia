@@ -16,7 +16,6 @@ import {
   sendWithTurnContext,
 } from "../../harness/turn-context/index.js";
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
-import { seedTestAgent } from "../../testing/agent.js";
 import {
   addProjectKnowledge,
   removeProjectKnowledge,
@@ -27,6 +26,7 @@ import {
   testExecutorRegistry,
   vendorExecutorRegistry,
 } from "../../testing/fake-runtimes/index.js";
+import { seedTestAgent } from "../../testing/seeds/index.js";
 import { sessionGrantFixture, unique } from "../../testing/session-grants.js";
 import { sessionCreateRequestDigest } from "../storage/record/index.js";
 

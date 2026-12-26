@@ -7,7 +7,7 @@ import {
 } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, test } from "vitest";
 
-import { makeSessionTestDatabase } from "../../../../testing/database.js";
+import { makeSessionTestDatabase } from "../../../../testing/database/index.js";
 
 const recordedAt = "2026-08-12T01:00:00.000Z";
 const digest = "a".repeat(64);

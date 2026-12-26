@@ -21,7 +21,7 @@ import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
 import { unavailableProcessResourceManagerHealth } from "../../runtime/process/resource/index.js";
-import { openPortLeaseDatabase } from "../../testing/port-lease-database.js";
+import { openPortLeaseDatabase } from "../../testing/seeds/index.js";
 import { sshRemoteCommand } from "../command/index.js";
 import { platformLayer } from "../testing/host.js";
 import { SOURCE_BUILD } from "../testing/release.js";

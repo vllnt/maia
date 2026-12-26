@@ -10,8 +10,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { defaultTurnAttachmentLimits } from "../../../../configuration/index.js";
 import { NodeRuntimeError } from "../../../../runtime/errors/index.js";
-import { makeSessionTestDatabase } from "../../../../testing/database.js";
-import { makeReadySession } from "../../../../testing/ready-session.js";
+import { makeSessionTestDatabase } from "../../../../testing/database/index.js";
+import { makeReadySession } from "../../../../testing/seeds/index.js";
 import { claimNextQueuedTurn } from "../lifecycle/index.js";
 import { sendTurn } from "../queue/index.js";
 

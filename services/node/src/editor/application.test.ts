@@ -7,7 +7,7 @@ import { describe, expect } from "vitest";
 import { listAggregateEvents } from "../events/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { CurrentNodeSettings, defaultNodeSettings } from "../settings/index.js";
-import { makeSessionTestDatabase } from "../testing/database.js";
+import { makeSessionTestDatabase } from "../testing/database/index.js";
 
 import { executeEditorRequest } from "./application.js";
 import { makeEditorDatabaseOperations } from "./journal.js";

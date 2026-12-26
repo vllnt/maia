@@ -43,8 +43,8 @@ import {
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
-} from "../../../../testing/database.js";
-import { quietObservationCommits } from "../../../../testing/observation-commits.js";
+} from "../../../../testing/database/index.js";
+import { quietObservationCommits } from "../../../../testing/seeds/index.js";
 import { writeBenchmarkReport } from "../../../../testing/storage/index.js";
 import { NodeApiServer } from "../../index.js";
 import { makeLocalNodeRequestExecutor } from "../../request/index.js";

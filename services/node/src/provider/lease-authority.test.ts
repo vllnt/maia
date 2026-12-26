@@ -14,7 +14,7 @@ import {
 import {
   makeMigratedTestDatabase,
   seedSessionTestProject,
-} from "../testing/database.js";
+} from "../testing/database/index.js";
 
 import { makeProviderCredentialLeaseAuthority } from "./lease-authority.js";
 import type { PrivateProviderPoolFile } from "./pool-file.js";

@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 
 import { appendEvent, makeJournalReader } from "../../../../events/index.js";
 import { makeObservationCommitSignal } from "../../../../storage/journal/index.js";
-import { makeMigratedTestDatabase } from "../../../../testing/database.js";
+import { makeMigratedTestDatabase } from "../../../../testing/database/index.js";
 import { openWebSocket, token } from "../../testing/observation-socket.js";
 import {
   input,

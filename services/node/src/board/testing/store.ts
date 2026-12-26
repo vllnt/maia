@@ -8,7 +8,7 @@ import { Effect, Semaphore } from "effect";
 
 import { readRunTaskStates } from "../../run-ledger/index.js";
 import { configureDatabase } from "../../storage/schema/index.js";
-import { makeMigratedTestDatabaseFile } from "../../testing/database.js";
+import { makeMigratedTestDatabaseFile } from "../../testing/database/index.js";
 import {
   type BoardCaller,
   type BoardRequest,

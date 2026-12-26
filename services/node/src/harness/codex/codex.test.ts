@@ -59,7 +59,7 @@ import {
   PROCESS_HOST_FILESYSTEM_VARIABLE,
 } from "../../runtime/process/resource/native-host/index.js";
 import type { SessionSkill } from "../../skills-sync/index.js";
-import { makeMigratedTestDatabaseFile } from "../../testing/database.js";
+import { makeMigratedTestDatabaseFile } from "../../testing/database/index.js";
 import { workspaceWorkerCli } from "../../testing/executor-node/index.js";
 import {
   FAKE_CODEX_APP_SERVER_SOURCE,

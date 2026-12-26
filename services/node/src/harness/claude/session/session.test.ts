@@ -34,7 +34,7 @@ import {
 } from "../../../session/stream/index.js";
 import { makeMemorySecretStore } from "../../../testing/access/index.js";
 import { passedVariables } from "../../../testing/commands/index.js";
-import { makeSessionTestDatabase } from "../../../testing/database.js";
+import { makeSessionTestDatabase } from "../../../testing/database/index.js";
 import { makeLeakScan } from "../../../testing/leak-scan.js";
 import {
   type FakeGateway,

@@ -21,7 +21,7 @@ import { describe, expect, it } from "vitest";
 
 import { resolvePairedPersonContext } from "../../../invocation-context/index.js";
 import { makePairingDatabaseOperations } from "../../../pairing/index.js";
-import { makeSessionTestDatabase } from "../../../testing/database.js";
+import { makeSessionTestDatabase } from "../../../testing/database/index.js";
 import { freePort } from "../../../testing/processes/index.js";
 import { NodeApiServer } from "../index.js";
 import { token } from "../testing/observation-socket.js";

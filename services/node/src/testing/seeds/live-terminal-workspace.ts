@@ -5,10 +5,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 
-import type { ResolvedProfilePaths } from "../runtime/index.js";
-import { configureDatabase } from "../storage/schema/index.js";
-
-import { seedSessionTestProject } from "./database.js";
+import type { ResolvedProfilePaths } from "../../runtime/index.js";
+import { configureDatabase } from "../../storage/schema/index.js";
+import { seedSessionTestProject } from "../database/index.js";
 
 const execFilePromise = promisify(execFile);
 

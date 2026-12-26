@@ -3,7 +3,7 @@ import { Effect, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
-import { makeMigratedTestDatabase } from "../../testing/database.js";
+import { makeMigratedTestDatabase } from "../../testing/database/index.js";
 import { makeProjectWorkspaceDatabaseOperations } from "../storage/index.js";
 
 import { executeProjectWorkspaceContainerRequest } from "./requests.js";

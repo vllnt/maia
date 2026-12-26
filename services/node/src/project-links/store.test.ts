@@ -12,7 +12,7 @@ import { listAggregateEvents } from "../events/index.js";
 import { kernelCall } from "../kernel/index.js";
 import { NodeRuntimeError } from "../runtime/errors/index.js";
 import { onBeforeCommit } from "../storage/transaction/index.js";
-import { makeSessionTestDatabase } from "../testing/database.js";
+import { makeSessionTestDatabase } from "../testing/database/index.js";
 
 import {
   makeProjectLinksDatabaseOperations,

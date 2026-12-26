@@ -12,7 +12,7 @@ import {
   configureDatabase,
 } from "../../storage/schema/index.js";
 import { inImmediateTransaction } from "../../storage/transaction/index.js";
-import { makeSessionTestDatabase } from "../../testing/database.js";
+import { makeSessionTestDatabase } from "../../testing/database/index.js";
 import { SOURCE_KINDS } from "../hook/index.js";
 
 import { ingestHook, type IngestStore } from "./ingest.js";

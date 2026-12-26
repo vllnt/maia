@@ -9,7 +9,7 @@ import {
 import { Deferred, Effect } from "effect";
 import { expect } from "vitest";
 
-import { quietObservationCommits } from "../../../testing/observation-commits.js";
+import { quietObservationCommits } from "../../../testing/seeds/index.js";
 import { makeNodeRuntimeError } from "../../errors/index.js";
 import { localNodeErrorResponse } from "../request/index.js";
 import { NodeApiServer, type NodeApiServerInput } from "../server.js";

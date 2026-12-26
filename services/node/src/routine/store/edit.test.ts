@@ -10,12 +10,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { journalHead } from "../../events/index.js";
 import { storeConnection } from "../../storage/transaction/index.js";
-import { disableTestAgent, seedTestAgent } from "../../testing/agent.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestProject,
   seedSessionTestWorkspace,
-} from "../../testing/database.js";
+} from "../../testing/database/index.js";
+import { disableTestAgent, seedTestAgent } from "../../testing/seeds/index.js";
 import type { RoutineRequest } from "../base/index.js";
 import {
   claimDueFires,

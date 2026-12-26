@@ -72,7 +72,7 @@ import { migrationOneHundredFiftyThreeSql } from "../../../storage/migrations/v1
 import {
   seedSessionTestPrimaryCheckout,
   seedTriggersTableSql,
-} from "../../../testing/database.js";
+} from "../../../testing/database/index.js";
 import {
   addSessionActivityColumnsSql,
   addSessionBindingSequenceSql,
@@ -94,7 +94,7 @@ import {
   dropSessionUsageLimitSql,
   dropSessionWakeOptInSql,
   dropTurnUsageRecordSql,
-} from "../../../testing/legacy-session.js";
+} from "../../../testing/seeds/index.js";
 import {
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,

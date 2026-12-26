@@ -9,7 +9,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { configureDatabase } from "../../../storage/schema/index.js";
-import { makeMigratedTestDatabaseFile } from "../../../testing/database.js";
+import { makeMigratedTestDatabaseFile } from "../../../testing/database/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,

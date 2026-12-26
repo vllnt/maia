@@ -24,7 +24,7 @@ import {
   seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
-} from "../../../testing/database.js";
+} from "../../../testing/database/index.js";
 
 import { bindExecutionInstanceForWorkspace } from "./instance-storage.js";
 import {
