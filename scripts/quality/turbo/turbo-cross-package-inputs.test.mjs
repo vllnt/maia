@@ -3,9 +3,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, posix, relative } from "node:path";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
-
-import { matchesRootInput, readRootInputs } from "./change-scope.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
+import { matchesRootInput, readRootInputs } from "../change-scope.mjs";
 
 /**
  * Some package tests read files that belong to another package or to the

@@ -26,7 +26,7 @@ import {
   testsOf,
   vitestPackages,
 } from "./related-tests.mjs";
-import { summarizeFlag, turboRunVerdict } from "./turbo-run.mjs";
+import { summarizeFlag, turboRunVerdict } from "./turbo/turbo-run.mjs";
 
 export { ownChangedPaths } from "./change-scope.mjs";
 
