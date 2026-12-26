@@ -27,7 +27,7 @@ import {
 import { interactionTestPlatform } from "../../testing/built-interaction.js";
 import { writeBuiltNodeHome } from "../../testing/built-node-environment.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
-import { describeContained, reason } from "../../testing/linux-native-host.js";
+import { describeContained, reason } from "../../testing/native-host/index.js";
 
 import { serviceDefinition } from "./plan.js";
 import { renderCliLauncher, renderReleaseLaunch, renderUnit } from "./unit.js";

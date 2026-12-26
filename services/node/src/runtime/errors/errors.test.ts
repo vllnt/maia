@@ -125,7 +125,7 @@ const REVIEWED_FAILURE_PRODUCERS = [
   // A constant sentence for an empty provider pool; it carries no failure.
   "session/application/switch/plan.ts: new NodeRuntimeError({",
   // Not a producer: the turn read rebuilds what storage holds.
-  "session/turn/storage/record.ts: return { failure: { code: row.failureCode, message: row.failureMessage } };",
+  "session/turn/storage/record/record.ts: return { failure: { code: row.failureCode, message: row.failureMessage } };",
 ];
 
 it("keeps every direct producer of a stored failure message reviewed", async () => {

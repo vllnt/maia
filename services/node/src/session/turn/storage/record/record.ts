@@ -14,8 +14,8 @@ import { Schema } from "effect";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../../../runtime/errors/index.js";
-import { noteUnreadableFailure } from "../../storage/record/index.js";
+} from "../../../../runtime/errors/index.js";
+import { noteUnreadableFailure } from "../../../storage/record/index.js";
 
 const turnRowSchema = Schema.Struct({
   activationCommandId: Schema.NullOr(Schema.String),

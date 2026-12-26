@@ -13,22 +13,22 @@ import { afterAll, beforeAll } from "vitest";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/index.js";
+} from "../../runtime/index.js";
 import type {
   ManagedProcess,
   ManagedProcessSnapshot,
   ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
   RegisteredProcessResourceLaunchRequest,
-} from "../runtime/process/resource/contract/index.js";
-import { TERMINAL_PATH } from "../runtime/process/resource/contract/index.js";
-import { ProcessResourceManager } from "../runtime/process/resource/index.js";
-import type { DarwinVouchedTargetExpectation } from "../runtime/process/resource/launch/index.js";
-import type { NativeProcessHostArtifactExpectation } from "../runtime/process/resource/native-host/artifact/index.js";
+} from "../../runtime/process/resource/contract/index.js";
+import { TERMINAL_PATH } from "../../runtime/process/resource/contract/index.js";
+import { ProcessResourceManager } from "../../runtime/process/resource/index.js";
+import type { DarwinVouchedTargetExpectation } from "../../runtime/process/resource/launch/index.js";
+import type { NativeProcessHostArtifactExpectation } from "../../runtime/process/resource/native-host/artifact/index.js";
 import {
   makePosixNativeProcessHostBootstrap,
   nativeProcessHostAdapterLayer,
-} from "../runtime/process/resource/native-host/index.js";
+} from "../../runtime/process/resource/native-host/index.js";
 
 import {
   fixturePollInterval,
@@ -37,7 +37,7 @@ import {
 } from "./fixture-wait.js";
 
 export const execFilePromise = promisify(execFile);
-export const packageRoot = resolve(import.meta.dirname, "../..");
+export const packageRoot = resolve(import.meta.dirname, "../../..");
 export const repositoryRoot = resolve(packageRoot, "../..");
 export const buildScript = join(packageRoot, "scripts/build-process-host.mjs");
 export const g2ReleaseManifestInput =
