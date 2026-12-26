@@ -30,23 +30,23 @@ import { fileURLToPath, URL } from "node:url";
 
 import { Clock, Effect } from "effect";
 
-import { verifyReleaseManifest } from "../../../scripts/lib/release-manifest-verifier.mjs";
+import { verifyReleaseManifest } from "../../../../scripts/lib/release-manifest-verifier.mjs";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
-} from "../dist/runtime/errors/errors.js";
-import { ProcessResourceManager } from "../dist/runtime/process/resource/manager/service.js";
-import { PROCESS_HOST_PROTOCOL_VERSION } from "../dist/runtime/process/resource/native-host/protocol/index.js";
-import { makePosixNativeProcessHostBootstrap } from "../dist/runtime/process/resource/native-host/unix/posix-bootstrap.js";
+} from "../../dist/runtime/errors/errors.js";
+import { ProcessResourceManager } from "../../dist/runtime/process/resource/manager/service.js";
+import { PROCESS_HOST_PROTOCOL_VERSION } from "../../dist/runtime/process/resource/native-host/protocol/index.js";
+import { makePosixNativeProcessHostBootstrap } from "../../dist/runtime/process/resource/native-host/unix/posix-bootstrap.js";
+import { buildDarwinProcessHostFixture } from "../build-process-host.mjs";
 
-import { buildDarwinProcessHostFixture } from "./build-process-host.mjs";
 import { makeDarwinG2SoakArtifactExpectation } from "./darwin-g2-soak-artifact.mjs";
 import {
   beginDarwinG2SoakEvidenceAttempt,
   completeDarwinG2SoakEvidenceAttempt,
 } from "./darwin-g2-soak-evidence.mjs";
 
-const packageDirectory = fileURLToPath(new URL("../", import.meta.url));
+const packageDirectory = fileURLToPath(new URL("../../", import.meta.url));
 const repositoryRoot = resolve(packageDirectory, "../..");
 const manifestPath = resolve(
   packageDirectory,
@@ -66,11 +66,11 @@ const digestPattern = /^[0-9a-f]{64}$/u;
 const maximumRuntimeModuleFiles = 256;
 
 /**
- * @typedef {import("../dist/runtime/errors/errors.js").NodeRuntimeError} NodeRuntimeError
- * @typedef {import("../dist/runtime/process/resource/contract/contract.js").ManagedProcess} ManagedProcess
- * @typedef {import("../dist/runtime/process/resource/contract/contract.js").ManagedProcessSamplingDiagnostics} ManagedProcessSamplingDiagnostics
- * @typedef {import("../dist/runtime/process/resource/contract/contract.js").ProcessCleanupOutcome} ProcessCleanupOutcome
- * @typedef {import("../dist/runtime/process/resource/contract/contract.js").ProcessResourceManagerService} ProcessResourceManagerService
+ * @typedef {import("../../dist/runtime/errors/errors.js").NodeRuntimeError} NodeRuntimeError
+ * @typedef {import("../../dist/runtime/process/resource/contract/contract.js").ManagedProcess} ManagedProcess
+ * @typedef {import("../../dist/runtime/process/resource/contract/contract.js").ManagedProcessSamplingDiagnostics} ManagedProcessSamplingDiagnostics
+ * @typedef {import("../../dist/runtime/process/resource/contract/contract.js").ProcessCleanupOutcome} ProcessCleanupOutcome
+ * @typedef {import("../../dist/runtime/process/resource/contract/contract.js").ProcessResourceManagerService} ProcessResourceManagerService
  * @typedef {{
  *   helperCpuMilliseconds: Float64Array,
  *   helperCpuTreesObserved: number,
@@ -242,7 +242,7 @@ if (
   throw new TypeError("The G2 soak build metadata is invalid.");
 }
 
-/** @type {import("../dist/runtime/process/resource/native-host/artifact/artifact.js").NativeProcessHostArtifactExpectation} */
+/** @type {import("../../dist/runtime/process/resource/native-host/artifact/artifact.js").NativeProcessHostArtifactExpectation} */
 const artifact = makeDarwinG2SoakArtifactExpectation({
   applicationPath,
   buildProtocolVersion: buildMetadata.protocolVersion,
@@ -272,7 +272,7 @@ const systemValue = (path, arguments_) =>
 const fixtureRoot = await mkdtemp(join(tmpdir(), "maia-darwin-g2-soak-"));
 const fixtureTargetPath = join(fixtureRoot, "maia-vouched-target");
 const fixtureTarget = await buildDarwinProcessHostFixture(fixtureTargetPath);
-/** @type {import("../dist/runtime/process/resource/launch/darwin-vouch-policy.js").DarwinVouchedTargetExpectation} */
+/** @type {import("../../dist/runtime/process/resource/launch/darwin-vouch-policy.js").DarwinVouchedTargetExpectation} */
 const target = {
   adapter: "git",
   adapterVersion: "g2-soak-v1",
@@ -285,7 +285,7 @@ const target = {
 
 /**
  * @param {string} pidFile
- * @returns {import("../dist/runtime/process/resource/contract/contract.js").ProcessResourceLaunchRequest}
+ * @returns {import("../../dist/runtime/process/resource/contract/contract.js").ProcessResourceLaunchRequest}
  */
 const request = (pidFile) => ({
   arguments_: ["tree", pidFile],
