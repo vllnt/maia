@@ -92,7 +92,7 @@ export const checks = [
         owner: tooling,
         removal: atZero,
         rule: "no new import cycles",
-        source: "scripts/quality/dependency-graph.mjs",
+        source: "scripts/quality/import-graph/dependency-graph.mjs",
       },
       {
         id: "maia-effect-baseline",
