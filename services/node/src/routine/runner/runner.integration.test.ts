@@ -36,14 +36,14 @@ import {
   interactionTestPlatform,
   runInteractionTestCli,
 } from "../../testing/built-interaction.js";
-import { holdRun } from "../../testing/echo-executor.js";
+import { idleHostCapacity } from "../../testing/executor-node/index.js";
+import { FAKE_EXECUTOR_RUNTIME_NAME } from "../../testing/executors/index.js";
 import {
   setUpAsPerson,
   startFakeExecutorNode,
 } from "../../testing/fake-executor-node.js";
-import { FAKE_EXECUTOR_RUNTIME_NAME } from "../../testing/fake-executors.js";
-import { idleHostCapacity } from "../../testing/host-capacity.js";
 import { readNodeDatabase } from "../../testing/restart-session.js";
+import { holdRun } from "../../testing/test-echo/index.js";
 
 /**
  * A whole Node in this process, stopped and started again over the same state

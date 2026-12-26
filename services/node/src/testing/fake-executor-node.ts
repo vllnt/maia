@@ -22,8 +22,8 @@ import {
   interactionTestProfile,
   runInteractionTestCli,
 } from "./built-interaction.js";
-import { makeFakeExecutorRuntimes } from "./fake-executors.js";
-import { idleHostCapacity } from "./host-capacity.js";
+import { idleHostCapacity } from "./executor-node/index.js";
+import { makeFakeExecutorRuntimes } from "./executors/index.js";
 
 export const nodeBundle = fileURLToPath(
   new URL("../../dist/bin/maia-node.mjs", import.meta.url),

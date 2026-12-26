@@ -14,12 +14,12 @@ import {
   interactionTestPlatform,
   runInteractionTestCli,
 } from "../../testing/built-interaction.js";
-import { ECHO_EXECUTOR_ID } from "../../testing/echo-executor.js";
 import {
   grantToProject,
   setUpAsPerson,
   startFakeExecutorNode,
 } from "../../testing/fake-executor-node.js";
+import { ECHO_EXECUTOR_ID } from "../../testing/test-echo/index.js";
 
 type Created = {
   readonly items: readonly {

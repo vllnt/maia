@@ -20,7 +20,7 @@ import {
   PROMPT_MARKER,
   scanFixtureText,
 } from "../../../../../scripts/harness-fixture-scan.mjs";
-import { ECHO_EXECUTOR_ID } from "../../../../testing/echo-executor.js";
+import { ECHO_EXECUTOR_ID } from "../../../../testing/test-echo/index.js";
 import { SCENARIOS } from "../../testing/scenarios.js";
 import { launchesPath } from "../../testing/tape/index.js";
 

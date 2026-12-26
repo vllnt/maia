@@ -12,7 +12,7 @@ import {
   CurrentNodeSettings,
   defaultNodeSettings,
 } from "../../settings/index.js";
-import { idleHostCapacity } from "../../testing/host-capacity.js";
+import { idleHostCapacity } from "../../testing/executor-node/index.js";
 
 import { makeHeadroom, makeSessionHeadroom } from "./headroom.js";
 import { HostCapacity, type HostCapacityFacts } from "./host.js";
