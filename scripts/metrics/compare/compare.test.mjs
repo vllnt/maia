@@ -48,7 +48,7 @@ const snapshot = (digit, measurements) => ({
     cpuModel: "runner",
     loadAverage: [0, 0, 0],
     memoryBytes: 1,
-    node: "v24.22.1",
+    node: "v24.24.0",
     platform: "linux",
   },
   measurements,

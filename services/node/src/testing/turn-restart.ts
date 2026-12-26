@@ -20,9 +20,9 @@ import { makeTestProcessResourceManager } from "../runtime/process/resource/inde
 
 import { interactionTestPlatform } from "./built-interaction.js";
 import { workspaceWorkerCli } from "./executor-node/index.js";
+import { makeFakeExecutorRuntimes } from "./executors/index.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "./fake-codex-app-server.js";
 import { startFakeExecutorNode } from "./fake-executor-node.js";
-import { makeFakeExecutorRuntimes } from "./fake-executors.js";
 import { fakeClaudeQuery, STREAMED_CHUNKS } from "./fake-runtimes/index.js";
 import {
   readNodeDatabase,

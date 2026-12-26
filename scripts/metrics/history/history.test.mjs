@@ -46,7 +46,7 @@ import {
 const snapshot = ({
   dirty = false,
   measurements,
-  node = "v24.22.1",
+  node = "v24.24.0",
   suites,
 }) => ({
   createdAt: "2026-10-02T00:00:00.000Z",
@@ -370,7 +370,7 @@ void test("a change a metric reads makes the baseline stale, whichever package o
     "package.json",
     "pnpm-lock.yaml",
     "scripts/metrics/collect/suites/size.mjs",
-    "scripts/quality/lint-policy-baseline.json",
+    "scripts/quality/lint-policy/lint-policy-baseline.json",
     ".github/workflows/ci.yml",
     "tools/new-package/f.ts",
   ].forEach((path) => {

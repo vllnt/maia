@@ -892,7 +892,7 @@ const runLabCli = (root, request) => {
 /** Checks Node's version and drops the lab's variables, except for the commands that read them first. @param {LabCommand} parsed */
 const prepareProcess = (parsed) => {
   if (!supportsNodeVersion(process.versions.node))
-    throw new Error("Node 24.22.1 is required.");
+    throw new Error("Node 24.24.0 is required.");
   if (parsed.command !== "connect" && parsed.command !== "scenario")
     scrubLabEnvironment(process.env);
 };

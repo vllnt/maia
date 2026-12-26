@@ -5,7 +5,7 @@ import test from "node:test";
 
 import { repositoryRoot } from "../dev/environment.mjs";
 
-import { packageDirectories } from "./package-ownership.mjs";
+import { packageDirectories } from "./import-graph/package-ownership.mjs";
 import {
   checkTestQuarantine,
   EXPIRY_WARNING_DAYS,

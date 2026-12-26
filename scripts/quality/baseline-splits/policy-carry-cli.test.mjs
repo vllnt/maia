@@ -28,7 +28,7 @@ const runAfterSplit = (text) => {
       commit(root);
       result = spawnSync(
         process.execPath,
-        [join(repositoryRoot, "scripts/quality/shrink-only.mjs"), root],
+        [join(repositoryRoot, "scripts/quality/shrink/shrink-only.mjs"), root],
         {
           encoding: "utf8",
           env: {

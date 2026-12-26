@@ -295,7 +295,7 @@ describe("built real Pi RPC no-model probe boundary", () => {
         platform: process.platform,
       }).toEqual({
         architecture: "arm64",
-        node: "24.22.1",
+        node: "24.24.0",
         platform: "darwin",
       });
       expect(
@@ -338,7 +338,7 @@ describe("built real Pi RPC no-model probe boundary", () => {
       expect(planned.plan.target).toMatchObject({
         adapter: "pi-rpc",
         entry: { path: PI_ENTRY_PATH },
-        interpreter: { version: "24.22.1" },
+        interpreter: { version: "24.24.0" },
         ownerKinds: ["pi-rpc-probe", "pi-rpc-session"],
       });
       const applied = await connection.client.applyPiRpcIntegration(

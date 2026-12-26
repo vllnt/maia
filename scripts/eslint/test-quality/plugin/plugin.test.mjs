@@ -64,7 +64,7 @@ void test("ESLint reports test gaps, and the ledger suppresses only the recorded
       `${pluginName}/owned-module-mock`,
       `${pluginName}/test-sleep`,
     ]);
-    mkdirSync(join(root, "scripts/quality"), { recursive: true });
+    mkdirSync(join(root, "scripts/quality/lint-policy"), { recursive: true });
     const ledger = join(root, baselinePath);
     writeFileSync(
       ledger,

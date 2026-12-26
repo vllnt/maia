@@ -690,7 +690,7 @@ void test("keeps Node clients off the startup and help paths", () => {
     ...staticClosure(inputs, "src/command-tree/index.ts"),
   ];
   assert.ok(startup.includes("src/command-line/input/stdin.ts"));
-  assert.ok(help.includes("src/command-tree/tree.ts"));
+  assert.ok(help.includes("src/command-tree/tree/tree.ts"));
   assert.deepEqual([...startup, ...help].filter(isNodeOperationModule), []);
   assert.deepEqual(
     startup.filter(

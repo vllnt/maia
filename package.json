@@ -22,7 +22,7 @@
   "license": "MIT",
   "packageManager": "pnpm@11.20.0",
   "engines": {
-    "node": "24.22.1",
+    "node": "24.24.0",
     "pnpm": "11.20.0"
   },
   "scripts": {
@@ -36,7 +36,7 @@
     "check:changed": "node scripts/quality/check-changed.mjs",
     "check:growth": "node scripts/quality/growth.mjs",
     "check:quality": "pnpm check:static && node scripts/quality/change-scope.mjs turbo run lint typecheck build",
-    "check:static": "pnpm format:check && pnpm lint:policy && pnpm lint:documentation && pnpm lint:documentation-contract && pnpm lint:changelog && pnpm bench:lint && node scripts/quality/registry-parity.mjs && node scripts/quality/catalog-lock.mjs --check && node apps/cli/scripts/command-tree.mjs --check && node scripts/quality/cli/cli-grammar.mjs && node scripts/quality/cli/cli-qualification.mjs && node scripts/quality/cli/headless-surface.mjs && node scripts/quality/path-references.mjs && node scripts/quality/environment-variables.mjs && node scripts/quality/add-harness.mjs && node scripts/quality/test-quarantine.mjs && node scripts/quality/known-test-failures.mjs && node scripts/quality/shrink-only.mjs && node scripts/quality/type-escapes.mjs && node scripts/quality/lean-development.mjs && eslint scripts --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content && pnpm typecheck:tooling",
+    "check:static": "pnpm format:check && pnpm lint:policy && pnpm lint:documentation && pnpm lint:documentation-contract && pnpm lint:changelog && pnpm bench:lint && node scripts/quality/registry-parity.mjs && node scripts/quality/catalog-lock.mjs --check && node apps/cli/scripts/command-tree.mjs --check && node scripts/quality/cli/cli-grammar.mjs && node scripts/quality/cli/cli-qualification.mjs && node scripts/quality/cli/headless-surface.mjs && node scripts/quality/path-references.mjs && node scripts/quality/environment-variables.mjs && node scripts/quality/add-harness.mjs && node scripts/quality/test-quarantine.mjs && node scripts/quality/known-test-failures.mjs && node scripts/quality/shrink/shrink-only.mjs && node scripts/quality/shrink/type-escapes.mjs && node scripts/quality/lean-development.mjs && eslint scripts --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content && pnpm typecheck:tooling",
     "check:desktop": "pnpm --filter @maiaos/desktop check:native",
     "coverage": "node scripts/metrics/collect/collect.mjs --build --suite coverage",
     "dev:clean": "node scripts/dev/worktree/clean.mjs",
@@ -53,7 +53,7 @@
     "dev:setup": "node scripts/dev/worktree/setup.mjs",
     "dev:web": "node scripts/dev/run/web.mjs",
     "dev:worktree": "node scripts/dev/worktree/worktree.mjs",
-    "guides:write": "node scripts/quality/instruction-budget.mjs --write",
+    "guides:write": "node scripts/quality/ci-guards/instruction-budget.mjs --write",
     "maia": "node scripts/dev/maia.mjs",
     "metrics": "node scripts/metrics/collect/collect.mjs",
     "metrics:canary": "node scripts/metrics/dx/canary/canary.mjs",
@@ -70,7 +70,7 @@
     "lint:changelog": "node scripts/release/notes/changelog.mjs check",
     "lint:documentation": "node scripts/quality/documentation-policy.mjs",
     "lint:documentation-contract": "node scripts/quality/documentation-contract.mjs",
-    "lint:policy": "node scripts/quality/lint-policy.mjs",
+    "lint:policy": "node scripts/quality/lint-policy/lint-policy.mjs",
     "test": "pnpm test:tooling && turbo run test",
     "test:desktop": "pnpm --filter @maiaos/desktop test:headless",
     "test:desktop:headed": "pnpm --filter @maiaos/desktop test:headed",

@@ -8,7 +8,7 @@ import {
   type TreeLeafForm,
   type TreeNode,
   treeNodes,
-} from "./tree.js";
+} from "./tree/index.js";
 import { exampleFor, parseUsage, type TreeArgument } from "./usage/index.js";
 
 /** The stable machine contract every command keeps; text may change, this may not. */
