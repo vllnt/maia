@@ -34,10 +34,10 @@ export const interactionTestPlatform = Layer.mergeAll(
   ),
 );
 const nodeBin = fileURLToPath(
-  new URL("../../dist/bin/maia-node.mjs", import.meta.url),
+  new URL("../../../dist/bin/maia-node.mjs", import.meta.url),
 );
 const cliBin = fileURLToPath(
-  new URL("../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
+  new URL("../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
 );
 export const interactionTestEnvironment = (root: string) =>
   Object.fromEntries([

@@ -64,7 +64,7 @@ import { workspaceWorkerCli } from "../../testing/executor-node/index.js";
 import {
   FAKE_CODEX_APP_SERVER_SOURCE,
   FAKE_CODEX_HANG_MARKER,
-} from "../../testing/fake-codex-app-server.js";
+} from "../../testing/fake-runtimes/index.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import { forbiddenGatewayProxy } from "../testing/gateway-proxy.js";

@@ -324,7 +324,7 @@
       "services/node/src/testing/legacy-session.ts": 1,
       "services/node/src/testing/live-terminal-workspace.ts": 1,
       "services/node/src/testing/port-lease-database.ts": 1,
-      "services/node/src/testing/restart-session.ts": 1,
+      "services/node/src/testing/restarts/restart-session.ts": 1,
       "services/node/src/testing/session-grants.ts": 1,
       "services/node/src/testing/storage/database-files.ts": 1,
       "services/node/src/testing/storage/interaction.ts": 1,

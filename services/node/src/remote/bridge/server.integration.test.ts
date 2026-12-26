@@ -14,7 +14,7 @@ import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { afterAll, beforeAll, describe, expect } from "vitest";
 
 import type { TemporaryDirectory } from "../../../../../scripts/lib/temporary-directory.mjs";
-import { createInteractionTestRepository } from "../../testing/built-interaction.js";
+import { createInteractionTestRepository } from "../../testing/binaries/index.js";
 import { platformLayer } from "../testing/host.js";
 import {
   BRIDGE_TEST_PROFILE,

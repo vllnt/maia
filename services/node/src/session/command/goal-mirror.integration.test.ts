@@ -14,12 +14,12 @@ import {
   interactionCliResult,
   interactionTestPlatform,
   runInteractionTestCli,
-} from "../../testing/built-interaction.js";
+} from "../../testing/binaries/index.js";
 import {
   grantToProject,
   setUpAsPerson,
   startFakeExecutorNode,
-} from "../../testing/fake-executor-node.js";
+} from "../../testing/executor-node/index.js";
 import { ECHO_EXECUTOR_ID } from "../../testing/test-echo/index.js";
 
 type Created = {

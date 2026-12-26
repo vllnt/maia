@@ -14,12 +14,12 @@ import { expect } from "vitest";
 import {
   interactionTestPlatform,
   interactionTestProfile,
-} from "../testing/built-interaction.js";
-import { FAKE_EXECUTOR_APPROVAL_MARKER } from "../testing/executors/index.js";
+} from "../testing/binaries/index.js";
 import {
   setUpAsPerson,
   startFakeExecutorNode,
-} from "../testing/fake-executor-node.js";
+} from "../testing/executor-node/index.js";
+import { FAKE_EXECUTOR_APPROVAL_MARKER } from "../testing/executors/index.js";
 
 // IN1: two whole Nodes, each with its own state under its own root, and the
 // real CLI over each Node's socket. `inbox approve` needs a person at a

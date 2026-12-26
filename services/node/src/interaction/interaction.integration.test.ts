@@ -25,7 +25,7 @@ import {
   runInteractionTestCli,
   startInteractionTestNode,
   stopInteractionTestNode,
-} from "../testing/built-interaction.js";
+} from "../testing/binaries/index.js";
 
 const connect = (root: string) =>
   Effect.tryPromise((signal) =>
