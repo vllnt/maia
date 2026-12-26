@@ -131,7 +131,7 @@ void test("only configuration and tooling files are read", () => {
   assert.ok(isScanned(".github/workflows/ci.yml"));
   assert.ok(isScanned("turbo.json"));
   assert.ok(isScanned("apps/web/next.config.ts"));
-  assert.ok(isScanned("services/node/scripts/startup-budget.mjs"));
+  assert.ok(isScanned("services/node/scripts/latency/startup-budget.mjs"));
   assert.ok(!isScanned("services/node/src/pairing/store.ts"));
   assert.ok(!isScanned("scripts/quality/path-references.test.mjs"));
   assert.ok(!isScanned("scripts/quality/fixtures/case.json"));

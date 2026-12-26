@@ -45,7 +45,7 @@ export const CLI_STATUS_P95_BUDGET_MS = 150;
  * S11: session discovery (its scope, the Agent SDK's session readers and
  * Effect's Node file system) adds about 108 KB; after S18 and S5 the bundle
  * measures 3,421,116 bytes, above that ceiling; 3,392 KiB leaves about 51 KiB.
- * scripts/startup-budget.mjs enforces the same value.
+ * scripts/latency/startup-budget.mjs enforces the same value.
  */
 export const NODE_BUNDLE_MAX_BYTES = 3392 * 1024;
 export const SDK_STATUS_P95_BUDGET_MS = 150;
