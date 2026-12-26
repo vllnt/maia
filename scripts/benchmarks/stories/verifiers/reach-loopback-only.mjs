@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import process from "node:process";
 
-import { listeningSockets } from "../../listening.mjs";
+import { listeningSockets } from "../../harness/listening.mjs";
 import {
   allReceipts,
   environment,

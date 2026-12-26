@@ -1,5 +1,5 @@
-import { MS, p95Of } from "../../../kpi-result.mjs";
-import { updateKeepsTwo } from "../../../update-keeps-two.mjs";
+import { MS, p95Of } from "../../../runs/kpi.mjs";
+import { updateKeepsTwo } from "../../../updates/update-keeps-two.mjs";
 
 /** The update-keeps-two story's KPI: its p95 wall time judged by its budget. */
 export const kpi = {

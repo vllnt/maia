@@ -30,8 +30,8 @@ import {
   runCommand,
   runIsolatedGit,
 } from "../../lib/process.mjs";
-import { StoryFailure } from "../onboarding-drive.mjs";
-import { runVerifier } from "../verified-story.mjs";
+import { runVerifier } from "../harness/verified-story.mjs";
+import { StoryFailure } from "../onboarding/drive.mjs";
 
 import { FAULTS } from "./lint.mjs";
 import {

@@ -22,22 +22,6 @@ import {
 } from "../lib/process.mjs";
 import { nodeRootFolder } from "../lib/temporary-directory.mjs";
 
-import { auditTrail } from "./audit-trail.mjs";
-import { confirmBeforeChange } from "./confirm-before-change.mjs";
-import { fork } from "./fork-story.mjs";
-import { wholeHistory } from "./history-pages.mjs";
-import {
-  BUSY_LOAD,
-  decodeKpiResult,
-  environmentOf,
-  judge,
-  KPI_SCHEMA,
-  load1,
-  MS,
-  p95Of,
-  seriesOf,
-  writeKpiResult,
-} from "./kpi-result.mjs";
 import {
   answerOf,
   cli,
@@ -59,9 +43,15 @@ import {
   stopSession,
   tearDown,
   TEST_MODE,
-} from "./measure-node.mjs";
-import { nodeReach } from "./node-reach.mjs";
-import { nodeSettings } from "./node-settings.mjs";
+} from "./harness/measure-node.mjs";
+import { runVerifier, verifying } from "./harness/verified-story.mjs";
+import { packBuild } from "./hosts/packed-build.mjs";
+import {
+  backupAndRestore,
+  remoteNode,
+  restoreSourceStopped,
+} from "./hosts/self-host.mjs";
+import { nodeReach } from "./networking/node-reach.mjs";
 import {
   at,
   cannotDrive,
@@ -72,26 +62,36 @@ import {
   REPOSITORY_ROOT,
   StoryFailure,
   storyStep,
-} from "./onboarding-drive.mjs";
-import { packBuild } from "./packed-build.mjs";
-import { parallelSessions } from "./parallel-sessions.mjs";
-import { providerConnect } from "./provider-connect.mjs";
-import { withoutFakeValues } from "./record-cli.mjs";
-import { releaseChannels } from "./release-channels.mjs";
-import { assertSandboxed } from "./sandbox.mjs";
-import { sandbox } from "./sandbox-story.mjs";
-import { secrets } from "./secrets.mjs";
+} from "./onboarding/drive.mjs";
+import { nodeSettings } from "./onboarding/node-settings.mjs";
+import { providerConnect } from "./providers/provider-connect.mjs";
+import { wholeHistory } from "./runs/history-pages.mjs";
 import {
-  backupAndRestore,
-  remoteNode,
-  restoreSourceStopped,
-} from "./self-host.mjs";
-import { sessionWorktrees } from "./session-worktrees-story.mjs";
-import { runVerifier, verifying } from "./verified-story.mjs";
+  BUSY_LOAD,
+  decodeKpiResult,
+  environmentOf,
+  judge,
+  KPI_SCHEMA,
+  load1,
+  MS,
+  p95Of,
+  seriesOf,
+  writeKpiResult,
+} from "./runs/kpi.mjs";
+import { withoutFakeValues } from "./runs/record-cli.mjs";
+import { assertSandboxed } from "./security/sandbox.mjs";
+import { sandbox } from "./security/sandbox-story.mjs";
+import { secrets } from "./security/secrets.mjs";
+import { fork } from "./sessions/fork-story.mjs";
+import { parallelSessions } from "./sessions/parallel-sessions.mjs";
+import { sessionWorktrees } from "./sessions/session-worktrees-story.mjs";
+import { auditTrail } from "./trust/audit-trail.mjs";
+import { confirmBeforeChange } from "./trust/confirm-before-change.mjs";
+import { releaseChannels } from "./updates/release-channels.mjs";
 
 /**
  * Measures a story's KPI unattended and prints one `maia.bench.kpi/v1`
- * result (`kpi-result.mjs`). Each Node it starts has its own throwaway root
+ * result (`kpi.mjs`). Each Node it starts has its own throwaway root
  * (`measure-node.mjs`). Apart from `install`, a KPI runs this checkout's
  * build against the stand-in agent of `apps/web/e2e/codex/codex-driver.ts`, which
  * leaves the model's time out: the number measures Maia's own time. With
@@ -100,16 +100,16 @@ import { runVerifier, verifying } from "./verified-story.mjs";
  *
  *   node scripts/benchmarks/measure.mjs <kpi> [--from <spec>] [--runs <n>] [--warmup <n>] [--sessions 0,1,10,16] [--idle-seconds <n>] [--out <folder>]
  *
- * @typedef {import("./kpi-result.mjs").Series} Series
- * @typedef {import("./kpi-result.mjs").BudgetRule} BudgetRule
- * @typedef {import("./measure-node.mjs").Guarded} Guarded
- * @typedef {import("./measure-node.mjs").Product} Product
- * @typedef {import("./measure-node.mjs").Ready} Ready
- * @typedef {import("./measure-node.mjs").RunningNode} RunningNode
- * @typedef {import("./onboarding-drive.mjs").Fixture} Fixture
- * @typedef {(options: import("./onboarding-drive.mjs").DriveOptions) => Promise<import("./onboarding-drive.mjs").DriveResult>} Drive the onboarding drive, or a test's stand-in for it
+ * @typedef {import("./runs/kpi.mjs").Series} Series
+ * @typedef {import("./runs/kpi.mjs").BudgetRule} BudgetRule
+ * @typedef {import("./harness/measure-node.mjs").Guarded} Guarded
+ * @typedef {import("./harness/measure-node.mjs").Product} Product
+ * @typedef {import("./harness/measure-node.mjs").Ready} Ready
+ * @typedef {import("./harness/measure-node.mjs").RunningNode} RunningNode
+ * @typedef {import("./onboarding/drive.mjs").Fixture} Fixture
+ * @typedef {(options: import("./onboarding/drive.mjs").DriveOptions) => Promise<import("./onboarding/drive.mjs").DriveResult>} Drive the onboarding drive, or a test's stand-in for it
  * @typedef {Readonly<{ from?: string; idleSeconds: number; product?: Product; runs: number; sessions: ReadonlyArray<number>; warmup: number }>} Options `from` and `product`: the published packages a run installed and drives (`--from`)
- * @typedef {import("./kpi-result.mjs").Harness} Harness
+ * @typedef {import("./runs/kpi.mjs").Harness} Harness
  * @typedef {{ blocked?: string; executor: string; failed?: string; harnesses?: Harness[]; loads: number[]; notes: string[]; series: Series[]; settings: string[] }} Measured `failed` when a step the story judges went wrong, `blocked` when the run could not judge it; `settings` each one a user's default Node does not have
  * @typedef {Readonly<{ budgets: ReadonlyArray<BudgetRule>; measure: (options: Options) => Promise<Measured>; runs: number; warmup: number }>} Kpi
  * @typedef {Readonly<{ canary?: ReadonlyArray<string>; id: string; kpi: Kpi }>} StoryKpi a story's own KPI module: its ID, its KPI and any default canary arguments
@@ -1238,7 +1238,7 @@ export const pnpmOf = (environment) => {
  * typed line or the first answer that went wrong fails it. On a host whose
  * load has reached a default Node's limit (`crowdedHost`), the drive raises
  * that limit and its substitutions say so.
- * @param {import("./onboarding-drive.mjs").Install} install @param {Readonly<{ drive: Drive; notes: string[]; settings: string[] }>} context
+ * @param {import("./onboarding/drive.mjs").Install} install @param {Readonly<{ drive: Drive; notes: string[]; settings: string[] }>} context
  * @returns {Promise<{ blocked?: string; failed?: string; first?: number }>}
  */
 const firstRunOnce = async (install, { drive, notes, settings }) => {

@@ -17,7 +17,20 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { parse } from "yaml";
 
-import { seriesOf } from "./kpi-result.mjs";
+import {
+  answerOf,
+  itemText,
+  memoryOf,
+  processTree,
+  raiseCapacity,
+  resultOf,
+  rssOf,
+  runProgram,
+  sandboxFixture,
+  setUp,
+  strayProcesses,
+  tearDown,
+} from "./harness/measure-node.mjs";
 import {
   commandOf,
   discoverKpis,
@@ -32,22 +45,9 @@ import {
   versionIn,
   withStories,
 } from "./measure.mjs";
-import {
-  answerOf,
-  itemText,
-  memoryOf,
-  processTree,
-  raiseCapacity,
-  resultOf,
-  rssOf,
-  runProgram,
-  sandboxFixture,
-  setUp,
-  strayProcesses,
-  tearDown,
-} from "./measure-node.mjs";
-import { storyStep } from "./onboarding-drive.mjs";
-import { assertSandboxed } from "./sandbox.mjs";
+import { storyStep } from "./onboarding/drive.mjs";
+import { seriesOf } from "./runs/kpi.mjs";
+import { assertSandboxed } from "./security/sandbox.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -552,7 +552,7 @@ const guardedRunner = (scripts, root) => {
     'console.log(JSON.stringify("maia.node-api.ready")); setInterval(() => {}, 1000);',
   );
   const runner = join(scripts, "runner.mjs");
-  const module = pathToFileURL(join(here, "measure-node.mjs")).href;
+  const module = pathToFileURL(join(here, "harness/measure-node.mjs")).href;
   writeFileSync(
     runner,
     [
