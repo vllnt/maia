@@ -1,4 +1,4 @@
-import { MS, p95Of } from "../../../runs/kpi-result.mjs";
+import { MS, p95Of } from "../../../runs/kpi.mjs";
 import { boardTaskText } from "../../../sessions/board-task-text.mjs";
 
 /** The board-task-text story's KPI: its p95 wall time judged by its budget. */

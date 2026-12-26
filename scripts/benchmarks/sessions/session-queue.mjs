@@ -9,8 +9,8 @@ import {
   runProgram,
   stopSession,
 } from "../harness/measure-node.mjs";
+import { lastJson } from "../harness/reach-probe.mjs";
 import { verifiedKpi } from "../harness/verified-story.mjs";
-import { lastJson } from "../networking/reach-probe.mjs";
 import { at, storyStep } from "../onboarding/drive.mjs";
 
 /**

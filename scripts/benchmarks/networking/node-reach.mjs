@@ -3,8 +3,7 @@ import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import { listeningSockets } from "../harness/listening.mjs";
 import {
@@ -20,10 +19,6 @@ import {
   tearDown,
   TEST_MODE,
 } from "../harness/measure-node.mjs";
-import { runVerifier, verifiedRuns } from "../harness/verified-story.mjs";
-import { at } from "../onboarding/drive.mjs";
-
-import { sessionOnReach, storySettings } from "./node-reach-session.mjs";
 import {
   answerOf,
   fileUnder,
@@ -35,7 +30,11 @@ import {
   REACH_ADDRESS,
   reachCall,
   reachRun,
-} from "./reach-probe.mjs";
+} from "../harness/reach-probe.mjs";
+import { runVerifier, verifiedRuns } from "../harness/verified-story.mjs";
+import { at } from "../onboarding/drive.mjs";
+
+import { sessionOnReach, storySettings } from "./node-reach-session.mjs";
 
 /**
  * The node-reach story (plat.selfhost), on one fresh default Node: where
@@ -57,8 +56,8 @@ import {
  *
  * @typedef {import("../harness/measure-node.mjs").Guarded} Guarded
  * @typedef {import("../harness/measure-node.mjs").RunningNode} RunningNode
- * @typedef {import("./reach-probe.mjs").Ran} Ran
- * @typedef {import("./reach-probe.mjs").Sent} Sent
+ * @typedef {import("../harness/reach-probe.mjs").Ran} Ran
+ * @typedef {import("../harness/reach-probe.mjs").Sent} Sent
  * @typedef {Readonly<{ api: string; name: string; pid: number; reach: unknown; sockets: ReadonlyArray<string> }>} Stage the Node's PID and loopback API at one point of the run, where it listened and what `maia node reach show` said
  * @typedef {Readonly<{ digest: string; mode: number }>} Bearer the bearer file's permission bits, and the first 16 hex digits of its token's SHA-256
  */
@@ -75,7 +74,7 @@ const STORY = "node-reach";
 const BINDS = JSON.parse(
   readFileSync(
     join(
-      dirname(fileURLToPath(import.meta.url)),
+      import.meta.dirname,
       "../../fixtures/bench-stories/networking/node-reach-binds.json",
     ),
     "utf8",

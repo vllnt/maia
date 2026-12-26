@@ -5,8 +5,9 @@ import { request } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
 
-import { runProgram } from "../harness/measure-node.mjs";
 import { at, StoryFailure } from "../onboarding/drive.mjs";
+
+import { runProgram } from "./measure-node.mjs";
 
 /**
  * What the node-reach story sends to a Node's listeners: requests with
@@ -14,8 +15,8 @@ import { at, StoryFailure } from "../onboarding/drive.mjs";
  *
  * @typedef {Readonly<{ body?: string; headers?: Readonly<Record<string, string>>; method?: string; path?: string }>} Sent one request: its body, the headers beyond the content type and Host, its method and its path
  * @typedef {Readonly<{ code?: unknown; status: number }>} Answer the HTTP status of one request, and the error code its body names, if any
- * @typedef {Pick<import("../harness/measure-node.mjs").Guarded, "root">} Rooted a fixture, by its root folder
- * @typedef {import("../harness/measure-node.mjs").Guarded} Guarded
+ * @typedef {Pick<import("./measure-node.mjs").Guarded, "root">} Rooted a fixture, by its root folder
+ * @typedef {import("./measure-node.mjs").Guarded} Guarded
  * @typedef {Readonly<{ argv: ReadonlyArray<string>; code: number | null; error?: unknown; result?: unknown }>} Ran a `maia --json node reach` call: its arguments after `node reach`, its exit code, the error code it printed and its result
  */
 

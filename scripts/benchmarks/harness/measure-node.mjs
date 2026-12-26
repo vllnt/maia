@@ -28,7 +28,7 @@ import {
   withinTime,
   withoutTestMode,
 } from "../onboarding/drive.mjs";
-import { load1 } from "../runs/kpi-result.mjs";
+import { load1 } from "../runs/kpi.mjs";
 
 /**
  * The Node side of `measure.mjs`: start a throwaway Node, drive it through

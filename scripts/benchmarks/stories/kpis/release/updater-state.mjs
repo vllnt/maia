@@ -1,4 +1,4 @@
-import { MS, p95Of } from "../../../runs/kpi-result.mjs";
+import { MS, p95Of } from "../../../runs/kpi.mjs";
 import { updaterState } from "../../../updates/updater-state.mjs";
 
 /** The updater-state story's KPI: its p95 wall time judged by its budget. */

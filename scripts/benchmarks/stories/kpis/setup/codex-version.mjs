@@ -1,5 +1,5 @@
 import { codexVersion } from "../../../providers/codex-version.mjs";
-import { MS, p95Of } from "../../../runs/kpi-result.mjs";
+import { MS, p95Of } from "../../../runs/kpi.mjs";
 
 /** The codex-version story's KPI: its p95 wall time judged by its budget. */
 export const kpi = {

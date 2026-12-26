@@ -12,11 +12,7 @@ import test from "node:test";
 
 import { runCommand } from "../../lib/process.mjs";
 import { REPOSITORY_ROOT, StoryFailure } from "../onboarding/drive.mjs";
-import {
-  decodeKpiResult,
-  environmentOf,
-  KPI_SCHEMA,
-} from "../runs/kpi-result.mjs";
+import { decodeKpiResult, environmentOf, KPI_SCHEMA } from "../runs/kpi.mjs";
 
 import {
   connectEnvironment,
@@ -31,7 +27,7 @@ import {
   verdictOf,
 } from "./provider-connect.mjs";
 
-/** @typedef {import("../runs/kpi-result.mjs").Harness} Harness */
+/** @typedef {import("../runs/kpi.mjs").Harness} Harness */
 
 const [CLAUDE, CODEX] = HARNESSES;
 const PI = HARNESSES.find(({ harness }) => harness === "pi");

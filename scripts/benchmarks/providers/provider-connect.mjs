@@ -35,7 +35,7 @@ import {
   StoryFailure,
   withinTime,
 } from "../onboarding/drive.mjs";
-import { load1, seriesOf } from "../runs/kpi-result.mjs";
+import { load1, seriesOf } from "../runs/kpi.mjs";
 import { assertSandboxed } from "../security/sandbox.mjs";
 
 /**
@@ -52,8 +52,8 @@ import { assertSandboxed } from "../security/sandbox.mjs";
  * the stand-in Codex of the onboarding drive shows the signed-in path; its
  * rows say `standIn`.
  *
- * @typedef {import("../runs/kpi-result.mjs").Harness} Harness
- * @typedef {import("../runs/kpi-result.mjs").Series} Series
+ * @typedef {import("../runs/kpi.mjs").Harness} Harness
+ * @typedef {import("../runs/kpi.mjs").Series} Series
  * @typedef {import("../harness/measure-node.mjs").Guarded} Guarded
  * @typedef {import("../harness/measure-node.mjs").Product} Product
  * @typedef {Readonly<{ harness: string; integration: string; vendor: boolean }>} Spec one harness: its executor id, the id `maia integration` names it by, and whether `maia setup` sets it up

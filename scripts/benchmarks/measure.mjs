@@ -77,7 +77,7 @@ import {
   p95Of,
   seriesOf,
   writeKpiResult,
-} from "./runs/kpi-result.mjs";
+} from "./runs/kpi.mjs";
 import { withoutFakeValues } from "./runs/record-cli.mjs";
 import { assertSandboxed } from "./security/sandbox.mjs";
 import { sandbox } from "./security/sandbox-story.mjs";
@@ -91,7 +91,7 @@ import { releaseChannels } from "./updates/release-channels.mjs";
 
 /**
  * Measures a story's KPI unattended and prints one `maia.bench.kpi/v1`
- * result (`kpi-result.mjs`). Each Node it starts has its own throwaway root
+ * result (`kpi.mjs`). Each Node it starts has its own throwaway root
  * (`measure-node.mjs`). Apart from `install`, a KPI runs this checkout's
  * build against the stand-in agent of `apps/web/e2e/codex/codex-driver.ts`, which
  * leaves the model's time out: the number measures Maia's own time. With
@@ -100,8 +100,8 @@ import { releaseChannels } from "./updates/release-channels.mjs";
  *
  *   node scripts/benchmarks/measure.mjs <kpi> [--from <spec>] [--runs <n>] [--warmup <n>] [--sessions 0,1,10,16] [--idle-seconds <n>] [--out <folder>]
  *
- * @typedef {import("./runs/kpi-result.mjs").Series} Series
- * @typedef {import("./runs/kpi-result.mjs").BudgetRule} BudgetRule
+ * @typedef {import("./runs/kpi.mjs").Series} Series
+ * @typedef {import("./runs/kpi.mjs").BudgetRule} BudgetRule
  * @typedef {import("./harness/measure-node.mjs").Guarded} Guarded
  * @typedef {import("./harness/measure-node.mjs").Product} Product
  * @typedef {import("./harness/measure-node.mjs").Ready} Ready
@@ -109,7 +109,7 @@ import { releaseChannels } from "./updates/release-channels.mjs";
  * @typedef {import("./onboarding/drive.mjs").Fixture} Fixture
  * @typedef {(options: import("./onboarding/drive.mjs").DriveOptions) => Promise<import("./onboarding/drive.mjs").DriveResult>} Drive the onboarding drive, or a test's stand-in for it
  * @typedef {Readonly<{ from?: string; idleSeconds: number; product?: Product; runs: number; sessions: ReadonlyArray<number>; warmup: number }>} Options `from` and `product`: the published packages a run installed and drives (`--from`)
- * @typedef {import("./runs/kpi-result.mjs").Harness} Harness
+ * @typedef {import("./runs/kpi.mjs").Harness} Harness
  * @typedef {{ blocked?: string; executor: string; failed?: string; harnesses?: Harness[]; loads: number[]; notes: string[]; series: Series[]; settings: string[] }} Measured `failed` when a step the story judges went wrong, `blocked` when the run could not judge it; `settings` each one a user's default Node does not have
  * @typedef {Readonly<{ budgets: ReadonlyArray<BudgetRule>; measure: (options: Options) => Promise<Measured>; runs: number; warmup: number }>} Kpi
  * @typedef {Readonly<{ canary?: ReadonlyArray<string>; id: string; kpi: Kpi }>} StoryKpi a story's own KPI module: its ID, its KPI and any default canary arguments

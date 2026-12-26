@@ -865,7 +865,7 @@ stories by what they prove (`release`, `access`, `setup` and `work`) and
 holds ten files or fewer; the loader reads every folder under `kpis`, takes
 the story ID from the file name, and throws when one ID has two modules.
 The module exports `kpi` (`budgets`, `measure`, `runs` and `warmup`, with
-`p95Of` and `MS` from `kpi-result.mjs`) and, when canary verification
+`p95Of` and `MS` from `kpi.mjs`) and, when canary verification
 proves the story by default, `canary`, its KPI arguments there.
 `measure.mjs` loads each module beside its built-in KPIs, and a story
 with both throws. `pnpm bench:lint` requires the story's YAML for each
@@ -2330,7 +2330,7 @@ installed Node of `first-run` keeps a user's default settings: it allows no
 host-authority Session, so on a host that cannot run the Codex sandbox the
 story is blocked, never passed with a setting.
 
-A result is `maia.bench.kpi/v1` (`scripts/benchmarks/runs/kpi-result.mjs`, Effect
+A result is `maia.bench.kpi/v1` (`scripts/benchmarks/runs/kpi.mjs`, Effect
 Schema, strict). It holds each series' raw samples with their p50 and p95
 (nearest rank), the run and warm-up counts, the agent that answered, the
 command without `--out`, the commit (`-dirty` with local changes), the UTC
@@ -2349,7 +2349,7 @@ that run. A reason or note names
 no temporary folder or home folder. Measured values stay out of this repository: write
 them to a private folder with `--out`.
 
-`kpi-result.test.mjs` and `measure.test.mjs` in `pnpm test:tooling` prove a
+`kpi.test.mjs` and `measure.test.mjs` in `pnpm test:tooling` prove a
 result decodes, that a missing or unknown field fails naming the KPI, that a
 series over its budget fails it, that a written result is its owner's alone
 and never replaced, that a blocked or failed result gets no verdict, that a

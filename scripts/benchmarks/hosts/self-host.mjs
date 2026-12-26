@@ -29,7 +29,7 @@ import {
   storyStep,
   withinTime,
 } from "../onboarding/drive.mjs";
-import { load1, seriesOf } from "../runs/kpi-result.mjs";
+import { load1, seriesOf } from "../runs/kpi.mjs";
 
 /**
  * The self-hosting stories (plat.selfhost), each on two fresh roots with

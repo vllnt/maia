@@ -8,8 +8,6 @@ import {
   recordTime,
   tearDown,
 } from "../harness/measure-node.mjs";
-import { at, StoryFailure, storyStep } from "../onboarding/drive.mjs";
-
 import {
   answerOf,
   freePort,
@@ -17,7 +15,8 @@ import {
   operation,
   REACH_ADDRESS,
   reachCall,
-} from "./reach-probe.mjs";
+} from "../harness/reach-probe.mjs";
+import { at, StoryFailure, storyStep } from "../onboarding/drive.mjs";
 
 /**
  * The node-reach story's Session part: a Session's own credential, sent
@@ -25,7 +24,7 @@ import {
  * Node, which may start again with host authority, so this part runs on
  * its own fresh root and the story's default Node keeps its settings.
  *
- * @typedef {import("./reach-probe.mjs").Answer} Answer
+ * @typedef {import("../harness/reach-probe.mjs").Answer} Answer
  * @typedef {Readonly<{ answers: Readonly<{ listener: Answer; loopback: Answer }>; settings: ReadonlyArray<string> }>} SessionPart the Session part's two answers, and the settings its Node needed beyond a user's default
  */
 
@@ -40,7 +39,7 @@ const HOLD = "Hold: keep this Session running while node-reach probes it.";
  * `<state>/session-credentials/<session>/credential` for the worker MCP
  * server. The runner never prints or writes it; a run with no such file, or
  * more than one, blocks.
- * @param {import("./reach-probe.mjs").Rooted} fixture @param {string} session
+ * @param {import("../harness/reach-probe.mjs").Rooted} fixture @param {string} session
  */
 const sessionCredential = async (fixture, session) => {
   const files = readdirSync(fixture.root, {

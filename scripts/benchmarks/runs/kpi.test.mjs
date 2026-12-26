@@ -17,9 +17,9 @@ import {
   KPI_SCHEMA,
   seriesOf,
   writeKpiResult,
-} from "./kpi-result.mjs";
+} from "./kpi.mjs";
 
-/** @returns {import("./kpi-result.mjs").KpiResult} */
+/** @returns {import("./kpi.mjs").KpiResult} */
 const result = () => ({
   budgets: [],
   busyHost: false,

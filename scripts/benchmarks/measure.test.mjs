@@ -46,7 +46,7 @@ import {
   withStories,
 } from "./measure.mjs";
 import { storyStep } from "./onboarding/drive.mjs";
-import { seriesOf } from "./runs/kpi-result.mjs";
+import { seriesOf } from "./runs/kpi.mjs";
 import { assertSandboxed } from "./security/sandbox.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));

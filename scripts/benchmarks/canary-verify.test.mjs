@@ -22,7 +22,7 @@ import { judgedSamples, KPIS, parseArguments, STORY_KPIS } from "./measure.mjs";
 import { StoryFailure } from "./onboarding/drive.mjs";
 
 /**
- * @typedef {import("./runs/kpi-result.mjs").KpiResult} KpiResult
+ * @typedef {import("./runs/kpi.mjs").KpiResult} KpiResult
  * @typedef {import("./canary-verify.mjs").StoryRun} StoryRun
  * @typedef {import("./measure.mjs").Measured} Measured
  */

@@ -311,8 +311,7 @@ const refusals = (fixture, { base, config }) =>
 /**
  * What the Node's own program does with each value it alone refuses
  * (`rootTooLong`, `CA_UNREADABLE`, and a readable `network.ca_file` that
- * holds the planted text, no certificate), and the root's processes still
- * running after them.
+ * holds the planted text, no certificate), and the root's leftover processes.
  * @param {Guarded} fixture @param {Readonly<{ base: string; config: string }>} file
  */
 const nodeOnlyRefusals = async (fixture, { base, config }) => {

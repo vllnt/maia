@@ -2,13 +2,13 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { cli, runProgram, textAt } from "../harness/measure-node.mjs";
-import { verifiedKpi } from "../harness/verified-story.mjs";
 import {
   answerOf,
   fileUnder,
   loopbackApi,
   operation,
-} from "../networking/reach-probe.mjs";
+} from "../harness/reach-probe.mjs";
+import { verifiedKpi } from "../harness/verified-story.mjs";
 import { at } from "../onboarding/drive.mjs";
 
 /**

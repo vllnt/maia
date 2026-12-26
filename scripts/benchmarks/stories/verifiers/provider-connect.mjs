@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { EXECUTOR_IDS } from "../../../../packages/protocol/src/executor/policy.ts";
-import { VERDICTS } from "../../runs/kpi-result.mjs";
+import { VERDICTS } from "../../runs/kpi.mjs";
 import {
   allReceipts,
   environment,

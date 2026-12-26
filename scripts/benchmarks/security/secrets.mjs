@@ -199,8 +199,7 @@ const COMMANDS = {
 /**
  * What a worker tool answered, from the stand-in's reply
  * `Called <tool>: <text>`: the tool's JSON result, or, when the text starts
- * with `error: `, the error's code and message; any other reply is
- * `not_called`.
+ * with `error: `, the error code and message; any other reply is `not_called`.
  * @param {string} tool @param {string} reply @returns {ToolReply}
  */
 export const toolReply = (tool, reply) => {

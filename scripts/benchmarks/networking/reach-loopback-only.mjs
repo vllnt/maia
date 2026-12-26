@@ -5,12 +5,6 @@ import { request } from "node:http";
 import { join } from "node:path";
 
 import { cli, textAt } from "../harness/measure-node.mjs";
-import { verifiedKpi } from "../harness/verified-story.mjs";
-import { at } from "../onboarding/drive.mjs";
-import { scrubbed } from "../providers/codex-version.mjs";
-import { answered, noSandbox } from "../security/sandbox-story.mjs";
-import { formsOf, holdsAny } from "../security/secret-forms.mjs";
-
 import {
   fileUnder,
   freePort,
@@ -19,7 +13,12 @@ import {
   REACH_ADDRESS,
   reachCall,
   reachRun,
-} from "./reach-probe.mjs";
+} from "../harness/reach-probe.mjs";
+import { verifiedKpi } from "../harness/verified-story.mjs";
+import { at } from "../onboarding/drive.mjs";
+import { scrubbed } from "../providers/codex-version.mjs";
+import { answered, noSandbox } from "../security/sandbox-story.mjs";
+import { formsOf, holdsAny } from "../security/secret-forms.mjs";
 
 /**
  * The story of the listener's refusals (row plat.selfhost), on a default Node
@@ -213,8 +212,8 @@ const OPENED = ["applied", "bind", "method", "receiptId", "replayed"];
  * confirmation's receipt must name; and whether what it keeps held one of
  * `values` (`showsAny`). A confirmation that held one keeps no error code
  * or result.
- * @param {import("./reach-probe.mjs").Ran} previewed the dry-run
- * @param {import("./reach-probe.mjs").Ran} confirmed the piped confirmation
+ * @param {import("../harness/reach-probe.mjs").Ran} previewed the dry-run
+ * @param {import("../harness/reach-probe.mjs").Ran} confirmed the piped confirmation
  * @param {ReadonlyArray<string>} values
  */
 export const openingOf = (previewed, confirmed, values) => {

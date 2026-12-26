@@ -1,4 +1,4 @@
-import { MS, p95Of } from "../../../runs/kpi-result.mjs";
+import { MS, p95Of } from "../../../runs/kpi.mjs";
 import { secretsEcho } from "../../../security/secrets.mjs";
 
 /** The secrets-echo story's KPI: its p95 wall time judged by its budget. */

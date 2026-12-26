@@ -4,7 +4,7 @@ import { join } from "node:path";
 import process from "node:process";
 
 import { at, REPOSITORY_ROOT, StoryFailure } from "../onboarding/drive.mjs";
-import { load1, seriesOf } from "../runs/kpi-result.mjs";
+import { load1, seriesOf } from "../runs/kpi.mjs";
 import { recorded, sentValues } from "../runs/record-cli.mjs";
 import { partOfValue } from "../security/secret-forms.mjs";
 

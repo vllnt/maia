@@ -6,10 +6,9 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { readyNode, runProgram, tearDown } from "../harness/measure-node.mjs";
+import { freePort, lastJson, REACH_ADDRESS } from "../harness/reach-probe.mjs";
 import { runVerifier, verifiedRuns } from "../harness/verified-story.mjs";
 import { at } from "../onboarding/drive.mjs";
-
-import { freePort, lastJson, REACH_ADDRESS } from "./reach-probe.mjs";
 
 /**
  * The webhook-loopback story's runner, on two default Nodes with the
