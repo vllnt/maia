@@ -183,7 +183,7 @@ void test("every recorded run decodes as maia.bench/v1", () => {
       );
       return [
         ...(`${id}.json` === file ? [] : [`${file}: id is ${id}`]),
-        ...(existsSync(join(here, "stories", `${story}.yaml`))
+        ...(existsSync(join(here, "../stories", `${story}.yaml`))
           ? []
           : [`${id}: story ${story} has no story file`]),
       ];

@@ -552,7 +552,7 @@ const guardedRunner = (scripts, root) => {
     'console.log(JSON.stringify("maia.node-api.ready")); setInterval(() => {}, 1000);',
   );
   const runner = join(scripts, "runner.mjs");
-  const module = pathToFileURL(join(here, "measure-node.mjs")).href;
+  const module = pathToFileURL(join(here, "harness/measure-node.mjs")).href;
   writeFileSync(
     runner,
     [

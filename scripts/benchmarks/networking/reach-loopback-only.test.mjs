@@ -45,7 +45,7 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "../../..");
 const verifier = readFileSync(
-  join(here, "stories/verifiers/reach-loopback-only.mjs"),
+  join(here, "../stories/verifiers/reach-loopback-only.mjs"),
   "utf8",
 );
 
@@ -572,7 +572,7 @@ const echoingRecord = () => {
 
 /** The program a child runs: the story's `runVerifier`, printing why it failed. */
 const RUN_VERIFIER = `
-const { runVerifier } = await import(${JSON.stringify(join(here, "verified-story.mjs"))});
+const { runVerifier } = await import(${JSON.stringify(join(here, "../harness/verified-story.mjs"))});
 const [environment, own] = JSON.parse(process.argv[1]);
 const fixture = { environment: { PATH: process.env.PATH, ...environment }, repository: ${JSON.stringify(root)} };
 await runVerifier(fixture, "reach-loopback-only", own).then(
