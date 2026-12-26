@@ -9,13 +9,16 @@ import { afterAll, afterEach, beforeAll, describe, expect, vi } from "vitest";
 import {
   fixtureFiles,
   scanFixtures,
-} from "../../../../scripts/harness-fixture-scan.mjs";
+} from "../../../../../scripts/harness-fixture-scan.mjs";
 import {
   ECHO_EXECUTOR_ID,
   QUIET_ECHO_EXECUTOR_ID,
-} from "../../../testing/echo-executor.js";
+} from "../../../../testing/echo-executor.js";
+import { registeredExecutors, runScenario } from "../../testing/drive.js";
+import { type Scenario, SCENARIOS } from "../../testing/scenarios.js";
+import { launchesPath, shareLaunches } from "../../testing/tape/index.js";
+import { splitTape, traceLine } from "../../testing/tape/index.js";
 
-import { registeredExecutors, runScenario } from "./drive.js";
 import {
   fixturePath,
   FIXTURES_DIRECTORY,
@@ -25,10 +28,7 @@ import {
   REPLAYED_EXECUTORS,
   replayScenario,
 } from "./fixture.js";
-import { launchesPath, shareLaunches } from "./launches.js";
-import { type Scenario, SCENARIOS } from "./scenarios.js";
 import { VENDOR_EXECUTORS } from "./vendor.js";
-import { splitTape, traceLine } from "./wire.js";
 
 const scenarioNames = SCENARIOS.map(({ name }) => name);
 

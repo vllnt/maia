@@ -10,13 +10,13 @@ import {
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../runtime/errors/index.js";
+} from "../../../../runtime/errors/index.js";
 import {
   makeScriptedTestProcess,
   type ManagedProcessExit,
   type ProcessResourceLaunchRequest,
   type ProcessResourceManagerService,
-} from "../../../runtime/process/resource/index.js";
+} from "../../../../runtime/process/resource/index.js";
 
 import type { Trace } from "./trace.js";
 import {
