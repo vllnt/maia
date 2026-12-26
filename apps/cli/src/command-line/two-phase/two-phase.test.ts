@@ -11,10 +11,10 @@ import ts from "typescript";
 import type { CliIo, OutputContext } from "../emit/index.js";
 import { CliArgumentError } from "../input/index.js";
 
+import { readInputMode } from "./input-two-phase.js";
 import {
   ALWAYS_DROPPED,
   confirmationOf,
-  readInputMode,
   readPipedPreview,
   readTwoPhaseMode,
   runTwoPhase,
@@ -245,8 +245,8 @@ const INPUT_ONLY: Readonly<Record<string, readonly string[]>> = {
  * runners, whose spec objects this test reads instead.
  */
 const NOT_A_RAW_PREVIEW = new Set([
+  "command-line/two-phase/input-two-phase.ts spec.confirmSchema",
   "command-line/two-phase/two-phase.ts schema",
-  "command-line/two-phase/two-phase.ts spec.confirmSchema",
   "connection/access/set.ts spec.confirmSchema",
   "remote-node/commands.ts remoteNodeInstallConfirmParametersSchema",
   "remote-node/commands.ts remoteNodeRegisterConfirmParametersSchema",

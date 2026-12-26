@@ -16,9 +16,9 @@ import process from "node:process";
 import test from "node:test";
 import { fileURLToPath, URL } from "node:url";
 
+import { readCatalogInputs } from "./catalog-inputs.mjs";
 import {
   GENERATED_ROWS,
-  readCatalogInputs,
   renderUsage,
   syncCommandTree,
 } from "./command-tree.mjs";
