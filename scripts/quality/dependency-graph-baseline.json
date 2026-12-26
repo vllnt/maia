@@ -29,17 +29,17 @@
     "static": [],
     "withLazy": [
       {
-        "apps/cli/src/command-tree/commands.ts": [
-          "static apps/cli/src/command-tree/completion.ts"
+        "apps/cli/src/command-tree/tree/commands.ts": [
+          "static apps/cli/src/command-tree/tree/completion.ts"
         ],
-        "apps/cli/src/command-tree/completion.ts": [
-          "static apps/cli/src/command-tree/tree.ts"
+        "apps/cli/src/command-tree/tree/completion.ts": [
+          "static apps/cli/src/command-tree/tree/tree.ts"
         ],
-        "apps/cli/src/command-tree/local.ts": [
-          "lazy apps/cli/src/command-tree/commands.ts"
+        "apps/cli/src/command-tree/tree/local.ts": [
+          "lazy apps/cli/src/command-tree/tree/commands.ts"
         ],
-        "apps/cli/src/command-tree/tree.ts": [
-          "static apps/cli/src/command-tree/local.ts"
+        "apps/cli/src/command-tree/tree/tree.ts": [
+          "static apps/cli/src/command-tree/tree/local.ts"
         ]
       }
     ],
@@ -310,17 +310,17 @@
         ]
       },
       {
-        "apps/cli/src/command-tree/commands.ts": [
-          "static apps/cli/src/command-tree/completion.ts"
+        "apps/cli/src/command-tree/tree/commands.ts": [
+          "static apps/cli/src/command-tree/tree/completion.ts"
         ],
-        "apps/cli/src/command-tree/completion.ts": [
-          "static apps/cli/src/command-tree/tree.ts"
+        "apps/cli/src/command-tree/tree/completion.ts": [
+          "static apps/cli/src/command-tree/tree/tree.ts"
         ],
-        "apps/cli/src/command-tree/local.ts": [
-          "lazy apps/cli/src/command-tree/commands.ts"
+        "apps/cli/src/command-tree/tree/local.ts": [
+          "lazy apps/cli/src/command-tree/tree/commands.ts"
         ],
-        "apps/cli/src/command-tree/tree.ts": [
-          "static apps/cli/src/command-tree/local.ts"
+        "apps/cli/src/command-tree/tree/tree.ts": [
+          "static apps/cli/src/command-tree/tree/local.ts"
         ]
       },
       {
