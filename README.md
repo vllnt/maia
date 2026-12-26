@@ -26,7 +26,7 @@ These are the design rules every change follows.
 - **One operation contract.** `packages/protocol` is the registry of every
   operation: its ID, schemas, risk, authorization scope, errors and
   receipt. The SDK, CLI, Node handlers and MCP and agent tools come from it
-  or are checked against it (`scripts/quality/registry-parity.mjs`).
+  or are checked against it (`scripts/quality/registry/registry-parity.mjs`).
 - **Preview, confirm, receipt.** A consequential change shows a preview,
   waits for an explicit confirmation, applies once with an idempotency key
   and leaves a receipt.
