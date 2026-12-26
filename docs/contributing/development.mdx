@@ -178,7 +178,7 @@ turns on. The projects that predate a check are listed in
 ### Baselines never grow
 
 A legacy baseline lists the code that predates a rule. The rule's own check
-holds the code to the baseline, and `node scripts/quality/shrink-only.mjs`
+holds the code to the baseline, and `node scripts/quality/shrink/shrink-only.mjs`
 holds the baseline to its version at the merge base, so a change cannot add
 a violation and raise the baseline to match. It reads
 `lint-policy-baseline.json` (its findings and rule ledgers),
@@ -262,7 +262,7 @@ widen. The check changes neither version.
 ### Folders and files stay small
 
 A folder holds at most 10 direct files, and a code file at most 400 lines.
-`node scripts/quality/shrink-only.mjs` checks both, so `pnpm check:static`
+`node scripts/quality/shrink/shrink-only.mjs` checks both, so `pnpm check:static`
 and the quick checks run them. The rule is the one the size sprint's folder
 count uses:
 
@@ -311,14 +311,14 @@ count uses:
 
 A type escape tells the compiler to stop checking: `x as unknown as T`,
 `as any`, an explicit `any`, and the `@ts-ignore`, `@ts-expect-error` and
-`@ts-nocheck` comments. `node scripts/quality/type-escapes.mjs` parses every
+`@ts-nocheck` comments. `node scripts/quality/shrink/type-escapes.mjs` parses every
 `.ts`, `.tsx`, `.mts` and `.cts` file with the TypeScript parser and counts
 them per file, so a comment or a string that names one never counts. Each
-count is held to `scripts/quality/type-escapes-baseline.json`: a file above
+count is held to `scripts/quality/shrink/type-escapes-baseline.json`: a file above
 its count fails, and so does a baseline entry dropped while its escape stays.
 Decode an untyped value with an Effect Schema or a typed guard, or build the
 real value, instead of casting it. A baseline count above the code's fails
-too; `node scripts/quality/type-escapes.mjs --prune` lowers it, and refuses
+too; `node scripts/quality/shrink/type-escapes.mjs --prune` lowers it, and refuses
 while a file holds a new escape. The [shrink-only check](#baselines-never-grow)
 keeps the baseline from growing. `pnpm check:static` and the quick checks run
 it.

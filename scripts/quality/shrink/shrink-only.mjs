@@ -3,18 +3,17 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
 import {
   carriedAcrossSplits,
   renameDiff,
   splitsSince,
-} from "./baseline-splits/baseline-splits.mjs";
-import { checkPolicyCarry } from "./baseline-splits/policy-carry.mjs";
-import { runGit } from "./change-scope.mjs";
-import { checkFolderGrowth } from "./folder-growth/folder-growth.mjs";
-import { isCalendarDate } from "./import-graph/dependency-graph.mjs";
-import { comparisonBase } from "./known-test-failures.mjs";
+} from "../baseline-splits/baseline-splits.mjs";
+import { checkPolicyCarry } from "../baseline-splits/policy-carry.mjs";
+import { runGit } from "../change-scope.mjs";
+import { checkFolderGrowth } from "../folder-growth/folder-growth.mjs";
+import { isCalendarDate } from "../import-graph/dependency-graph.mjs";
+import { comparisonBase } from "../known-test-failures.mjs";
 
 /**
  * Baselines never grow (docs/contributing/development.mdx#baselines-never-grow).
@@ -87,7 +86,7 @@ export const baselines = [
   { path: "scripts/quality/import-graph/reachable-files-baseline.json" },
   // The tests CI leaves out of the web E2E job (apps/web/config/playwright.config.ts).
   { keysAt: "apps/web/e2e", path: "apps/web/config/ci-exclusions.json" },
-  { path: "scripts/quality/type-escapes-baseline.json" },
+  { path: "scripts/quality/shrink/type-escapes-baseline.json" },
   {
     path: "scripts/quality/native-gate-baselines.json",
     // `native-gate --write` re-seeds the counts after a scriptc upgrade;
@@ -447,7 +446,7 @@ const treeSide = ({ rules }, { base, now, old }) =>
  * before the split, because an edge that changes kind frees nothing. The
  * entries of a valued section link files and stay where they are.
  * @param {Baseline} baseline
- * @param {Readonly<{ renames: ReadonlyMap<string, string>; splits: import("./baseline-splits/baseline-splits.mjs").Splits }>} base
+ * @param {Readonly<{ renames: ReadonlyMap<string, string>; splits: import("../baseline-splits/baseline-splits.mjs").Splits }>} base
  * @param {Readonly<{ old: unknown; tree: unknown }>} documents
  * @returns {ReadonlyMap<string, number>}
  */
@@ -481,7 +480,7 @@ const allowedEntries = (baseline, base, { old, tree }) => {
  * One baseline's growth between its two versions; a file missing from
  * either side gives none.
  * @param {Baseline} baseline
- * @param {Readonly<{ defines: (sources: string, rule: string) => boolean; names: (text: string) => boolean; read: (path: string) => string | undefined; renames: ReadonlyMap<string, string>; splits: import("./baseline-splits/baseline-splits.mjs").Splits; today: string }>} base
+ * @param {Readonly<{ defines: (sources: string, rule: string) => boolean; names: (text: string) => boolean; read: (path: string) => string | undefined; renames: ReadonlyMap<string, string>; splits: import("../baseline-splits/baseline-splits.mjs").Splits; today: string }>} base
  * @param {(path: string) => string | undefined} inTree
  * @returns {ReadonlyArray<string>}
  */
@@ -603,7 +602,7 @@ export const checkShrinkOnly = (
       holds(sources, `"${rule.split("/").at(-1) ?? rule}"`),
     // The base's copy of this check names the dates it already opened.
     names: (/** @type {string} */ text) =>
-      holds("scripts/quality/shrink-only.mjs", text),
+      holds("scripts/quality/shrink/shrink-only.mjs", text),
     read: atBase,
     ...movesSince(root, since),
     today,

@@ -6,12 +6,12 @@ import {
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../../../lib/process.mjs";
-import { checkShrinkOnly } from "../../shrink-only.mjs";
+import { checkShrinkOnly } from "../../shrink/shrink-only.mjs";
 
 export const fix =
   "fix the code instead; a baseline never grows (docs/contributing/development.mdx#baselines-never-grow)";
 export const lintPath = "scripts/quality/lint-policy-baseline.json";
-const escapesPath = "scripts/quality/type-escapes-baseline.json";
+const escapesPath = "scripts/quality/shrink/type-escapes-baseline.json";
 export const graphPath =
   "scripts/quality/import-graph/dependency-graph-baseline.json";
 export const exclusionsPath = "apps/web/config/ci-exclusions.json";

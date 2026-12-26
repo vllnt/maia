@@ -231,7 +231,7 @@ export const checks = [
     removal: "each baseline it covers is deleted at zero entries",
     rule: "a legacy baseline file never grows against the merge base; no folder goes over 10 direct files, no folder over it gains one, no new code file has more than 400 lines, and no code file grows past 400 lines",
     runs: "pre-push; CI static checks",
-    source: "scripts/quality/shrink-only.mjs",
+    source: "scripts/quality/shrink/shrink-only.mjs",
   }),
   solo({
     ci: "static checks job",
@@ -241,7 +241,7 @@ export const checks = [
       "when the count reaches zero and the lint rules refuse every escape",
     rule: "no file gains a type escape the TypeScript parser finds",
     runs: "pre-push; CI static checks",
-    source: "scripts/quality/type-escapes.mjs",
+    source: "scripts/quality/shrink/type-escapes.mjs",
   }),
   solo({
     ci: "static checks job",
