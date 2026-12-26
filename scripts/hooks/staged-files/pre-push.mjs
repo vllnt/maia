@@ -16,12 +16,7 @@ import {
   trailerParagraph,
 } from "../../quality/description-trailers.mjs";
 import { coveringStamp, treeState } from "../../quality/gate-stamp.mjs";
-import { runGenericity } from "../../quality/genericity.mjs";
-import {
-  changeGrowth,
-  describeGrowth,
-  growthVerdict,
-} from "../../quality/growth.mjs";
+import { runGenericity } from "../../quality/genericity/genericity.mjs";
 import {
   carriesPrePublicHistory,
   describeForeignRoots,
@@ -30,7 +25,12 @@ import {
   historyRootUnverified,
   prePublicCarry,
   readHistoryRoot,
-} from "../../quality/history-root.mjs";
+} from "../../quality/genericity/history-root.mjs";
+import {
+  changeGrowth,
+  describeGrowth,
+  growthVerdict,
+} from "../../quality/growth.mjs";
 import { splitObject } from "../../quality/public-check/identity.mjs";
 import {
   outgoingObjects,

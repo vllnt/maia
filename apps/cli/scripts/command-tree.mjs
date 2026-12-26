@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
-import { optionOccurrences } from "../../../scripts/quality/cli-grammar.mjs";
+import { optionOccurrences } from "../../../scripts/quality/cli/cli-grammar.mjs";
 
 /**
  * Generates command-tree usage lines from the protocol catalog lock: for

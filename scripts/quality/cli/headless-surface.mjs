@@ -5,10 +5,10 @@ import process from "node:process";
 
 import ts from "typescript";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { listTreeSourcePaths } from "../registry-parity.mjs";
 
 import { commandOf, optionsOf, parseTreeUsages } from "./cli-grammar.mjs";
-import { listTreeSourcePaths } from "./registry-parity.mjs";
 
 /**
  * Headless surface check (HLS-0): an agent can run Maia's setup,
@@ -46,7 +46,7 @@ import { listTreeSourcePaths } from "./registry-parity.mjs";
  * It reads what the tree states: that a leaf prints JSON under `--json`, and
  * that it never prompts, are for the CLI's own tests (CLI-1c, CLI-1f).
  *
- * Usage: node scripts/quality/headless-surface.mjs [--table | --leaves]
+ * Usage: node scripts/quality/cli/headless-surface.mjs [--table | --leaves]
  * `--table` prints the measure as a Markdown table; `--leaves` prints the
  * leaves as JSON.
  *
@@ -76,8 +76,8 @@ import { listTreeSourcePaths } from "./registry-parity.mjs";
  * }>} Result
  */
 
-export const GAPS = "scripts/quality/headless-surface-gaps.json";
-const SCRIPT = "scripts/quality/headless-surface.mjs";
+export const GAPS = "scripts/quality/cli/headless-surface-gaps.json";
+const SCRIPT = "scripts/quality/cli/headless-surface.mjs";
 
 /** The length of the list today. The change that closes a gap lowers it; one that raises it says why. */
 export const GAP_COUNT = 52;

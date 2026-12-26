@@ -16,8 +16,8 @@ import { fileURLToPath, URL } from "node:url";
 import {
   initializeFixtureRepository,
   runIsolatedGit,
-} from "../lib/process.mjs";
-import { assertPublicMarkdown } from "../release/npm-packages.mjs";
+} from "../../lib/process.mjs";
+import { assertPublicMarkdown } from "../../release/npm-packages.mjs";
 
 import { runGenericity } from "./genericity.mjs";
 import { privateDataMatcher } from "./private-data-policy.mjs";
@@ -464,7 +464,7 @@ const { outgoingProblems } = await import(
   new URL("public-check/outgoing.mjs", base).href
 );
 const { assertPublicMarkdown } = await import(
-  new URL("../release/npm-packages.mjs", base).href
+  new URL("../../release/npm-packages.mjs", base).href
 );
 const text = "clean\\ncanary-shared-pattern\\n" + ${JSON.stringify(fakeHome)};
 const genericity = runGenericity(
@@ -502,7 +502,7 @@ void test("the genericity scan, the push rules and the tarball check follow the 
       swappedPolicyScript,
     ],
     {
-      cwd: fileURLToPath(new URL("../..", import.meta.url)),
+      cwd: fileURLToPath(new URL("../../..", import.meta.url)),
       encoding: "utf8",
       env: { ...process.env, ["POLICY_URL"]: policyUrl },
     },
