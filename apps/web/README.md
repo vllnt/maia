@@ -680,7 +680,7 @@ offered there.
 stylesheet loads, so the library's components pick up the layout without a
 fork: a system monospace stack, 6 px surfaces and 4 px controls, no shadows,
 and a dark palette of near-black greys with a 1 px hairline. It adds four
-roles, which `tailwind.config.ts` names as colours: `sidebar`, `pill`,
+roles, which `config/tailwind.config.ts` names as colours: `sidebar`, `pill`,
 `pill-border` and `composer-border`. The `.code-pill` class styles the branch
 badge. Components use these tokens and the library's; no component holds a
 colour literal. Muted text is `#8A8A8A` on dark because
@@ -722,7 +722,7 @@ pnpm --filter "@maiaos/node..." build
 pnpm --filter @maiaos/cli build
 pnpm --filter @maiaos/web build
 pnpm --filter @maiaos/web exec playwright install chromium-headless-shell
-pnpm --filter @maiaos/web exec playwright test --workers=1   # or: pnpm --filter @maiaos/web test:e2e
+pnpm --filter @maiaos/web exec playwright test --config config/playwright.config.ts --workers=1   # or: pnpm --filter @maiaos/web test:e2e
 ```
 
 The latency spec counts the reads a page left open asks of the Node on every

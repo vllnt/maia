@@ -8,7 +8,7 @@ export type RouteKind = Route["kind"];
  */
 export type Host = "browser" | "desktop" | "mobile";
 
-/** The Playwright projects of `playwright.config.ts`, by name. */
+/** The Playwright projects of `config/playwright.config.ts`, by name. */
 export type Viewport = "desktop" | "mobile" | "tablet" | "tablet-landscape";
 
 export type Flow = {
