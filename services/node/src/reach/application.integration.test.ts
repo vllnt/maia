@@ -13,7 +13,7 @@ import {
   freePort,
   listenersSince,
   listeningAddresses,
-} from "../testing/listeners.js";
+} from "../testing/processes/index.js";
 
 import { makeReach } from "./application.js";
 import type { ReachChange } from "./controller.js";

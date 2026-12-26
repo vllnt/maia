@@ -6,7 +6,7 @@ import { Context, Effect, FileSystem, Layer, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { FakeMonotonicHost, procUptime } from "../testing/monotonic-clock.js";
+import { FakeMonotonicHost, procUptime } from "../testing/processes/index.js";
 
 import {
   MonotonicClock,

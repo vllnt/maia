@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 
-import { isRewritten } from "../../../quality/path-references.mjs";
+import { isRewritten } from "../../../quality/gate-checks/path-references.mjs";
 
 import { newPath } from "./imports.mjs";
 

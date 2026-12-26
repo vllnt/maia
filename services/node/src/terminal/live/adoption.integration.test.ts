@@ -41,7 +41,6 @@ import {
   readFrom,
   readUntilShown,
 } from "../../testing/dummy-session-reader.js";
-import { keptTerminalRecord } from "../../testing/kept-terminal.js";
 import {
   profilePaths,
   runGit,
@@ -53,6 +52,7 @@ import {
   type BuiltHelper,
   describeHost,
 } from "../../testing/native-host/index.js";
+import { keptTerminalRecord } from "../../testing/processes/index.js";
 import {
   keptTerminalDirectory,
   makeKeptTerminalRecords,

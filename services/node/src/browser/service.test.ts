@@ -23,7 +23,7 @@ import {
   smallBrowserMemory,
   testBrowserAutomation,
   testBrowserNetwork,
-} from "../testing/browser.js";
+} from "../testing/network/index.js";
 import {
   insertSession,
   openPortLeaseDatabase,

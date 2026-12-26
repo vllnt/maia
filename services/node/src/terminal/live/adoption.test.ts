@@ -25,15 +25,13 @@ import {
 import { nodeDatabaseInternals } from "../../storage/database/index.js";
 import { configureDatabase } from "../../storage/schema/index.js";
 import { seedSessionTestWorkspace } from "../../testing/database.js";
+import { profilePaths } from "../../testing/live-terminal-workspace.js";
 import {
   keptTerminalAdoption,
   keptTerminalRecord,
-} from "../../testing/kept-terminal.js";
-import {
   prepareLiveTerminalOperation,
   seedRunningLiveTerminal,
-} from "../../testing/live-terminal.js";
-import { profilePaths } from "../../testing/live-terminal-workspace.js";
+} from "../../testing/processes/index.js";
 import {
   runningTerminalProcess,
   terminalControlUnavailable,

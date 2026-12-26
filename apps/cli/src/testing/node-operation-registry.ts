@@ -47,7 +47,7 @@ export type CliNodeOperationInventoryEntry =
  * command tree), 2 and 3 have an SDK operation but no command, 4 has a
  * protocol entry alone. The reason a method has no command lives in the
  * protocol's `MAIA_SURFACE_GAPS` table, its one owner:
- * `scripts/quality/registry-parity.mjs` fails on a method with neither a
+ * `scripts/quality/registry/registry-parity.mjs` fails on a method with neither a
  * command usage nor that reason, and on a reason beside a command usage.
  */
 type SdkInventoryRow = readonly [

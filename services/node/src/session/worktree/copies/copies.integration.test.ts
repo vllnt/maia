@@ -13,7 +13,7 @@ import {
 } from "../../../harness/conversation/index.js";
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import { readSessionSkills } from "../../../skills-sync/index.js";
-import { grantConnectionToProject } from "../../../testing/connection-access.js";
+import { grantConnectionToProject } from "../../../testing/access/index.js";
 import { vendorExecutorRegistry } from "../../../testing/fake-runtimes/index.js";
 import {
   skillDigestOfFolder,

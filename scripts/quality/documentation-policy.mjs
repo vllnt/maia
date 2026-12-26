@@ -25,7 +25,7 @@ import { checkPlanningMaterial } from "./ci-guards/planning-material.mjs";
 import {
   checkArchitecturePageDrift,
   checkDocumentationDrift,
-} from "./documentation-drift.mjs";
+} from "./documentation/documentation-drift.mjs";
 
 const componentContainers = ["apps", "packages", "services"];
 const importantFolders = [

@@ -8,8 +8,8 @@ import {
 } from "../routine/index.js";
 import type { SecretStoreService } from "../secret-store/index.js";
 
+import { makeMemorySecretStore } from "./access/index.js";
 import { makeSessionTestDatabase } from "./database.js";
-import { makeMemorySecretStore } from "./memory-secret-store.js";
 
 // A routine with a signed trigger over an in-memory Node database and secret
 // store, shared by the ingress, route and wiring tests.

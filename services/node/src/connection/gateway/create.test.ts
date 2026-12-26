@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { ConfigProvider, Effect, Redacted } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
+import { makeMemorySecretStore } from "../../testing/access/index.js";
 import { executeConnectionRequest } from "../index.js";
 import type { ConnectionRequest } from "../records/index.js";
 import {

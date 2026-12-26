@@ -29,7 +29,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { faultyFileSystem } from "../../testing/faulty-file-system.js";
-import { withHandleMethods } from "../../testing/file-handle.js";
+import { withHandleMethods } from "../../testing/update/index.js";
 
 import {
   createSecretStoreMarker,

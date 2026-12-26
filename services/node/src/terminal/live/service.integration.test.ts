@@ -16,12 +16,12 @@ import type { DarwinVouchedTargetExpectation } from "../../runtime/process/resou
 import type { NativeProcessHostArtifactExpectation } from "../../runtime/process/resource/native-host/artifact/index.js";
 import { makePosixNativeProcessHostBootstrap } from "../../runtime/process/resource/native-host/index.js";
 import { NodeDatabase } from "../../storage/database/index.js";
+import { tablesHoldingOutput } from "../../testing/access/index.js";
 import {
   profilePaths,
   runGit,
   seedWorkspace,
 } from "../../testing/live-terminal-workspace.js";
-import { tablesHoldingOutput } from "../../testing/stored-output.js";
 
 import { makeLiveTerminalRuntime } from "./service.js";
 

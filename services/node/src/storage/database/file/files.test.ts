@@ -9,13 +9,13 @@ import { Effect, FileSystem } from "effect";
 import { describe, expect } from "vitest";
 
 import type { ResolvedProfilePaths } from "../../../runtime/index.js";
-import { seedSessionTestWorkspace } from "../../../testing/database.js";
-import { scopedDirectory } from "../../../testing/database-files.js";
-import { seedRunningLiveTerminal } from "../../../testing/live-terminal.js";
 import {
   databaseFilesHoldOutput,
   tablesHoldingOutput,
-} from "../../../testing/stored-output.js";
+} from "../../../testing/access/index.js";
+import { seedSessionTestWorkspace } from "../../../testing/database.js";
+import { scopedDirectory } from "../../../testing/database-files.js";
+import { seedRunningLiveTerminal } from "../../../testing/processes/index.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 import { nodeDatabaseInternals } from "../index.js";
 

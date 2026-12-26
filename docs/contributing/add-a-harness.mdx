@@ -3,7 +3,7 @@ title: Add a harness
 description: The four registration points a new executor needs, and the check that fails a pull request that misses one.
 ---
 
-An executor is one harness the Node can run a Session on, named by one id. Adding a harness means adding four registration points, and `scripts/quality/add-harness.mjs` fails the pull request that misses one.
+An executor is one harness the Node can run a Session on, named by one id. Adding a harness means adding four registration points, and `scripts/quality/registry/add-harness.mjs` fails the pull request that misses one.
 
 ## The four points
 
@@ -28,7 +28,7 @@ The check fails a source under `harness/acp/` that spells an executor id or an e
 
 ## The check
 
-`pnpm check:static` and `pnpm check:changed` run `node scripts/quality/add-harness.mjs`, so pull request CI runs it. It reads the executor ids from the protocol, the Node registrations from the harness folders and the ACP registry, the scenario names and the fixture folders from the replay kit, and the pages under `docs/executors/`, as source, so it runs before any build. A finding names the executor and the point, and `0 missing` is the pass:
+`pnpm check:static` and `pnpm check:changed` run `node scripts/quality/registry/add-harness.mjs`, so pull request CI runs it. It reads the executor ids from the protocol, the Node registrations from the harness folders and the ACP registry, the scenario names and the fixture folders from the replay kit, and the pages under `docs/executors/`, as source, so it runs before any build. A finding names the executor and the point, and `0 missing` is the pass:
 
 ```text
 services/node/src/harness/replay/fixtures/my-harness: [fixtures] my-harness: no fixture for the steer scenario; record them with node services/node/scripts/harness/record-harness-fixtures.mjs my-harness
@@ -38,4 +38,4 @@ The test executor takes the `fixtures` point alone, because a test double has no
 
 ## Known gaps
 
-A point that is missing today may be listed in `scripts/quality/add-harness-gaps.json`. An entry names the executor, the point, the work that closes it (`closedBy`) and the reason. The check prints each open gap on every run, so a pass never hides one, and the list only shrinks: an entry fails when its point now exists, when its executor is not registered, when it holds a key the check does not know, or when it repeats another entry. A `fixtures` entry may name the `scenarios` it excuses: the check then requires the fixture of every other scenario, and the entry fails once a scenario it names has a fixture. A new executor adds no entry; it adds its four points.
+A point that is missing today may be listed in `scripts/quality/registry/add-harness-gaps.json`. An entry names the executor, the point, the work that closes it (`closedBy`) and the reason. The check prints each open gap on every run, so a pass never hides one, and the list only shrinks: an entry fails when its point now exists, when its executor is not registered, when it holds a key the check does not know, or when it repeats another entry. A `fixtures` entry may name the `scenarios` it excuses: the check then requires the fixture of every other scenario, and the entry fails once a scenario it names has a fixture. A new executor adds no entry; it adds its four points.

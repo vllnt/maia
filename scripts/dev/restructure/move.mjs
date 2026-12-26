@@ -13,7 +13,7 @@ import process from "node:process";
 import { parseArgs } from "node:util";
 
 import { runRepositoryGit } from "../../lib/process.mjs";
-import { foldersOf } from "../../quality/path-references.mjs";
+import { foldersOf } from "../../quality/gate-checks/path-references.mjs";
 import { isDirectRun, repositoryRoot } from "../environment.mjs";
 
 import { parsePlan, planMoves } from "./plan.mjs";

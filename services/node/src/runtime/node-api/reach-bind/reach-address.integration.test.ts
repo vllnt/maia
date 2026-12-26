@@ -15,7 +15,7 @@ import {
   freePort,
   listenersSince,
   listeningAddresses,
-} from "../../../testing/listeners.js";
+} from "../../../testing/processes/index.js";
 import { NodeApiServer } from "../index.js";
 import {
   nextClose,
