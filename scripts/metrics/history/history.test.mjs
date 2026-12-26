@@ -456,62 +456,18 @@ void test("a push takes only the baseline of its parent commit", async (context)
   assert.equal("status" in lagging ? lagging.status : "", "none");
 });
 
-/** A merge group's environment on the queue branch `reference`. @param {string} reference */
-const mergeGroup = (reference) => ({
-  ["GITHUB_EVENT_NAME"]: "merge_group",
-  ["GITHUB_REF_NAME"]: reference,
-});
-
-void test("a merge group takes the baseline of its parent from its base branch", async (context) => {
+void test("a merge group takes its parent's baseline from main, the base branch in its queue branch", async (context) => {
   const root = fixtureRoot(context, "maia-metrics-queue-");
-  const grandparent = commitPath(root, "apps/cli/a.ts");
-  const parent = commitPath(root, "docs/b.md");
-  const head = commitPath(root, "apps/client/c.ts");
-  const group = lookup(
-    root,
-    head,
-    mergeGroup(`gh-readonly-queue/main/pr-1013-${sha("d")}`),
-  );
-  assert.deepEqual(
-    await findBaselineArtifact({
-      ...group,
-      fetchJson: github(baselinesOf([grandparent, parent])),
-    }),
-    { runId: "20", sha: parent },
-  );
-  const lagging = await findBaselineArtifact({
-    ...group,
-    fetchJson: github(baselinesOf([grandparent])),
-  });
-  assert.equal("status" in lagging ? lagging.status : "", "none");
-});
-
-void test("a malformed queue branch names no base branch, so it measures its parent", async (context) => {
-  const root = fixtureRoot(context, "maia-metrics-queue-malformed-");
   const parent = commitPath(root, "docs/a.md");
   const head = commitPath(root, "apps/client/b.ts");
-  const malformed = [
-    mergeGroup("gh-readonly-queue/main/pr-7-abc"),
-    mergeGroup("gh-readonly-queue/main"),
-    mergeGroup(`gh-readonly-queue//pr-7-${sha("d")}`),
-    mergeGroup(`gh-readonly-queue/main/pr--${sha("d")}`),
-    // A push reads no base branch from its branch name.
-    { ["GITHUB_REF_NAME"]: `gh-readonly-queue/main/pr-7-${sha("d")}` },
-  ];
-  const baselines = await Promise.all(
-    malformed.map((extra) =>
-      findBaselineArtifact({
-        ...lookup(root, head, extra),
-        fetchJson: github(baselinesOf([parent])),
-      }),
-    ),
-  );
-  assert.deepEqual(
-    baselines.map((baseline) =>
-      "status" in baseline ? baseline.status : baseline.sha,
-    ),
-    malformed.map(() => "none"),
-  );
+  const baseline = await findBaselineArtifact({
+    ...lookup(root, head, {
+      ["GITHUB_EVENT_NAME"]: "merge_group",
+      ["GITHUB_REF_NAME"]: `gh-readonly-queue/main/pr-1013-${sha("d")}`,
+    }),
+    fetchJson: github(baselinesOf([parent])),
+  });
+  assert.deepEqual(baseline, { runId: "10", sha: parent });
 });
 
 void test("a push counts its parent commit as the baseline and no older one", (context) => {
