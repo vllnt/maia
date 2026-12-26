@@ -6,7 +6,7 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { argv, env } from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
-import { resolveSourceRevision } from "./source-revision.mjs";
+import { resolveSourceRevision } from "./bundle/source-revision.mjs";
 
 const packageDirectory = fileURLToPath(new URL("../", import.meta.url));
 const repositoryRoot = resolve(packageDirectory, "../..");

@@ -34,7 +34,7 @@ import {
   buildHelper,
   type BuiltHelper,
   describeContained,
-} from "../../testing/linux-native-host.js";
+} from "../../testing/native-host/index.js";
 import { executeSessionRequest } from "../application/index.js";
 
 import { sessionWorktreePolicy } from "./config/index.js";

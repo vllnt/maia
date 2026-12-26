@@ -38,7 +38,6 @@ import {
   type UnreadableFailure,
 } from "../../storage/record/index.js";
 
-import { listCompletedTurns, type TurnListEnd } from "./completed.js";
 import {
   claimAdoptedQueuedTurn,
   claimNextQueuedTurn,
@@ -50,20 +49,21 @@ import {
   markTurnRunning,
   reconcileInFlightTurns,
   recordTurnCompaction,
-} from "./lifecycle.js";
+} from "./lifecycle/index.js";
+import { listCompletedTurns, type TurnListEnd } from "./queue/index.js";
+import { cancelQueuedTurn, readTurnQueue } from "./queue/index.js";
+import { sendTurn } from "./queue/index.js";
 import {
   listManagedPiHistory,
   readForkTurn,
   readRerunTurn,
   showTurn,
-} from "./queries.js";
-import { cancelQueuedTurn, readTurnQueue } from "./queue.js";
-import { readTurn } from "./record.js";
+} from "./record/index.js";
+import { readTurn } from "./record/index.js";
 import {
   turnCancelRequestDigest,
   turnSendRequestDigest,
-} from "./request-digest.js";
-import { sendTurn } from "./send.js";
+} from "./record/index.js";
 
 const actorId = "actor_local_user";
 

@@ -107,7 +107,10 @@ const SHORT_TEMPORARY = "/tmp";
  * and lists no tool, and no CLI installed on the recording host runs.
  */
 const WORKER_STAND_IN = fileURLToPath(
-  new URL("../../../../scripts/harness-worker-stand-in.mjs", import.meta.url),
+  new URL(
+    "../../../../scripts/harness/harness-worker-stand-in.mjs",
+    import.meta.url,
+  ),
 );
 
 /**
