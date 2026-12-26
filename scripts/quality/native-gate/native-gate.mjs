@@ -11,8 +11,8 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import process from "node:process";
 import { parseArgs } from "node:util";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { runCommand } from "../lib/process.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { runCommand } from "../../lib/process.mjs";
 
 import {
   checkProgram,
@@ -22,7 +22,7 @@ import {
   islandsReportFlags,
   nextProgramBaseline,
   ratchetFindings,
-} from "./native-gate/native-outcome.mjs";
+} from "./native-outcome.mjs";
 
 /**
  * The native gate. `pnpm native:gate --help` says what it checks, and
@@ -95,7 +95,7 @@ one-time download of about 0.8 GB; no other command installs it.`;
 
 /**
  * @typedef {Readonly<{ dynamic: number; entry: string; fences: ReadonlyArray<string>; scriptc: string }>} PackageBaseline
- * @typedef {import("./native-gate/native-outcome.mjs").ProgramBaseline} ProgramBaseline
+ * @typedef {import("./native-outcome.mjs").ProgramBaseline} ProgramBaseline
  * @typedef {Readonly<{
  *   acceptedBlockers?: Readonly<Record<string, string>>;
  *   packages: Readonly<Record<string, PackageBaseline>>;
@@ -720,7 +720,7 @@ const judge = (input) => {
 /**
  * Records a native program's counts once every other outcome holds, or
  * returns why it may not.
- * @param {Readonly<{ baselines: Baselines; entry: string; name: string; outcome: import("./native-gate/native-outcome.mjs").ProgramOutcome; root: string }>} input
+ * @param {Readonly<{ baselines: Baselines; entry: string; name: string; outcome: import("./native-outcome.mjs").ProgramOutcome; root: string }>} input
  * @returns {ReadonlyArray<string>}
  */
 const writeProgramBaseline = ({ baselines, entry, name, outcome, root }) => {
@@ -822,7 +822,7 @@ const unknownTarget = (name) =>
  * The islands report of one package or probe, as the JSON it prints, or
  * why scriptc gave no counts. It reads the baselines for the entry and
  * writes nothing.
- * @param {Readonly<{ entry?: string | undefined; name: string; root: string; run?: import("./native-gate/native-outcome.mjs").Run; scriptc: string }>} input
+ * @param {Readonly<{ entry?: string | undefined; name: string; root: string; run?: import("./native-outcome.mjs").Run; scriptc: string }>} input
  * @returns {Readonly<{ error: string } | { json: string }>}
  */
 export const islandsJson = ({ entry, name, root, run, scriptc }) => {

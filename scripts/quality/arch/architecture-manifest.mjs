@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 
 import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
 import { runCommand } from "../../lib/process.mjs";
-import { gateRunsLocally } from "../native-gate.mjs";
+import { gateRunsLocally } from "../native-gate/native-gate.mjs";
 import { NATIVE_UNAVAILABLE } from "../test-diff.mjs";
 
 /**
@@ -92,7 +92,7 @@ export const checks = [
         owner: tooling,
         removal: atZero,
         rule: "no new import cycles",
-        source: "scripts/quality/dependency-graph.mjs",
+        source: "scripts/quality/import-graph/dependency-graph.mjs",
       },
       {
         id: "maia-effect-baseline",
@@ -171,7 +171,7 @@ export const checks = [
   }),
   solo({
     ci: "no CI job",
-    command: ["scripts/quality/native-gate.mjs", "--all"],
+    command: ["scripts/quality/native-gate/native-gate.mjs", "--all"],
     id: "native-gate",
     local: gateRunsLocally(repositoryRoot),
     owner: tooling,
@@ -180,7 +180,7 @@ export const checks = [
     rule: "a package compiled by scriptc has no Node island or blocker, and its dynamic statements and fences only shrink",
     runs: "pnpm native:gate <package>; the native canary's pinned dispatch",
     skip: "nothing has a baseline, or the pinned scriptc is not installed in scripts/quality/native (the gate's first run downloads about 0.8 GB)",
-    source: "scripts/quality/native-gate.mjs",
+    source: "scripts/quality/native-gate/native-gate.mjs",
   }),
   solo({
     ci: "web E2E job",
