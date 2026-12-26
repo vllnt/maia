@@ -16,7 +16,7 @@ import {
 import {
   seedSessionTestProject,
   shadowTableWithLooseCopy,
-} from "../../../testing/database.js";
+} from "../../../testing/database/index.js";
 import {
   claimLiveTerminalMutationDispatch,
   markLiveTerminalMutationAttempted,

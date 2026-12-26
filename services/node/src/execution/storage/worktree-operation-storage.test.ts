@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   makeMigratedTestDatabase,
   seedSessionTestProject,
-} from "../../testing/database.js";
+} from "../../testing/database/index.js";
 
 import { readExecutionInstanceLaunchIdentity } from "./placement-database-operations/index.js";
 import {

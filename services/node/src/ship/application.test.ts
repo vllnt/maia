@@ -2,7 +2,7 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import { makeShipFixture, SESSION_ID } from "../testing/ship.js";
+import { makeShipFixture, SESSION_ID } from "../testing/seeds/index.js";
 
 import { executeShipRequest } from "./application.js";
 import type { ShipRequest } from "./contract.js";

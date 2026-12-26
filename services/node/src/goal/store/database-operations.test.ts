@@ -14,7 +14,7 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../storage/schema/index.js";
-import { sessionTestRecordedAt } from "../../testing/database.js";
+import { sessionTestRecordedAt } from "../../testing/database/index.js";
 import { goalDeliveryFor } from "../reads/index.js";
 import {
   absent,

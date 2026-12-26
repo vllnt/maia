@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { afterEach, describe, test } from "vitest";
 
-import { makeSessionTestDatabase } from "../../../../testing/database.js";
+import { makeSessionTestDatabase } from "../../../../testing/database/index.js";
 
 import {
   readControllerRequestRow,

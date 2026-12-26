@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   insertSession,
   openPortLeaseDatabase,
-} from "../testing/port-lease-database.js";
+} from "../testing/seeds/index.js";
 
 import { makeToolRulesService } from "./service.js";
 

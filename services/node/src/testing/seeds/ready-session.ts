@@ -5,16 +5,15 @@ import {
   completeSessionActivation,
   createSession,
   startSession,
-} from "../session/storage/index.js";
+} from "../../session/storage/index.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
-} from "../session/storage/record/index.js";
-
+} from "../../session/storage/record/index.js";
 import {
   seedSessionTestPrimaryCheckout,
   sessionTestRecordedAt,
-} from "./database.js";
+} from "../database/index.js";
 
 const actorId = "actor_local_user";
 

@@ -2,8 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import { makeSessionTestDatabase } from "../../../testing/database.js";
-import { makeReadySession } from "../../../testing/ready-session.js";
+import { makeSessionTestDatabase } from "../../../testing/database/index.js";
+import { makeReadySession } from "../../../testing/seeds/index.js";
 
 import {
   assignChildWakeBatches,

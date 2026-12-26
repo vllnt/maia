@@ -13,7 +13,7 @@ import {
   REPOSITORY,
   revisionOf,
   type ShipFixture,
-} from "../testing/ship.js";
+} from "../testing/seeds/index.js";
 
 import { confirmMerge } from "./merge.js";
 import {

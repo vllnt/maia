@@ -9,15 +9,15 @@ import { describe, expect } from "vitest";
 import { appendEvent } from "../../events/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
-  disableTestAgent,
-  seedTestAgent,
-  seedTestAgentSession,
-} from "../../testing/agent.js";
-import {
   makeSessionTestDatabase,
   seedSessionTestProject,
   sessionTestRecordedAt,
-} from "../../testing/database.js";
+} from "../../testing/database/index.js";
+import {
+  disableTestAgent,
+  seedTestAgent,
+  seedTestAgentSession,
+} from "../../testing/seeds/index.js";
 import {
   type FinishedFireSession,
   makeRoutineDatabaseOperations,

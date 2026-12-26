@@ -8,17 +8,16 @@ import {
   type PortLeaseActor,
   type PortLeaseRange,
   type PortProbe,
-} from "../port-lease/index.js";
+} from "../../port-lease/index.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../storage/schema/index.js";
-
+} from "../../storage/schema/index.js";
 import {
   makeMigratedTestDatabase,
   seedSessionTestProject,
-} from "./database.js";
+} from "../database/index.js";
 
 const seededAt = "2026-10-01T12:00:00.000Z";
 

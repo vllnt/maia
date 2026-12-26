@@ -8,7 +8,7 @@ import {
   commitCommand,
   findPersistedCommand,
 } from "../../../../../storage/journal/index.js";
-import { makeSessionTestDatabase } from "../../../../../testing/database.js";
+import { makeSessionTestDatabase } from "../../../../../testing/database/index.js";
 import { nativeSteerCommand } from "../../../storage/index.js";
 import {
   confirm,

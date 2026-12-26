@@ -21,7 +21,7 @@ import { inImmediateTransaction } from "../../storage/transaction/index.js";
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
-} from "../../testing/database.js";
+} from "../../testing/database/index.js";
 import { makeTriggerDatabaseOperations } from "../index.js";
 import { recordTargetTriggerFires } from "../storage/index.js";
 

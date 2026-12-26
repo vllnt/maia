@@ -24,7 +24,7 @@ import {
   type SessionStreamHub,
 } from "../../session/stream/index.js";
 import { readFileInside } from "../../session/worktree/index.js";
-import { makeSessionTestDatabase } from "../../testing/database.js";
+import { makeSessionTestDatabase } from "../../testing/database/index.js";
 import type { TurnContextSource } from "../turn-context/index.js";
 
 import type { ExecutorSessionActivationInput } from "./executor.js";

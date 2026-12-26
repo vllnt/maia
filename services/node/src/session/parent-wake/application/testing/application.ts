@@ -12,12 +12,12 @@ import {
   grantTestConnection,
   seedTestConnection,
 } from "../../../../testing/access/index.js";
-import { makeSessionTestDatabase } from "../../../../testing/database.js";
+import { makeSessionTestDatabase } from "../../../../testing/database/index.js";
 import {
   steerUnsupported,
   vendorExecutorRegistry,
 } from "../../../../testing/fake-runtimes/index.js";
-import { makeReadySession } from "../../../../testing/ready-session.js";
+import { makeReadySession } from "../../../../testing/seeds/index.js";
 import { makePreviewProofs } from "../../../preview-proof/index.js";
 import { insertSessionExecutorBinding } from "../../../storage/executor/index.js";
 import {

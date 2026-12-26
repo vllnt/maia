@@ -8,7 +8,7 @@ import {
 } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
-import { makeMigratedTestDatabase } from "../testing/database.js";
+import { makeMigratedTestDatabase } from "../testing/database/index.js";
 
 import { appendEvent } from "./append.js";
 import { filterDigest, mintCursor } from "./cursor/index.js";

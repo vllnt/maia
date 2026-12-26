@@ -3,12 +3,15 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Routine } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { seedTestAgent, seedTestAgentSession } from "../../testing/agent.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
-} from "../../testing/database.js";
+} from "../../testing/database/index.js";
+import {
+  seedTestAgent,
+  seedTestAgentSession,
+} from "../../testing/seeds/index.js";
 import type { RoutineRequest } from "../index.js";
 import {
   claimDue,

@@ -17,12 +17,12 @@ import {
   previewProjectGuard,
 } from "../session-guard/index.js";
 import { CurrentNodeSettings, defaultNodeSettings } from "../settings/index.js";
-import { seedSessionTestProject } from "../testing/database.js";
+import { seedSessionTestProject } from "../testing/database/index.js";
 import {
   insertSession,
   openPortLeaseDatabase,
   operator,
-} from "../testing/port-lease-database.js";
+} from "../testing/seeds/index.js";
 
 import { coordinatorResponder } from "./coordinator.js";
 import {

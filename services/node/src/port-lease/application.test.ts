@@ -16,7 +16,7 @@ import {
   insertSession,
   makeTestService,
   openPortLeaseDatabase,
-} from "../testing/port-lease-database.js";
+} from "../testing/seeds/index.js";
 
 import type { PortLeaseRequest } from "./store/index.js";
 

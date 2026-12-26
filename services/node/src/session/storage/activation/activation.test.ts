@@ -8,7 +8,7 @@ import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,
   sessionTestRecordedAt,
-} from "../../../testing/database.js";
+} from "../../../testing/database/index.js";
 import { createSession } from "../create/index.js";
 import { listSessionEvents } from "../events/index.js";
 import {

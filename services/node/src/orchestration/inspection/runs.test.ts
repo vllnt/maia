@@ -6,7 +6,7 @@ import { NodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestWorkspace,
-} from "../../testing/database.js";
+} from "../../testing/database/index.js";
 import {
   createFixtureRun,
   createFixtureTerminal,

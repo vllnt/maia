@@ -8,7 +8,7 @@ import { Duration, Effect, Fiber, FileSystem, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { makeMigratedTestDatabaseFile } from "../../../testing/database.js";
+import { makeMigratedTestDatabaseFile } from "../../../testing/database/index.js";
 import {
   appendNodeStarted,
   appendNodeStopping,

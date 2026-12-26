@@ -16,7 +16,7 @@ import {
   makeSessionTestDatabase,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
-} from "../testing/database.js";
+} from "../testing/database/index.js";
 
 import { executeTriggerRequest } from "./application.js";
 import { makeTriggerDatabaseOperations } from "./database-operations.js";

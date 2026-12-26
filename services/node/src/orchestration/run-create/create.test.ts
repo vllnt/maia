@@ -24,7 +24,7 @@ import {
 import {
   makeSessionTestDatabase,
   seedSessionTestWorkspace,
-} from "../../testing/database.js";
+} from "../../testing/database/index.js";
 import { openOrchestrationQuestion } from "../index.js";
 import { showOrchestrationRun } from "../inspection/index.js";
 import {

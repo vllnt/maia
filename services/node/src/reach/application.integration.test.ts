@@ -8,7 +8,7 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 import type { NodeApiReachBind } from "../runtime/node-api/reach-bind/index.js";
-import { makeSessionTestDatabase } from "../testing/database.js";
+import { makeSessionTestDatabase } from "../testing/database/index.js";
 import {
   freePort,
   listenersSince,

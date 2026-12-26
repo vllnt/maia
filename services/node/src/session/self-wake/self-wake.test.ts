@@ -11,8 +11,8 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import { findPersistedCommand } from "../../storage/journal/index.js";
-import { makeSessionTestDatabase } from "../../testing/database.js";
-import { makeReadySession } from "../../testing/ready-session.js";
+import { makeSessionTestDatabase } from "../../testing/database/index.js";
+import { makeReadySession } from "../../testing/seeds/index.js";
 import { makePreviewProofs } from "../preview-proof/index.js";
 import {
   readSession,

@@ -56,7 +56,7 @@
     "services/node/src/terminal/live/**",
     "services/node/src/terminal/screen/**",
     "services/node/src/testing/processes/kept-terminal.ts",
-    "services/node/src/testing/live-terminal-workspace.ts",
+    "services/node/src/testing/seeds/live-terminal-workspace.ts",
     "scripts/update/dummy-session.mjs",
     "services/node/src/application/run-desktop-node.ts",
     "services/node/src/testing/restarts/restart-session.integration.test.ts",

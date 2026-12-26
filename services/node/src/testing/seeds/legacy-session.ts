@@ -7,40 +7,40 @@ import {
   migrationThirtyFourSql,
   migrationThirtyOneSql,
   sessionExecutorBindingsTableSql,
-} from "../storage/migrations/v030-v039/index.js";
+} from "../../storage/migrations/v030-v039/index.js";
 import {
   migrationFortyEightSql,
   migrationFortyFourSql,
   migrationFortySevenSql,
   sessionExecutorBindingModelSql,
-} from "../storage/migrations/v040-v049/index.js";
+} from "../../storage/migrations/v040-v049/index.js";
 import {
   migrationFiftyEightSql,
   migrationFiftyFiveSql,
   migrationFiftyFourSql,
   runtimeFailureColumnsSql,
-} from "../storage/migrations/v050-v059/index.js";
+} from "../../storage/migrations/v050-v059/index.js";
 import {
   migrationSixtyNineSql,
   migrationSixtyTwoSql,
   runEventJournalMigration,
-} from "../storage/migrations/v060-v069/index.js";
+} from "../../storage/migrations/v060-v069/index.js";
 import {
   migrationSeventyEightSql,
   migrationSeventyNineSql,
   migrationSeventySql,
   migrationSeventyThreeSql,
   migrationSeventyTwoSql,
-} from "../storage/migrations/v070-v079/index.js";
-import { migrationEightySql } from "../storage/migrations/v080-v089/index.js";
-import { migrationOneHundredOneSql } from "../storage/migrations/v100-v109/index.js";
+} from "../../storage/migrations/v070-v079/index.js";
+import { migrationEightySql } from "../../storage/migrations/v080-v089/index.js";
+import { migrationOneHundredOneSql } from "../../storage/migrations/v100-v109/index.js";
 import {
   migrationOneHundredTwentyEightSql,
   migrationOneHundredTwentyFourSql,
   migrationOneHundredTwentySevenSql,
   sessionWakeOnChildSettleColumnSql,
-} from "../storage/migrations/v120-v129/index.js";
-import { migrationOneHundredThirtySixSql } from "../storage/migrations/v130-v139/index.js";
+} from "../../storage/migrations/v120-v129/index.js";
+import { migrationOneHundredThirtySixSql } from "../../storage/migrations/v130-v139/index.js";
 import {
   migrationOneHundredFortyFourSql,
   migrationOneHundredFortyNineSql,
@@ -49,17 +49,19 @@ import {
   migrationOneHundredFortySixSql,
   migrationOneHundredFortySql,
   migrationOneHundredFortyThreeSql,
-} from "../storage/migrations/v140-v149/index.js";
+} from "../../storage/migrations/v140-v149/index.js";
 import {
   migrationOneHundredFiftyThreeSql,
   sessionCurrentBindingViewSql,
   sessionRestartHandoffsTableSql,
   turnAttributionColumnsSql,
-} from "../storage/migrations/v150-v159/index.js";
-import { migrationOneHundredSixtyOneSql } from "../storage/migrations/v160-v169/index.js";
-import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
-
-import { seedTriggersTableSql } from "./database.js";
+} from "../../storage/migrations/v150-v159/index.js";
+import { migrationOneHundredSixtyOneSql } from "../../storage/migrations/v160-v169/index.js";
+import {
+  applyMigrations,
+  configureDatabase,
+} from "../../storage/schema/index.js";
+import { seedTriggersTableSql } from "../database/index.js";
 
 /** Removes migration 56's failure columns, for fixtures that restore an older shape. */
 export const dropRuntimeFailureColumnsSql = [

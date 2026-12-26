@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   makeSessionTestDatabase,
   shadowTableWithLooseCopy,
-} from "../../../testing/database.js";
+} from "../../../testing/database/index.js";
 import { seedRunningLiveTerminal } from "../../../testing/processes/index.js";
 
 import { listTerminalEvents } from "./events.js";

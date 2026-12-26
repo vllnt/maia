@@ -17,7 +17,7 @@ import {
   makeMigratedTestDatabaseFile,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
-} from "../../testing/database.js";
+} from "../../testing/database/index.js";
 import { AgentDefinitionResolver } from "../definition-resolver/index.js";
 import { makeAgentPermissionDatabaseOperations } from "../permission-database-operations.js";
 

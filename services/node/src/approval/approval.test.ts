@@ -14,7 +14,7 @@ import {
 import {
   insertSession,
   openPortLeaseDatabase,
-} from "../testing/port-lease-database.js";
+} from "../testing/seeds/index.js";
 
 import { MAX_PENDING_APPROVALS_PER_SESSION } from "./records.js";
 import { makeApprovalService } from "./service.js";

@@ -24,7 +24,7 @@ import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,
-} from "../testing/database.js";
+} from "../testing/database/index.js";
 
 import { findActiveHold } from "./admission.js";
 import { executeHoldStoreRequest } from "./store.js";

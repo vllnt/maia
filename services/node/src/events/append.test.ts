@@ -13,7 +13,7 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../storage/schema/index.js";
-import { makeMigratedTestDatabase } from "../testing/database.js";
+import { makeMigratedTestDatabase } from "../testing/database/index.js";
 
 import { appendEvent, guardJournal } from "./append.js";
 import { decodeEventId } from "./cursor/index.js";

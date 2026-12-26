@@ -10,8 +10,8 @@ import { Effect, Stream } from "effect";
 import { describe, expect } from "vitest";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
-import { makeSessionTestDatabase } from "../../../testing/database.js";
-import { makeReadySession } from "../../../testing/ready-session.js";
+import { makeSessionTestDatabase } from "../../../testing/database/index.js";
+import { makeReadySession } from "../../../testing/seeds/index.js";
 import { parentWakeText } from "../application/index.js";
 import {
   assignChildWakeBatches,

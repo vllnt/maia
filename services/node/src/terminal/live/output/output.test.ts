@@ -10,7 +10,7 @@ import { Effect, Exit, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { makeSessionTestDatabase } from "../../../testing/database.js";
+import { makeSessionTestDatabase } from "../../../testing/database/index.js";
 import { seedRunningLiveTerminal } from "../../../testing/processes/index.js";
 import {
   createTerminal,

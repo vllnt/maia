@@ -4,7 +4,7 @@ import { Effect, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { openPortLeaseDatabase } from "../../testing/port-lease-database.js";
+import { openPortLeaseDatabase } from "../../testing/seeds/index.js";
 
 import {
   type InstallConfirmRequest,

@@ -11,12 +11,12 @@ import {
   grantTestConnection,
   seedTestConnection,
 } from "../../../testing/access/index.js";
-import { seedTestAgent } from "../../../testing/agent.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,
   sessionTestRecordedAt,
-} from "../../../testing/database.js";
+} from "../../../testing/database/index.js";
+import { seedTestAgent } from "../../../testing/seeds/index.js";
 import {
   claimNextQueuedTurn,
   markTurnRunning,

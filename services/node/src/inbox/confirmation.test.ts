@@ -11,7 +11,7 @@ import { makePrincipalDatabaseOperations } from "../principal/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import { commitCommand } from "../storage/journal/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
-import { makeSessionTestDatabase } from "../testing/database.js";
+import { makeSessionTestDatabase } from "../testing/database/index.js";
 
 import {
   deniedProposalDecision,

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
-} from "../../../testing/database.js";
+} from "../../../testing/database/index.js";
 import { createSession } from "../index.js";
 
 import { listSessions } from "./queries.js";

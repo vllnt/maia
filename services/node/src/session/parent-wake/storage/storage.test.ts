@@ -4,8 +4,8 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { closeApproval, openApproval } from "../../../approval/index.js";
-import { makeSessionTestDatabase } from "../../../testing/database.js";
-import { makeReadySession } from "../../../testing/ready-session.js";
+import { makeSessionTestDatabase } from "../../../testing/database/index.js";
+import { makeReadySession } from "../../../testing/seeds/index.js";
 import { readSession } from "../../storage/index.js";
 import {
   claimNextQueuedTurn,

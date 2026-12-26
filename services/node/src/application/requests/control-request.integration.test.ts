@@ -22,7 +22,7 @@ import {
   CallerOperations,
   OPERATOR_CALLER,
 } from "../../runtime/node-api/request/index.js";
-import { seedTestAgent } from "../../testing/agent.js";
+import { seedTestAgent } from "../../testing/seeds/index.js";
 import { createBoardTask, workerWithTask } from "../testing/board-session.js";
 import {
   driver,

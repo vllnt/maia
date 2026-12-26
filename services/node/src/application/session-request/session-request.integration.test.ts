@@ -27,8 +27,8 @@ import { NodeApiServer } from "../../runtime/node-api/index.js";
 import { makeLocalNodeRequestExecutor } from "../../runtime/node-api/request/index.js";
 import { digestSessionCredential } from "../../session-credential/index.js";
 import { insertSessionLineage } from "../../session-guard/index.js";
-import { seedTestAgent } from "../../testing/agent.js";
 import { startCoordinatorMcp } from "../../testing/executor-node/index.js";
+import { seedTestAgent } from "../../testing/seeds/index.js";
 import {
   BOARD_OPERATOR,
   claimantSessionOf,

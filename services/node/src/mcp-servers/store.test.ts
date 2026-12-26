@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { listAggregateEvents } from "../events/index.js";
 import { NodeRuntimeError } from "../runtime/errors/index.js";
-import { makeSessionTestDatabase } from "../testing/database.js";
+import { makeSessionTestDatabase } from "../testing/database/index.js";
 
 import type { McpServersRequest } from "./contract.js";
 import { activeServersNamed } from "./record.js";

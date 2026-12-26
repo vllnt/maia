@@ -10,7 +10,7 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { seedSessionTestWorkspace } from "../testing/database.js";
+import { seedSessionTestWorkspace } from "../testing/database/index.js";
 
 import {
   absent,

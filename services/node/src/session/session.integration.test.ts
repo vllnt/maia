@@ -18,7 +18,7 @@ import {
 import {
   prepareLegacySessionFixture,
   restoreLegacySessionFixture,
-} from "../testing/legacy-session.js";
+} from "../testing/seeds/index.js";
 
 import {
   sessionCreateRequestDigest,

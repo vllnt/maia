@@ -19,7 +19,7 @@ import {
   makeSessionStreamHub,
   type SessionItemSink,
 } from "../../../session/stream/index.js";
-import { makeSessionTestDatabase } from "../../../testing/database.js";
+import { makeSessionTestDatabase } from "../../../testing/database/index.js";
 import { workspaceWorkerCli } from "../../../testing/executor-node/index.js";
 import { sessionStreamOrderingViolations } from "../../../testing/session-stream-ordering.js";
 import type { ExecutorSessionActivationInput } from "../../conversation/index.js";
