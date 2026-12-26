@@ -6,13 +6,12 @@ import type {
 } from "@maiaos/protocol";
 import { Clock, Effect } from "effect";
 
-import { canonicalJson, hash } from "../../../../canonical-json/index.js";
-import type { ExecutorRuntimeService } from "../../../../harness/conversation/index.js";
+import { canonicalJson, hash } from "../../../../../canonical-json/index.js";
+import type { ExecutorRuntimeService } from "../../../../../harness/conversation/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../../runtime/errors/index.js";
-
+} from "../../../../../runtime/errors/index.js";
 import {
   checkTurnLine,
   type InterruptRequest,
@@ -20,7 +19,7 @@ import {
   type SendRequest,
   type SteerPreviewRequest,
   type TurnRequestServices,
-} from "./runtime.js";
+} from "../runtime/index.js";
 
 type SteerConfirmation = Extract<
   LocalNodeRequestPayload,

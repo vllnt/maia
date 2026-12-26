@@ -19,9 +19,13 @@ import {
   type SteerConfirmRequest,
   type TurnRequestDatabase,
   type TurnRequestServices,
-} from "./runtime.js";
+} from "./runtime/index.js";
 import { sendTurnRequest } from "./send.js";
-import { type SteerBinding, steerDigest, steerProofBinding } from "./steer.js";
+import {
+  type SteerBinding,
+  steerDigest,
+  steerProofBinding,
+} from "./steer/index.js";
 import {
   liveRuntimeTurnId,
   requireRunning,
@@ -31,7 +35,7 @@ import {
   steerSend,
   type SteerTarget,
   steerTarget,
-} from "./steer.js";
+} from "./steer/index.js";
 
 /** The confirmation carries what this Node's preview minted for this actor and path, whatever its age. */
 const requireSteerProof = Effect.fn("Turn.requireSteerProof")(function* (
