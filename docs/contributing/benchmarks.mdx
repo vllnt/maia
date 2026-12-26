@@ -3017,7 +3017,8 @@ A new field or meaning needs `maia.metrics/v2`.
   queue branch (`gh-readonly-queue/<base>/pr-<n>-<sha>`) and, like a push,
   takes only the artifact of its parent commit; without one it measures its
   parent. The job checks out the full history (a few megabytes), so the
-  baseline commit and the trailers since it are always present. A failed job uploads no baseline, so
+  baseline commit and the trailers since it are always present. A failed job
+  uploads no baseline, so
   its regression stays in scope until a commit fixes or accepts it, as
   change-scope keeps a failed run's changes in scope. A failed lookup (the
   API, the token) fails the job; only "no baseline yet" measures the parent
@@ -3126,7 +3127,8 @@ measurement: 2.5-4 minutes of wall time, billed as 3-4 Linux minutes per run
 client's export, building it adds 1-2 minutes. A run that measures the base
 tip itself (a merge group without its parent's baseline, or a pull request
 whose base moved past the baseline) installs and builds the base tree too,
-which is estimated to add 3-6 minutes. Re-running the job uploads a report of its own and, on a push,
+which is estimated to add 3-6 minutes. Re-running the job uploads a report
+of its own and, on a push,
 replaces the baseline. The repository is private, so these count against the
 plan's minutes at the Linux rate; macOS minutes cost ten times as much, and
 this job never uses macOS. A full CI run today bills about 55 minutes (the
