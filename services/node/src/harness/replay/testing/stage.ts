@@ -11,7 +11,7 @@ import type { WorkerCli } from "../../worker-mcp/index.js";
 import { REPLAY_CONNECTION, type World } from "./drive.js";
 import { SCRIPTED_FILE } from "./model.js";
 import type { Scenario } from "./scenarios.js";
-import { makeWireCodec, type Place } from "./wire.js";
+import { makeWireCodec, type Place } from "./tape/index.js";
 
 /** What a vendor run stands on: its folders, its CLI and its model. */
 export type Stage = {

@@ -3,10 +3,16 @@ import test from "node:test";
 
 import * as Effect from "effect/Effect";
 
-import { makeCliDependencies } from "../cli/index.js";
-import { TWO_PHASE_FLAGS } from "../command-line/index.js";
-import { treeNodes } from "../command-tree/index.js";
-import { makeCli } from "../index.js";
+import { TWO_PHASE_FLAGS } from "../../command-line/index.js";
+import { treeNodes } from "../../command-tree/index.js";
+import { makeCli } from "../../index.js";
+import {
+  exactReference,
+  scriptedConnection,
+  scriptedConnector,
+  scriptedTransport,
+} from "../../testing/scripted-node.js";
+import { makeCliDependencies } from "../index.js";
 
 import {
   confirmationArguments,
@@ -23,12 +29,6 @@ import {
   REGISTRY_LOOKUP,
   VERSION,
 } from "./leaf-runs.js";
-import {
-  exactReference,
-  scriptedConnection,
-  scriptedConnector,
-  scriptedTransport,
-} from "./scripted-node.js";
 
 const confirmationRun = async (
   path: string,
