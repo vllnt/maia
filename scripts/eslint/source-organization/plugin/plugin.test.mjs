@@ -50,7 +50,7 @@ const ruleMessages = async (eslint, path, text) => {
 /** @param {string} root @param {Readonly<Record<string, Readonly<Record<string, number>>>>} entries */
 const writeBaseline = (root, entries) => {
   const file = join(root, baselinePath);
-  mkdirSync(join(root, "scripts/quality"), { recursive: true });
+  mkdirSync(join(root, "scripts/quality/lint-policy"), { recursive: true });
   writeFileSync(file, JSON.stringify({ [baselineSection]: entries }));
   return file;
 };

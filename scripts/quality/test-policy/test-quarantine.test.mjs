@@ -4,7 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { repositoryRoot } from "../../dev/environment.mjs";
-import { packageDirectories } from "../package-ownership.mjs";
+import { packageDirectories } from "../import-graph/package-ownership.mjs";
 
 import {
   checkTestQuarantine,

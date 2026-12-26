@@ -9,7 +9,7 @@ This description becomes the squash commit message:
   budget also needs a Growth-Accepted commit trailer to pass pre-push.
 - If a commit carries a Growth-Accepted or Metrics-Accepted line, end
   this description with the paragraph that
-  `node scripts/quality/description-trailers.mjs --print --base origin/main`
+  `node scripts/quality/ci-guards/description-trailers.mjs --print --base origin/main`
   prints, with nothing after it.
 Delete this comment and every section that does not apply.
 -->

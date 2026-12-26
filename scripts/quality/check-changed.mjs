@@ -267,7 +267,7 @@ const qualityScript = (root, script, name) => ({
 });
 
 const policyScripts = [
-  ["lint-policy.mjs", "lint policy"],
+  ["lint-policy/lint-policy.mjs", "lint policy"],
   ["documentation-policy.mjs", "documentation policy"],
   ["documentation/documentation-contract.mjs", "documentation contract"],
   ["registry/registry-parity.mjs", "registry parity"],
@@ -279,8 +279,8 @@ const policyScripts = [
   ["registry/add-harness.mjs", "add harness"],
   ["test-policy/test-quarantine.mjs", "test quarantine"],
   ["test-policy/known-test-failures.mjs", "known test failures"],
-  ["shrink-only.mjs", "shrink-only baselines"],
-  ["type-escapes.mjs", "type escapes"],
+  ["shrink/shrink-only.mjs", "shrink-only baselines"],
+  ["shrink/type-escapes.mjs", "type escapes"],
 ];
 
 /** @param {GateInput} input @returns {ReadonlyArray<GateStep>} */

@@ -16,7 +16,7 @@ import {
   ROOT_HELP_BUDGET_BYTES,
   TREE_HELP_BUDGET_BYTES,
 } from "./testing/help-budgets.js";
-import { findNode, treeNodes } from "./tree.js";
+import { findNode, treeNodes } from "./tree/index.js";
 
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */

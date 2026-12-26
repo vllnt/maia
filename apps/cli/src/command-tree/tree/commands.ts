@@ -7,7 +7,7 @@ import {
   type CommandEffect,
   requireNoArguments,
   writeSuccess,
-} from "../command-line/index.js";
+} from "../../command-line/index.js";
 
 import { completionScript, isCompletionShell } from "./completion.js";
 

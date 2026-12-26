@@ -10,11 +10,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
 import {
   isLintedInCi,
   packageLintScripts,
-} from "../hooks/hook/lint-coverage.mjs";
+} from "../../hooks/hook/lint-coverage.mjs";
 
 import { checkExtensionFiles } from "./extension-files.mjs";
 

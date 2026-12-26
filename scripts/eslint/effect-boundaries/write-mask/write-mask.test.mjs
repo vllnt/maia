@@ -146,7 +146,7 @@ const withRepository = async (files, ledger, callback) => {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), text);
     });
-    mkdirSync(join(root, "scripts/quality"), { recursive: true });
+    mkdirSync(join(root, "scripts/quality/lint-policy"), { recursive: true });
     writeFileSync(
       join(root, baselinePath),
       JSON.stringify({ effectBoundaries: ledger }),

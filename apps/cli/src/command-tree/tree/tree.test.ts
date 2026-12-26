@@ -3,12 +3,18 @@ import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { TWO_PHASE_FLAGS } from "../command-line/index.js";
+import { TWO_PHASE_FLAGS } from "../../command-line/index.js";
 import {
   CLI_NODE_OPERATION_INVENTORY,
   CLI_NODE_STREAM_INVENTORY,
-} from "../testing/node-operation-registry.js";
-import { assertPinned } from "../testing/pins.js";
+} from "../../testing/node-operation-registry.js";
+import { assertPinned } from "../../testing/pins.js";
+import {
+  parseUsage,
+  REFERENCE_PLACEHOLDER,
+  REFERENCE_USAGE,
+  ROUTE_ARGUMENT,
+} from "../usage/index.js";
 
 import {
   commandTree,
@@ -21,12 +27,6 @@ import {
   treeNodes,
   treeUsages,
 } from "./tree.js";
-import {
-  parseUsage,
-  REFERENCE_PLACEHOLDER,
-  REFERENCE_USAGE,
-  ROUTE_ARGUMENT,
-} from "./usage/index.js";
 
 /** Operations that create, revise and disable, or apply and roll back, share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
@@ -536,7 +536,7 @@ void test("finds the deepest node the leading tokens name, and which reach a Nod
 void test("keeps every usage unique and the grammar pinned", (context) => {
   const usages = treeUsages();
   assert.equal(new Set(usages).size, usages.length);
-  assertPinned(context, usages, "command-tree/usages.pin.txt");
+  assertPinned(context, usages, "command-tree/tree/usages.pin.txt");
   assert.notEqual(createTreeDigest(usages.toReversed()), createTreeDigest());
 });
 
@@ -626,9 +626,9 @@ void test("the dispatcher's reference check agrees with the resolver's placehold
   assert.deepEqual(disagreeing, []);
 });
 
-const CLI_CHECKS = new URL("../../../../scripts/quality/cli/", import.meta.url);
+const CHECKS = new URL("../../../../../scripts/quality/cli/", import.meta.url);
 
-const GRAMMAR_LINT_PATH = fileURLToPath(new URL("cli-grammar.mjs", CLI_CHECKS));
+const GRAMMAR_LINT_PATH = fileURLToPath(new URL("cli-grammar.mjs", CHECKS));
 
 const runGrammarLint = (...arguments_: readonly string[]) =>
   spawnSync(process.execPath, [GRAMMAR_LINT_PATH, ...arguments_], {
@@ -639,7 +639,7 @@ const runGrammarLint = (...arguments_: readonly string[]) =>
   });
 
 const SURFACE_CHECK_PATH = fileURLToPath(
-  new URL("headless-surface.mjs", CLI_CHECKS),
+  new URL("headless-surface.mjs", CHECKS),
 );
 
 void test("the headless surface check reads exactly the leaves, statuses, marks and options of the tree", () => {

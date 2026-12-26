@@ -4,7 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { runIsolatedGit } from "../../lib/process.mjs";
-import { checkShrinkOnly } from "../shrink-only.mjs";
+import { checkShrinkOnly } from "../shrink/shrink-only.mjs";
 
 import { checkFolderGrowth } from "./folder-growth.mjs";
 import {

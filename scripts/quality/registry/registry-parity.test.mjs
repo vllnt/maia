@@ -767,7 +767,7 @@ void test("reads the slice files of a command tree fragment in name order", () =
       "apps/cli/src/feature/tree/tree.ts",
       "apps/cli/src/feature/tree/tree/a.ts",
       "apps/cli/src/feature/tree/tree/b.ts",
-      "apps/cli/src/command-tree/local.ts",
+      "apps/cli/src/command-tree/tree/local.ts",
     ]);
   });
   const row = `  ["status", 0, "node.status", "Show readiness.", { run: status }],\n`;

@@ -77,7 +77,7 @@ const solo = ({ ci, command, local = true, runs, script, skip, ...rule }) => ({
 export const checks = [
   {
     ci: "static checks job",
-    command: ["scripts/quality/lint-policy.mjs"],
+    command: ["scripts/quality/lint-policy/lint-policy.mjs"],
     id: "lint-policy",
     local: true,
     rules: [
@@ -86,7 +86,7 @@ export const checks = [
         owner: tooling,
         removal: "never: extend it to each new package or binary",
         rule: "packages keep their declared layers, imports and exports",
-        source: "scripts/quality/package-ownership.mjs",
+        source: "scripts/quality/import-graph/package-ownership.mjs",
       },
       {
         id: "dependency-graph",
@@ -129,11 +129,11 @@ export const checks = [
         owner: tooling,
         removal: atZero,
         rule: "no unreachable source files",
-        source: "scripts/quality/reachable-files.mjs",
+        source: "scripts/quality/import-graph/reachable-files.mjs",
       },
     ],
     runs: "pnpm lint:policy; CI static checks",
-    script: "scripts/quality/lint-policy.mjs",
+    script: "scripts/quality/lint-policy/lint-policy.mjs",
   },
   solo({
     ci: "static checks job",
@@ -231,7 +231,7 @@ export const checks = [
     removal: "each baseline it covers is deleted at zero entries",
     rule: "a legacy baseline file never grows against the merge base; no folder goes over 10 direct files, no folder over it gains one, no new code file has more than 400 lines, and no code file grows past 400 lines",
     runs: "pre-push; CI static checks",
-    source: "scripts/quality/shrink-only.mjs",
+    source: "scripts/quality/shrink/shrink-only.mjs",
   }),
   solo({
     ci: "static checks job",
@@ -241,7 +241,7 @@ export const checks = [
       "when the count reaches zero and the lint rules refuse every escape",
     rule: "no file gains a type escape the TypeScript parser finds",
     runs: "pre-push; CI static checks",
-    source: "scripts/quality/type-escapes.mjs",
+    source: "scripts/quality/shrink/type-escapes.mjs",
   }),
   solo({
     ci: "static checks job",
@@ -304,7 +304,7 @@ export const checks = [
         owner: documentation,
         removal: "never: budgets only go down",
         rule: "each AGENTS.md stays within its line budget and has its exact CLAUDE.md copy",
-        source: "scripts/quality/instruction-budget.mjs",
+        source: "scripts/quality/ci-guards/instruction-budget.mjs",
       },
     ],
     runs: "pnpm lint:documentation; CI static checks",

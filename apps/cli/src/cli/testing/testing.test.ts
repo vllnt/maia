@@ -34,7 +34,7 @@ const sources = (directory: string): readonly string[] =>
 const STDOUT_WRITERS: readonly (readonly [path: string, why: string])[] = [
   ["bootstrap/run.ts", "the installation failure writes its own JSON result"],
   [
-    "command-tree/commands.ts",
+    "command-tree/tree/commands.ts",
     "a completion script is shell text, not a result",
   ],
   ["connection/node-call/system-call.ts", "writes JSON when --json is set"],

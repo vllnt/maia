@@ -5,8 +5,8 @@ import process from "node:process";
 
 import ts from "typescript";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { runChecked } from "../lib/process.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { runChecked } from "../../lib/process.mjs";
 
 /**
  * Type escapes (docs/contributing/development.mdx#type-escapes): each place
@@ -19,7 +19,7 @@ import { runChecked } from "../lib/process.mjs";
  * @typedef {Readonly<{ files: Readonly<Record<string, Counts>>; schemaVersion: 1 }>} Baseline
  */
 
-export const baselinePath = "scripts/quality/type-escapes-baseline.json";
+export const baselinePath = "scripts/quality/shrink/type-escapes-baseline.json";
 
 const typed = /\.(?:[cm]?ts|tsx)$/u;
 /** @param {ts.Node} node */
@@ -100,7 +100,7 @@ const directiveKind = (type) => {
   const kind = directiveKinds.get(type);
   if (kind === undefined)
     throw new Error(
-      `type-escapes: TypeScript ${ts.version} records a comment directive of unknown type ${String(type)}; update directiveKinds in scripts/quality/type-escapes.mjs before counting`,
+      `type-escapes: TypeScript ${ts.version} records a comment directive of unknown type ${String(type)}; update directiveKinds in scripts/quality/shrink/type-escapes.mjs before counting`,
     );
   return kind;
 };
@@ -137,7 +137,7 @@ export const assertDirectivesReadable = () => {
   const read = directiveEscapes(probe).join(" ");
   if (read !== "@ts-nocheck @ts-expect-error @ts-ignore")
     throw new Error(
-      `type-escapes: TypeScript ${ts.version} no longer records comment directives where directiveEscapes in scripts/quality/type-escapes.mjs reads them (read "${read}"); update it before counting`,
+      `type-escapes: TypeScript ${ts.version} no longer records comment directives where directiveEscapes in scripts/quality/shrink/type-escapes.mjs reads them (read "${read}"); update it before counting`,
     );
 };
 
@@ -221,7 +221,7 @@ export const escapeFindings = (baseline, counts) => {
         ];
       if (count < limit)
         return [
-          `${baselinePath}: ${path} has ${String(count)} \`${kind}\`, the baseline ${String(limit)}; run "node scripts/quality/type-escapes.mjs --prune"`,
+          `${baselinePath}: ${path} has ${String(count)} \`${kind}\`, the baseline ${String(limit)}; run "node scripts/quality/shrink/type-escapes.mjs --prune"`,
         ];
       return [];
     });

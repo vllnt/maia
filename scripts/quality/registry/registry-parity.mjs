@@ -67,7 +67,7 @@ const SOURCE_PATHS = {
  */
 const TREE_SOURCE_DIRECTORY = "apps/cli/src";
 /** The fragment of the CLI's local commands, beside the tree itself. */
-const LOCAL_TREE_SOURCE = "apps/cli/src/command-tree/local.ts";
+const LOCAL_TREE_SOURCE = "apps/cli/src/command-tree/tree/local.ts";
 /** The operations the web app calls, names or proposes, which its own map script writes. */
 export const WEB_PLACEMENTS_SOURCE =
   "apps/web/src/surface/placements.generated.json";

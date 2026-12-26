@@ -36,7 +36,7 @@ void test("passes a description that names its row and proof and ends in its tra
   );
   assert.deepEqual(
     findingsOf(
-      "No row: CI hygiene.\n\nTest: `scripts/quality/ci-workflow.test.mjs` asserts it.\n",
+      "No row: CI hygiene.\n\nTest: `scripts/quality/ci-guards/ci-workflow.test.mjs` asserts it.\n",
     ),
     [],
   );

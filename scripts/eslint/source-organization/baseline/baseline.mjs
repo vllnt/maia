@@ -9,7 +9,8 @@ import { policyLink } from "../policy/index.mjs";
  */
 
 /** The one tracked legacy baseline, shared with the lint-policy findings. */
-export const baselinePath = "scripts/quality/lint-policy-baseline.json";
+export const baselinePath =
+  "scripts/quality/lint-policy/lint-policy-baseline.json";
 
 /**
  * One section of that baseline, which never grows: its key, the title its

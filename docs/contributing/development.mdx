@@ -172,13 +172,13 @@ The gate and the root scripts keep memory low on a shared host:
 
 A `tsconfig` file does not turn off a type check the shared TypeScript preset
 turns on. The projects that predate a check are listed in
-`scripts/quality/lint-policy-baseline.json`, and that list only shrinks;
+`scripts/quality/lint-policy/lint-policy-baseline.json`, and that list only shrinks;
 `pnpm lint:policy` fails on a new one.
 
 ### Baselines never grow
 
 A legacy baseline lists the code that predates a rule. The rule's own check
-holds the code to the baseline, and `node scripts/quality/shrink-only.mjs`
+holds the code to the baseline, and `node scripts/quality/shrink/shrink-only.mjs`
 holds the baseline to its version at the merge base, so a change cannot add
 a violation and raise the baseline to match. It reads
 `lint-policy-baseline.json` (its findings and rule ledgers),
@@ -262,7 +262,7 @@ widen. The check changes neither version.
 ### Folders and files stay small
 
 A folder holds at most 10 direct files, and a code file at most 400 lines.
-`node scripts/quality/shrink-only.mjs` checks both, so `pnpm check:static`
+`node scripts/quality/shrink/shrink-only.mjs` checks both, so `pnpm check:static`
 and the quick checks run them. The rule is the one the size sprint's folder
 count uses:
 
@@ -311,14 +311,14 @@ count uses:
 
 A type escape tells the compiler to stop checking: `x as unknown as T`,
 `as any`, an explicit `any`, and the `@ts-ignore`, `@ts-expect-error` and
-`@ts-nocheck` comments. `node scripts/quality/type-escapes.mjs` parses every
+`@ts-nocheck` comments. `node scripts/quality/shrink/type-escapes.mjs` parses every
 `.ts`, `.tsx`, `.mts` and `.cts` file with the TypeScript parser and counts
 them per file, so a comment or a string that names one never counts. Each
-count is held to `scripts/quality/type-escapes-baseline.json`: a file above
+count is held to `scripts/quality/shrink/type-escapes-baseline.json`: a file above
 its count fails, and so does a baseline entry dropped while its escape stays.
 Decode an untyped value with an Effect Schema or a typed guard, or build the
 real value, instead of casting it. A baseline count above the code's fails
-too; `node scripts/quality/type-escapes.mjs --prune` lowers it, and refuses
+too; `node scripts/quality/shrink/type-escapes.mjs --prune` lowers it, and refuses
 while a file holds a new escape. The [shrink-only check](#baselines-never-grow)
 keeps the baseline from growing. `pnpm check:static` and the quick checks run
 it.
@@ -376,7 +376,7 @@ deployment-specific and third-party names.
 ### Instruction budgets
 
 Every tracked `AGENTS.md` has a line budget in
-`scripts/quality/instruction-budget.json` equal to its length, counted like
+`scripts/quality/ci-guards/instruction-budget.json` equal to its length, counted like
 `wc -l`. `pnpm lint:documentation` (so `pnpm check:changed`,
 `pnpm check:architecture` and the CI static checks) fails when a file grows
 past its budget, when it is shorter than its budget (lower the budget to the
@@ -1311,7 +1311,7 @@ directory that predates the hand-over (for example a bare clone's leftover
   [shared private-data policy](#private-data-policy), also when `%2F`,
   `\u002F` or a fullwidth slash spells it), and a planning path (`ROADMAP.md`, `roadmap/`,
   `.mission/`, `.maia/` and the other names of
-  `scripts/quality/planning-material.mjs`) that any commit adds, an
+  `scripts/quality/ci-guards/planning-material.mjs`) that any commit adds, an
   intermediate one a later commit removes included. It
   needs no term list. A finding names the rule, the commit's short id and a
   message line or the changed file's number, never the text: an address
@@ -1795,7 +1795,7 @@ whether the verifier tests plant a mistake it must catch.
 Each check and the stages that run it. CI runs every row, so a hook that was
 skipped (`--no-verify`, `MAIA_SKIP_HOOKS=1`) skips nothing that merging
 requires; skipping one is still not allowed. A tooling test
-(`scripts/quality/guardrails.test.mjs`) fails when a hook or the local gate
+(`scripts/quality/ci-guards/guardrails.test.mjs`) fails when a hook or the local gate
 gains a check that no CI job runs, or when this table lacks one.
 
 | Check                                                                                                          | pre-commit   | pre-push              | CI job                                                                             |
@@ -1866,12 +1866,12 @@ leaves off. Three things follow:
    `Growth-Accepted`, `Instruction-Budget-Accepted` and `Metrics-Accepted`
    trailers therefore sit in the last paragraph of the pull request
    description. The `growth` job runs
-   `scripts/quality/description-trailers.mjs` on each pull request and fails it
+   `scripts/quality/ci-guards/description-trailers.mjs` on each pull request and fails it
    when a commit carries one of these trailers that the last paragraph of the
    description lacks (the key ignores case, and the value is compared after
    collapsing whitespace). The job names each missing line; add it to the
    description and rerun the job. Before that,
-   `node scripts/quality/description-trailers.mjs --print --base origin/main`
+   `node scripts/quality/ci-guards/description-trailers.mjs --print --base origin/main`
    prints the whole paragraph the check expects through the same parser:
    every `Growth-Accepted` line first, then every
    `Instruction-Budget-Accepted` line, then every `Metrics-Accepted` line,
