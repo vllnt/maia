@@ -14,6 +14,7 @@ node_modules/
 .test-dist/
 apps/desktop/src-tauri/gen/
 apps/desktop/src-tauri/target/
+apps/web/out/
 /target/
 coverage/
 dist/
