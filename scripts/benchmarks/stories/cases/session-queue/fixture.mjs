@@ -23,7 +23,7 @@ const recorded = /** @type {Readonly<{ record: Run; world: World }>} */ (
     readFileSync(
       join(
         dirname(fileURLToPath(import.meta.url)),
-        "../../../../fixtures/bench-stories/session-queue.json",
+        "../../../../fixtures/bench-stories/sessions/session-queue.json",
       ),
       "utf8",
     ),

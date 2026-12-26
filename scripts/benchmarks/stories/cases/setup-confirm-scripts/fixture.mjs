@@ -6,7 +6,7 @@ import { copied } from "../../verifier-cases.mjs";
 
 /**
  * The setup-confirm-scripts verifier's cases. Its record and world
- * (`scripts/fixtures/bench-stories/setup-confirm-scripts.json`) are the
+ * (`scripts/fixtures/bench-stories/onboarding/setup-confirm-scripts.json`) are the
  * redacted record and replies of a `canary-verify` run with recording on,
  * against 0.1.0-canary.453. That run predates the verifier's
  * `receipt show` of each confirm's command, so the world adds those two
@@ -33,7 +33,7 @@ const { record: healthy, world: replied } =
       readFileSync(
         join(
           dirname(fileURLToPath(import.meta.url)),
-          "../../../../fixtures/bench-stories/setup-confirm-scripts.json",
+          "../../../../fixtures/bench-stories/onboarding/setup-confirm-scripts.json",
         ),
         "utf8",
       ),
