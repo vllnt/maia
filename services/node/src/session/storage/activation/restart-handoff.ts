@@ -7,9 +7,9 @@ import {
   listAggregateEvents,
   type PersistedEvent,
   readLatestAggregateEvent,
-} from "../../events/index.js";
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
-import { getAggregateRevision } from "../../storage/journal/index.js";
+} from "../../../events/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { getAggregateRevision } from "../../../storage/journal/index.js";
 
 const EVENT_PAGE_SIZE = 100;
 const decodeStartedTurn = Schema.decodeUnknownSync(

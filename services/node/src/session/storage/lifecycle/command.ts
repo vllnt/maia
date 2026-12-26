@@ -16,13 +16,13 @@ import {
 } from "@maiaos/protocol";
 import { Option, Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
-import { listAggregateEvents } from "../../events/index.js";
-import { PERSON_ACTOR_ID } from "../../goal/index.js";
+import { commandReceiptFromPersisted } from "../../../command-receipt/storage/index.js";
+import { listAggregateEvents } from "../../../events/index.js";
+import { PERSON_ACTOR_ID } from "../../../goal/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
 import {
   advanceSignedSqliteInteger,
   appendFollowUpEventWithMutation,
@@ -31,28 +31,30 @@ import {
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../../storage/journal/index.js";
-import { markSessionActivity } from "../activity/index.js";
-import { requireResumeSlot } from "../spawn-caps/index.js";
-import { rejectPendingSessionTurns } from "../turn/storage/index.js";
-import { dueUsageLimitReset, usageLimitWakeAt } from "../usage-limit/index.js";
-
+} from "../../../storage/journal/index.js";
+import { markSessionActivity } from "../../activity/index.js";
+import { requireResumeSlot } from "../../spawn-caps/index.js";
+import { rejectPendingSessionTurns } from "../../turn/storage/index.js";
+import {
+  dueUsageLimitReset,
+  usageLimitWakeAt,
+} from "../../usage-limit/index.js";
 import {
   insertInitialActivation,
   requireStartCapacity,
-} from "./activation-command.js";
-export { makeSessionInPlaceSwitch } from "./activation-command.js";
+} from "../activation/index.js";
+export { makeSessionInPlaceSwitch } from "../activation/index.js";
 import {
   readSessionActivation,
   risingUpdatedAtSql,
   type SessionPiProviderSelection,
   type SessionRuntimeActivation,
-} from "./activation-record.js";
+} from "../activation/index.js";
 import {
   projectPersistedSession,
   projectStoredSession,
   type StoredSession,
-} from "./projection/index.js";
+} from "../projection/index.js";
 import {
   clearSessionUsageLimit,
   HOLD_FENCED_SESSION_STATES,
@@ -64,8 +66,8 @@ import {
   sessionLifecycleRequestDigest,
   sessionRuntimeProfile,
   updateSessionState,
-} from "./record/index.js";
-import { requireNotArchived } from "./worktree/index.js";
+} from "../record/index.js";
+import { requireNotArchived } from "../worktree/index.js";
 
 type LifecycleMethod = "session.resume" | "session.stop";
 

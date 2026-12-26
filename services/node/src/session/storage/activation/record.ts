@@ -3,26 +3,25 @@ import type { DatabaseSync } from "node:sqlite";
 import { isVendorExecutorId } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { activeServersNamed } from "../../mcp-servers/index.js";
-
+import { activeServersNamed } from "../../../mcp-servers/index.js";
 import {
   activationFromRow,
   activationSelect,
   decodeInstructionRow,
   type SessionActivationStatus,
   type SessionRuntimeActivation,
-} from "./activation-record/index.js";
+} from "../activation-record/index.js";
 import {
   readToolSelection,
   readToolSelectionRevision,
-} from "./tool-selection/index.js";
+} from "../tool-selection/index.js";
 export {
   type SessionActivationFailureReason,
   type SessionActivationStatus,
   type SessionHostAuthority,
   type SessionPiProviderSelection,
   type SessionRuntimeActivation,
-} from "./activation-record/index.js";
+} from "../activation-record/index.js";
 
 /**
  * Adds the instruction of the Agent revision an executor Session started

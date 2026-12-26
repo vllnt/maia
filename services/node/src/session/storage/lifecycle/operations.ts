@@ -12,13 +12,13 @@ import { DateTime, Effect, type Semaphore } from "effect";
 import {
   asNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
-import type { PreviewProofs } from "../preview-proof/index.js";
+} from "../../../runtime/errors/index.js";
+import type { PreviewProofs } from "../../preview-proof/index.js";
 import {
   makeSessionLaunchGate,
   type SessionLaunchGate,
   sessionRuntimePolicy,
-} from "../runtime/index.js";
+} from "../../runtime/index.js";
 
 import {
   expireUsageLimitSnoozes,
@@ -28,7 +28,7 @@ import {
   setSessionUsageLimit,
   stopSession,
   stopSessionByNode,
-} from "./lifecycle-command.js";
+} from "./command.js";
 import {
   confirmSessionTools,
   pinSession,
