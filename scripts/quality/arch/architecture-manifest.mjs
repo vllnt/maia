@@ -287,7 +287,7 @@ export const checks = [
   }),
   {
     ci: "static checks job",
-    command: ["scripts/quality/documentation-policy.mjs"],
+    command: ["scripts/quality/documentation/documentation-policy.mjs"],
     id: "documentation-policy",
     local: true,
     rules: [
@@ -307,7 +307,7 @@ export const checks = [
       },
     ],
     runs: "pnpm lint:documentation; CI static checks",
-    script: "scripts/quality/documentation-policy.mjs",
+    script: "scripts/quality/documentation/documentation-policy.mjs",
   },
   solo({
     ci: "genericity workflow",
