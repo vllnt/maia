@@ -6,16 +6,16 @@ import {
   appendEvent,
   listAggregateEvents,
   pruneOldest,
-} from "../../../events/index.js";
-import { readSessionRestartHandoff } from "../../../session/storage/index.js";
-import { appendNodeStarted } from "../../../webhooks/index.js";
-import { appendDerivedEvent } from "../../journal/index.js";
+} from "../../../../events/index.js";
+import { readSessionRestartHandoff } from "../../../../session/storage/index.js";
+import { appendNodeStarted } from "../../../../webhooks/index.js";
+import { appendDerivedEvent } from "../../../journal/index.js";
 import {
   applyMigrations,
   configureDatabase,
   storageCompatibilityOf,
-} from "../../schema/index.js";
-import { inImmediateTransaction } from "../../transaction/index.js";
+} from "../../../schema/index.js";
+import { inImmediateTransaction } from "../../../transaction/index.js";
 
 /** This migration's number; the schema it upgrades is one below. */
 const VERSION = 159;

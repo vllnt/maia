@@ -21,7 +21,7 @@ const stories = join(dirname(fileURLToPath(import.meta.url)), "..");
 /** @type {{ after: { record: Run; world: World } }} */
 const recorded = JSON.parse(
   readFileSync(
-    join(stories, "../../fixtures/bench-stories/update-keeps-two.json"),
+    join(stories, "../../fixtures/bench-stories/updates/update-keeps-two.json"),
     "utf8",
   ),
 );

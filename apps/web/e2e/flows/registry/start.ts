@@ -84,7 +84,7 @@ export const START: readonly Flow[] = [
     title:
       "Switch the shell to another Node, read its Sessions, start one on it, and see an unreachable Node",
     userFlow: "F1",
-    // The rail and New Session hold the field at every width: desktop and the phone width run it (playwright.config.ts).
+    // The rail and New Session hold the field at every width: desktop and the phone width run it (config/playwright.config.ts).
     viewports: ["desktop", "mobile"],
   }),
   shell({

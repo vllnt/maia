@@ -33,7 +33,7 @@ const recorded = JSON.parse(
   readFileSync(
     join(
       import.meta.dirname,
-      "../fixtures/bench-stories/update-keeps-two.json",
+      "../fixtures/bench-stories/updates/update-keeps-two.json",
     ),
     "utf8",
   ),
