@@ -9,7 +9,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { NODE_BUNDLE_FILES } from "./bundle/index.js";
 import { type NodeCliIo, runNodeCli } from "./index.js";
-import { uncachedNodeHome } from "./testing/built-node-environment.js";
+import { uncachedNodeHome } from "./testing/binaries/index.js";
 
 const NODE_BIN_PATH = fileURLToPath(
   new URL("../dist/bin/maia-node.mjs", import.meta.url),

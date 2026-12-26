@@ -38,7 +38,7 @@ import {
   openInvocationAttachmentNativeLease,
 } from "../runtime/process/resource/launch/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
-import { builtNodeHomeEnvironment } from "../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../testing/binaries/index.js";
 import {
   codexFixtureTarget,
   collectText,

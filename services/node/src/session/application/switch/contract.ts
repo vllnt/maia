@@ -42,16 +42,19 @@ export type InPlaceCommitInput = InPlacePlanInput & {
   readonly requestDigest: string;
 };
 type FenceTarget = {
+  readonly commandId: string;
   readonly sessionId: string;
   readonly stopRevision: string;
 };
 export type SwitchDatabase = {
   readonly inPlaceSwitch: {
-    readonly commit: (input: InPlaceCommitInput) => Fx<SwitchConfirmResult>;
-    readonly fence: (input: InPlacePlanInput) => Fx<{
-      readonly hadActivation: boolean;
-      readonly stopRevision: string;
-    }>;
+    readonly commit: (
+      input: InPlaceCommitInput & Pick<FenceTarget, "stopRevision">,
+    ) => Fx<SwitchConfirmResult>;
+    readonly fence: (
+      input: InPlacePlanInput & Pick<FenceTarget, "commandId">,
+    ) => Fx<{ readonly stopRevision: string }>;
+    readonly holds: (target: FenceTarget) => Fx<boolean>;
     readonly markStopped: (target: FenceTarget) => Fx<void>;
     readonly preview: (
       input: InPlacePlanInput,
@@ -64,14 +67,14 @@ export type SwitchDatabase = {
     ) => Fx<SwitchConfirmResult | undefined>;
   };
   readonly launches: {
-    readonly cancel: (sessionId: string, stillWanted: Fx<boolean>) => Fx<void>;
+    readonly cancel: (
+      sessionId: string,
+      stillWanted: Fx<boolean>,
+    ) => Fx<number>;
   };
   readonly readConnection: (
     connectionId: string,
   ) => Fx<{ readonly executor?: string }>;
-  readonly readSessionStopRevision: (
-    sessionId: string,
-  ) => Fx<string | undefined>;
   readonly showSession: (
     sessionId: string,
   ) => Fx<{ readonly session: Session }>;

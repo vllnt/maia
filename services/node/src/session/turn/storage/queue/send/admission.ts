@@ -10,6 +10,7 @@ import { sessionRuntimePolicy } from "../../../../runtime/index.js";
 import type { StoredSession } from "../../../../storage/projection/index.js";
 import {
   readSession,
+  refuseHeldSwitchFence,
   requireSessionAdmission,
 } from "../../../../storage/record/index.js";
 import { dueUsageLimitReset } from "../../../../usage-limit/index.js";
@@ -139,6 +140,7 @@ export const requireReadySession = (
   recordedAt: string,
 ): StoredSession => {
   const session = requireSendableSession(database, check);
+  refuseHeldSwitchFence(database, session.id);
   const earlyProbeReset =
     check.usageLimitTurnId === undefined
       ? undefined

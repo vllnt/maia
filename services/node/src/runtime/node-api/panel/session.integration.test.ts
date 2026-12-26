@@ -37,10 +37,10 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import { describe, expect } from "vitest";
 
 import {
+  builtNodeHomeEnvironment,
   createInteractionTestRepository,
   interactionTestPlatform,
-} from "../../../testing/built-interaction.js";
-import { builtNodeHomeEnvironment } from "../../../testing/built-node-environment.js";
+} from "../../../testing/binaries/index.js";
 
 // G01: the SDK's browser stream relay against the built Node's own panel. A
 // person signs in with an operator pairing code; the relay then tickets each

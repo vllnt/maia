@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { uncachedNodeHome } from "../testing/built-node-environment.js";
+import { uncachedNodeHome } from "../testing/binaries/index.js";
 
 const binary = fileURLToPath(
   new URL("../../dist/bin/maia-node.mjs", import.meta.url),

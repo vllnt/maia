@@ -24,7 +24,7 @@ import {
   interactionTestPlatform,
   interactionTestProfile,
   runInteractionTestCli,
-} from "../built-interaction.js";
+} from "../binaries/index.js";
 import {
   FAKE_EXECUTOR_HOLD_MARKER,
   FAKE_EXECUTOR_RUNTIME_NAME,
@@ -35,7 +35,7 @@ import {
   nodeBundle,
   setUpAsPerson,
   startFakeExecutorNode,
-} from "../fake-executor-node.js";
+} from ".//index.js";
 
 import {
   type CoordinatorStep,

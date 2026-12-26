@@ -50,7 +50,7 @@ description = "Made-up credentials in test support code"
 targetRules = ["generic-api-key"]
 paths = [
   '''^apps/desktop/src-tauri/src/voice/voice_bridge\.rs$''',
-  '''^services/node/src/testing/fake-codex-app-server\.ts$''',
+  '''^services/node/src/testing/fake-runtimes/fake-codex-app-server\.ts$''',
 ]
 
 # Files that exist only in the history: they moved or were removed, and a

@@ -20,7 +20,7 @@ import {
   runInteractionTestCliWith,
   startInteractionTestNode,
   stopInteractionTestNode,
-} from "../testing/built-interaction.js";
+} from "../testing/binaries/index.js";
 
 // D-228, N3: two built Nodes on loopback, one machine's CLI per root. The CLI
 // of Node A joins Node B with a one-time code B's operator minted, then reads

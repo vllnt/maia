@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { teamWorkspaceBootstrapApplyResultSchema } from "@maiaos/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { builtNodeHomeEnvironment } from "../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../testing/binaries/index.js";
 
 import { PTY_RUNNER } from "./testing/pty-runner.js";
 

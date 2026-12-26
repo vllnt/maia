@@ -39,12 +39,12 @@ import {
   interactionTestPlatform,
   interactionTestProfile,
   runInteractionTestCliWith,
-} from "../testing/built-interaction.js";
+} from "../testing/binaries/index.js";
 import {
   setUpAsPerson,
   startFakeExecutorNode,
-} from "../testing/fake-executor-node.js";
-import { call } from "../testing/restart-session.js";
+} from "../testing/executor-node/index.js";
+import { call } from "../testing/restarts/index.js";
 
 // The recorder of the goal-drift replay set (DRIFT, D-376). It drives the
 // scenario scripts of `fixtures/replay-scripts.json` on a started test Node:

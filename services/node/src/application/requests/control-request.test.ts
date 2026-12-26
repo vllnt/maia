@@ -24,6 +24,7 @@ import {
 import { sessionRequestServices } from "../handlers/index.js";
 
 import { executeLocalControlRequest } from "./control-request.js";
+import { recording } from "./testing/recording-service.js";
 
 const inaccessible = (): never => {
   throw new Error("Unavailable live Terminal routing touched a service.");
@@ -1011,7 +1012,9 @@ const lifecycleServices = (
       database: {
         value: {
           findCommand: noPersistedCommand,
+          inPlaceSwitch: { refuseHeld: () => Effect.void },
           launches: makeSessionLaunchGate(),
+          listSessionActivations: () => Effect.succeed([]),
           readSessionWorkingDirectory: () => Effect.succeed("/runtime"),
           resumeSession: () =>
             Effect.sync(() => calls.push("database.resume")).pipe(
@@ -1162,20 +1165,6 @@ describe("local control Session lifecycle routing", () => {
 
 /** Feature dispatch keeps each operation's context, guards and optional services. */
 const attachedCredential = Uint8Array.from([7, 7, 7]);
-
-/** A service whose every method records its call and fails with its name. */
-const recording = (name: string, calls: string[]): object =>
-  new Proxy(
-    {},
-    {
-      get: (_target, key) => () => {
-        calls.push(`${name}.${String(key)}`);
-        return Effect.fail(
-          makeNodeRuntimeError("storage_conflict", `${name}.${String(key)}`),
-        );
-      },
-    },
-  );
 
 const withServices = (
   base: Parameters<typeof executeLocalControlRequest>[0],

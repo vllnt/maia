@@ -12,8 +12,8 @@ import {
   interactionTestPlatform,
   interactionTestProfile,
   runInteractionTestCli,
-} from "../../../testing/built-interaction.js";
-import { startFakeExecutorNode } from "../../../testing/fake-executor-node.js";
+} from "../../../testing/binaries/index.js";
+import { startFakeExecutorNode } from "../../../testing/executor-node/index.js";
 
 import { recordSessionWorktreeTeardown } from "./record.js";
 

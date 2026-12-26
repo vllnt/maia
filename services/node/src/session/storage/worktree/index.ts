@@ -12,6 +12,7 @@ export {
   makeSessionWorktreeStore,
   type SessionWorktreeStore,
 } from "./operations.js";
+export { decodePrimaryCheckout } from "./primary-checkout.js";
 export {
   type InjectedSkill,
   insertSessionWorktree,

@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
 
 import * as packageEntry from "../index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-import { call } from "../testing/restart-session.js";
+import { call } from "../testing/restarts/index.js";
 
 import { runDesktopNode } from "./run-desktop-node.js";
 
