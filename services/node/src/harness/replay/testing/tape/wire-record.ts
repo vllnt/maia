@@ -3,7 +3,7 @@ import { Effect, Stream } from "effect";
 import type {
   ManagedOrdinaryProcess,
   ProcessResourceManagerService,
-} from "../../../runtime/process/resource/index.js";
+} from "../../../../runtime/process/resource/index.js";
 
 import {
   frameOf,

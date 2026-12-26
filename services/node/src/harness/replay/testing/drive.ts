@@ -19,7 +19,7 @@ import { makeExecutorRegistry } from "../../registry/index.js";
 import { makeRig, type Rig } from "./rig.js";
 import type { Scenario } from "./scenarios.js";
 import { perform } from "./steps.js";
-import type { TraceEvent } from "./trace.js";
+import type { TraceEvent } from "./tape/index.js";
 import { FIXTURE_FORMAT, type Run, type World } from "./world.js";
 export { FIXTURE_FORMAT, REPLAY_CONNECTION, type World } from "./world.js";
 

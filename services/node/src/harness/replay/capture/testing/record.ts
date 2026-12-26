@@ -5,8 +5,14 @@ import { Effect, FileSystem } from "effect";
 import {
   describeFindings,
   scanFixtureText,
-} from "../../../../scripts/harness-fixture-scan.mjs";
-import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+} from "../../../../../scripts/harness-fixture-scan.mjs";
+import { makeNodeRuntimeError } from "../../../../runtime/errors/index.js";
+import {
+  launchesPath,
+  type ScenarioText,
+  shareLaunches,
+  withoutLaunches,
+} from "../../testing/tape/index.js";
 
 import {
   fixturePath,
@@ -19,12 +25,6 @@ import {
   relaunchScenario,
   unreplayed,
 } from "./fixture.js";
-import {
-  launchesPath,
-  type ScenarioText,
-  shareLaunches,
-  withoutLaunches,
-} from "./launches.js";
 
 /** Fails naming the file, the line and the kind of a leak the scan finds, never the value. */
 export const requireRedacted = (
