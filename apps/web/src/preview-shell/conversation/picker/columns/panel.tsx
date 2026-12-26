@@ -42,12 +42,10 @@ import {
   visibleModels,
 } from "./columns";
 import { OtherModelField, WorktreeFields } from "./fields";
+import { EffortBar, FooterPopover, FooterSection } from "./footer";
 import { modelDigits, modelKeyOf, plainKey } from "./keys";
 import {
   CONTROL,
-  EffortBar,
-  FooterPopover,
-  FooterSection,
   HarnessTabs,
   ModelList,
   ModelSearch,

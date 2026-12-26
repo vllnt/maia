@@ -1,12 +1,11 @@
 export type { Change, ChangeKind, Seen, Watched } from "./changes";
 export { changesSince, marksOf, watchedOf, withoutSessions } from "./changes";
 export { AwayRecap } from "./recap";
-export type { HeldItem, UndoOffer } from "./undo-host";
+export type { HeldItem } from "./undo-actions";
 export {
-  UndoProvider,
-  UndoToast,
   useArchiveSession,
   useInboxActions,
   useSessionEdits,
-  useUndo,
-} from "./undo-host";
+} from "./undo-actions";
+export type { UndoOffer } from "./undo-host";
+export { UndoProvider, UndoToast, useUndo } from "./undo-host";
