@@ -21,7 +21,7 @@ const stories = join(dirname(fileURLToPath(import.meta.url)), "..");
 const teamTrail = /** @type {World} */ (
   JSON.parse(
     readFileSync(
-      join(stories, "../../fixtures/bench-stories/team-roles.json"),
+      join(stories, "../../fixtures/bench-stories/trust/team-roles.json"),
       "utf8",
     ),
   )
