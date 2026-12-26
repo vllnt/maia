@@ -13,7 +13,7 @@ import {
 import {
   ECHO_EXECUTOR_ID,
   QUIET_ECHO_EXECUTOR_ID,
-} from "../../../../testing/echo-executor.js";
+} from "../../../../testing/test-echo/index.js";
 import { registeredExecutors, runScenario } from "../../testing/drive.js";
 import { type Scenario, SCENARIOS } from "../../testing/scenarios.js";
 import { launchesPath, shareLaunches } from "../../testing/tape/index.js";

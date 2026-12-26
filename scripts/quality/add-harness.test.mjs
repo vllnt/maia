@@ -15,7 +15,7 @@ import { checkAddHarness, GAPS } from "./add-harness.mjs";
 
 const policy = "packages/protocol/src/executor/policy.ts";
 const scenarios = "services/node/src/harness/replay/testing/scenarios.ts";
-const testExecutor = "services/node/src/testing/echo-executor.ts";
+const testExecutor = "services/node/src/testing/test-echo/echo-executor.ts";
 const adapter = "services/node/src/harness/alpha/executor.ts";
 const fixtures = "services/node/src/harness/replay/fixtures";
 const acpRegistry = "services/node/src/harness/registry/acp.ts";

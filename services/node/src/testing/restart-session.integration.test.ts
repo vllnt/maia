@@ -59,12 +59,12 @@ import {
   readUntilShown,
   type TerminalPages,
 } from "./dummy-session-reader.js";
-import { startFakeExecutorNode } from "./fake-executor-node.js";
+import { idleHostCapacity } from "./executor-node/index.js";
 import {
   FAKE_EXECUTOR_HOLD_MARKER,
   makeFakeExecutorRuntimes,
-} from "./fake-executors.js";
-import { idleHostCapacity } from "./host-capacity.js";
+} from "./executors/index.js";
+import { startFakeExecutorNode } from "./fake-executor-node.js";
 import {
   BUILD_TIMEOUT_MILLISECONDS,
   buildHelper,

@@ -9,7 +9,7 @@ import {
   NEUTRAL_HOSTNAME,
 } from "../../../../../scripts/harness-fixture-scan.mjs";
 import { makeNodeRuntimeError } from "../../../../runtime/errors/index.js";
-import { ECHO_EXECUTOR_ID } from "../../../../testing/echo-executor.js";
+import { ECHO_EXECUTOR_ID } from "../../../../testing/test-echo/index.js";
 import { runScenario } from "../../testing/drive.js";
 import { type Scenario, SCENARIOS } from "../../testing/scenarios.js";
 import type { TraceEvent } from "../../testing/tape/index.js";

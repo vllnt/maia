@@ -13,11 +13,11 @@ import {
   interactionTestPlatform,
   runInteractionTestCliWith,
 } from "../../testing/built-interaction.js";
+import { fakeExecutorRuntimes } from "../../testing/executors/index.js";
 import {
   setUpAsPerson,
   startFakeExecutorNode,
 } from "../../testing/fake-executor-node.js";
-import { fakeExecutorRuntimes } from "../../testing/fake-executors.js";
 
 // TASK-FLOW-1: the built `maia` against a started Node. A person delegates a
 // task with `--yes`, and another from a piped preview; the Node answers each
