@@ -1222,7 +1222,7 @@ directory that predates the hand-over (for example a bare clone's leftover
   push, a tag, or a push of two or more refs checks the whole change.
 - **Related tests:** the quick checks run the tests the change relates to,
   from source, so a failing test shows at the push and not in CI
-  (`scripts/quality/related-tests.mjs`). A test relates to a change when it
+  (`scripts/quality/gate-checks/related-tests.mjs`). A test relates to a change when it
   changed, imports a changed module however far, or names a changed file in a
   string literal: a path from the repository root or from its package, or,
   in a module the test imports, a folder of two segments or more

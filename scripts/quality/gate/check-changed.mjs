@@ -21,7 +21,7 @@ import {
   plannedRelatedTestFiles,
   testsOf,
   vitestPackages,
-} from "../related-tests.mjs";
+} from "../gate-checks/related-tests.mjs";
 import { summarizeFlag, turboRunVerdict } from "../turbo/turbo-run.mjs";
 
 import { assertPrivateInstall } from "./gate-install.mjs";
@@ -548,7 +548,7 @@ const testSteps = (input) => {
  */
 const relatedTestStep = ({ base, root, since }) => ({
   arguments: [
-    join(root, "scripts/quality/related-tests.mjs"),
+    join(root, "scripts/quality/gate-checks/related-tests.mjs"),
     "--base",
     base,
     ...(since === undefined ? [] : ["--since", since]),

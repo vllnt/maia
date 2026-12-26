@@ -26,7 +26,7 @@ import {
   parseAcceptances,
 } from "../../metrics/verdict/index.mjs";
 import { localChangedPaths, scopeForPaths } from "../change-scope.mjs";
-import { maximumToolingFiles } from "../related-tests.mjs";
+import { maximumToolingFiles } from "../gate-checks/related-tests.mjs";
 
 import {
   ciOnlySuites,

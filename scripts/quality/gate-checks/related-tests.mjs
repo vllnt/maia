@@ -6,16 +6,19 @@ import { join, posix, relative } from "node:path";
 import process from "node:process";
 import { stripVTControlCharacters } from "node:util";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { makeTemporaryDirectory } from "../lib/temporary-directory.mjs";
-
-import { localChangedPaths, ownChangedPaths, runGit } from "./change-scope.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { makeTemporaryDirectory } from "../../lib/temporary-directory.mjs";
+import {
+  localChangedPaths,
+  ownChangedPaths,
+  runGit,
+} from "../change-scope.mjs";
 import {
   KNOWN_FAILURES_FILE,
   readKnownFailures,
-} from "./test-policy/known-test-failures.mjs";
+} from "../test-policy/known-test-failures.mjs";
 
-/** @typedef {import("./test-policy/known-test-failures.mjs").KnownFailure} KnownFailure */
+/** @typedef {import("../test-policy/known-test-failures.mjs").KnownFailure} KnownFailure */
 
 /**
  * The tests a change can fail, run by the quick checks (the pre-push hook)
@@ -489,7 +492,7 @@ const toolingSuite = (root, tests) => ({
     ...toolingOptions,
     "--test-reporter=spec",
     "--test-reporter-destination=stdout",
-    "--test-reporter=./scripts/quality/related-tests-reporter.mjs",
+    "--test-reporter=./scripts/quality/gate-checks/related-tests-reporter.mjs",
     `--test-reporter-destination=${report}`,
     ...files,
   ],
@@ -731,7 +734,7 @@ if (isDirectRun(import.meta.url)) {
     });
   } else {
     console.error(
-      "Usage: node scripts/quality/related-tests.mjs --base <ref> [--since <ref>]",
+      "Usage: node scripts/quality/gate-checks/related-tests.mjs --base <ref> [--since <ref>]",
     );
     process.exitCode = 1;
   }

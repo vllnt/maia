@@ -15,12 +15,12 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
 import {
   initializeFixtureRepository,
   runIsolatedGit,
-} from "../lib/process.mjs";
-import { gitFixtureInjectedEnvironmentEntries } from "../lib/testing/git-fixture-environment.mjs";
+} from "../../lib/process.mjs";
+import { gitFixtureInjectedEnvironmentEntries } from "../../lib/testing/git-fixture-environment.mjs";
 
 import {
   judgeRuns,
@@ -366,7 +366,7 @@ void test("the reporter names a failed test with its suites, and an escaped erro
     const report = join(root, "report.jsonl");
     const reporter = join(
       repositoryRoot,
-      "scripts/quality/related-tests-reporter.mjs",
+      "scripts/quality/gate-checks/related-tests-reporter.mjs",
     );
     // A clean environment: inside node --test, a child run would report to it.
     const { status } = spawnSync(
@@ -467,8 +467,11 @@ const exitStatusFixture = () => ({
     'export const g = ".github/workflows/*.yml"; export const p = "packages/protocol";\n',
   "scripts/ok.test.mjs":
     'import test from "node:test"; import "./ok.mjs"; const r = "scripts/gone.json"; test("ok", () => { void r; });\n',
-  "scripts/quality/related-tests-reporter.mjs": readFileSync(
-    join(repositoryRoot, "scripts/quality/related-tests-reporter.mjs"),
+  "scripts/quality/gate-checks/related-tests-reporter.mjs": readFileSync(
+    join(
+      repositoryRoot,
+      "scripts/quality/gate-checks/related-tests-reporter.mjs",
+    ),
     "utf8",
   ),
   "scripts/quality/test-policy/known-test-failures.json": '{"entries":[]}\n',
