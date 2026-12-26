@@ -3,8 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { runRepositoryGit } from "../lib/process.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { runRepositoryGit } from "../../lib/process.mjs";
 
 /**
  * Every branch of the public repository grows from one root commit, the one

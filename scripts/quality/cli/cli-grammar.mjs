@@ -3,9 +3,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-
-import { listTreeSourcePaths } from "./registry-parity.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { listTreeSourcePaths } from "../registry-parity.mjs";
 
 /**
  * CLI grammar lint (CLI-1a): every `maia` option follows one grammar. A

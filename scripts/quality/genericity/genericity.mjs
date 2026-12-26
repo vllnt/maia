@@ -4,8 +4,8 @@ import { resolve } from "node:path";
 import process from "node:process";
 import { parseArgs } from "node:util";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { runRepositoryGit } from "../lib/process.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { runRepositoryGit } from "../../lib/process.mjs";
 
 import {
   privateDataMatcher,

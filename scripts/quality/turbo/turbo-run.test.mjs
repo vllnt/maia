@@ -16,9 +16,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
-
-import { planGate, runSteps } from "./check-changed.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
+import { planGate, runSteps } from "../check-changed.mjs";
 
 /**
  * A stand-in for turbo 2.11 as measured. `--dry=json` plans three tasks and
@@ -85,7 +84,7 @@ if (mode === "signal" || mode === "between") {
 
 /**
  * The gate's own packages step for `scope`.
- * @param {import("./change-scope.mjs").ChangeScope} scope
+ * @param {import("../change-scope.mjs").ChangeScope} scope
  */
 const packagesStep = (scope) => {
   const step = planGate({
