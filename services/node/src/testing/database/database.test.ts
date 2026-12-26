@@ -10,7 +10,7 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
   verifyIntegrity,
-} from "../storage/schema/index.js";
+} from "../../storage/schema/index.js";
 
 import {
   makeMigratedTestDatabase,

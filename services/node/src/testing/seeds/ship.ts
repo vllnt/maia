@@ -4,19 +4,18 @@ import {
   type GhRestRequest,
   GhWriteFailure,
   type GhWriteReason,
-} from "../github/host/index.js";
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-import { makePreviewProofs } from "../session/preview-proof/index.js";
+} from "../../github/host/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { makePreviewProofs } from "../../session/preview-proof/index.js";
 import type {
   SessionShipGit,
   ShipSnapshot,
-} from "../session/worktree/index.js";
+} from "../../session/worktree/index.js";
 import {
   makeShipDatabaseOperations,
   type ShipServices,
-} from "../ship/index.js";
-
-import { makeSessionTestDatabase } from "./database.js";
+} from "../../ship/index.js";
+import { makeSessionTestDatabase } from "../database/index.js";
 
 export const OPERATOR = "actor_local_user";
 export const REPOSITORY = "acme/app";
