@@ -45,6 +45,7 @@ import {
 } from "../record/index.js";
 
 import { readSessionWorktree, requireSessionWorktree } from "./record.js";
+import { withWorktreeState } from "./state.js";
 
 /** The Node-made snapshot of the worktree that archive keeps on the branch. */
 export type SessionArchiveSnapshot = {
@@ -69,14 +70,6 @@ const ARCHIVABLE_STATES = new Set<Session["state"]>(["idle", "stopped"]);
 
 const conflict = (message: string) =>
   makeNodeRuntimeError("storage_conflict", message, true);
-
-const withWorktreeState = (
-  session: StoredSession,
-  state: "active" | "archived" | "removed",
-): StoredSession =>
-  session.worktree === undefined
-    ? session
-    : { ...session, worktree: { ...session.worktree, state } };
 
 const persistedArchive = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -216,6 +209,7 @@ const commitKeep = (
     "archived",
   );
   updateSessionState(database, next, recordedAt);
+  markSessionStopped(database, next);
   markWorktreeArchived(
     database,
     { ...worktree, sessionId: parameters.sessionId },

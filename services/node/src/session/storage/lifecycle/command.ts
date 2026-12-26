@@ -14,7 +14,7 @@ import {
   type SessionUsageLimitSetParameters,
   sessionUsageLimitSetResultSchema,
 } from "@maiaos/protocol";
-import { Option, Schema } from "effect";
+import { Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../../../command-receipt/storage/index.js";
 import { listAggregateEvents } from "../../../events/index.js";
@@ -36,8 +36,9 @@ import { markSessionActivity } from "../../activity/index.js";
 import { requireResumeSlot } from "../../spawn-caps/index.js";
 import { rejectPendingSessionTurns } from "../../turn/storage/index.js";
 import {
+  assertUsageLimitAction,
   dueUsageLimitReset,
-  usageLimitWakeAt,
+  usageLimitRetryAt,
 } from "../../usage-limit/index.js";
 import {
   insertInitialActivation,
@@ -60,6 +61,7 @@ import {
   markSessionStopped,
   nextSession,
   readSession,
+  refuseHeldSwitchFence,
   SESSION_AGGREGATE_TYPE,
   sessionLifecycleRequestDigest,
   sessionRuntimeProfile,
@@ -515,6 +517,7 @@ const prepareResume = (
     RESUMABLE_STATES,
   );
   requireNotArchived(database, current.id);
+  refuseHeldSwitchFence(database, current.id);
   // A stopped or failed child becomes live again here (D-336); a recovering one is live already.
   if (current.parentSessionId !== undefined && ENDED_STATES.has(current.state))
     requireResumeSlot(database, current.parentSessionId, {
@@ -601,24 +604,6 @@ const usageLimitCommand = ({
     .digest("hex"),
 });
 
-const assertUsageLimitAction = (
-  limit: NonNullable<StoredSession["usageLimit"]>,
-  action: SessionUsageLimitSetParameters["action"],
-  now: string,
-): void => {
-  if (limit.replayable) return;
-  if (action !== "snooze")
-    throw makeNodeRuntimeError(
-      "storage_conflict",
-      "This turn cannot be repeated automatically. Review the failed turn before sending a new message.",
-    );
-  if (limit.resetAt === undefined || limit.resetAt <= now)
-    throw makeNodeRuntimeError(
-      "storage_conflict",
-      "There is no upcoming reset to snooze until. Review the failed turn before sending a new message.",
-    );
-};
-
 const requirePendingUsageLimit = (
   current: StoredSession,
   { action, expectedRevision }: SessionUsageLimitSetParameters,
@@ -640,15 +625,6 @@ const requirePendingUsageLimit = (
   return limit;
 };
 
-const usageLimitRetryAt = (
-  limit: NonNullable<StoredSession["usageLimit"]>,
-  action: SessionUsageLimitSetParameters["action"],
-  now: string,
-) => {
-  if (!limit.replayable) return Option.getOrNull(Option.none());
-  return action === "resume-now" ? now : usageLimitWakeAt(limit, now, 0);
-};
-
 const changeUsageLimit = (
   database: DatabaseSync,
   parameters: SessionUsageLimitSetParameters,
@@ -662,6 +638,7 @@ const changeUsageLimit = (
   const session = { id: sessionId, revision: revision.toString(), usageLimit };
   const retryAt = usageLimitRetryAt(limit, action, now);
   const mutate = () => {
+    refuseHeldSwitchFence(database, sessionId);
     database
       .prepare(
         "UPDATE session_usage_limits SET snoozed = ?, retry_at = ? WHERE session_id = ?",
@@ -820,7 +797,12 @@ const expireUsageLimitSnooze = (
   recordExpiredSnooze(database, { commandId, current, usageLimit }, now);
 };
 
-/** Publish the end of a snooze even when the failed turn needs manual review. */
+/**
+ * Publish the end of a snooze even when the failed turn needs manual review.
+ * A Session under a switch fence waits for a later sweep, since the end moves
+ * its revision; every Node write shares one semaphore, so the fence cannot
+ * open between this read and the write.
+ */
 export const expireUsageLimitSnoozes = (
   database: DatabaseSync,
   now: string,
@@ -829,7 +811,9 @@ export const expireUsageLimitSnoozes = (
     .prepare(
       `SELECT l.session_id AS sessionId, t.command_id AS commandId
        FROM session_usage_limits l JOIN session_turns t ON t.turn_id = l.turn_id
+       JOIN sessions s ON s.session_id = l.session_id
        WHERE (l.snoozed = 1 OR l.replayable = 0) AND l.reset_at <= ?
+         AND s.switch_fence IS NULL
        ORDER BY l.reset_at, l.session_id LIMIT 8`,
     )
     .all(now);

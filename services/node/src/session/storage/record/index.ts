@@ -48,6 +48,7 @@ export {
   inTransaction,
   markSessionStopped,
   nextSession,
+  refuseHeldSwitchFence,
   updateSessionState,
 } from "./transition.js";
 export {

@@ -43,8 +43,14 @@ type AnyActivation =
       readonly input: VendorActivationInput;
       readonly kind: "vendor";
     };
-type InPlaceOptions = {
-  readonly failNextLaunch?: () => "async" | "sync" | boolean;
+/** How a test launch ends: it fails at once or later, never reports, or starts. */
+export type LaunchMode = "async" | "stall" | "sync" | boolean;
+
+/** What the in-place fixture can change about its executors and its Session. */
+export type InPlaceOptions = {
+  readonly failNextLaunch?: () => LaunchMode;
+  /** Leaves the Session idle, never started. */
+  readonly idle?: boolean;
   readonly readOnlyAcp?: boolean;
   readonly stopResult?: () => boolean;
 };
@@ -71,6 +77,7 @@ const activateVendor =
     Effect.gen(function* () {
       launches.activations.push({ input, kind: "vendor" });
       const mode = launches.options?.failNextLaunch?.();
+      if (mode === "stall") return;
       if (mode === "sync") {
         return yield* Effect.fail(
           makeNodeRuntimeError(
@@ -231,7 +238,11 @@ const inPlaceServices = (
 
 type InPlaceServices = Effect.Success<ReturnType<typeof inPlaceServices>>;
 
-const startClaudeSession = (services: InPlaceServices, connectionId: string) =>
+const startClaudeSession = (
+  services: InPlaceServices,
+  connectionId: string,
+  options?: InPlaceOptions,
+) =>
   Effect.gen(function* () {
     const created = yield* executeSessionRequest(services, {
       method: "session.create",
@@ -244,6 +255,7 @@ const startClaudeSession = (services: InPlaceServices, connectionId: string) =>
     });
     if (created.method !== "session.create")
       return yield* Effect.die("Session create expected.");
+    if (options?.idle === true) return created.session.id;
     yield* executeSessionRequest(services, {
       method: "session.start",
       parameters: {
@@ -267,7 +279,7 @@ export const makeInPlaceFixture = (options?: InPlaceOptions) =>
     const codexConn = yield* account("codex-a", EXECUTOR_IDS.codex);
     const launches = makeLaunches(options);
     const services = yield* inPlaceServices(root, database, launches);
-    const sessionId = yield* startClaudeSession(services, claudeConn);
+    const sessionId = yield* startClaudeSession(services, claudeConn, options);
     return {
       activations: launches.activations,
       claudeConn,

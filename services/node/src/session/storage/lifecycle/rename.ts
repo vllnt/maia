@@ -45,11 +45,13 @@ import {
 import {
   inTransaction,
   readSession,
+  refuseHeldSwitchFence,
   SESSION_AGGREGATE_TYPE,
   sessionRuntimeProfile,
 } from "../record/index.js";
 import {
   applyToolChange,
+  savedToolsOf,
   toolChangeServers,
   writeToolChange,
 } from "../tool-selection/index.js";
@@ -152,6 +154,7 @@ const editedSession = <TResult>({
     throw conflict(
       `The session revision changed before the ${edit.noun}: it is now ${current.revision}; retry at that revision with the same command id.`,
     );
+  refuseHeldSwitchFence(database, current.id);
   return {
     ...edit.change(current),
     revision: advanceSignedSqliteInteger(current.revision).toString(),
@@ -394,11 +397,6 @@ type ToolSetInput<TParameters> = {
   readonly parameters: TParameters;
   readonly proofs: PreviewProofs;
 };
-
-const savedToolsOf = ({ mcpServers, tools }: StoredSession) => ({
-  ...(mcpServers === undefined ? {} : { mcpServers }),
-  ...(tools === undefined ? {} : { tools }),
-});
 
 export const previewSessionTools = (
   database: DatabaseSync,
