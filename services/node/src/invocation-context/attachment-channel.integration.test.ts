@@ -46,7 +46,7 @@ import {
   noSignal,
   request,
   supportsDarwinHost,
-} from "../testing/darwin-native-host.js";
+} from "../testing/native-host/index.js";
 import { quietObservationCommits } from "../testing/observation-commits.js";
 
 import { makeInvocationAttachmentContextResolver } from "./application.js";
