@@ -5,8 +5,8 @@ import process from "node:process";
 
 import ts from "typescript";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { runRepositoryGit } from "../lib/process.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { runRepositoryGit } from "../../lib/process.mjs";
 
 import { commandOf, readTreeUsages } from "./cli-grammar.mjs";
 
@@ -470,7 +470,7 @@ export const readCliTests = (root, leaves) => {
 export const checkListCoverage = (list) => [
   ...(list.length < MINIMUM_LEAVES
     ? [
-        `${LEAVES_FILE}: [floor] the list names ${String(list.length)} leaves, fewer than the ${String(MINIMUM_LEAVES)} it did; restore the leaves that left it, or lower MINIMUM_LEAVES in scripts/quality/cli-qualification.mjs and say why`,
+        `${LEAVES_FILE}: [floor] the list names ${String(list.length)} leaves, fewer than the ${String(MINIMUM_LEAVES)} it did; restore the leaves that left it, or lower MINIMUM_LEAVES in scripts/quality/cli/cli-qualification.mjs and say why`,
       ]
     : []),
   ...REQUIRED_LEAVES.filter(

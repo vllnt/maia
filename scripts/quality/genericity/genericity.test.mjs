@@ -19,11 +19,11 @@ import test from "node:test";
 
 import { parse } from "yaml";
 
-import { repositoryRoot } from "../dev/environment.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
 import {
   initializeFixtureRepository,
   runIsolatedGit,
-} from "../lib/process.mjs";
+} from "../../lib/process.mjs";
 
 import { packageScopes, plantedFixture, runGenericity } from "./genericity.mjs";
 import { lineMatcher, readTerms } from "./private-data-policy.mjs";
@@ -524,7 +524,7 @@ void test("the self-test reports a missing fixture as unverified", (context) => 
 const command = (arguments_, environment) => {
   const result = spawnSync(
     process.execPath,
-    [join(repositoryRoot, "scripts/quality/genericity.mjs"), ...arguments_],
+    [join(import.meta.dirname, "genericity.mjs"), ...arguments_],
     {
       encoding: "utf8",
       env: {
@@ -697,9 +697,9 @@ void test("the fork scan runs two actions and three commands, each one named her
     [
       "actions/checkout",
       "actions/setup-node",
-      "node scripts/quality/genericity.mjs --self-test",
+      "node scripts/quality/genericity/genericity.mjs --self-test",
       'git fetch --no-tags --quiet origin "$HEAD_SHA"',
-      'node scripts/quality/genericity.mjs --changes "$BASE_SHA...$HEAD_SHA" --commits "$BASE_SHA..$HEAD_SHA" --event "$GITHUB_EVENT_PATH"',
+      'node scripts/quality/genericity/genericity.mjs --changes "$BASE_SHA...$HEAD_SHA" --commits "$BASE_SHA..$HEAD_SHA" --event "$GITHUB_EVENT_PATH"',
     ],
   );
   assert.equal(
@@ -768,7 +768,7 @@ void test("scans a merge group from its base commit to its head, through the env
   });
   assert.equal(
     scan.run,
-    'node scripts/quality/genericity.mjs --commits "$BASE_SHA..$HEAD_SHA"',
+    'node scripts/quality/genericity/genericity.mjs --commits "$BASE_SHA..$HEAD_SHA"',
   );
 });
 
@@ -779,7 +779,7 @@ void test("stops a release that cannot verify the denylist before it plans one",
     requireRecord(jobs.plan).steps
   );
   const scan = steps.findIndex((step) =>
-    String(step.run).includes("scripts/quality/genericity.mjs"),
+    String(step.run).includes("scripts/quality/genericity/genericity.mjs"),
   );
   const plan = steps.findIndex((step) =>
     String(step.run).includes("release-plan.mjs"),
