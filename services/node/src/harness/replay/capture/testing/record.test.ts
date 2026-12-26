@@ -19,8 +19,10 @@ import { expect } from "vitest";
 import {
   PROMPT_MARKER,
   scanFixtureText,
-} from "../../../../scripts/harness-fixture-scan.mjs";
-import { ECHO_EXECUTOR_ID } from "../../../testing/echo-executor.js";
+} from "../../../../../scripts/harness-fixture-scan.mjs";
+import { ECHO_EXECUTOR_ID } from "../../../../testing/echo-executor.js";
+import { SCENARIOS } from "../../testing/scenarios.js";
+import { launchesPath } from "../../testing/tape/index.js";
 
 import {
   FIXTURES_DIRECTORY,
@@ -30,9 +32,7 @@ import {
   redactLine,
   replayScenario,
 } from "./fixture.js";
-import { launchesPath } from "./launches.js";
 import { requireRedacted, writeFixtures, writeLaunches } from "./record.js";
-import { SCENARIOS } from "./scenarios.js";
 import { VENDOR_EXECUTORS } from "./vendor.js";
 
 // Built at run time, so this file itself holds no token-shaped text.

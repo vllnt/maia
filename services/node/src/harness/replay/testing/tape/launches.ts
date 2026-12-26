@@ -2,7 +2,7 @@ import { join } from "node:path";
 
 import { Effect } from "effect";
 
-import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../../../runtime/errors/index.js";
 
 /**
  * Each launch of an executor lives once, in this file of its fixture folder:

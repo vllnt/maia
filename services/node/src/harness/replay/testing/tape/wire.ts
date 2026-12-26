@@ -1,7 +1,7 @@
 import {
   holdsVendorCatalog,
   VENDOR_CATALOG_KEYS,
-} from "../../../../scripts/harness-fixture-scan.mjs";
+} from "../../../../../scripts/harness-fixture-scan.mjs";
 
 import { decodeWireLine, isRecord, type WireLine } from "./tape.js";
 export {

@@ -10,7 +10,7 @@ import type {
   WorkerApprovals,
 } from "../../conversation/index.js";
 
-import { makeTrace, type Trace, type TraceEvent } from "./trace.js";
+import { makeTrace, type Trace, type TraceEvent } from "./tape/index.js";
 
 /** The Node's side of a run: it records what an adapter reports and holds approvals for the driver. */
 export type Rig = {

@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 import * as Effect from "effect/Effect";
 import ts from "typescript";
 
+import type { ScriptedAnswer } from "../../testing/scripted-node.js";
+
 import {
   assertOneSuccessLine,
   methodOf,
@@ -15,9 +17,8 @@ import {
   REGISTRY_LOOKUP,
   runArguments,
 } from "./leaf-runs.js";
-import type { ScriptedAnswer } from "./scripted-node.js";
 
-const SOURCE_ROOT = fileURLToPath(new URL("../../src/", import.meta.url));
+const SOURCE_ROOT = fileURLToPath(new URL("../../../src/", import.meta.url));
 
 const sources = (directory: string): readonly string[] =>
   readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
