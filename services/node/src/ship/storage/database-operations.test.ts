@@ -3,7 +3,7 @@ import { Effect, Semaphore } from "effect";
 import { describe, expect } from "vitest";
 
 import { makePreviewProofs } from "../../session/preview-proof/index.js";
-import { makeSessionTestDatabase } from "../../testing/database.js";
+import { makeSessionTestDatabase } from "../../testing/database/index.js";
 
 import { makeShipDatabaseOperations } from "./database-operations.js";
 

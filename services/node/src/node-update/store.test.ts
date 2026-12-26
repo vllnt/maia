@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { NodeRuntimeError } from "../runtime/errors/index.js";
-import { makeSessionTestDatabase } from "../testing/database.js";
+import { makeSessionTestDatabase } from "../testing/database/index.js";
 
 import {
   type ApplyConfirmation,

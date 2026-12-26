@@ -38,11 +38,11 @@ import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
 import { executeTriggerCall } from "../../routine/index.js";
-import { quietObservationCommits } from "../../testing/observation-commits.js";
 import {
   makeTriggerFixture,
+  quietObservationCommits,
   signingSecret,
-} from "../../testing/routine-trigger.js";
+} from "../../testing/seeds/index.js";
 import { signBody } from "../../webhooks/index.js";
 import { makeNodeRuntimeError } from "../errors/index.js";
 

@@ -9,8 +9,8 @@ import {
   LATEST_SCHEMA_VERSION,
 } from "../../../storage/schema/index.js";
 import { seedTestConnection } from "../../../testing/access/index.js";
-import { seedTestAgent } from "../../../testing/agent.js";
-import { seedSessionTestWorkspace } from "../../../testing/database.js";
+import { seedSessionTestWorkspace } from "../../../testing/database/index.js";
+import { seedTestAgent } from "../../../testing/seeds/index.js";
 
 import {
   readSessionContextBreakdown,

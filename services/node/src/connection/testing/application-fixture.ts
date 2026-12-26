@@ -7,7 +7,7 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { Effect, Semaphore } from "effect";
 import { afterEach, beforeEach } from "vitest";
 
-import { makeMigratedTestDatabase } from "../../testing/database.js";
+import { makeMigratedTestDatabase } from "../../testing/database/index.js";
 import {
   type FakeGateway,
   type FakeGatewayOptions,

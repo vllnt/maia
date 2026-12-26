@@ -5,7 +5,7 @@ import { Effect } from "effect";
 
 import { NodeApiServer } from "../../runtime/node-api/index.js";
 import { makeLocalNodeRequestExecutor } from "../../runtime/node-api/request/index.js";
-import { seedSessionTestWorkspace } from "../../testing/database.js";
+import { seedSessionTestWorkspace } from "../../testing/database/index.js";
 
 import { sessionPrincipalFixture } from "./session-principal.js";
 

@@ -30,7 +30,7 @@ import {
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
-import { quietObservationCommits } from "../../testing/observation-commits.js";
+import { quietObservationCommits } from "../../testing/seeds/index.js";
 
 import { NodeApiServer, type NodeApiServerInput } from "./server.js";
 

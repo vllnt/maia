@@ -24,7 +24,7 @@ import {
   Stream,
 } from "effect";
 
-import { quietObservationCommits } from "../../../testing/observation-commits.js";
+import { quietObservationCommits } from "../../../testing/seeds/index.js";
 import {
   makeLocalNodeRequestExecutor,
   type NodeRequestExecutorInput,

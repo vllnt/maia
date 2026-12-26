@@ -16,7 +16,7 @@ import { Deferred, Effect, Fiber, Queue, Ref, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
-import { quietObservationCommits } from "../../testing/observation-commits.js";
+import { quietObservationCommits } from "../../testing/seeds/index.js";
 import { makeNodeRuntimeError } from "../errors/index.js";
 
 import {

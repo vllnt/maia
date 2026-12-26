@@ -21,8 +21,8 @@ import {
   triggerSecretRef,
 } from "../secret-store/index.js";
 import { makeMemorySecretStore } from "../testing/access/index.js";
-import { makeSessionTestDatabase } from "../testing/database.js";
-import { signingSecret } from "../testing/routine-trigger.js";
+import { makeSessionTestDatabase } from "../testing/database/index.js";
+import { signingSecret } from "../testing/seeds/index.js";
 
 import { executeRoutineRequest } from "./application.js";
 import { makeRoutineDatabaseOperations } from "./database-operations.js";

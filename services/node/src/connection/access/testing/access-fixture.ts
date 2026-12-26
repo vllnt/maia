@@ -3,7 +3,7 @@ import { Effect, Semaphore } from "effect";
 import {
   makeMigratedTestDatabase,
   seedSessionTestProject,
-} from "../../../testing/database.js";
+} from "../../../testing/database/index.js";
 import {
   type ConnectionRequest,
   type ConnectionResult,

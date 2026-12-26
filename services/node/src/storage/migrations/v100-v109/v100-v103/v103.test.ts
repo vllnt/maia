@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import { insertSession } from "../../../../testing/port-lease-database.js";
+import { insertSession } from "../../../../testing/seeds/index.js";
 import { applyMigrations, configureDatabase } from "../../../schema/index.js";
 
 const now = "2026-11-23T10:00:00.000Z";

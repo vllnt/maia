@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import { seedSessionTestWorkspace } from "../../../../testing/database.js";
+import { seedSessionTestWorkspace } from "../../../../testing/database/index.js";
 import { seedRunningLiveTerminal } from "../../../../testing/processes/index.js";
 import {
   applyMigrations,

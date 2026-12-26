@@ -56,7 +56,7 @@ import {
   REPOSITORY,
   revisionOf,
   WORK_TREE,
-} from "../../testing/ship.js";
+} from "../../testing/seeds/index.js";
 import {
   buildHookBody,
   projectFleetHookEvent,

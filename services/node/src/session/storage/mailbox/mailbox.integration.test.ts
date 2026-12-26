@@ -50,7 +50,7 @@ import {
   LATEST_SCHEMA_VERSION,
 } from "../../../storage/schema/index.js";
 import { builtNodeHomeEnvironment } from "../../../testing/binaries/index.js";
-import { seedSessionTestProject } from "../../../testing/database.js";
+import { seedSessionTestProject } from "../../../testing/database/index.js";
 import {
   codexFixtureTarget,
   collectText,
@@ -58,7 +58,7 @@ import {
   request,
   supportsDarwinHost,
 } from "../../../testing/native-host/index.js";
-import { quietObservationCommits } from "../../../testing/observation-commits.js";
+import { quietObservationCommits } from "../../../testing/seeds/index.js";
 
 import { createSessionMailbox } from "./mailbox.js";
 import { makeSessionMailboxDatabaseOperations } from "./operations.js";

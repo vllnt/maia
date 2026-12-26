@@ -13,7 +13,7 @@ import {
   makeSessionTestDatabase,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
-} from "../testing/database.js";
+} from "../testing/database/index.js";
 
 import { makeProjectPageDatabaseOperations } from "./database-operations.js";
 import { insertHomePage } from "./home/index.js";

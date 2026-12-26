@@ -14,7 +14,7 @@ import {
 import {
   makeMigratedTestDatabase,
   shadowTableWithLooseCopy,
-} from "../../../../testing/database.js";
+} from "../../../../testing/database/index.js";
 import { NodeRuntimeError } from "../../../errors/index.js";
 
 import {

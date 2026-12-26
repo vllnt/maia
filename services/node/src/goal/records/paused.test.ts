@@ -12,8 +12,8 @@ import {
   sendTurn,
   turnSendRequestDigest,
 } from "../../session/turn/storage/index.js";
-import { makeSessionTestDatabase } from "../../testing/database.js";
-import { makeReadySession } from "../../testing/ready-session.js";
+import { makeSessionTestDatabase } from "../../testing/database/index.js";
+import { makeReadySession } from "../../testing/seeds/index.js";
 
 import { PERSON_ACTOR_ID, requirePersonWhilePaused } from "./paused.js";
 

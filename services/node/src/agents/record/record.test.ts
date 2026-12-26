@@ -3,8 +3,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { NodeRuntimeError } from "../../runtime/errors/index.js";
-import { disableTestAgent, seedTestAgent } from "../../testing/agent.js";
-import { makeSessionTestDatabase } from "../../testing/database.js";
+import { makeSessionTestDatabase } from "../../testing/database/index.js";
+import { disableTestAgent, seedTestAgent } from "../../testing/seeds/index.js";
 
 import { readAgent, readAgentRevision, sessionHarness } from "./index.js";
 

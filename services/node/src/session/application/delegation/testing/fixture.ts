@@ -1,5 +1,5 @@
 import { grantTestConnection } from "../../../../testing/access/index.js";
-import { sessionTestRecordedAt } from "../../../../testing/database.js";
+import { sessionTestRecordedAt } from "../../../../testing/database/index.js";
 
 /** The raw test database that the connection grant helper takes. */
 type TestDatabase = Parameters<typeof grantTestConnection>[0];

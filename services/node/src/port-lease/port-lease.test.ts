@@ -9,7 +9,7 @@ import {
   makeTestService,
   openPortLeaseDatabase,
   operator,
-} from "../testing/port-lease-database.js";
+} from "../testing/seeds/index.js";
 
 import { systemPortProbe } from "./bind-probe.js";
 import type { PortLeaseResult } from "./store/index.js";

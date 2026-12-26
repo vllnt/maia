@@ -38,7 +38,7 @@ import { makeObservationCommitSignal } from "../../storage/journal/index.js";
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
-} from "../../testing/database.js";
+} from "../../testing/database/index.js";
 import { freePort } from "../../testing/processes/index.js";
 import { makeNodeRuntimeError } from "../errors/index.js";
 

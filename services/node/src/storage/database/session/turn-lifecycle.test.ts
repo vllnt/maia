@@ -20,7 +20,7 @@ import {
 import {
   seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,
-} from "../../../testing/database.js";
+} from "../../../testing/database/index.js";
 import { nodeDatabaseInternals } from "../index.js";
 import { makePaths, release } from "../testing/database-fixture.js";
 

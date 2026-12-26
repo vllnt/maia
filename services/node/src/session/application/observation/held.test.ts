@@ -17,7 +17,7 @@ import {
 import {
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
-} from "../../../testing/database.js";
+} from "../../../testing/database/index.js";
 import {
   executeChildSessionRequest,
   executeSessionRequest,

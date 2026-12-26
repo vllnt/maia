@@ -10,11 +10,11 @@ import {
 import {
   seedSessionTestWorkspace,
   seedTriggersTableSql,
-} from "../../../../testing/database.js";
+} from "../../../../testing/database/index.js";
 import {
   addSessionBindingSequenceSql,
   dropSessionBindingSequenceSql,
-} from "../../../../testing/legacy-session.js";
+} from "../../../../testing/seeds/index.js";
 import { applyMigrations, configureDatabase } from "../../../schema/index.js";
 import { migrationOneHundredFiftyThreeSql } from "../../v150-v159/index.js";
 import { migrationOneHundredFortyNineSql } from "../v147-v149/index.js";

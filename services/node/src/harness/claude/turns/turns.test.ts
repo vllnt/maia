@@ -19,12 +19,12 @@ import {
   setTurnSignal,
   turnSendRequestDigest,
 } from "../../../session/index.js";
-import { makeSessionTestDatabase } from "../../../testing/database.js";
+import { makeSessionTestDatabase } from "../../../testing/database/index.js";
 import {
   insertSession,
+  makeReadySession,
   openPortLeaseDatabase,
-} from "../../../testing/port-lease-database.js";
-import { makeReadySession } from "../../../testing/ready-session.js";
+} from "../../../testing/seeds/index.js";
 import {
   BackgroundJobs,
   type ConversationWake,

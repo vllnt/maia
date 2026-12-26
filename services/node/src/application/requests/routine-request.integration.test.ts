@@ -3,7 +3,7 @@ import { SESSION_ROLE_DENIED_ERROR_CODE } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import { seedTestAgent } from "../../testing/agent.js";
+import { seedTestAgent } from "../../testing/seeds/index.js";
 import { stoppedChild } from "../testing/orchestrator.js";
 import {
   registerOtherWorkspace,

@@ -11,7 +11,7 @@ import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,
   sessionTestRecordedAt,
-} from "../../../../testing/database.js";
+} from "../../../../testing/database/index.js";
 import {
   claimQueuedSessionActivation,
   completeSessionActivation,

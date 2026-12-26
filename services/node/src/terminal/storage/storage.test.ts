@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, test } from "vitest";
 
 import { pruneOldest } from "../../events/retention/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
-import { makeSessionTestDatabase } from "../../testing/database.js";
+import { makeSessionTestDatabase } from "../../testing/database/index.js";
 
 import { createTerminal } from "./create.js";
 import {

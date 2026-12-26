@@ -12,7 +12,7 @@ import { describe, expect } from "vitest";
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
-} from "../../testing/database.js";
+} from "../../testing/database/index.js";
 import {
   makeRoutineDatabaseOperations,
   type RoutineDatabaseOperations,

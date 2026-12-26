@@ -4,8 +4,8 @@ import {
   assignChildWakeBatches,
   listPendingChildWakes,
 } from "../../session/parent-wake/storage/index.js";
-import { makeSessionTestDatabase } from "../../testing/database.js";
-import { makeReadySession } from "../../testing/ready-session.js";
+import { makeSessionTestDatabase } from "../../testing/database/index.js";
+import { makeReadySession } from "../../testing/seeds/index.js";
 
 import {
   assignPrWakeBatches,

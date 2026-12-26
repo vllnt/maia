@@ -22,7 +22,7 @@ import {
 import {
   seedSessionTestWorkspace,
   seedTriggersTableSql,
-} from "../../../testing/database.js";
+} from "../../../testing/database/index.js";
 import {
   addSessionBindingSequenceSql,
   addSessionExecutorSettingsSql,
@@ -33,8 +33,8 @@ import {
   dropSessionUsageLimitSql,
   dropTurnResumesSql,
   dropTurnUsageRecordSql,
-} from "../../../testing/legacy-session.js";
-import { makeReadySession } from "../../../testing/ready-session.js";
+  makeReadySession,
+} from "../../../testing/seeds/index.js";
 import { readSession } from "../../storage/index.js";
 import { sendTurnRequest } from "../../turn/application/index.js";
 import {

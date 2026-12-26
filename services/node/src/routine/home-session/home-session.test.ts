@@ -4,8 +4,11 @@ import type { RoutineTemplate } from "@maiaos/protocol";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { readAgent } from "../../agents/record/index.js";
-import { seedTestAgent, seedTestAgentSession } from "../../testing/agent.js";
-import { makeSessionTestDatabase } from "../../testing/database.js";
+import { makeSessionTestDatabase } from "../../testing/database/index.js";
+import {
+  seedTestAgent,
+  seedTestAgentSession,
+} from "../../testing/seeds/index.js";
 
 import {
   agentDisabled,

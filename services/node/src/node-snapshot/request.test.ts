@@ -23,7 +23,7 @@ import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../storage/database/index.js";
-import { seedSessionTestWorkspace } from "../testing/database.js";
+import { seedSessionTestWorkspace } from "../testing/database/index.js";
 import { scopedDirectory } from "../testing/storage/index.js";
 
 import {

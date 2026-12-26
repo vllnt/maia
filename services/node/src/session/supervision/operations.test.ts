@@ -14,7 +14,7 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../storage/schema/index.js";
-import { seedSessionTestWorkspace } from "../../testing/database.js";
+import { seedSessionTestWorkspace } from "../../testing/database/index.js";
 
 import {
   executeSupervisionRequest,

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, test } from "vitest";
 
 import { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { MAX_SIGNED_SQLITE_INTEGER } from "../../storage/journal/index.js";
-import { makeSessionTestDatabase } from "../../testing/database.js";
+import { makeSessionTestDatabase } from "../../testing/database/index.js";
 import { openOrchestrationQuestion } from "../index.js";
 import { showOrchestrationRun } from "../inspection/index.js";
 import type { createOrchestrationRun } from "../run-create/index.js";

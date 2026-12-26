@@ -15,7 +15,7 @@ import {
   listObservationRecords,
   readEventJournalSnapshot,
 } from "../../events/index.js";
-import { makeMigratedTestDatabase } from "../../testing/database.js";
+import { makeMigratedTestDatabase } from "../../testing/database/index.js";
 import { isPrivateJournalRead } from "../../testing/storage/index.js";
 import { applyMigrations, LATEST_SCHEMA_VERSION } from "../schema/index.js";
 

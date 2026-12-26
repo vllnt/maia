@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { listAggregateEvents } from "../../events/index.js";
 import { NodeRuntimeError } from "../../runtime/errors/index.js";
-import { makeSessionTestDatabase } from "../../testing/database.js";
+import { makeSessionTestDatabase } from "../../testing/database/index.js";
 
 import type { WebhooksRequest } from "./contract.js";
 import { executeWebhooksStoreRequest } from "./store.js";

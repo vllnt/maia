@@ -19,7 +19,7 @@ import {
   makeSessionTestDatabase,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
-} from "../testing/database.js";
+} from "../testing/database/index.js";
 
 const operator = "actor_local_user";
 const at = sessionTestRecordedAt;

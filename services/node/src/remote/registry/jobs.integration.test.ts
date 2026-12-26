@@ -14,7 +14,7 @@ import {
 import { afterAll, beforeAll, describe, expect, vi } from "vitest";
 
 import { installedReleaseManifest } from "../../release/index.js";
-import { openPortLeaseDatabase } from "../../testing/port-lease-database.js";
+import { openPortLeaseDatabase } from "../../testing/seeds/index.js";
 import { CANARY_2, NIGHTLY_1, seeded } from "../../testing/update/index.js";
 import { localRemoteCommand, RemoteCommand } from "../command/index.js";
 import {

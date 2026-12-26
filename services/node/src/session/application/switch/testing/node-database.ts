@@ -11,7 +11,7 @@ import {
   seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
-} from "../../../../testing/database.js";
+} from "../../../../testing/database/index.js";
 
 export const actorId = "actor_local_user";
 export const projectId = "project_01";

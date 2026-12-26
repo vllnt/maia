@@ -6,7 +6,7 @@ import { makePreviewProofs } from "../../session/preview-proof/index.js";
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
-} from "../../testing/database.js";
+} from "../../testing/database/index.js";
 import type { GoalRequest } from "../records/index.js";
 import {
   type GoalDatabaseOperations,

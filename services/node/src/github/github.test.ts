@@ -8,7 +8,7 @@ import { describe, expect } from "vitest";
 
 import { githubKeyRef } from "../secret-store/index.js";
 import { makeMemorySecretStore } from "../testing/access/index.js";
-import { seedSessionTestWorkspace } from "../testing/database.js";
+import { seedSessionTestWorkspace } from "../testing/database/index.js";
 import { makeTriggerDatabaseOperations } from "../trigger/index.js";
 
 import { makeGithubClient } from "./client/index.js";

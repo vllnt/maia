@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
 import { nodeAutomationActorId } from "../../node-automation/index.js";
-import { sessionTestRecordedAt } from "../../testing/database.js";
+import { sessionTestRecordedAt } from "../../testing/database/index.js";
 import {
   createdPageId,
   createNotes,
