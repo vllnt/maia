@@ -1,15 +1,16 @@
 import console from "node:console";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
+import { lockNamesOf } from "../../../scripts/quality/catalog-shards/catalog-shards.mjs";
 import { optionOccurrences } from "../../../scripts/quality/cli/cli-grammar.mjs";
 
 /**
  * Generates command-tree usage lines from the protocol catalog lock: for
  * each row in `GENERATED_ROWS`, the usage comes from the operation's input
- * schema in `packages/protocol/catalog/*.lock.json` and the CLI settings
+ * schema in the `.lock.json` files under `packages/protocol/catalog` and the CLI settings
  * below. Every other line stays as written, availability included: the
  * node operation registry owns it and `src/command-tree/tree.test.ts`
  * checks it. It reads committed files alone, so it runs before any build.
@@ -143,22 +144,19 @@ const inputSchema = ({ id, input, schemas }) => {
  * @returns {ReadonlyMap<string, JsonNode>}
  */
 export const readCatalogInputs = (root, operations) => {
-  const found = readdirSync(join(root, CATALOG))
-    .filter((name) => name.endsWith(".lock.json"))
-    .sort()
-    .flatMap((name) => {
-      /** @type {{ operations: ReadonlyArray<{ id: string, input: string }>, schemas: Readonly<Record<string, unknown>> }} */
-      const shard = JSON.parse(readFileSync(join(root, CATALOG, name), "utf8"));
-      return shard.operations
-        .filter(({ id }) => operations.includes(id))
-        .map(
-          ({ id, input }) =>
-            /** @type {const} */ ([
-              id,
-              inputSchema({ id, input, schemas: shard.schemas }),
-            ]),
-        );
-    });
+  const found = lockNamesOf(join(root, CATALOG)).flatMap((name) => {
+    /** @type {{ operations: ReadonlyArray<{ id: string, input: string }>, schemas: Readonly<Record<string, unknown>> }} */
+    const shard = JSON.parse(readFileSync(join(root, CATALOG, name), "utf8"));
+    return shard.operations
+      .filter(({ id }) => operations.includes(id))
+      .map(
+        ({ id, input }) =>
+          /** @type {const} */ ([
+            id,
+            inputSchema({ id, input, schemas: shard.schemas }),
+          ]),
+      );
+  });
   operations.forEach((operation) => {
     const counts = [operations, found.map(([id]) => id)].map(
       (ids) => ids.filter((id) => id === operation).length,
