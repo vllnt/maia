@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
 
 import {
   ACTIONS,
@@ -23,7 +23,7 @@ import {
  * @typedef {import("./headless-surface.mjs").Gap} Gap
  */
 
-const SCRIPT = "scripts/quality/headless-surface.mjs";
+const SCRIPT = "scripts/quality/cli/headless-surface.mjs";
 
 /** A fragment of the tree with one row per line. @param {ReadonlyArray<string>} rows */
 const fragment = (rows) =>

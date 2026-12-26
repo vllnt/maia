@@ -10,7 +10,7 @@ import { runTestCli } from "../testing/cli.js";
  * `--help --json` is its record in `maia help --json`, the source of the
  * `cli-help.json` release asset, plus the typed arguments that the leaf's own
  * page carries and the whole tree leaves out. The tooling check
- * `scripts/quality/cli-qualification.mjs` reads the same list for the leaf
+ * `scripts/quality/cli/cli-qualification.mjs` reads the same list for the leaf
  * tests and fails if this test goes away.
  */
 

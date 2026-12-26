@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
 
 const telemetryDisabled = "TURBO_TELEMETRY_DISABLED";
 

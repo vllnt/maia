@@ -1,7 +1,7 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { resolve, sep } from "node:path";
 
-import { manifestPath, plantedFixture } from "../genericity.mjs";
+import { manifestPath, plantedFixture } from "../genericity/genericity.mjs";
 
 import { gitText } from "./history.mjs";
 import { identityClass, maskAddress } from "./identity.mjs";

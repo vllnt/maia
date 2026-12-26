@@ -183,8 +183,8 @@ start and the cutover use are listed, with what uses each, in
 A change that adds a command one of them uses adds its leaf there. Two tests
 hold the list, and each fails naming the leaf or the rule:
 
-- `scripts/quality/cli-qualification.test.mjs`, in `pnpm test:tooling`, over
-  `scripts/quality/cli-qualification.mjs`, which `pnpm check:static` (so CI)
+- `scripts/quality/cli/cli-qualification.test.mjs`, in `pnpm test:tooling`, over
+  `scripts/quality/cli/cli-qualification.mjs`, which `pnpm check:static` (so CI)
   and `pnpm check:changed` (so the pre-push hook, as `cli qualification`) also
   run. It fails when a listed leaf
   is not in the command tree or no CLI test runs it, when the list is shorter
@@ -204,7 +204,7 @@ hold the list, and each fails naming the leaf or the rule:
   asset. The tooling check fails if that test no longer reads the list, no
   longer runs both help calls, or is skipped.
 
-`node scripts/quality/cli-qualification.mjs --log` prints the qualification
+`node scripts/quality/cli/cli-qualification.mjs --log` prints the qualification
 log: the commit, and for each leaf what uses it and the tests that run it. Its
 pass at the recorded commit is the CLI qualification of the B7 slice.
 

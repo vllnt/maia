@@ -2249,7 +2249,7 @@ void test("a release job runs no script that statically imports a package before
     ),
   );
   assert.ok(scripts.includes("scripts/release/verify/installed-lifecycle.mjs"));
-  assert.ok(scripts.includes("scripts/quality/genericity.mjs"));
+  assert.ok(scripts.includes("scripts/quality/genericity/genericity.mjs"));
   [...new Set(scripts)].forEach((script) => {
     assert.deepEqual(
       installedImports(join(repositoryRoot, script)),
