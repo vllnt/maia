@@ -33,15 +33,15 @@ import {
   makeSessionStreamHub,
 } from "../../../session/stream/index.js";
 import { makeMemorySecretStore } from "../../../testing/access/index.js";
+import { passedVariables } from "../../../testing/commands/index.js";
 import { makeSessionTestDatabase } from "../../../testing/database.js";
-import { passedVariables } from "../../../testing/launcher-environment.js";
 import { makeLeakScan } from "../../../testing/leak-scan.js";
 import {
   type FakeGateway,
   startFakeGateway,
 } from "../../../testing/network/index.js";
 import { sessionStreamOrderingViolations } from "../../../testing/session-stream-ordering.js";
-import { skillFolder, syncedSkillAt } from "../../../testing/skills-sync.js";
+import { skillFolder, syncedSkillAt } from "../../../testing/storage/index.js";
 import { MAIA_WORKER_SKILL } from "../../../worker-skill/index.js";
 import type {
   ActivationPreparation,

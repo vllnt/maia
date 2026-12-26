@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 
-import type { NodeDatabaseResource } from "../storage/database/index.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
 
 /** One change to a Project's instructions: the Project, the revision it replaces and the text. */
 export type ProjectInstructionsChange = {

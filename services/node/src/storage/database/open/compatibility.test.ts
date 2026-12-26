@@ -16,7 +16,7 @@ import {
   visitDatabase,
   writeDatabase,
   writeOrphanedWal,
-} from "../../../testing/database-files.js";
+} from "../../../testing/storage/index.js";
 import {
   applyMigrations,
   configureDatabase,

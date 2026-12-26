@@ -15,12 +15,12 @@ import {
   defaultNodeSettings,
 } from "../../settings/index.js";
 import { seedSessionTestWorkspace } from "../../testing/database.js";
+import { makeReadySession } from "../../testing/ready-session.js";
 import {
   configuredConnection,
   scopedConnection,
   scopedDirectory,
-} from "../../testing/database-files.js";
-import { makeReadySession } from "../../testing/ready-session.js";
+} from "../../testing/storage/index.js";
 
 import { nodeDatabaseInternals } from "./node-database.js";
 

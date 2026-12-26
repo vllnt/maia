@@ -24,7 +24,7 @@ import {
   type NodeDatabaseResource,
 } from "../storage/database/index.js";
 import { seedSessionTestWorkspace } from "../testing/database.js";
-import { scopedDirectory } from "../testing/database-files.js";
+import { scopedDirectory } from "../testing/storage/index.js";
 
 import {
   executeNodeSnapshotRequest,

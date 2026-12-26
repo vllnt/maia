@@ -11,7 +11,7 @@ import { installService, ServiceManager } from "../../../service/index.js";
 import {
   fakeServiceManager,
   serviceWorld,
-} from "../../../testing/user-service.js";
+} from "../../../testing/commands/index.js";
 import { RemoteCommand } from "../../command/index.js";
 import { assertNotPaused } from "../../install/index.js";
 import type { UpdaterNode } from "../config/index.js";
@@ -29,7 +29,7 @@ import {
 import type { UpdateOperations } from "../run/index.js";
 
 /** The version the macOS Node runs at the start. */
-export { SERVICE_VERSION as MAC_FROM } from "../../../testing/user-service.js";
+export { SERVICE_VERSION as MAC_FROM } from "../../../testing/commands/index.js";
 /** The version the channel names. */
 export const MAC_TO = "0.1.0-canary.3";
 /** The process the fake service manager names for every service it runs. */

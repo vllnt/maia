@@ -6,7 +6,7 @@ import { Duration, Effect, Fiber, FileSystem, Layer, Schedule } from "effect";
 import { describe, expect } from "vitest";
 
 import { CODEX_WORKER_PROMPT_ARGUMENTS } from "../../../harness/codex/index.js";
-import { passedVariables } from "../../../testing/launcher-environment.js";
+import { passedVariables } from "../../../testing/commands/index.js";
 import {
   type VendorFakes,
   vendorFakes,

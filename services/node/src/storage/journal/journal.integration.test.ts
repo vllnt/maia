@@ -16,7 +16,7 @@ import {
   listObservationRecords,
   readEventJournalSnapshot,
 } from "../../events/index.js";
-import { isPrivateJournalRead } from "../../testing/journal-private-reads.js";
+import { isPrivateJournalRead } from "../../testing/storage/index.js";
 import {
   applyMigrations,
   configureDatabase,

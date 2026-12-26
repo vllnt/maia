@@ -12,7 +12,7 @@ import {
   migratedTo,
   scopedConnection,
   scopedDirectory,
-} from "../../testing/database-files.js";
+} from "../../testing/storage/index.js";
 
 import { storageCompatibilityOf } from "./compatibility.js";
 import { LATEST_SCHEMA_VERSION } from "./migrations.js";

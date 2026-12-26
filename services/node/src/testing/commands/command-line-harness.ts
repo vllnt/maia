@@ -1,8 +1,8 @@
 import { Effect } from "effect";
 import { expect } from "vitest";
 
-import type { RunDesktopNodeOptions } from "../application/index.js";
-import { type NodeCliIo, runNodeCli } from "../command-line/index.js";
+import type { RunDesktopNodeOptions } from "../../application/index.js";
+import { type NodeCliIo, runNodeCli } from "../../command-line/index.js";
 
 /** The version every `maia-node` run of these tests reports. */
 export const VERSION = "0.0.0";
