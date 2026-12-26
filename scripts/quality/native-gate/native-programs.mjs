@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import console from "node:console";
 import process from "node:process";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
 
 /**
  * The native programs: each folder is its own install root, outside the

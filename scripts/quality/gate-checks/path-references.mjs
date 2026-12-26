@@ -3,9 +3,8 @@ import { readFileSync } from "node:fs";
 import { join, matchesGlob, posix } from "node:path";
 import process from "node:process";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-
-import { matchesRootInput, parseScopeLists, runGit } from "./change-scope.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { matchesRootInput, parseScopeLists, runGit } from "../change-scope.mjs";
 
 /**
  * Path references in configuration and tooling: CI path filters, turbo

@@ -6,8 +6,8 @@ import { URL } from "node:url";
 
 import { parseDocument } from "yaml";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { runRepositoryGit } from "../lib/process.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { runRepositoryGit } from "../../lib/process.mjs";
 
 import { checkLlmsFiles } from "./llms-files.mjs";
 

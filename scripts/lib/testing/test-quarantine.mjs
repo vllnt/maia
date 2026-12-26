@@ -8,12 +8,15 @@ import { fileURLToPath } from "node:url";
  * data file and which failures it excuses. An entry names one test of one
  * file. The test still runs and its failure is still reported, as a warning;
  * through its expiry day the failure does not fail the run. The rules that
- * judge the file are in scripts/quality/test-quarantine.mjs.
+ * judge the file are in scripts/quality/test-policy/test-quarantine.mjs.
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = realpathSync(resolve(here, "../../.."));
-const quarantineFile = resolve(here, "../../quality/test-quarantine.json");
+const quarantineFile = resolve(
+  here,
+  "../../quality/test-policy/test-quarantine.json",
+);
 
 /** Today in UTC, as `YYYY-MM-DD`. */
 export const currentDate = () => new Date().toISOString().slice(0, 10);

@@ -2645,7 +2645,7 @@ void test("the pinned dispatch runs the pinned gate alone; the schedule and the 
         "native-canary",
         "${{ !inputs.pinned }}",
         hosted,
-        [["node scripts/quality/native-canary.mjs", true]],
+        [["node scripts/quality/native-gate/native-canary.mjs", true]],
       ],
       [
         "native-gate-pinned",
@@ -2961,7 +2961,7 @@ void test("the metrics job runs the Skill bundle contract against the CLI it bui
   assert.equal(step.if, "${{ !cancelled() }}");
   assert.deepEqual(String(step.run).trim().split("\n"), [
     "test -f apps/cli/dist/bin/maia.mjs",
-    "node --import ./scripts/lib/test-environment.mjs --test --test-concurrency=2 scripts/quality/hps0-skill-bundle-contract.test.mjs",
+    "node --import ./scripts/lib/test-environment.mjs --test --test-concurrency=2 scripts/quality/registry/hps0-skill-bundle-contract.test.mjs",
   ]);
 });
 

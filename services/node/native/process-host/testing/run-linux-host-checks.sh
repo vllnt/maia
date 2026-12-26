@@ -12,7 +12,7 @@ mkdir -p "$build"
 # Read first, before minutes of builds; the script uses Node built-ins alone,
 # so the Node a CI runner image ships is enough.
 repository="$(cd "$here/../../../.." && pwd)"
-quarantined="$(node "$repository/scripts/quality/test-quarantine.mjs" --active \
+quarantined="$(node "$repository/scripts/quality/test-policy/test-quarantine.mjs" --active \
   services/node/native/process-host/testing/run-linux-host-checks.sh)"
 warnings=(-std=c17 -Wall -Wextra -Werror -Wpedantic -Wconversion -Wsign-conversion
   -Wformat=2 -Wformat-security -Wshadow -Wstrict-prototypes -Wnull-dereference -Wvla -Wcast-qual)
@@ -151,7 +151,7 @@ for helper in maia-process-host-linux-x64 maia-process-host-sanitized maia-proce
       > "$work/output" 2>&1; then
       if grep -Fxq -- "$helper $scenario" <<< "$quarantined"; then
         echo "QUARANTINED $helper $scenario:"; cat "$work/output"
-        echo "::warning title=Quarantined test failed::$helper $scenario failed; its entry in scripts/quality/test-quarantine.json keeps it out of the count"
+        echo "::warning title=Quarantined test failed::$helper $scenario failed; its entry in scripts/quality/test-policy/test-quarantine.json keeps it out of the count"
       else
         echo "FAILED $helper $scenario:"; cat "$work/output"
         echo "::error title=FAILED $helper $scenario::the scenario failed; its output is above"

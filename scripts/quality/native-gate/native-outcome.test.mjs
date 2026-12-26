@@ -584,7 +584,7 @@ void test("the islands report says why scriptc gave no counts", () => {
 void test("the recorded model-proxy report gives its exact reasons by package, as the ratchet totals them", () => {
   const recorded = readFileSync(
     new URL(
-      "../fixtures/native-islands/model-proxy-prototype.report.json",
+      "../../fixtures/native-islands/model-proxy-prototype.report.json",
       import.meta.url,
     ),
     "utf8",

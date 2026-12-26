@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 
 import { parse } from "yaml";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
 
 /**
  * Writes `llms.txt` at the repository root: the index an AI tool reads first.
@@ -23,7 +23,8 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
  * repository root. Neither text holds a draft page.
  */
 
-const fix = "run node scripts/quality/llms-files.mjs and commit the result";
+const fix =
+  "run node scripts/quality/documentation/llms-files.mjs and commit the result";
 const indexFile = "llms.txt";
 
 /** @typedef {readonly [title: string, path: string, note: string]} Link */
@@ -188,7 +189,7 @@ export const checkLlmsFiles = ({ root = repositoryRoot } = {}) => [
     .filter(([, path]) => !existsSync(resolve(root, path)))
     .map(
       ([, path]) =>
-        `scripts/quality/llms-files.mjs:1: [llms-files] ${path} does not exist; fix its entry in repositoryLinks or its row in the README's repository map`,
+        `scripts/quality/documentation/llms-files.mjs:1: [llms-files] ${path} does not exist; fix its entry in repositoryLinks or its row in the README's repository map`,
     ),
 ];
 

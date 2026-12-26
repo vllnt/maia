@@ -8,7 +8,7 @@ import { parse } from "yaml";
 
 import { nativeProgramRoots, nativeProgramSteps } from "./native-programs.mjs";
 
-const root = fileURLToPath(new URL("../..", import.meta.url));
+const root = fileURLToPath(new URL("../../..", import.meta.url));
 
 /** @param {string} path @returns {string} */
 const read = (path) => readFileSync(join(root, path), "utf8");
@@ -156,7 +156,7 @@ void test("CI checks the native programs in the static checks job", () => {
   );
   assert.equal(
     scripts["native:programs"],
-    "node scripts/quality/native-programs.mjs",
+    "node scripts/quality/native-gate/native-programs.mjs",
   );
 });
 

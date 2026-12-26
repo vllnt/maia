@@ -986,7 +986,7 @@ const cliScratch = (options, setup = {}) => {
     });
     [
       "scripts/quality/native-gate.mjs",
-      "scripts/quality/native-outcome.mjs",
+      "scripts/quality/native-gate/native-outcome.mjs",
       "scripts/dev/environment.mjs",
       "scripts/lib/process.mjs",
       "scripts/lib/testing/git-fixture-environment.mjs",
@@ -1211,7 +1211,7 @@ void test("pnpm native:gate --help prints the usage and exits 0", () => {
 /**
  * A fake scriptc run that records where it ran and prints `stdout`.
  * @param {Array<string>} ran @param {string} stdout
- * @returns {import("./native-outcome.mjs").Run}
+ * @returns {import("./native-gate/native-outcome.mjs").Run}
  */
 const coverageRun = (ran, stdout) => (_command, arguments_, options) => {
   ran.push(`${options?.cwd ?? ""} ${arguments_.join(" ")}`);
@@ -1327,7 +1327,7 @@ void test("--islands-report prints no counts when scriptc gives no report", () =
 void test("--islands-report runs the CLI's executable entry and gives no counts when scriptc is stopped", () => {
   /** @type {string[]} */
   const ran = [];
-  /** @type {import("./native-outcome.mjs").Run} */
+  /** @type {import("./native-gate/native-outcome.mjs").Run} */
   const stopped = (command, arguments_, options) => {
     ran.push(`${options?.cwd ?? ""} ${command} ${arguments_.join(" ")}`);
     return {

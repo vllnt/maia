@@ -15,7 +15,7 @@ import { join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
 
 import {
   discoverSdkOperations,
@@ -68,7 +68,7 @@ import {
 
 const registryParityCli = join(
   repositoryRoot,
-  "scripts/quality/registry-parity.mjs",
+  "scripts/quality/registry/registry-parity.mjs",
 );
 
 /** @param {(root: string) => void} run */
@@ -703,7 +703,7 @@ void test("reads a one-file-per-operation descriptor as its list entry", () => {
   const entry = /\{\s*method:[\s\S]*\n {4}\},/u.exec(featureOperationFixture);
   assert.ok(entry);
   const file = `
-    import type { MaiaFeatureOperationDescriptor } from "../../../feature/descriptor/index.js";
+    import type { MaiaFeatureOperationDescriptor } from "../../../../feature/descriptor/index.js";
     /** A doc that names the \`method\` it describes. */
     export const VOICE_ORCHESTRATOR_TOOL_CALL_OPERATION = ${entry[0].slice(0, -1)} as const satisfies MaiaFeatureOperationDescriptor;
   `;
@@ -1019,7 +1019,7 @@ const PARITY_FIXTURE_PATHS = [
   "scripts/dev/environment.mjs",
   "scripts/lib/testing/git-fixture-environment.mjs",
   "scripts/lib/process.mjs",
-  "scripts/quality/registry-parity.mjs",
+  "scripts/quality/registry/registry-parity.mjs",
   "services/node/src/application/handlers/feature-handlers.ts",
 ];
 
@@ -1030,7 +1030,7 @@ const PARITY_FIXTURE_PATHS = [
 const runCopiedParity = (root) => {
   const result = spawnSync(
     process.execPath,
-    [join(root, "scripts/quality/registry-parity.mjs")],
+    [join(root, "scripts/quality/registry/registry-parity.mjs")],
     { encoding: "utf8" },
   );
   const report =
@@ -2339,7 +2339,7 @@ void test("G1: fails a kind that is neither temporary nor structural, and table 
     ["deferred", "phase_2", "pending:PENDING_POLICY"],
   );
   const neither =
-    "is neither temporary (pending, pending-ask, release-disabled) nor structural (access-setup, desktop-app, node-internal, person-surface, secret-entry): use one of them, or add the kind to one of the two lists in scripts/quality/registry-parity.mjs and in";
+    "is neither temporary (pending, pending-ask, release-disabled) nor structural (access-setup, desktop-app, node-internal, person-surface, secret-entry): use one of them, or add the kind to one of the two lists in scripts/quality/registry/registry-parity.mjs and in";
   assert.deepEqual(
     inspectGapKindPolicies(policies, "MAIA_AGENT_TOOL_GAP_KINDS", "2026-12-12"),
     [

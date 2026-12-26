@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 
-import { initializeFixtureRepository } from "../lib/process.mjs";
+import { initializeFixtureRepository } from "../../lib/process.mjs";
+import { checks as manifestChecks } from "../architecture-manifest.mjs";
 
-import { checks as manifestChecks } from "./architecture-manifest.mjs";
 import {
   checkArchitecturePageDrift,
   checkDocumentationDrift,
@@ -186,7 +186,7 @@ void test("checks a count in a README that wraps its sentence across lines", () 
 void test("fails when the statement of a count disappears", () => {
   withRepository([[presentationReadmePath, "No count here.\n"]], (root) => {
     assert.deepEqual(checkDocumentationDrift({ root }), [
-      `${presentationReadmePath}: no statement of the presentation request methods count matches /All\\s+(\\w+)\\s+methods\\s+are\\s+human-only/u; update the claim table in scripts/quality/documentation-drift.mjs`,
+      `${presentationReadmePath}: no statement of the presentation request methods count matches /All\\s+(\\w+)\\s+methods\\s+are\\s+human-only/u; update the claim table in scripts/quality/documentation/documentation-drift.mjs`,
     ]);
   });
 });
@@ -424,7 +424,7 @@ void test("a page without its list of checks per CI stage fails", () => {
     "The two published package names stay: `@maiaos/cli` and `@maiaos/node`.",
   ]);
   assert.deepEqual(pageDrift({ overrides: [[architecturePath, page]] }), [
-    `${architecturePath}: no "Where each check runs in CI:" list; restore it or update scripts/quality/documentation-drift.mjs`,
+    `${architecturePath}: no "Where each check runs in CI:" list; restore it or update scripts/quality/documentation/documentation-drift.mjs`,
   ]);
 });
 
