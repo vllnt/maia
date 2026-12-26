@@ -6,11 +6,11 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
 import {
   initializeFixtureRepository,
   runIsolatedGit,
-} from "../lib/process.mjs";
+} from "../../lib/process.mjs";
 
 import {
   baselines,
@@ -418,7 +418,7 @@ const splitBase = {
   },
   "p/a/part.ts": { body: "the part split out of p/a.ts, unchanged by a move" },
   // The base's own check already names the date field.
-  "scripts/quality/shrink-only.mjs": { pureSplitsJoinCyclesUntil: 1 },
+  "scripts/quality/shrink/shrink-only.mjs": { pureSplitsJoinCyclesUntil: 1 },
 };
 const after = "2027-02-01";
 
@@ -485,7 +485,7 @@ void test("in a repository, the date comes back only while the base's check does
     assert.deepEqual(checkShrinkOnly(root, "base", "2026-12-22"), reAdded);
   });
   inRepository(
-    { [graphPath]: {}, "scripts/quality/shrink-only.mjs": {} },
+    { [graphPath]: {}, "scripts/quality/shrink/shrink-only.mjs": {} },
     (root, write) => {
       write(graphPath, dated);
       assert.deepEqual(checkShrinkOnly(root, "base", "2026-12-22"), []);
@@ -632,7 +632,7 @@ void test("a pin missing on either side re-seeds nothing", () => {
 void test("run directly in CI without its base, the check fails closed", () => {
   const result = spawnSync(
     process.execPath,
-    [join(repositoryRoot, "scripts/quality/shrink-only.mjs")],
+    [join(repositoryRoot, "scripts/quality/shrink/shrink-only.mjs")],
     {
       cwd: repositoryRoot,
       encoding: "utf8",

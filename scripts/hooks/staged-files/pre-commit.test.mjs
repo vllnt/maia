@@ -62,7 +62,7 @@ const createRepository = () => {
   put(root, "package.json", '{ "name": "fixture", "private": true }\n');
   put(
     root,
-    "scripts/quality/lint-policy-baseline.json",
+    "scripts/quality/lint-policy/lint-policy-baseline.json",
     '{ "findings": [] }\n',
   );
   return root;

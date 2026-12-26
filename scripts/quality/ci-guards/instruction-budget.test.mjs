@@ -12,11 +12,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
 import {
   initializeFixtureRepository,
   runIsolatedGit,
-} from "../lib/process.mjs";
+} from "../../lib/process.mjs";
 
 import {
   budgetsPath,

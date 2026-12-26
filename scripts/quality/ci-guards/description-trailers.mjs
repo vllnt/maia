@@ -1,16 +1,16 @@
 import console from "node:console";
 import process from "node:process";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
 import {
   fetchGitHubJson,
   readPullRequestDescription,
-} from "../lib/github/api.mjs";
+} from "../../lib/github/api.mjs";
 import {
   descriptionTrailerValues,
   trailerValues,
-} from "../lib/github/commit-message.mjs";
-import { runRepositoryGit } from "../lib/process.mjs";
+} from "../../lib/github/commit-message.mjs";
+import { runRepositoryGit } from "../../lib/process.mjs";
 
 /**
  * The merge queue writes a squash commit's message from the pull request
@@ -83,7 +83,7 @@ const missingMessage = (missing) =>
 /**
  * @param {Readonly<{
  *   environment: Readonly<NodeJS.ProcessEnv>;
- *   fetchJson?: import("../lib/github/api.mjs").FetchJson;
+ *   fetchJson?: import("../../lib/github/api.mjs").FetchJson;
  *   log: string;
  * }>} options
  * @returns {Promise<Verdict>}
@@ -154,7 +154,7 @@ const parseArguments = (arguments_) => {
     return { base, print: others.length < arguments_.length };
   }
   throw new Error(
-    "Usage: node scripts/quality/description-trailers.mjs [--print] --base <commit>",
+    "Usage: node scripts/quality/ci-guards/description-trailers.mjs [--print] --base <commit>",
   );
 };
 

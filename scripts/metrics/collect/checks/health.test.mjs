@@ -82,7 +82,7 @@ void test("counts the lint-policy and source-organization baselines", (context) 
   );
   put(
     root,
-    "scripts/quality/lint-policy-baseline.json",
+    "scripts/quality/lint-policy/lint-policy-baseline.json",
     JSON.stringify({
       findings: ["a: finding", "b: finding"],
       sourceOrganization: {
@@ -128,7 +128,7 @@ void test("counts Effect gaps and owned mocks per package from the rule ledgers"
   );
   put(
     root,
-    "scripts/quality/lint-policy-baseline.json",
+    "scripts/quality/lint-policy/lint-policy-baseline.json",
     JSON.stringify(ledgers),
   );
   assert.deepEqual(ledgerCounts(root, workspaces), [

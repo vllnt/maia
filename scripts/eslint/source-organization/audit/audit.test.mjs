@@ -39,7 +39,7 @@ const prepare = (root, extra = []) => {
 
 /** @param {string} root @param {unknown} section */
 const writeBaseline = (root, section) => {
-  mkdirSync(join(root, "scripts/quality"), { recursive: true });
+  mkdirSync(join(root, "scripts/quality/lint-policy"), { recursive: true });
   writeFileSync(
     join(root, baselinePath),
     `${JSON.stringify({ [baselineSection]: section, findings: ["kept.ts: lint-policy finding"] }, undefined, 2)}\n`,

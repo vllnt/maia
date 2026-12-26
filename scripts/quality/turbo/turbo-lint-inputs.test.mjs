@@ -93,7 +93,7 @@ const setRootInputs = (root, changed) => {
   });
   put(
     root,
-    "scripts/quality/lint-policy-baseline.json",
+    "scripts/quality/lint-policy/lint-policy-baseline.json",
     `{ "sourceOrganization": { "count": ${changed.baseline ? "2" : "1"} } }\n`,
   );
 };

@@ -158,7 +158,7 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/eslint.config.mjs",
         "$TURBO_ROOT$/scripts/eslint/**",
-        "$TURBO_ROOT$/scripts/quality/lint-policy-baseline.json"
+        "$TURBO_ROOT$/scripts/quality/lint-policy/lint-policy-baseline.json"
       ]
     },
     "@maiaos/node#lint": {
@@ -167,7 +167,7 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/eslint.config.mjs",
         "$TURBO_ROOT$/scripts/eslint/**",
-        "$TURBO_ROOT$/scripts/quality/lint-policy-baseline.json"
+        "$TURBO_ROOT$/scripts/quality/lint-policy/lint-policy-baseline.json"
       ]
     },
     "test": {

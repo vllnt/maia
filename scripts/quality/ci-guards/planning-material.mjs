@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 
-import { repositoryRoot } from "../dev/environment.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
 
 /**
  * Planning material stays outside the public repository: the repository holds

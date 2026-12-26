@@ -13,7 +13,7 @@ import test from "node:test";
 
 import { runIsolatedGit } from "../../lib/process.mjs";
 import { runGit } from "../change-scope.mjs";
-import { checkShrinkOnly } from "../shrink-only.mjs";
+import { checkShrinkOnly } from "../shrink/shrink-only.mjs";
 
 import { splitsSince } from "./baseline-splits.mjs";
 import {
