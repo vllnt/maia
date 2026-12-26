@@ -1,7 +1,4 @@
-export {
-  sessionStartResultFromCommand,
-  startSession,
-} from "./activation-command.js";
+export { sessionStartResultFromCommand, startSession } from "./command.js";
 export {
   listSessionActivations,
   readSessionActivation,
@@ -10,7 +7,7 @@ export {
   type SessionActivationStatus,
   type SessionPiProviderSelection,
   type SessionRuntimeActivation,
-} from "./activation-record.js";
+} from "./record.js";
 export {
   claimQueuedSessionActivation,
   claimReadySessionRecovery,
@@ -23,4 +20,4 @@ export {
   queueSessionRestart,
   recordSyncedSkills,
   setRecoveryExhausted,
-} from "./activation-state.js";
+} from "./state.js";
