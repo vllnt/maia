@@ -3,18 +3,18 @@ import { readFileSync, writeFileSync } from "node:fs";
 import process from "node:process";
 import { URL } from "node:url";
 
-import { isDirectRun } from "../../../scripts/dev/environment.mjs";
+import { isDirectRun } from "../../../../scripts/dev/environment.mjs";
 import {
   fileTimeSums,
   slowFileWeights,
-} from "../../../scripts/lib/test-shards.mjs";
+} from "../../../../scripts/lib/test-shards.mjs";
 
 /**
  * Rewrites `test-shard-weights.json` from saved logs of the Node test jobs:
  * the Vitest default reporter's `✓ src/a.test.ts (3 tests) 1234ms` lines. A
  * file in two or more logs takes its mean time. It makes no network call.
  *
- * Usage: node services/node/scripts/refresh-test-shard-weights.mjs <log> [<log> ...]
+ * Usage: node services/node/scripts/shards/refresh-test-shard-weights.mjs <log> [<log> ...]
  *
  * With `--sums` first, it rewrites nothing: it prints the file time each
  * shard log holds at the committed weights' runner speed and exits 1 when one

@@ -68,7 +68,7 @@ export const fixturePath = (
 ): string => join(directory, executorId, `${scenario}.jsonl`);
 
 /** The command that records an executor's fixtures anew. */
-const RECORD = "node services/node/scripts/record-harness-fixtures.mjs";
+const RECORD = "node services/node/scripts/harness/record-harness-fixtures.mjs";
 
 /**
  * The committed fixture of one pair as a replay compares it: each launch it

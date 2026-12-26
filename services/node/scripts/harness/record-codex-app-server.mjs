@@ -4,7 +4,7 @@
 // credential or network takes part; codex-scripted-model.json scripts the model's
 // replies. The notifications are Codex's own, redacted of host values.
 //
-// Usage: node services/node/scripts/record-codex-app-server.mjs [codex binary]
+// Usage: node services/node/scripts/harness/record-codex-app-server.mjs [codex binary]
 // Writes services/node/src/harness/codex/testing/app-server/<scenario>.jsonl.
 
 import { spawn, spawnSync } from "node:child_process";
@@ -34,7 +34,7 @@ import { fileURLToPath, URL } from "node:url";
  * @typedef {Readonly<{ id?: unknown; method?: unknown; result?: unknown }>} RpcRecord
  */
 
-const packageDirectory = fileURLToPath(new URL("../", import.meta.url));
+const packageDirectory = fileURLToPath(new URL("../../", import.meta.url));
 const output = resolve(
   packageDirectory,
   "src/harness/codex/testing/app-server",

@@ -206,7 +206,7 @@ const generatedChecks = [
   },
   {
     arguments: [],
-    note: "the replay fixtures: services/node/scripts/record-harness-fixtures.mjs",
+    note: "the replay fixtures: services/node/scripts/harness/record-harness-fixtures.mjs",
     script: "services/node/scripts/harness-fixture-scan.mjs",
   },
 ];

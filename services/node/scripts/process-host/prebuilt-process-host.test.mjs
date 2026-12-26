@@ -17,7 +17,7 @@ import { placePrebuiltProcessHost } from "./prebuilt-process-host.mjs";
 
 const repositoryRoot = resolve(
   dirname(fileURLToPath(import.meta.url)),
-  "../../..",
+  "../../../..",
 );
 const revision = "a".repeat(40);
 const binary = "process host fixture\n";
