@@ -42,7 +42,7 @@ const withRoot = async (callback) => {
 
 /** @param {string} root @param {unknown} section */
 const writeLedger = (root, section) => {
-  mkdirSync(join(root, "scripts/quality"), { recursive: true });
+  mkdirSync(join(root, "scripts/quality/lint-policy"), { recursive: true });
   const path = join(root, baselinePath);
   writeFileSync(path, JSON.stringify({ effectBoundaries: section }));
   return path;
@@ -122,7 +122,7 @@ void test("ESLint reports every gap, and the ledger suppresses only the recorded
 
 void test("a missing section or an unknown rule fails lint closed", () =>
   withRoot(async (root) => {
-    mkdirSync(join(root, "scripts/quality"), { recursive: true });
+    mkdirSync(join(root, "scripts/quality/lint-policy"), { recursive: true });
     const path = join(root, baselinePath);
     writeFileSync(path, JSON.stringify({ sourceOrganization: {} }));
     await assert.rejects(lint(root, path), /effectBoundaries object/u);
