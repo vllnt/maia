@@ -31,13 +31,13 @@ import {
   defaultNodeSettings,
 } from "../../settings/index.js";
 import { makeTelemetryLayer } from "../../telemetry/index.js";
+import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
 import {
   execFilePromise,
   fixture,
   supportsDarwinHost,
   waitForActiveCount,
-} from "../../testing/darwin-native-host.js";
-import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
+} from "../../testing/native-host/index.js";
 import { makePs, ownedEntries } from "../../testing/process-inspection.js";
 import { describeSecretStoreContract } from "../../testing/secret-store-contract.js";
 import { secretAccount } from "../credentials/index.js";

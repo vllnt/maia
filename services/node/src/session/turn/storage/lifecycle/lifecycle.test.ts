@@ -2,16 +2,16 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { inImmediateTransaction } from "../../../storage/transaction/index.js";
+import { inImmediateTransaction } from "../../../../storage/transaction/index.js";
 import {
   grantTestConnection,
   seedTestConnection,
-} from "../../../testing/connection-access.js";
+} from "../../../../testing/connection-access.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,
   sessionTestRecordedAt,
-} from "../../../testing/database.js";
+} from "../../../../testing/database.js";
 import {
   claimQueuedSessionActivation,
   completeSessionActivation,
@@ -24,8 +24,11 @@ import {
   sessionStartRequestDigest,
   startSession,
   stopSession,
-} from "../../storage/index.js";
-import { sessionLifecycleRequestDigest } from "../../storage/record/index.js";
+} from "../../../storage/index.js";
+import { sessionLifecycleRequestDigest } from "../../../storage/record/index.js";
+import { sendTurn } from "../queue/index.js";
+import { readTurnRow } from "../record/index.js";
+import { turnSendRequestDigest } from "../record/index.js";
 
 import { completeSteeredTurnInOpenTransaction } from "./interrupt.js";
 import {
@@ -34,9 +37,6 @@ import {
   failTurn,
   markTurnRunning,
 } from "./lifecycle.js";
-import { readTurnRow } from "./record.js";
-import { turnSendRequestDigest } from "./request-digest.js";
-import { sendTurn } from "./send.js";
 
 const actorId = "actor_local_user";
 

@@ -43,6 +43,7 @@ import {
   executablePids,
   fileExists,
   fixture,
+  fixtureWaitMilliseconds,
   g2ReleaseManifestInput,
   launchBody,
   managerLayer,
@@ -51,6 +52,7 @@ import {
   nativeCodexDriverSource,
   noSignal,
   pidExists,
+  readPids,
   request,
   sha256Hex,
   shellSingleQuote,
@@ -59,16 +61,12 @@ import {
   terminalManagerLayer,
   terminalManagerRequest,
   terminateManaged,
+  waitFor,
   waitForActiveCount,
   waitForSettledSnapshot,
   waitForTargetProcessCount,
   withinTestDeadline,
-} from "../../../testing/darwin-native-host.js";
-import {
-  fixtureWaitMilliseconds,
-  readPids,
-  waitFor,
-} from "../../../testing/fixture-wait.js";
+} from "../../../testing/native-host/index.js";
 import { makeNodeRuntimeError } from "../../errors/index.js";
 
 import {

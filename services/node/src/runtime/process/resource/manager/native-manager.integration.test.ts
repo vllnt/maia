@@ -20,7 +20,7 @@ import {
   managerLayer,
   supportsDarwinHost,
   waitForActiveCount,
-} from "../../../../testing/darwin-native-host.js";
+} from "../../../../testing/native-host/index.js";
 import { makeNodeRuntimeError } from "../../../errors/index.js";
 import {
   hasAuthorizedSpawn,
