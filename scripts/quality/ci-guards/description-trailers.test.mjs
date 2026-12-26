@@ -11,7 +11,7 @@ import {
   initializeFixtureRepository,
   runCommand,
   runIsolatedGit,
-} from "../lib/process.mjs";
+} from "../../lib/process.mjs";
 
 import {
   checkDescriptionTrailers,
@@ -142,7 +142,7 @@ const pullRequestEnvironment = (overrides = {}) => ({
 const recordingFetch = (answer) => {
   /** @type {Array<Readonly<{ token: string; url: string }>>} */
   const requests = [];
-  /** @type {import("../lib/github-api.mjs").FetchJson} */
+  /** @type {import("../../lib/github-api.mjs").FetchJson} */
   const fetchJson = (url, token) => {
     requests.push({ token, url: url.href });
     return typeof answer === "string"
@@ -350,7 +350,7 @@ void test("fails when Git cannot read the commits", (context) => {
 const script = fileURLToPath(
   new URL("description-trailers.mjs", import.meta.url),
 );
-const repository = fileURLToPath(new URL("../..", import.meta.url));
+const repository = fileURLToPath(new URL("../../..", import.meta.url));
 
 /** @param {ReadonlyArray<string>} arguments_ */
 const runScript = (arguments_) =>

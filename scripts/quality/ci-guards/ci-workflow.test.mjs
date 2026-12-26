@@ -17,13 +17,12 @@ import { fileURLToPath, URL } from "node:url";
 
 import { parse } from "yaml";
 
-import { buildArguments } from "../metrics/collect/index.mjs";
+import { buildArguments } from "../../metrics/collect/index.mjs";
 import {
   baselineArtifactName,
   metricsDirectory,
-} from "../metrics/history/index.mjs";
-
-import { titleVariable } from "./change-guard.mjs";
+} from "../../metrics/history/index.mjs";
+import { titleVariable } from "../change-guard.mjs";
 import {
   baseVariable,
   changedPathsFor,
@@ -36,9 +35,9 @@ import {
   runGit,
   scopedTurboArguments,
   unknownScopeVariable,
-} from "./change-scope.mjs";
+} from "../change-scope.mjs";
 
-const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
+const repositoryRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const workflow = /** @type {Record<string, unknown>} */ (
   parse(readFileSync(`${repositoryRoot}/.github/workflows/ci.yml`, "utf8"))
 );
@@ -207,18 +206,16 @@ const scopeStepLines = () =>
     .trim()
     .split("\n");
 
+const scopeLists = parseScopeLists(
+  readFileSync(
+    `${repositoryRoot}/scripts/quality/change-scope-paths.json`,
+    "utf8",
+  ),
+);
+
 /** The globs of a path plan, from the file `ci.yml` leaves them in. @param {string} output */
 const listedGlobs = (output) =>
-  new Map(
-    Object.entries(
-      parseScopeLists(
-        readFileSync(
-          `${repositoryRoot}/scripts/quality/change-scope-paths.json`,
-          "utf8",
-        ),
-      ),
-    ),
-  ).get(output) ?? [];
+  new Map(Object.entries(scopeLists)).get(output) ?? [];
 
 /** Reduces `true`, `false`, `&&`, `||` and parentheses. @param {string} text @returns {boolean} */
 const reduceBooleans = (text) => {
@@ -1883,7 +1880,7 @@ void test("a pull request's description repeats the acceptance trailers of its c
   assert.deepEqual(step.env, { ["GITHUB_TOKEN"]: "${{ github.token }}" });
   assert.equal(
     step.run,
-    "node scripts/quality/description-trailers.mjs --base HEAD^1",
+    "node scripts/quality/ci-guards/description-trailers.mjs --base HEAD^1",
   );
   assert.equal(step["continue-on-error"], undefined);
   workflowJobs.forEach((name) => {
@@ -2140,10 +2137,7 @@ void test("each gated job starts on exactly the scope output it needs", () => {
 });
 
 void test("every path list is a plan output of the scope job, and ci.yml passes no path", () => {
-  const lists = parseScopeLists(
-    readFileSync(new URL("change-scope-paths.json", import.meta.url), "utf8"),
-  );
-  Object.keys(lists).forEach((output) => {
+  Object.keys(scopeLists).forEach((output) => {
     assert.equal(
       scopeStepLines().filter((line) =>
         line.endsWith(`--github-output ${output} plan`),
@@ -3278,7 +3272,7 @@ void test("the Desktop crate job requires each test of the profile config module
   );
   const source = readFileSync(
     new URL(
-      "../../apps/desktop/src-tauri/src/profile/profile_config.rs",
+      "../../../apps/desktop/src-tauri/src/profile/profile_config.rs",
       import.meta.url,
     ),
     "utf8",
@@ -3311,7 +3305,7 @@ const passedTests = (names) =>
 /** The Desktop test step's exit status with a stand-in `cargo` in `bin` that prints `output`. @param {string} bin @param {ReadonlyArray<string>} output */
 const desktopStepStatus = (bin, output) =>
   spawnSync("bash", ["-e", "-c", String(desktopTestStep().run)], {
-    cwd: fileURLToPath(new URL("../..", import.meta.url)),
+    cwd: fileURLToPath(new URL("../../..", import.meta.url)),
     encoding: "utf8",
     env: {
       ["CARGO_OUTPUT"]: output.join("\n"),

@@ -53,7 +53,7 @@
     "dev:setup": "node scripts/dev/worktree/setup.mjs",
     "dev:web": "node scripts/dev/run/web.mjs",
     "dev:worktree": "node scripts/dev/worktree/worktree.mjs",
-    "guides:write": "node scripts/quality/instruction-budget.mjs --write",
+    "guides:write": "node scripts/quality/ci-guards/instruction-budget.mjs --write",
     "maia": "node scripts/dev/maia.mjs",
     "metrics": "node scripts/metrics/collect/collect.mjs",
     "metrics:canary": "node scripts/metrics/dx/canary/canary.mjs",

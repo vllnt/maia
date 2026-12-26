@@ -5,8 +5,8 @@ import process from "node:process";
 import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
 import { findSecrets } from "../../hooks/staged-files/staged-guard.mjs";
 import { runRepositoryGit } from "../../lib/process.mjs";
+import { planningMaterialFindings } from "../ci-guards/planning-material.mjs";
 import { runGenericity } from "../genericity.mjs";
-import { planningMaterialFindings } from "../planning-material.mjs";
 import { privateDataMatcher } from "../private-data-policy.mjs";
 
 import {

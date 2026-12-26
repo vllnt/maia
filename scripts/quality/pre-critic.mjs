@@ -27,7 +27,7 @@ import {
   acceptanceKeys,
   commitLog,
   missingTrailers,
-} from "./description-trailers.mjs";
+} from "./ci-guards/description-trailers.mjs";
 import { coveringStamp } from "./gate-stamp.mjs";
 import { changeGrowth, failLines } from "./growth.mjs";
 import { draftProblems } from "./public-check/outgoing.mjs";

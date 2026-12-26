@@ -7,8 +7,8 @@ import { fileURLToPath, URL } from "node:url";
 
 import { parse } from "yaml";
 
-import { planGate } from "./check-changed.mjs";
-import { toolsPath } from "./native-gate.mjs";
+import { planGate } from "../check-changed.mjs";
+import { toolsPath } from "../native-gate.mjs";
 
 /**
  * The guardrail map (docs/contributing/development.mdx#guardrail-map): CI is
@@ -17,7 +17,7 @@ import { toolsPath } from "./native-gate.mjs";
  * without its CI copy fails here, and so does a weaker dependency-age rule.
  */
 
-const root = fileURLToPath(new URL("../..", import.meta.url));
+const root = fileURLToPath(new URL("../../..", import.meta.url));
 /** @param {string} path */
 const read = (path) => readFileSync(`${root}/${path}`, "utf8");
 
@@ -83,7 +83,7 @@ const relatedTestEvidence = /** @type {const} */ ([
 
 /**
  * The CI jobs and the text that prove CI runs a gate step.
- * @param {import("./check-changed.mjs").GateStep} step
+ * @param {import("../check-changed.mjs").GateStep} step
  * @returns {ReadonlyArray<readonly [job: string, text: string]>}
  */
 const evidence = ({ arguments: arguments_, command, name }) => {

@@ -9,12 +9,11 @@ import {
 import { join, posix } from "node:path";
 import process from "node:process";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { trailerValues } from "../lib/commit-message.mjs";
-import { assertFullHistory } from "../metrics/verdict/acceptance.mjs";
-
-import { runGit } from "./change-scope.mjs";
-import { comparisonBase } from "./known-test-failures.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { trailerValues } from "../../lib/commit-message.mjs";
+import { assertFullHistory } from "../../metrics/verdict/acceptance.mjs";
+import { runGit } from "../change-scope.mjs";
+import { comparisonBase } from "../known-test-failures.mjs";
 
 /**
  * Line budgets for the agent instruction files
@@ -26,7 +25,7 @@ import { comparisonBase } from "./known-test-failures.mjs";
  * `Instruction-Budget-Accepted: <path>: <reason>` trailer, which the pull
  * request description repeats (description-trailers.mjs checks it).
  */
-export const budgetsPath = "scripts/quality/instruction-budget.json";
+export const budgetsPath = "scripts/quality/ci-guards/instruction-budget.json";
 const acceptedTrailer = "Instruction-Budget-Accepted";
 
 /** @typedef {Readonly<Record<string, number>>} Budgets */

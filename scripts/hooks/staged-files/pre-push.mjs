@@ -14,7 +14,7 @@ import {
 import {
   commitLog,
   trailerParagraph,
-} from "../../quality/description-trailers.mjs";
+} from "../../quality/ci-guards/description-trailers.mjs";
 import { coveringStamp, treeState } from "../../quality/gate-stamp.mjs";
 import { runGenericity } from "../../quality/genericity.mjs";
 import {
@@ -715,7 +715,7 @@ export const trailersStep = (
         ...(paragraph === ""
           ? []
           : [
-              `end the pull request description with this paragraph (node scripts/quality/description-trailers.mjs --print --base ${base} prints it):`,
+              `end the pull request description with this paragraph (node scripts/quality/ci-guards/description-trailers.mjs --print --base ${base} prints it):`,
               ...paragraph.split("\n"),
             ]),
         ...loopTimeNotes(stamp),

@@ -304,7 +304,7 @@ export const checks = [
         owner: documentation,
         removal: "never: budgets only go down",
         rule: "each AGENTS.md stays within its line budget and has its exact CLAUDE.md copy",
-        source: "scripts/quality/instruction-budget.mjs",
+        source: "scripts/quality/ci-guards/instruction-budget.mjs",
       },
     ],
     runs: "pnpm lint:documentation; CI static checks",
