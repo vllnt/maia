@@ -16,8 +16,8 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
-import { runCommand } from "../lib/process.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
+import { runCommand } from "../../lib/process.mjs";
 
 import {
   baselinePath,
@@ -985,7 +985,7 @@ const cliScratch = (options, setup = {}) => {
       programs: setup.programs,
     });
     [
-      "scripts/quality/native-gate.mjs",
+      "scripts/quality/native-gate/native-gate.mjs",
       "scripts/quality/native-gate/native-outcome.mjs",
       "scripts/dev/environment.mjs",
       "scripts/lib/process.mjs",
@@ -1053,7 +1053,10 @@ const runFakeInstall = (root, options, fails = false) => {
   );
   chmodSync(join(root, "bin/pnpm"), 0o755);
   const result = runCommand({
-    arguments: [join(root, "scripts/quality/native-gate.mjs"), ...options],
+    arguments: [
+      join(root, "scripts/quality/native-gate/native-gate.mjs"),
+      ...options,
+    ],
     command: process.execPath,
     cwd: root,
     environment: {
@@ -1200,7 +1203,7 @@ void test("--help and a usage error come before the baseline file is read", () =
 
 void test("pnpm native:gate --help prints the usage and exits 0", () => {
   const result = runCommand({
-    arguments: ["scripts/quality/native-gate.mjs", "--help"],
+    arguments: ["scripts/quality/native-gate/native-gate.mjs", "--help"],
     command: process.execPath,
     cwd: repositoryRoot,
   });
@@ -1211,7 +1214,7 @@ void test("pnpm native:gate --help prints the usage and exits 0", () => {
 /**
  * A fake scriptc run that records where it ran and prints `stdout`.
  * @param {Array<string>} ran @param {string} stdout
- * @returns {import("./native-gate/native-outcome.mjs").Run}
+ * @returns {import("./native-outcome.mjs").Run}
  */
 const coverageRun = (ran, stdout) => (_command, arguments_, options) => {
   ran.push(`${options?.cwd ?? ""} ${arguments_.join(" ")}`);
@@ -1327,7 +1330,7 @@ void test("--islands-report prints no counts when scriptc gives no report", () =
 void test("--islands-report runs the CLI's executable entry and gives no counts when scriptc is stopped", () => {
   /** @type {string[]} */
   const ran = [];
-  /** @type {import("./native-gate/native-outcome.mjs").Run} */
+  /** @type {import("./native-outcome.mjs").Run} */
   const stopped = (command, arguments_, options) => {
     ran.push(`${options?.cwd ?? ""} ${command} ${arguments_.join(" ")}`);
     return {
