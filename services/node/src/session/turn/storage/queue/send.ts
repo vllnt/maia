@@ -14,14 +14,14 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../../../command-receipt/storage/index.js";
-import { readStoredConnection } from "../../../connection/index.js";
-import { requirePersonWhilePaused } from "../../../goal/index.js";
+import { commandReceiptFromPersisted } from "../../../../command-receipt/storage/index.js";
+import { readStoredConnection } from "../../../../connection/index.js";
+import { requirePersonWhilePaused } from "../../../../goal/index.js";
 import {
   makeNodeRuntimeError,
   makeSaturatedError,
   NodeRuntimeError,
-} from "../../../runtime/errors/index.js";
+} from "../../../../runtime/errors/index.js";
 import {
   advanceSignedSqliteInteger,
   commitCommandInCurrentTransaction,
@@ -29,31 +29,34 @@ import {
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../../../storage/journal/index.js";
-import { markSessionActivity } from "../../activity/index.js";
-import { FORK_HANDOFF_TURN_LIMIT, forkHandoff } from "../../handoff/index.js";
-import { sessionRuntimePolicy } from "../../runtime/index.js";
-import type { StoredSession } from "../../storage/projection/index.js";
+} from "../../../../storage/journal/index.js";
+import { markSessionActivity } from "../../../activity/index.js";
+import {
+  FORK_HANDOFF_TURN_LIMIT,
+  forkHandoff,
+} from "../../../handoff/index.js";
+import { sessionRuntimePolicy } from "../../../runtime/index.js";
+import type { StoredSession } from "../../../storage/projection/index.js";
 import {
   defaultSessionTitle,
   readSession,
   requireSessionAdmission,
   SESSION_AGGREGATE_TYPE,
   sessionRuntimeProfile,
-} from "../../storage/record/index.js";
+} from "../../../storage/record/index.js";
 import {
   consumeUsageLimit,
   dueUsageLimitReset,
-} from "../../usage-limit/index.js";
-
+} from "../../../usage-limit/index.js";
+import { moveTurnToQueueFront, readRunningTurnId } from "../lifecycle/index.js";
+import type { CheckedTurnSendParameters } from "../record/index.js";
 import {
   insertTurnAttachments,
   type PreparedTurnAttachment,
   prepareTurnAttachments,
-} from "./attachments.js";
-import type { CheckedTurnSendParameters } from "./checked-text.js";
+} from "../record/index.js";
+
 import { listCompletedTurns } from "./completed.js";
-import { moveTurnToQueueFront, readRunningTurnId } from "./queue-order.js";
 import { nowDeliveryResultJson } from "./steer.js";
 
 type SendTurnInput = {

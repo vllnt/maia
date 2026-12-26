@@ -8,11 +8,11 @@ import {
 import {
   declaredCommands,
   refusedCommandMessage,
-} from "../../../harness/registry/index.js";
+} from "../../../../harness/registry/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../runtime/errors/index.js";
+} from "../../../../runtime/errors/index.js";
 
 declare const checkedTurnText: unique symbol;
 

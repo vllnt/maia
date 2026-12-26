@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 import { SESSION_COMMAND_REFUSED_ERROR_CODE } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
-import { declareCapabilities } from "../../../harness/registry/index.js";
-import { NodeRuntimeError } from "../../../runtime/errors/index.js";
+import { declareCapabilities } from "../../../../harness/registry/index.js";
+import { NodeRuntimeError } from "../../../../runtime/errors/index.js";
 
 import { checkTurnText, confirmedCommandText } from "./checked-text.js";
 
