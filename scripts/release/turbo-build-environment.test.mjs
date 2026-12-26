@@ -21,8 +21,8 @@ const read = (path) => readFileSync(`${repositoryRoot}/${path}`, "utf8");
 
 /** The build helpers every executable bundle shares. */
 const SHARED_BUNDLE_FILES = [
-  "scripts/lib/release-build.mjs",
-  "scripts/lib/standalone-executable.mjs",
+  "scripts/lib/release/release-build.mjs",
+  "scripts/lib/release/standalone-executable.mjs",
 ];
 
 /**

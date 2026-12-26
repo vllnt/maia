@@ -16,8 +16,8 @@ import process from "node:process";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 
-import { isolatedGitFixtureEnvironment } from "../../lib/git-fixture-environment.mjs";
 import { runCommand, runIsolatedGit } from "../../lib/process.mjs";
+import { isolatedGitFixtureEnvironment } from "../../lib/testing/git-fixture-environment.mjs";
 
 import { configureHooks, desktopRustupArguments } from "./setup.mjs";
 

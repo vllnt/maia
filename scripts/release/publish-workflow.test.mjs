@@ -18,11 +18,11 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
 
 import { parse } from "yaml";
 
-import { isolatedGitFixtureEnvironment } from "../lib/git-fixture-environment.mjs";
 import {
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../lib/process.mjs";
+import { isolatedGitFixtureEnvironment } from "../lib/testing/git-fixture-environment.mjs";
 
 import {
   checkChangelog,

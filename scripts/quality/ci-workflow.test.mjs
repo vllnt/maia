@@ -3202,7 +3202,7 @@ void test("a pull request runs the CLI differential suite only for a change to t
     "scripts/quality/fixtures/operation-cases.json",
     "services/node/scripts/test-diff-probe.mjs",
     "scripts/lib/temporary-directory.mjs",
-    "scripts/lib/git-fixture-environment.mjs",
+    "scripts/lib/testing/git-fixture-environment.mjs",
     "packages/protocol/src/local-node/profile-location/profile-location.ts",
     ".github/workflows/ci.yml",
   ].forEach((path) => {

@@ -7,7 +7,7 @@
     "scripts/dev/environment.mjs",
     "scripts/lib/process.mjs",
     "scripts/lib/temporary-directory.mjs",
-    "scripts/lib/git-fixture-environment.mjs",
+    "scripts/lib/testing/git-fixture-environment.mjs",
     "packages/protocol/src/local-node/profile-location/profile-location.ts",
     ".github/workflows/ci.yml",
     "scripts/quality/change-scope-paths.json"

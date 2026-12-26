@@ -5,7 +5,7 @@ import process from "node:process";
 import { parseArgs } from "node:util";
 
 import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
-import { acceptingDescription } from "../../lib/github-api.mjs";
+import { acceptingDescription } from "../../lib/github/api.mjs";
 import { defaultSuites, parseSuites } from "../catalog/index.mjs";
 import {
   buildCheckout,

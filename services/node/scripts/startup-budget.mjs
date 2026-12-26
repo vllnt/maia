@@ -12,7 +12,7 @@ import * as Schema from "effect/Schema";
 import {
   nativeNoticeHeading,
   verifyReleaseManifest,
-} from "../../../scripts/lib/native-release-artifacts.mjs";
+} from "../../../scripts/lib/release/native-release-artifacts.mjs";
 import { NODE_BUNDLE_FILES } from "../dist/bundle/index.js";
 
 import { runBoundedProcess } from "./process-tree.mjs";

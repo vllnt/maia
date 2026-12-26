@@ -4,7 +4,7 @@ import { URL } from "node:url";
 
 import { BaseSequencer } from "vitest/node";
 
-import { assignShards } from "../../../scripts/lib/test-shards.mjs";
+import { assignShards } from "../../../scripts/lib/testing/test-shards.mjs";
 
 /**
  * Splits `--shard=k/n` by measured file time instead of by file path hash, so

@@ -3,7 +3,7 @@ import process from "node:process";
 import { parseArgs } from "node:util";
 
 import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
-import { fetchGitHubJson, repositoryApiUrl } from "../../lib/github-api.mjs";
+import { fetchGitHubJson, repositoryApiUrl } from "../../lib/github/api.mjs";
 import { runCommand } from "../../lib/process.mjs";
 import { RELEASE_PACKAGES } from "../npm-packages.mjs";
 

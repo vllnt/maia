@@ -4,7 +4,7 @@ import process from "node:process";
 import {
   gitFixtureLocalEnvironmentVariables,
   isolatedGitFixtureEnvironment,
-} from "./git-fixture-environment.mjs";
+} from "./testing/git-fixture-environment.mjs";
 
 /**
  * @typedef {Readonly<{

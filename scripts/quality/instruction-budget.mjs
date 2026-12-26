@@ -10,7 +10,7 @@ import { join, posix } from "node:path";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { trailerValues } from "../lib/commit-message.mjs";
+import { trailerValues } from "../lib/github/commit-message.mjs";
 import { assertFullHistory } from "../metrics/verdict/acceptance.mjs";
 
 import { runGit } from "./change-scope.mjs";

@@ -105,7 +105,7 @@ void test("declares the skill fixtures the CLI pack test reads", () => {
 });
 
 const preloadFiles = [
-  "scripts/lib/git-fixture-environment.mjs",
+  "scripts/lib/testing/git-fixture-environment.mjs",
   "scripts/lib/test-environment.mjs",
 ];
 

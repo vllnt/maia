@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
-import { fetchGitHubJson, repositoryApiUrl } from "../../lib/github-api.mjs";
+import { fetchGitHubJson, repositoryApiUrl } from "../../lib/github/api.mjs";
 import { runRepositoryGit } from "../../lib/process.mjs";
 import { findMetric, suites } from "../catalog/index.mjs";
 import { decodeSnapshot } from "../snapshot/index.mjs";
@@ -31,7 +31,7 @@ import { decodeSnapshot } from "../snapshot/index.mjs";
  */
 
 /** @typedef {import("../snapshot/index.mjs").Snapshot} Snapshot */
-/** @typedef {import("../../lib/github-api.mjs").FetchJson} FetchJson */
+/** @typedef {import("../../lib/github/api.mjs").FetchJson} FetchJson */
 
 export const metricsDirectory = ".artifacts/metrics";
 export const baselineArtifactName = "maia-metrics-baseline";

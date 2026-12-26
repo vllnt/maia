@@ -7,7 +7,7 @@ import { isDirectRun } from "../../../scripts/dev/environment.mjs";
 import {
   fileTimeSums,
   slowFileWeights,
-} from "../../../scripts/lib/test-shards.mjs";
+} from "../../../scripts/lib/testing/test-shards.mjs";
 
 /**
  * Rewrites `test-shard-weights.json` from saved logs of the Node test jobs:
