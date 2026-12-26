@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
-import { extensionFindings } from "../../packages/protocol/src/extension/findings.ts";
+import { extensionFindings } from "../../../packages/protocol/src/extension/findings.ts";
 
 /**
  * Each extension holds what its `extension.json` declares and no more

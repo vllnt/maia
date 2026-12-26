@@ -1,11 +1,11 @@
-import type { TreeFragment } from "./row/index.js";
+import type { TreeFragment } from "../row/index.js";
 
 const local = () => import("./commands.js");
-const doctor = () => import("../status/index.js");
-const mcp = () => import("../mcp/index.js");
-const mcpServers = () => import("../mcp-servers/index.js");
-const presentation = () => import("../presentation/index.js");
-const dashboard = () => import("../dashboard/index.js");
+const doctor = () => import("../../status/index.js");
+const mcp = () => import("../../mcp/index.js");
+const mcpServers = () => import("../../mcp-servers/index.js");
+const presentation = () => import("../../presentation/index.js");
+const dashboard = () => import("../../dashboard/index.js");
 
 const agent = [local, "runAgent"] as const;
 

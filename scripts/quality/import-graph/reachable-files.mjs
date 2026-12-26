@@ -3,11 +3,10 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { posix, resolve } from "node:path";
 import process from "node:process";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { listSourcePaths } from "../eslint/source-organization/index.mjs";
-import { runChecked } from "../lib/process.mjs";
-
-import { readSpecifiers } from "./dependency-graph.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { listSourcePaths } from "../../eslint/source-organization/index.mjs";
+import { runChecked } from "../../lib/process.mjs";
+import { readSpecifiers } from "../dependency-graph.mjs";
 
 /**
  * Production reachability: every non-test source file of a checked workspace
@@ -22,7 +21,8 @@ import { readSpecifiers } from "./dependency-graph.mjs";
  * @typedef {Readonly<{ schemaVersion: 1; unreachable: Readonly<Record<string, string>> }>} Baseline
  */
 
-export const baselinePath = "scripts/quality/reachable-files-baseline.json";
+export const baselinePath =
+  "scripts/quality/import-graph/reachable-files-baseline.json";
 
 /** Workspaces under the check; name a workspace's entry points before adding it. @type {ReadonlyArray<Workspace>} */
 export const workspaces = [
@@ -204,13 +204,13 @@ export const reachableFindings = (baseline, texts, checked = workspaces) => {
     .filter((path) => !Object.hasOwn(baseline.unreachable, path))
     .map(
       (path) =>
-        `${path}: no entry point reaches this file. Delete it, import it from production code, or list the entry in scripts/quality/reachable-files.mjs.`,
+        `${path}: no entry point reaches this file. Delete it, import it from production code, or list the entry in scripts/quality/import-graph/reachable-files.mjs.`,
     );
   const resolved = Object.keys(baseline.unreachable)
     .filter((path) => !dead.has(path))
     .map(
       (path) =>
-        `${baselinePath}: ${path} is reachable or gone; run "node scripts/quality/reachable-files.mjs --prune".`,
+        `${baselinePath}: ${path} is reachable or gone; run "node scripts/quality/import-graph/reachable-files.mjs --prune".`,
     );
   return {
     dead,

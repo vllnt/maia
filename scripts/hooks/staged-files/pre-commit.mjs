@@ -8,7 +8,7 @@ import {
   applyLintPolicyBaseline,
   checkLintPolicy,
   readLintPolicyBaseline,
-} from "../../quality/lint-policy.mjs";
+} from "../../quality/lint-policy/lint-policy.mjs";
 import { runHook, timeStep } from "../hook/hook.mjs";
 import {
   isLintedInCi,

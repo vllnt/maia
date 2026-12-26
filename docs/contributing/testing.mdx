@@ -542,7 +542,7 @@ includes a test that fails without the fix.
 
 ## Baseline
 
-The `testQuality` section of `scripts/quality/lint-policy-baseline.json`
+The `testQuality` section of `scripts/quality/lint-policy/lint-policy-baseline.json`
 holds the counts that predate these rules, per `(rule, path)`, and only
 shrinks, like the [Effect baseline](./effect.mdx#baseline). After a migration,
 run `node scripts/eslint/test-quality/audit/audit.mjs --prune`. The rules read

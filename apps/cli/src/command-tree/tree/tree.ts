@@ -1,41 +1,41 @@
 import { createHash } from "node:crypto";
 
-import { AGENTS_TREE } from "../agents/tree/index.js";
-import { BOARD_TREE } from "../board/tree/index.js";
-import { CONNECTION_TREE } from "../connection/tree/index.js";
-import { EDITOR_TREE } from "../editor/tree/index.js";
-import { EVENTS_TREE } from "../events/tree/index.js";
-import { EXECUTION_TREE } from "../execution/tree/index.js";
-import { PR_TREE } from "../github/tree/index.js";
-import { GOAL_TREE } from "../goal/tree/index.js";
-import { SAFETY_TREE } from "../hold/tree/index.js";
-import { INTEGRATION_TREE } from "../integration/tree/index.js";
-import { MIGRATE_TREE } from "../migrate/tree/index.js";
-import { RUN_TREE } from "../orchestration/tree/index.js";
-import { PANEL_TREE } from "../panel/tree/index.js";
-import { PRINCIPAL_TREE } from "../principal/tree/index.js";
-import { PROJECT_TREE } from "../project-workspace/tree/index.js";
-import { PROVIDER_TREE } from "../provider/tree/index.js";
-import { REFERENCE_TREE } from "../reference/tree/index.js";
-import { NODE_TREE } from "../remote-node/tree/index.js";
-import { ROUTINE_TREE } from "../routine/tree/index.js";
-import { SECRET_TREE } from "../secret/tree/index.js";
-import { SESSION_TREE } from "../session/tree/index.js";
-import { SKILLS_SYNC_TREE } from "../skills-sync/tree/index.js";
-import { SOURCE_CONTROL_TREE } from "../source-control/tree/index.js";
-import { TERMINAL_TREE } from "../terminal/tree/index.js";
-import { TRIGGER_TREE } from "../trigger/tree/index.js";
-import { WEBHOOKS_TREE } from "../webhooks/tree/index.js";
-
-import { LOCAL_TREE } from "./local.js";
+import { AGENTS_TREE } from "../../agents/tree/index.js";
+import { BOARD_TREE } from "../../board/tree/index.js";
+import { CONNECTION_TREE } from "../../connection/tree/index.js";
+import { EDITOR_TREE } from "../../editor/tree/index.js";
+import { EVENTS_TREE } from "../../events/tree/index.js";
+import { EXECUTION_TREE } from "../../execution/tree/index.js";
+import { PR_TREE } from "../../github/tree/index.js";
+import { GOAL_TREE } from "../../goal/tree/index.js";
+import { SAFETY_TREE } from "../../hold/tree/index.js";
+import { INTEGRATION_TREE } from "../../integration/tree/index.js";
+import { MIGRATE_TREE } from "../../migrate/tree/index.js";
+import { RUN_TREE } from "../../orchestration/tree/index.js";
+import { PANEL_TREE } from "../../panel/tree/index.js";
+import { PRINCIPAL_TREE } from "../../principal/tree/index.js";
+import { PROJECT_TREE } from "../../project-workspace/tree/index.js";
+import { PROVIDER_TREE } from "../../provider/tree/index.js";
+import { REFERENCE_TREE } from "../../reference/tree/index.js";
+import { NODE_TREE } from "../../remote-node/tree/index.js";
+import { ROUTINE_TREE } from "../../routine/tree/index.js";
+import { SECRET_TREE } from "../../secret/tree/index.js";
+import { SESSION_TREE } from "../../session/tree/index.js";
+import { SKILLS_SYNC_TREE } from "../../skills-sync/tree/index.js";
+import { SOURCE_CONTROL_TREE } from "../../source-control/tree/index.js";
+import { TERMINAL_TREE } from "../../terminal/tree/index.js";
+import { TRIGGER_TREE } from "../../trigger/tree/index.js";
+import { WEBHOOKS_TREE } from "../../webhooks/tree/index.js";
 import type {
   LeafRow,
   RunnerReference,
   TreeFragment,
   TreeLeafKind,
   TreeOperation,
-} from "./row/index.js";
-import type { LeafRoute } from "./usage/index.js";
+} from "../row/index.js";
+import type { LeafRoute } from "../usage/index.js";
+
+import { LOCAL_TREE } from "./local.js";
 
 export type TreeAvailability = "implemented" | "source_implemented_candidate";
 

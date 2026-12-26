@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 
-import { initializeFixtureRepository } from "../lib/process.mjs";
+import { initializeFixtureRepository } from "../../lib/process.mjs";
 
 import {
   assertDirectivesReadable,
@@ -176,8 +176,8 @@ void test("a baseline above the code asks for a prune, and the prune lowers it",
   });
   const counts = { "a.ts": { "as unknown as": 1 } };
   assert.deepEqual(escapeFindings(before, counts), [
-    `${baselinePath}: a.ts has 1 \`as unknown as\`, the baseline 2; run "node scripts/quality/type-escapes.mjs --prune"`,
-    `${baselinePath}: gone.ts has 0 \`as any\`, the baseline 1; run "node scripts/quality/type-escapes.mjs --prune"`,
+    `${baselinePath}: a.ts has 1 \`as unknown as\`, the baseline 2; run "node scripts/quality/shrink/type-escapes.mjs --prune"`,
+    `${baselinePath}: gone.ts has 0 \`as any\`, the baseline 1; run "node scripts/quality/shrink/type-escapes.mjs --prune"`,
   ]);
   const pruned = prunedBaseline(before, counts);
   assert.deepEqual(pruned, baseline(counts));

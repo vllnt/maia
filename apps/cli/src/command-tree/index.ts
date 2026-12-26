@@ -1,4 +1,3 @@
-export type { CliVersionResult } from "./commands.js";
 export { currentOptionSpellings } from "./deprecated.js";
 export {
   CLI_CONTRACT,
@@ -25,6 +24,7 @@ export type {
 } from "./row/index.js";
 export { suggestPaths, unknownPathMessage } from "./suggest.js";
 export {
+  type CliVersionResult,
   commandTree,
   createTreeDigest,
   findNode,
@@ -37,7 +37,7 @@ export {
   treeNodes,
   treeUsages,
   usagePath,
-} from "./tree.js";
+} from "./tree/index.js";
 export {
   exampleFor,
   type LeafRoute,

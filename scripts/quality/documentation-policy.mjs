@@ -17,15 +17,15 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 import { checks } from "./architecture-manifest.mjs";
 import {
-  checkArchitecturePageDrift,
-  checkDocumentationDrift,
-} from "./documentation-drift.mjs";
-import {
   checkGuidePairs,
   checkInstructionBudgets,
   repositoryBudgets,
-} from "./instruction-budget.mjs";
-import { checkPlanningMaterial } from "./planning-material.mjs";
+} from "./ci-guards/instruction-budget.mjs";
+import { checkPlanningMaterial } from "./ci-guards/planning-material.mjs";
+import {
+  checkArchitecturePageDrift,
+  checkDocumentationDrift,
+} from "./documentation-drift.mjs";
 
 const componentContainers = ["apps", "packages", "services"];
 const importantFolders = [
