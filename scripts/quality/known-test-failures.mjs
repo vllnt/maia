@@ -7,7 +7,7 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { entryField } from "../lib/testing/test-quarantine.mjs";
 
 import { runGit } from "./change-scope.mjs";
-import { defaultBase } from "./check-changed.mjs";
+import { defaultBase } from "./gate/check-changed.mjs";
 
 /**
  * Known host failures (docs/contributing/development.mdx#git-hooks): tests

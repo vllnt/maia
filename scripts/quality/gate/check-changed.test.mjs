@@ -15,18 +15,19 @@ import { delimiter, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
 import {
   initializeFixtureRepository,
   runIsolatedGit,
-} from "../lib/process.mjs";
+} from "../../lib/process.mjs";
 import {
   compareSnapshots,
   failingRows,
   parseAcceptances,
-} from "../metrics/verdict/index.mjs";
+} from "../../metrics/verdict/index.mjs";
+import { localChangedPaths, scopeForPaths } from "../change-scope.mjs";
+import { maximumToolingFiles } from "../related-tests.mjs";
 
-import { localChangedPaths, scopeForPaths } from "./change-scope.mjs";
 import {
   ciOnlySuites,
   defaultBase,
@@ -43,11 +44,10 @@ import {
   toolingTestStep,
 } from "./check-changed.mjs";
 import { coveringStamp } from "./gate-stamp.mjs";
-import { maximumToolingFiles } from "./related-tests.mjs";
 
 const environment = { ["MAIA_HOME"]: "/tmp/maia-check-home" };
 
-/** @param {import("./change-scope.mjs").ChangeScope} scope */
+/** @param {import("../change-scope.mjs").ChangeScope} scope */
 const plan = (scope) =>
   planGate({
     base: "origin/main",
@@ -177,7 +177,7 @@ const threeFiles = ["README.md", "turbo.json", "scripts/quality/growth.mjs"];
 
 /**
  * The names of the quick checks, by default for a change to three files.
- * @param {import("./change-scope.mjs").ChangeScope} scope @param {ReadonlyArray<string>} [changedPaths]
+ * @param {import("../change-scope.mjs").ChangeScope} scope @param {ReadonlyArray<string>} [changedPaths]
  */
 const quick = (scope, changedPaths = threeFiles) =>
   planGate({
@@ -190,7 +190,7 @@ const quick = (scope, changedPaths = threeFiles) =>
   }).map(({ name }) => name);
 
 void test("the quick checks never hand Prettier or ESLint an empty or too narrow file list", () => {
-  /** @type {import("./change-scope.mjs").ChangeScope} */
+  /** @type {import("../change-scope.mjs").ChangeScope} */
   const everything = { kind: "all", reason: "no merge base" };
   // Git could not list the change, so Prettier checks the whole repository.
   assert.equal(quick(everything, [])[0], "format");
@@ -810,16 +810,16 @@ const quickAfterMerge = (ownPaths) =>
 void test("the quick checks format and lint the push's own files, not the merged base's", () => {
   const steps = quickAfterMerge([
     "README.md",
-    "scripts/quality/check-changed.mjs",
+    "scripts/quality/gate/check-changed.mjs",
   ]);
   assert.equal(steps[0]?.name, "format (2 changed file(s))");
   assert.deepEqual(steps[0]?.arguments.slice(-2), [
     "README.md",
-    "scripts/quality/check-changed.mjs",
+    "scripts/quality/gate/check-changed.mjs",
   ]);
   const lint = steps.find((step) => step.name.startsWith("tooling lint"));
   assert.equal(lint?.name, "tooling lint (1 changed file(s))");
-  assert.equal(lint?.arguments[0], "scripts/quality/check-changed.mjs");
+  assert.equal(lint?.arguments[0], "scripts/quality/gate/check-changed.mjs");
 });
 
 void test("a push of a merged base alone formats and lints no file, and keeps the whole-repository checks", () => {
@@ -887,7 +887,7 @@ const runWithFakeFlock = (arguments_, extra = {}, flockStatus = 7) => {
     const result = spawnSync(
       process.execPath,
       [
-        join(repositoryRoot, "scripts/quality/check-changed.mjs"),
+        join(repositoryRoot, "scripts/quality/gate/check-changed.mjs"),
         ...arguments_,
       ],
       {
@@ -970,7 +970,7 @@ void test("a gate below the memory floor refuses before its first check", () => 
   const result = spawnSync(
     process.execPath,
     [
-      join(repositoryRoot, "scripts/quality/check-changed.mjs"),
+      join(repositoryRoot, "scripts/quality/gate/check-changed.mjs"),
       "--since",
       "HEAD",
     ],
@@ -1087,8 +1087,8 @@ void test("the install check runs once, before the lock, and only for a planned 
 const ciSizeMetrics =
   "cli.standalone.bytes,package.pack.bytes[@maiaos/cli],package.pack.unpacked_bytes[@maiaos/cli],package.pack.files[@maiaos/cli]";
 
-/** @typedef {import("./change-scope.mjs").ChangeScope} Scope */
-/** @typedef {import("../metrics/snapshot/index.mjs").Snapshot} Snapshot */
+/** @typedef {import("../change-scope.mjs").ChangeScope} Scope */
+/** @typedef {import("../../metrics/snapshot/index.mjs").Snapshot} Snapshot */
 
 /**
  * The gate's exact metrics step for a scope, or none.

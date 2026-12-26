@@ -5,9 +5,8 @@ import { loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { makeTemporaryDirectory } from "../lib/temporary-directory.mjs";
-
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { makeTemporaryDirectory } from "../../lib/temporary-directory.mjs";
 import {
   describeScope,
   filteredTurboArguments,
@@ -17,18 +16,19 @@ import {
   runGit,
   scopeForPaths,
   selectPackages,
-} from "./change-scope.mjs";
-import { assertPrivateInstall } from "./gate-install.mjs";
-import { assertMemoryFloor } from "./gate-memory.mjs";
-import { runStamped } from "./gate-stamp.mjs";
+} from "../change-scope.mjs";
 import {
   plannedRelatedTestFiles,
   testsOf,
   vitestPackages,
-} from "./related-tests.mjs";
-import { summarizeFlag, turboRunVerdict } from "./turbo/turbo-run.mjs";
+} from "../related-tests.mjs";
+import { summarizeFlag, turboRunVerdict } from "../turbo/turbo-run.mjs";
 
-export { ownChangedPaths } from "./change-scope.mjs";
+import { assertPrivateInstall } from "./gate-install.mjs";
+import { assertMemoryFloor } from "./gate-memory.mjs";
+import { runStamped } from "./gate-stamp.mjs";
+
+export { ownChangedPaths } from "../change-scope.mjs";
 
 /**
  * The local gate runs the checks that a change since the base can affect.
@@ -56,8 +56,8 @@ export { ownChangedPaths } from "./change-scope.mjs";
  * the quick ones included, and is the gate a change must pass to merge.
  */
 
-/** @typedef {import("./change-scope.mjs").ChangeScope} ChangeScope */
-/** @typedef {import("./change-scope.mjs").PackageSelection} PackageSelection */
+/** @typedef {import("../change-scope.mjs").ChangeScope} ChangeScope */
+/** @typedef {import("../change-scope.mjs").PackageSelection} PackageSelection */
 
 /**
  * The inputs of a plan. `quick` plans the checks that build no package.

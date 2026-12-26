@@ -17,7 +17,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { repositoryRoot } from "../../dev/environment.mjs";
-import { planGate, runSteps } from "../check-changed.mjs";
+import { planGate, runSteps } from "../gate/check-changed.mjs";
 
 /**
  * A stand-in for turbo 2.11 as measured. `--dry=json` plans three tasks and
