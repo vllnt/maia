@@ -2,26 +2,25 @@ import assert from "node:assert/strict";
 
 import * as Effect from "effect/Effect";
 
-import { makeCliDependencies } from "../cli/index.js";
 import {
   exampleFor,
   isNodeBacked,
   parseUsage,
   type TreeNode,
   treeNodes,
-} from "../command-tree/index.js";
-import type { CliDependencyResolver } from "../index.js";
-import { makeCli } from "../index.js";
-
-import { fakeSsh } from "./fake-ssh.js";
-import { registeredNode } from "./remote-node.js";
+} from "../../command-tree/index.js";
+import type { CliDependencyResolver } from "../../index.js";
+import { makeCli } from "../../index.js";
+import { fakeSsh } from "../../testing/fake-ssh.js";
+import { registeredNode } from "../../testing/remote-node.js";
 import {
   NO_REMOTE_NODES,
   type ScriptedAnswer,
   scriptedConnection,
   scriptedConnector,
   scriptedTransport,
-} from "./scripted-node.js";
+} from "../../testing/scripted-node.js";
+import { makeCliDependencies } from "../index.js";
 
 /** Every Node-backed leaf `--node` applies to: the five registry leaves manage this machine. */
 export const REMOTE_LEAVES = treeNodes().filter(

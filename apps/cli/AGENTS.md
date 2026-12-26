@@ -44,7 +44,7 @@ the [CLI README](./README.md) and the
   `--input-stdin` leaf), never by hand. `--yes` previews, then confirms with the
   digest that preview returned, through the same SDK operations; it never
   skips the Node's checks. `src/command-tree/tree.test.ts` and
-  `src/testing/confirmation.test.ts` fail a new two-phase usage that lacks a
+  `src/cli/testing/confirmation.test.ts` fail a new two-phase usage that lacks a
   flag or ignores one.
 - The release entry is a standalone tree-shaken executable with an external
   map, metafile, notices, and digest-bound SBOM. Its size and the pack's have
