@@ -3,9 +3,15 @@ import test from "node:test";
 
 import * as Effect from "effect/Effect";
 
-import { makeCliDependencies } from "../cli/index.js";
-import { exitCodeOf } from "../command-line/index.js";
-import { makeCli } from "../index.js";
+import { exitCodeOf } from "../../command-line/index.js";
+import { makeCli } from "../../index.js";
+import { assertPinned } from "../../testing/pins.js";
+import {
+  scriptedConnection,
+  scriptedConnector,
+  scriptedTransport,
+} from "../../testing/scripted-node.js";
+import { makeCliDependencies } from "../index.js";
 
 import {
   accept,
@@ -19,12 +25,6 @@ import {
   REGISTRY_LOOKUP,
   REMOTE_LEAVES,
 } from "./leaf-runs.js";
-import { assertPinned } from "./pins.js";
-import {
-  scriptedConnection,
-  scriptedConnector,
-  scriptedTransport,
-} from "./scripted-node.js";
 
 /** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, a file to read, or a cross-field rule. */
 const GATED_LEAVES = {

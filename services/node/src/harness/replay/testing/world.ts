@@ -10,7 +10,7 @@ import type {
 
 import type { Rig } from "./rig.js";
 import type { Step } from "./scenarios.js";
-import type { Trace, TraceEvent } from "./trace.js";
+import type { Trace, TraceEvent } from "./tape/index.js";
 
 /** The fixture format, named in each file's header so a reader and a replay agree on it. */
 export const FIXTURE_FORMAT = "maia.harness-replay/v1";
