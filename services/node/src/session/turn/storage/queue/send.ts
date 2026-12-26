@@ -14,14 +14,14 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../../../command-receipt/storage/index.js";
-import { readStoredConnection } from "../../../connection/index.js";
-import { requirePersonWhilePaused } from "../../../goal/index.js";
+import { commandReceiptFromPersisted } from "../../../../command-receipt/storage/index.js";
+import { readStoredConnection } from "../../../../connection/index.js";
+import { requirePersonWhilePaused } from "../../../../goal/index.js";
 import {
   makeNodeRuntimeError,
   makeSaturatedError,
   NodeRuntimeError,
-} from "../../../runtime/errors/index.js";
+} from "../../../../runtime/errors/index.js";
 import {
   advanceSignedSqliteInteger,
   commitCommandInCurrentTransaction,
@@ -29,52 +29,36 @@ import {
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../../../storage/journal/index.js";
-import { markSessionActivity } from "../../activity/index.js";
-import { FORK_HANDOFF_TURN_LIMIT, forkHandoff } from "../../handoff/index.js";
-import { sessionRuntimePolicy } from "../../runtime/index.js";
-import type { StoredSession } from "../../storage/projection/index.js";
+} from "../../../../storage/journal/index.js";
+import { markSessionActivity } from "../../../activity/index.js";
+import {
+  FORK_HANDOFF_TURN_LIMIT,
+  forkHandoff,
+} from "../../../handoff/index.js";
+import { sessionRuntimePolicy } from "../../../runtime/index.js";
+import type { StoredSession } from "../../../storage/projection/index.js";
 import {
   defaultSessionTitle,
   readSession,
   requireSessionAdmission,
   SESSION_AGGREGATE_TYPE,
   sessionRuntimeProfile,
-} from "../../storage/record/index.js";
+} from "../../../storage/record/index.js";
 import {
   consumeUsageLimit,
   dueUsageLimitReset,
-} from "../../usage-limit/index.js";
-
+} from "../../../usage-limit/index.js";
+import { moveTurnToQueueFront, readRunningTurnId } from "../lifecycle/index.js";
+import type { CheckedTurnSendParameters } from "../record/index.js";
 import {
   insertTurnAttachments,
   type PreparedTurnAttachment,
   prepareTurnAttachments,
-} from "./attachments.js";
-import type { CheckedTurnSendParameters } from "./checked-text.js";
-import { listCompletedTurns } from "./completed.js";
-import { moveTurnToQueueFront, readRunningTurnId } from "./queue-order.js";
-import { nowDeliveryResultJson } from "./steer.js";
+} from "../record/index.js";
 
-type SendTurnInput = {
-  readonly actorId: string;
-  /** What the Node takes as attachments; a path that passes none takes no file. */
-  readonly attachmentLimits?: TurnAttachmentLimits;
-  /** With `delivery: "now"`: interrupt the turn found running, where its executor cannot take the text. */
-  readonly interruptRunning?: boolean;
-  readonly parameters: TurnSendParameters;
-  readonly requestDigest: string;
-  /**
-   * This send resumed or started the Session itself (`session.resume` or
-   * `session.start` under its derived command ID): it holds at the revision
-   * the Session reached since, within this stop generation.
-   */
-  readonly resumeStopRevision?: string;
-  /** A declared command line, which runs alone: a Session that holds its source's turns keeps them for the next message. */
-  readonly runsCommand?: boolean;
-  /** The recovery worker sets this to the turn that hit the limit. */
-  readonly usageLimitTurnId?: string;
-};
+import { listCompletedTurns } from "./completed.js";
+import type { SendTurnInput } from "./send-input.js";
+import { nowDeliveryResultJson } from "./steer.js";
 
 /** How a stored send reads back: the bare turn, or the turn beside the path it took. */
 const storedNowDelivery = Schema.Struct({

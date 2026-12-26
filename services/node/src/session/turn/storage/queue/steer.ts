@@ -1,6 +1,6 @@
 import type { Turn } from "@maiaos/protocol";
 
-import type { PersistedCommand } from "../../../storage/journal/index.js";
+import type { PersistedCommand } from "../../../../storage/journal/index.js";
 
 /**
  * What a send stores beside its turn when the message reached a running turn:
