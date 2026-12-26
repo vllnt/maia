@@ -48,9 +48,10 @@ import {
 } from "../rules";
 
 import { sectionOf } from "./columns";
+import { FooterSection } from "./footer";
 import { isComposingKey } from "./keys";
 import { type PickerActions, PickerPanel } from "./panel";
-import { CONTROL, FooterSection, SURFACE } from "./panel-columns";
+import { CONTROL, SURFACE } from "./panel-columns";
 
 export type SessionPickerProps = PickerActions & {
   /** The column the open picker stands at; absent while closed. */
