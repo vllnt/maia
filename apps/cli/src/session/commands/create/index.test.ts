@@ -149,17 +149,38 @@ void test("session create --label sends the labels and refuses a malformed or re
     lane: "e1",
     owner: "ci-bot",
   });
-  const refusals = await Promise.all(
+  const oneKeyValue = "Option '--label' takes key=value.";
+  const oneLabelEach =
+    "Option '--label' takes one key=value; repeat the option for more.";
+  const refusals = [
+    [["--label", "owner"], oneKeyValue],
+    [["--label", "=ci-bot"], oneKeyValue],
     [
-      ["--label", "owner"],
-      ["--label", "=ci-bot"],
       ["--label", "owner=a", "--label", "owner=b"],
-      ["--label", "goal=fix,owner=ci-bot"],
-      ["--label=goal=fix,owner=ci-bot"],
+      "Label 'owner' is given twice.",
+    ],
+    [["--label", "goal=fix,owner=ci-bot"], oneLabelEach],
+    [["--label=goal=fix,owner=ci-bot"], oneLabelEach],
+    [
       ["--label", "owner=ci-bot", "--from-file", "tasks.txt"],
-    ].map((extra) => cli([...create, ...extra], "0.0.0", createIo().io)),
+      "Option '--label' labels one Session; it cannot be used with '--from-file'.",
+    ],
+  ] as const;
+  const outcomes = await Promise.all(
+    refusals.map(async ([extra]) => {
+      const refused = createIo();
+      const code = await cli(
+        [...create, "--harness", "codex-cli", ...extra],
+        "0.0.0",
+        refused.io,
+      );
+      return [code, refused.stderr.join("").split("\n")[0]];
+    }),
   );
-  assert.deepEqual(refusals, [64, 64, 64, 64, 64, 64]);
+  assert.deepEqual(
+    outcomes,
+    refusals.map(([, message]) => [64, `maia: ${message}`]),
+  );
   assert.equal(sent.length, 1);
 });
 
