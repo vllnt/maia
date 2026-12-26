@@ -13,34 +13,34 @@ import {
 import { Effect } from "effect";
 import { expect } from "vitest";
 
-import { AgentDefinitionResolver } from "../../agent/index.js";
-import { requireExecutorHost } from "../../harness/sandbox-host/index.js";
-import { RepositoryInspector } from "../../project-workspace/repository/index.js";
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
-import { nodeDatabaseInternals } from "../../storage/database/index.js";
+import { AgentDefinitionResolver } from "../../../agent/index.js";
+import { requireExecutorHost } from "../../../harness/sandbox-host/index.js";
+import { RepositoryInspector } from "../../../project-workspace/repository/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import { nodeDatabaseInternals } from "../../../storage/database/index.js";
 import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../../storage/schema/index.js";
+} from "../../../storage/schema/index.js";
 import {
   makeMigratedTestDatabaseFile,
   seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
-} from "../../testing/database.js";
+} from "../../../testing/database.js";
 import {
   steerUnsupported,
   testExecutorRegistry,
-} from "../../testing/fake-runtimes/index.js";
+} from "../../../testing/fake-runtimes/index.js";
 import {
   readDefinitionSnapshot,
   sessionStartRequestDigest,
-} from "../storage/record/index.js";
-
+} from "../../storage/record/index.js";
 import {
   reconcileSessionActivations,
   scheduleNewSessionActivation,
-} from "./activation.js";
+} from "../activation/index.js";
+
 import {
   executeSessionRequest,
   type SessionRequestServices,

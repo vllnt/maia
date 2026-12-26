@@ -9,23 +9,23 @@ import { Duration, Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import type { PiManagedRuntimeService } from "../../harness/pi-managed/index.js";
-import { RepositoryInspector } from "../../project-workspace/repository/index.js";
-import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
-import type { ResolvedProfilePaths } from "../../runtime/index.js";
+import type { PiManagedRuntimeService } from "../../../harness/pi-managed/index.js";
+import { RepositoryInspector } from "../../../project-workspace/repository/index.js";
+import { projectWorkspaceRequestDigest } from "../../../project-workspace/storage/index.js";
+import type { ResolvedProfilePaths } from "../../../runtime/index.js";
 import {
   CurrentNodeSettings,
   defaultNodeSettings,
-} from "../../settings/index.js";
+} from "../../../settings/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../../storage/database/index.js";
+} from "../../../storage/database/index.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
-} from "../storage/record/index.js";
-import { turnSendRequestDigest } from "../turn/storage/index.js";
+} from "../../storage/record/index.js";
+import { turnSendRequestDigest } from "../../turn/storage/index.js";
 
 import { reconcileSessionActivations } from "./activation.js";
 

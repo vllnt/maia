@@ -9,17 +9,17 @@ import {
 } from "@maiaos/protocol";
 import { Effect, Option } from "effect";
 
-import { canonicalJson, hash } from "../../canonical-json/index.js";
+import { canonicalJson, hash } from "../../../canonical-json/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
-import type { HostAuthoritySetting } from "../host-authority/index.js";
+} from "../../../runtime/errors/index.js";
+import type { HostAuthoritySetting } from "../../host-authority/index.js";
 import {
   requireHostAuthorityEnabled,
   requireHostAuthorityExecutor,
-} from "../host-authority/index.js";
-import type { SpawnClaim } from "../spawn-caps/index.js";
+} from "../../host-authority/index.js";
+import type { SpawnClaim } from "../../spawn-caps/index.js";
 
 /** What a Session holds beyond the sandbox, the pair the protocol compares. */
 type SessionGrant = Parameters<typeof sessionGrantWithin>[0];

@@ -9,8 +9,8 @@ import {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import { preflightAgentPermissions } from "../../agent/index.js";
-import { goalDeliveryFor } from "../../goal/index.js";
+import { preflightAgentPermissions } from "../../../agent/index.js";
+import { goalDeliveryFor } from "../../../goal/index.js";
 import type {
   ActivationPreparation,
   ClaimedTurn,
@@ -20,28 +20,28 @@ import type {
   PiManagedSessionBinding,
   PiManagedTurnOperations,
   QueueConversationWake,
-} from "../../harness/conversation/index.js";
-import { isDeclaredCommandLine } from "../../harness/registry/index.js";
+} from "../../../harness/conversation/index.js";
+import { isDeclaredCommandLine } from "../../../harness/registry/index.js";
 import {
   dueTurnContext,
   type TurnContextBlock,
   type TurnContextSource,
-} from "../../harness/turn-context/index.js";
-import { operatorProfileDeliveryFor } from "../../operator-profile/index.js";
+} from "../../../harness/turn-context/index.js";
+import { operatorProfileDeliveryFor } from "../../../operator-profile/index.js";
 import {
   projectInstructionsDeliveryFor,
   projectInstructionsLaunchFor,
-} from "../../project-instructions/index.js";
-import { projectKnowledgeDeliveryFor } from "../../project-knowledge/index.js";
-import { agentMemoryDeliveryFor } from "../../project-page/index.js";
-import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
+} from "../../../project-instructions/index.js";
+import { projectKnowledgeDeliveryFor } from "../../../project-knowledge/index.js";
+import { agentMemoryDeliveryFor } from "../../../project-page/index.js";
+import type { RepositoryInspector } from "../../../project-workspace/repository/index.js";
 import {
   failureDetailOf,
   isTransientRuntimeFailure,
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
-import { resolveStartDirectory } from "../../runtime/start-directory/index.js";
+} from "../../../runtime/errors/index.js";
+import { resolveStartDirectory } from "../../../runtime/start-directory/index.js";
 import {
   NO_SESSION_SKILLS,
   type SessionSkill,
@@ -49,23 +49,23 @@ import {
   sessionSkillsFact,
   sessionSkillsRoute,
   withheldSessionSkills,
-} from "../../skills-sync/index.js";
-import type { NodeDatabaseOperations } from "../../storage/database/operations/index.js";
-import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
+} from "../../../skills-sync/index.js";
+import type { NodeDatabaseOperations } from "../../../storage/database/operations/index.js";
+import { MAIA_WORKER_SKILL } from "../../../worker-skill/index.js";
 import {
   FORK_HANDOFF_TURN_LIMIT,
   forkHandoff,
   SWITCH_PROMPT_CAP_BYTES,
   switchHandoff,
-} from "../handoff/index.js";
+} from "../../handoff/index.js";
 import {
   type HostAuthoritySetting,
   requireHostAuthorityEnabled,
   requireHostAuthorityExecutor,
-} from "../host-authority/index.js";
-import { logAutoResumeOutcome } from "../resume/index.js";
-import { RESUME_ATTEMPTS, sessionRuntimePolicy } from "../runtime/index.js";
-import type { SessionRuntimeActivation } from "../storage/index.js";
+} from "../../host-authority/index.js";
+import { logAutoResumeOutcome } from "../../resume/index.js";
+import { RESUME_ATTEMPTS, sessionRuntimePolicy } from "../../runtime/index.js";
+import type { SessionRuntimeActivation } from "../../storage/index.js";
 
 import { planAutoResume, resumeSessionsCut } from "./resume.js";
 
