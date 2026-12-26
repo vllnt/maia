@@ -21,15 +21,15 @@ import {
   runInteractionTestCli,
 } from "../../testing/built-interaction.js";
 import {
-  steerUnsupported,
-  testRegistration,
-} from "../../testing/executor-registry.js";
-import {
   grantToProject,
   setUpAsPerson,
   startFakeExecutorNode,
 } from "../../testing/fake-executor-node.js";
 import { makeFakeExecutorRuntimes } from "../../testing/fake-executors.js";
+import {
+  steerUnsupported,
+  testRegistration,
+} from "../../testing/fake-runtimes/index.js";
 
 // H6-CLI: the built CLI on two test Nodes. Node A runs the stock fake
 // executors and holds two accounts of one of them. Node B also declares an

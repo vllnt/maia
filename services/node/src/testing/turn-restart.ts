@@ -19,17 +19,17 @@ import { makeCodexExecutorRegistration } from "../harness/codex/index.js";
 import { makeTestProcessResourceManager } from "../runtime/process/resource/index.js";
 
 import { interactionTestPlatform } from "./built-interaction.js";
-import { fakeClaudeQuery, STREAMED_CHUNKS } from "./fake-claude-query.js";
+import { workspaceWorkerCli } from "./executor-node/index.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "./fake-codex-app-server.js";
 import { startFakeExecutorNode } from "./fake-executor-node.js";
 import { makeFakeExecutorRuntimes } from "./fake-executors.js";
+import { fakeClaudeQuery, STREAMED_CHUNKS } from "./fake-runtimes/index.js";
 import {
   readNodeDatabase,
   sessionTurns,
   setUpWorkspace,
   startSessionOn,
 } from "./restart-session.js";
-import { workspaceWorkerCli } from "./worker-cli.js";
 
 /** The harnesses a restart scenario runs: each streams a long answer from a stand-in. */
 export type StreamingHarness = "claude-code" | "codex-cli";

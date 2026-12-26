@@ -206,7 +206,7 @@ const vendorEnvironment = () =>
   );
 
 /**
- * The recorder's entry, run by `scripts/record-harness-fixtures.mjs` in a clean
+ * The recorder's entry, run by `scripts/harness/record-harness-fixtures.mjs` in a clean
  * home under a neutral hostname with the real names passed in. It writes the
  * committed fixtures; with no `MAIA_RECORD_FIXTURES` it does nothing. A vendor
  * CLI runs in this process's variables, the clean ones, without the recorder's.

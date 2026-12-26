@@ -183,8 +183,8 @@ start and the cutover use are listed, with what uses each, in
 A change that adds a command one of them uses adds its leaf there. Two tests
 hold the list, and each fails naming the leaf or the rule:
 
-- `scripts/quality/cli-qualification.test.mjs`, in `pnpm test:tooling`, over
-  `scripts/quality/cli-qualification.mjs`, which `pnpm check:static` (so CI)
+- `scripts/quality/cli/cli-qualification.test.mjs`, in `pnpm test:tooling`, over
+  `scripts/quality/cli/cli-qualification.mjs`, which `pnpm check:static` (so CI)
   and `pnpm check:changed` (so the pre-push hook, as `cli qualification`) also
   run. It fails when a listed leaf
   is not in the command tree or no CLI test runs it, when the list is shorter
@@ -204,7 +204,7 @@ hold the list, and each fails naming the leaf or the rule:
   asset. The tooling check fails if that test no longer reads the list, no
   longer runs both help calls, or is skipped.
 
-`node scripts/quality/cli-qualification.mjs --log` prints the qualification
+`node scripts/quality/cli/cli-qualification.mjs --log` prints the qualification
 log: the commit, and for each leaf what uses it and the tests that run it. Its
 pass at the recorded commit is the CLI qualification of the B7 slice.
 
@@ -433,7 +433,7 @@ check looks for each word of the test's own name in the file, so a name a
 `test.each` table builds cannot be quarantined; split that case out first. Each
 package that runs Vitest names `runner: "./vitest.runner.mjs"` in its
 `vitest.config.mjs`; that file passes Vitest's `TestRunner` to
-`withQuarantine` from `scripts/lib/test-quarantine.mjs`, and a tooling test
+`withQuarantine` from `scripts/lib/testing/test-quarantine.mjs`, and a tooling test
 fails when a package that runs Vitest does not. The runner prints an excused
 failure's errors, the first 20 lines of each, then a `::warning` with the
 test, the failure, the owner, the fix row and the expiry, and reports the
@@ -476,14 +476,14 @@ runner's speed moves the suite's total by up to 16% between runs, and single
 files vary in both directions, which no weights file predicts. Vitest's own split hashes the file paths, so the jobs
 hold equal file counts and unequal times, and the slowest job sets the pace.
 The Node package splits by measured time instead: its sequencer
-(`services/node/scripts/test-shard-sequencer.mjs`) puts the longest file first
+(`services/node/scripts/shards/test-shard-sequencer.mjs`) puts the longest file first
 into the lightest shard, from the seconds in
-`services/node/scripts/test-shard-weights.json`, and breaks ties by path, so
+`services/node/scripts/shards/test-shard-weights.json`, and breaks ties by path, so
 every job computes the same split. The file lists only the files over 2 s; any
 other file counts for 0.5 s.
 
 To refresh the weights, save the logs of the shard jobs and run
-`node services/node/scripts/refresh-test-shard-weights.mjs <log> [<log> ...]`;
+`node services/node/scripts/shards/refresh-test-shard-weights.mjs <log> [<log> ...]`;
 it reads the default reporter's `✓ src/a.test.ts (3 tests) 1234ms` lines and
 rewrites the file. One call, `gh api repos/vllnt/maia/actions/runs/<id>/logs`,
 saves every job log of a run in a zip archive. The committed weights come from
@@ -491,7 +491,7 @@ the shard logs of two CI runs on hosted runners, 50175641671 and 50176555796
 (17 December 2026). A stale file costs balance
 and never coverage: a file with no weight still runs in exactly one shard, and
 a weight for a deleted file does nothing. Refresh the weights when
-`node services/node/scripts/refresh-test-shard-weights.mjs --sums <log> [<log> ...]`
+`node services/node/scripts/shards/refresh-test-shard-weights.mjs --sums <log> [<log> ...]`
 exits 1 on the shard logs of one run. It rewrites nothing. For each shard it
 prints the shard's file time divided by that runner's speed: the median, over
 the shard's files that have a weight, of each file's measured time divided by

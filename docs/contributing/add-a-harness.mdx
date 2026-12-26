@@ -7,12 +7,12 @@ An executor is one harness the Node can run a Session on, named by one id. Addin
 
 ## The four points
 
-| Point      | What to add                                                                                                                                                                       | Where                                             |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| `registry` | The id in `EXECUTOR_IDS`. The Node must register it through the adapter folder's registration.                                                                                    | `packages/protocol/src/executor/policy.ts`        |
-| `adapter`  | One adapter folder whose registration spells the id and declares the executor's capabilities with `declareCapabilities`. Add the folder to the harness-literal rule's allow list. | `services/node/src/harness/<name>/`               |
-| `fixtures` | One replay fixture for each of the nine H3 scenarios, recorded with `node services/node/scripts/record-harness-fixtures.mjs <id>` and checked by `harness-fixture-scan.mjs`.      | `services/node/src/harness/replay/fixtures/<id>/` |
-| `docs`     | One page for the executor, listed in `docs/nav.json`.                                                                                                                             | `docs/executors/<id>.mdx`                         |
+| Point      | What to add                                                                                                                                                                          | Where                                             |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| `registry` | The id in `EXECUTOR_IDS`. The Node must register it through the adapter folder's registration.                                                                                       | `packages/protocol/src/executor/policy.ts`        |
+| `adapter`  | One adapter folder whose registration spells the id and declares the executor's capabilities with `declareCapabilities`. Add the folder to the harness-literal rule's allow list.    | `services/node/src/harness/<name>/`               |
+| `fixtures` | One replay fixture for each of the nine H3 scenarios, recorded with `node services/node/scripts/harness/record-harness-fixtures.mjs <id>` and checked by `harness-fixture-scan.mjs`. | `services/node/src/harness/replay/fixtures/<id>/` |
+| `docs`     | One page for the executor, listed in `docs/nav.json`.                                                                                                                                | `docs/executors/<id>.mdx`                         |
 
 A vendor CLI also needs its facts (command, label, package and update command) in `services/node/src/harness/registry/vendors.ts`, and its registration in the Node's executor list.
 
@@ -24,14 +24,14 @@ A vendor CLI's fixtures come from the real CLI, run by the recorder in a clean t
 
 An agent CLI that serves the Agent Client Protocol (ACP) on stdio needs no adapter folder. The generic adapter in `services/node/src/harness/acp/` runs it from one entry, declared in its own folder `services/node/src/executors/<id>/` and listed in `ACP_ENTRIES` (`services/node/src/harness/registry/acp.ts`): the id from `EXECUTOR_IDS`, the command a person approves, the arguments that start its ACP server, its process owner kind, the `authenticate` method it wants (when it reads cached credentials on request), the step that signs it in, its `readMode` (the ACP session mode in which it changes nothing or asks before every change, which the agent must confirm, or `unenforced`, which refuses every Session), and whether it loads a recorded session (`resume`) or takes a steer through an extension method (`steer`). The entry holds the `adapter` point; `registry`, `fixtures` and `docs` stay as for any executor.
 
-The check fails a source under `harness/acp/` that spells an executor id or an entry's command, so adding an ACP CLI changes no adapter file. The adapter is tested against `services/node/scripts/acp-stub-agent.mjs`, Maia's own ACP agent, which needs no vendor CLI, account or model.
+The check fails a source under `harness/acp/` that spells an executor id or an entry's command, so adding an ACP CLI changes no adapter file. The adapter is tested against `services/node/scripts/harness/acp-stub-agent.mjs`, Maia's own ACP agent, which needs no vendor CLI, account or model.
 
 ## The check
 
 `pnpm check:static` and `pnpm check:changed` run `node scripts/quality/add-harness.mjs`, so pull request CI runs it. It reads the executor ids from the protocol, the Node registrations from the harness folders and the ACP registry, the scenario names and the fixture folders from the replay kit, and the pages under `docs/executors/`, as source, so it runs before any build. A finding names the executor and the point, and `0 missing` is the pass:
 
 ```text
-services/node/src/harness/replay/fixtures/my-harness: [fixtures] my-harness: no fixture for the steer scenario; record them with node services/node/scripts/record-harness-fixtures.mjs my-harness
+services/node/src/harness/replay/fixtures/my-harness: [fixtures] my-harness: no fixture for the steer scenario; record them with node services/node/scripts/harness/record-harness-fixtures.mjs my-harness
 ```
 
 The test executor takes the `fixtures` point alone, because a test double has no adapter folder and no page.

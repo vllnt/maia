@@ -19,7 +19,7 @@ import { grantConnectionToProject } from "../../../testing/connection-access.js"
 import {
   steerUnsupported,
   testExecutorRegistry,
-} from "../../../testing/executor-registry.js";
+} from "../../../testing/fake-runtimes/index.js";
 import { setProjectInstructions } from "../../../testing/project-instructions.js";
 import {
   denyHostTurn,

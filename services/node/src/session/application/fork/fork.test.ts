@@ -9,7 +9,7 @@ import {
   steerUnsupported,
   testExecutorRegistry,
   testRegistration,
-} from "../../../testing/executor-registry.js";
+} from "../../../testing/fake-runtimes/index.js";
 import { forkBinding } from "../index.js";
 
 import { forkDigest } from "./fork.js";

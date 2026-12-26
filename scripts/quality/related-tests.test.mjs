@@ -16,11 +16,11 @@ import process from "node:process";
 import test from "node:test";
 
 import { repositoryRoot } from "../dev/environment.mjs";
-import { gitFixtureInjectedEnvironmentEntries } from "../lib/git-fixture-environment.mjs";
 import {
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../lib/process.mjs";
+import { gitFixtureInjectedEnvironmentEntries } from "../lib/testing/git-fixture-environment.mjs";
 
 import {
   judgeRuns,

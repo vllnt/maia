@@ -21,8 +21,8 @@ const read = (path) => readFileSync(`${repositoryRoot}/${path}`, "utf8");
 
 /** The build helpers every executable bundle shares. */
 const SHARED_BUNDLE_FILES = [
-  "scripts/lib/release-build.mjs",
-  "scripts/lib/standalone-executable.mjs",
+  "scripts/lib/release/release-build.mjs",
+  "scripts/lib/release/standalone-executable.mjs",
 ];
 
 /**
@@ -44,10 +44,10 @@ const BUILD_FILES = {
     "services/node/scripts/build-executable.mjs",
     "services/node/scripts/build-linux-process-host.mjs",
     "services/node/scripts/build-process-host.mjs",
-    "services/node/scripts/bundle-panel.mjs",
-    "services/node/scripts/native-host-plan.mjs",
-    "services/node/scripts/prebuilt-process-host.mjs",
-    "services/node/scripts/source-revision.mjs",
+    "services/node/scripts/bundle/bundle-panel.mjs",
+    "services/node/scripts/process-host/native-host-plan.mjs",
+    "services/node/scripts/process-host/prebuilt-process-host.mjs",
+    "services/node/scripts/bundle/source-revision.mjs",
   ],
   "@maiaos/panel#build": ["apps/panel/vite.config.ts"],
   "@maiaos/protocol#build": [

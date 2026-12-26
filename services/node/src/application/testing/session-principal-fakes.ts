@@ -24,7 +24,7 @@ import { fixtureControlServices } from "../../testing/control-services.js";
 import {
   steerUnsupported,
   testRegistration,
-} from "../../testing/executor-registry.js";
+} from "../../testing/fake-runtimes/index.js";
 import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
 import type { ControlServices } from "../requests/index.js";
 

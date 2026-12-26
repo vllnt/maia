@@ -14,7 +14,7 @@ import { parseHandoff } from "../../session/handoff/index.js";
 import {
   steerUnsupported,
   testRegistration,
-} from "../../testing/executor-registry.js";
+} from "../../testing/fake-runtimes/index.js";
 import { sessionPrincipalFixtureWithHeadroom } from "../testing/session-principal.js";
 
 /** Native resume refuses once, then a fresh runtime may itself recover. */

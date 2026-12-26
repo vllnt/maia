@@ -12,8 +12,8 @@ import type { Connection, Turn } from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import { makeTestProcessResourceManager } from "../../../runtime/process/resource/index.js";
-import { sdkArguments } from "../../../testing/claude-sdk-arguments.js";
-import { workspaceWorkerCli } from "../../../testing/worker-cli.js";
+import { workspaceWorkerCli } from "../../../testing/executor-node/index.js";
+import { sdkArguments } from "../../../testing/fake-runtimes/index.js";
 import type { ExecutorSessionActivationInput } from "../../conversation/index.js";
 import { forbiddenGatewayProxy } from "../../testing/gateway-proxy.js";
 import {

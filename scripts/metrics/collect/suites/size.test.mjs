@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 
-import { formatPayloadSizes } from "../../../lib/standalone-payload.mjs";
+import { formatPayloadSizes } from "../../../lib/release/standalone-payload.mjs";
 
 import {
   bundleSizes,

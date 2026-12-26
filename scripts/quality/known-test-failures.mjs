@@ -4,7 +4,7 @@ import { join } from "node:path";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { entryField } from "../lib/test-quarantine.mjs";
+import { entryField } from "../lib/testing/test-quarantine.mjs";
 
 import { runGit } from "./change-scope.mjs";
 import { defaultBase } from "./check-changed.mjs";

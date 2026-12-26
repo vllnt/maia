@@ -9,8 +9,8 @@ import {
   manifestPath,
   manifestScopes,
   plantedFixture,
-} from "../genericity.mjs";
-import { lineMatcher, readTerms } from "../private-data-policy.mjs";
+} from "../genericity/genericity.mjs";
+import { lineMatcher, readTerms } from "../genericity/private-data-policy.mjs";
 
 import {
   addressCheck,

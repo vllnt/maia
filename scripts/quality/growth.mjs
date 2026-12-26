@@ -2,11 +2,11 @@ import console from "node:console";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { acceptingDescription } from "../lib/github/api.mjs";
 import {
   descriptionTrailerValues,
   trailerValues,
-} from "../lib/commit-message.mjs";
-import { acceptingDescription } from "../lib/github-api.mjs";
+} from "../lib/github/commit-message.mjs";
 
 import { runGit } from "./change-scope.mjs";
 

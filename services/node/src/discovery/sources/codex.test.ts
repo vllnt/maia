@@ -8,7 +8,7 @@ import { TestClock } from "effect/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
-import { makeSilentHarness } from "../../testing/silent-harness.js";
+import { makeSilentHarness } from "../../testing/fake-runtimes/index.js";
 import {
   CODEX_DRIVER_SOURCE,
   codexListing,

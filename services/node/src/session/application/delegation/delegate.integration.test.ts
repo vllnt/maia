@@ -32,7 +32,7 @@ import {
 import {
   steerUnsupported,
   testRegistration,
-} from "../../../testing/executor-registry.js";
+} from "../../../testing/fake-runtimes/index.js";
 import { previewProofBinding } from "../../preview-proof/index.js";
 import {
   createSessionRequest,

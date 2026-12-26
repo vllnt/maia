@@ -3,7 +3,7 @@ import process from "node:process";
 import { parseArgs } from "node:util";
 
 import { isDirectRun } from "../../dev/environment.mjs";
-import { fetchGitHubJson, repositoryApiUrl } from "../../lib/github-api.mjs";
+import { fetchGitHubJson, repositoryApiUrl } from "../../lib/github/api.mjs";
 
 /**
  * `pnpm metrics:flakes`: the tests that failed and then passed on the same
@@ -17,7 +17,7 @@ import { fetchGitHubJson, repositoryApiUrl } from "../../lib/github-api.mjs";
  * runs, then one per green rerun and one per failed job; nothing else.
  */
 
-/** @typedef {import("../../lib/github-api.mjs").FetchJson} FetchJson */
+/** @typedef {import("../../lib/github/api.mjs").FetchJson} FetchJson */
 /** @typedef {Readonly<{ attempt: number; id: number; sha: string }>} RerunPassed */
 /** @typedef {Readonly<{ failure: string; job: string; run: number; sha: string; test: string }>} Flake */
 /** @typedef {Readonly<{ failures: number; job: string; lastFailure: string; runs: ReadonlyArray<number>; test: string }>} FlakeSummary */

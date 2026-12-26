@@ -26,7 +26,7 @@ import {
   testsOf,
   vitestPackages,
 } from "./related-tests.mjs";
-import { summarizeFlag, turboRunVerdict } from "./turbo-run.mjs";
+import { summarizeFlag, turboRunVerdict } from "./turbo/turbo-run.mjs";
 
 export { ownChangedPaths } from "./change-scope.mjs";
 
@@ -271,9 +271,9 @@ const policyScripts = [
   ["documentation-policy.mjs", "documentation policy"],
   ["documentation-contract.mjs", "documentation contract"],
   ["registry-parity.mjs", "registry parity"],
-  ["cli-grammar.mjs", "cli grammar"],
-  ["cli-qualification.mjs", "cli qualification"],
-  ["headless-surface.mjs", "headless surface"],
+  ["cli/cli-grammar.mjs", "cli grammar"],
+  ["cli/cli-qualification.mjs", "cli qualification"],
+  ["cli/headless-surface.mjs", "headless surface"],
   ["path-references.mjs", "path references"],
   ["environment-variables.mjs", "environment variables"],
   ["add-harness.mjs", "add harness"],
