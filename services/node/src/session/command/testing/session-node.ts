@@ -8,7 +8,7 @@ import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   steerUnsupported,
   testRegistration,
-} from "../../../testing/executor-registry.js";
+} from "../../../testing/fake-runtimes/index.js";
 import { makePreviewProofs } from "../../preview-proof/index.js";
 import type { SessionCommandServices } from "../requests.js";
 

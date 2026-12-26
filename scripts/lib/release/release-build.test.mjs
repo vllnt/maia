@@ -12,7 +12,7 @@ import { join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
-import { scanArtifact } from "../release/test-switch-scan.mjs";
+import { scanArtifact } from "../../release/test-switch-scan.mjs";
 
 import {
   buildDefines,
@@ -50,7 +50,7 @@ const build = (root, releaseBuild, compressPayload) =>
     displayName: "Tool Test",
     embeddedVersionIdentifier: "TOOL_TEST_VERSION",
     entryPoint: "src/bin.ts",
-    generatorPath: "scripts/lib/release-build.test.mjs",
+    generatorPath: "scripts/lib/release/release-build.test.mjs",
     packageDirectory: root,
     releaseBuild,
     repositoryRoot: root,

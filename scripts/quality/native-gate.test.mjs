@@ -989,7 +989,7 @@ const cliScratch = (options, setup = {}) => {
       "scripts/quality/native-outcome.mjs",
       "scripts/dev/environment.mjs",
       "scripts/lib/process.mjs",
-      "scripts/lib/git-fixture-environment.mjs",
+      "scripts/lib/testing/git-fixture-environment.mjs",
     ].forEach((path) => {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       copyFileSync(join(repositoryRoot, path), join(root, path));

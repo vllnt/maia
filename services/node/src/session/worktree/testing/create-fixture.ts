@@ -10,7 +10,7 @@ import {
   openOwnedDirectory,
   RepositoryReadoption,
 } from "../../../project-workspace/repository/index.js";
-import { steerUnsupported } from "../../../testing/executor-registry.js";
+import { steerUnsupported } from "../../../testing/fake-runtimes/index.js";
 import {
   executeSessionRequest,
   reconcileSessionActivations,

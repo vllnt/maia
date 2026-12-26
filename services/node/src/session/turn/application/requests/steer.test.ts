@@ -18,7 +18,7 @@ import {
   type PersistedCommandResult,
 } from "../../../../storage/journal/index.js";
 import { makeSessionTestDatabase } from "../../../../testing/database.js";
-import { testRegistration } from "../../../../testing/executor-registry.js";
+import { testRegistration } from "../../../../testing/fake-runtimes/index.js";
 import { makePreviewProofs } from "../../../preview-proof/index.js";
 import { nativeSteerCommand } from "../../storage/index.js";
 import { executeTurnRequest, type TurnRequestServices } from "../index.js";

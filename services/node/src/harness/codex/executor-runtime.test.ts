@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { steerUnsupported } from "../../testing/executor-registry.js";
+import { steerUnsupported } from "../../testing/fake-runtimes/index.js";
 import type { ExecutorRuntimeService } from "../conversation/index.js";
 
 import {

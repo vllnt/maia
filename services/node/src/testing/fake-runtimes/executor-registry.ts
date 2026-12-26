@@ -4,17 +4,17 @@ import type {
   ExecutorRegistration,
   ExecutorRegistry,
   ExecutorRuntimeService,
-} from "../harness/conversation/index.js";
+} from "../../harness/conversation/index.js";
 import {
   declareCapabilities,
   type ExecutorCapabilities,
   isVendorExecutor,
   makeExecutorRegistry,
-} from "../harness/registry/index.js";
+} from "../../harness/registry/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
 
 const RUN_INTERRUPT_QUEUE = { interrupt: true, queue: true, turnStart: true };
 

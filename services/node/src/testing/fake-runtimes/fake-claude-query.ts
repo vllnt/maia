@@ -6,7 +6,7 @@ import type {
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 
-import type { ClaudeQueryFunction } from "../harness/claude/index.js";
+import type { ClaudeQueryFunction } from "../../harness/claude/index.js";
 
 import { sdkArguments } from "./claude-sdk-arguments.js";
 

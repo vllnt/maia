@@ -20,7 +20,7 @@ import type { LiveTerminalRuntimeService } from "../../terminal/live/index.js";
 import {
   steerUnsupported,
   testExecutorRegistry,
-} from "../../testing/executor-registry.js";
+} from "../../testing/fake-runtimes/index.js";
 import { sessionRequestServices } from "../handlers/index.js";
 
 import { executeLocalControlRequest } from "./control-request.js";

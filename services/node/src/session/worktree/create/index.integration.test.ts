@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { makeExecutorRegistry } from "../../../harness/registry/index.js";
-import { testRegistration } from "../../../testing/executor-registry.js";
+import { testRegistration } from "../../../testing/fake-runtimes/index.js";
 import { executeSessionRequest } from "../../application/index.js";
 import { sessionStartRequestDigest } from "../../storage/record/index.js";
 import {

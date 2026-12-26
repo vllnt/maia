@@ -14,7 +14,7 @@ import type {
 import {
   steerUnsupported,
   testExecutorRegistry,
-} from "../testing/executor-registry.js";
+} from "../testing/fake-runtimes/index.js";
 
 import { readSessionPresentation } from "./session-list.js";
 

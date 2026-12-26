@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { URLSearchParams } from "node:url";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { fetchGitHubJson, repositoryApiUrl } from "../lib/github-api.mjs";
+import { fetchGitHubJson, repositoryApiUrl } from "../lib/github/api.mjs";
 import { runCommand, runRepositoryGit } from "../lib/process.mjs";
 import { isGreenCiRun } from "../release/publish/release-plan.mjs";
 
@@ -72,7 +72,7 @@ import { nativeProgramRoots } from "./native-programs.mjs";
 /** @typedef {Readonly<{ error: string } | { paths: ReadonlyArray<string> }>} ChangedPaths */
 
 /**
- * @typedef {import("../lib/github-api.mjs").FetchJson} FetchJson
+ * @typedef {import("../lib/github/api.mjs").FetchJson} FetchJson
  * @typedef {Readonly<{ base: string; url: string } | { reason: string }>} GreenBase
  */
 

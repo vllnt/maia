@@ -142,7 +142,7 @@ const pullRequestEnvironment = (overrides = {}) => ({
 const recordingFetch = (answer) => {
   /** @type {Array<Readonly<{ token: string; url: string }>>} */
   const requests = [];
-  /** @type {import("../../lib/github-api.mjs").FetchJson} */
+  /** @type {import("../../lib/github/api.mjs").FetchJson} */
   const fetchJson = (url, token) => {
     requests.push({ token, url: url.href });
     return typeof answer === "string"

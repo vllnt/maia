@@ -5,8 +5,8 @@ import { resolve } from "node:path";
 import process from "node:process";
 
 import { repositoryRoot } from "../../dev/environment.mjs";
-import { gitFixtureLocalEnvironmentVariables } from "../../lib/git-fixture-environment.mjs";
 import { runRepositoryGit } from "../../lib/process.mjs";
+import { gitFixtureLocalEnvironmentVariables } from "../../lib/testing/git-fixture-environment.mjs";
 import {
   defaultBase,
   requiredQuickCoverage,

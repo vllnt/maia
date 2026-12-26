@@ -17,32 +17,32 @@ import {
 import { Effect, FileSystem } from "effect";
 import { expect } from "vitest";
 
-import * as nodeEntry from "../index.js";
-
+import * as nodeEntry from "../../index.js";
 import {
   interactionCliResult,
   interactionTestEnvironment,
   interactionTestPlatform,
   interactionTestProfile,
   runInteractionTestCli,
-} from "./built-interaction.js";
-import {
-  type CoordinatorStep,
-  type CoordinatorToolResult,
-  startCoordinatorMcp,
-} from "./coordinator-mcp.js";
+} from "../built-interaction.js";
 import {
   grantToProject,
   nodeBundle,
   setUpAsPerson,
   startFakeExecutorNode,
-} from "./fake-executor-node.js";
+} from "../fake-executor-node.js";
 import {
   FAKE_EXECUTOR_HOLD_MARKER,
   FAKE_EXECUTOR_RUNTIME_NAME,
   fakeExecutorAnswer,
-} from "./fake-executors.js";
-import { idleHostCapacity } from "./host-capacity.js";
+} from "../fake-executors.js";
+import { idleHostCapacity } from "../host-capacity.js";
+
+import {
+  type CoordinatorStep,
+  type CoordinatorToolResult,
+  startCoordinatorMcp,
+} from "./coordinator-mcp.js";
 
 /**
  * Usability budget of the Skill's loop: fan out two Codex and two Claude Code

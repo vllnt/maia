@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, expect, test } from "vitest";
 
-import { buildStandaloneExecutable } from "../../../../scripts/lib/standalone-executable.mjs";
+import { buildStandaloneExecutable } from "../../../../scripts/lib/release/standalone-executable.mjs";
 
 import { bundlePanel } from "./bundle-panel.mjs";
 

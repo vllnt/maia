@@ -17,7 +17,7 @@ import {
 } from "../../harness/conversation/index.js";
 import { PREVIEW_TTL_MS } from "../../session/preview-proof/index.js";
 import { grantConnectionToProject } from "../../testing/connection-access.js";
-import { vendorExecutorRegistry } from "../../testing/executor-registry.js";
+import { vendorExecutorRegistry } from "../../testing/fake-runtimes/index.js";
 import { errorOf } from "../testing/board-session.js";
 import { driver, sessionOf, setGuards } from "../testing/orchestrator.js";
 import {

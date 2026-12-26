@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { acceptingDescription } from "./github-api.mjs";
+import { acceptingDescription } from "./api.mjs";
 
 /** @param {Readonly<NodeJS.ProcessEnv>} [overrides] */
 const pullRequestEnvironment = (overrides = {}) => ({
@@ -15,7 +15,7 @@ const pullRequestEnvironment = (overrides = {}) => ({
 const recordingFetch = (answer) => {
   /** @type {Array<string>} */
   const requests = [];
-  /** @type {import("./github-api.mjs").FetchJson} */
+  /** @type {import("./api.mjs").FetchJson} */
   const fetchJson = (url) => {
     requests.push(url.href);
     return answer instanceof Error

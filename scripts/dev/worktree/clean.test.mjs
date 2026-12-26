@@ -14,8 +14,8 @@ import { join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
-import { gitFixtureInjectedEnvironmentEntries } from "../../lib/git-fixture-environment.mjs";
 import { runIsolatedGit } from "../../lib/process.mjs";
+import { gitFixtureInjectedEnvironmentEntries } from "../../lib/testing/git-fixture-environment.mjs";
 import {
   developmentDirectories,
   ensureIsolation,
