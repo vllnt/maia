@@ -6,7 +6,7 @@ import { fileURLToPath, URL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { isDirectRun } from "../../dev/environment.mjs";
-import { trailerValues } from "../../lib/commit-message.mjs";
+import { trailerValues } from "../../lib/github/commit-message.mjs";
 
 import { gateReport } from "./report/gate.mjs";
 import {

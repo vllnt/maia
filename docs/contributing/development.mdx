@@ -1881,7 +1881,7 @@ leaves off. Three things follow:
    so a rerun after an edit sees the new text, and it fails when it cannot read
    the description. The same last paragraph accepts on its own: the
    `growth` and `metrics` jobs of a pull request read it with
-   `descriptionTrailerValues` (`scripts/lib/commit-message.mjs`), the
+   `descriptionTrailerValues` (`scripts/lib/github/commit-message.mjs`), the
    parser this check uses, and a merge group and a push read the squash
    message the queue writes from it. Those two jobs read the description
    on every pull request run; this check makes no API call when the commits

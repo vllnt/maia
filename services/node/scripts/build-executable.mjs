@@ -8,11 +8,11 @@ import { fileURLToPath, URL } from "node:url";
 import {
   releaseBuildFromEnvironment,
   sourceCommitFromEnvironment,
-} from "../../../scripts/lib/release-build.mjs";
+} from "../../../scripts/lib/release/release-build.mjs";
 import {
   buildStandaloneExecutable,
   npmPackageVersionOverrideFromEnvironment,
-} from "../../../scripts/lib/standalone-executable.mjs";
+} from "../../../scripts/lib/release/standalone-executable.mjs";
 import { NODE_BUNDLE_FILES } from "../dist/bundle/index.js";
 import {
   inspectManagedPiWorkerArtifact,

@@ -8,7 +8,7 @@ import { BaseSequencer } from "vitest/node";
 import {
   assignShards,
   defaultWeight,
-} from "../../../../scripts/lib/test-shards.mjs";
+} from "../../../../scripts/lib/testing/test-shards.mjs";
 
 import { WeightedShardSequencer } from "./test-shard-sequencer.mjs";
 

@@ -55,13 +55,13 @@ const fixture = (check) => {
   try {
     mkdirSync(dependency);
     cpSync(
-      new URL("../release/notices", import.meta.url),
+      new URL("../../release/notices", import.meta.url),
       join(root, "scripts/release/notices"),
       { recursive: true },
     );
     cpSync(
       new URL(
-        "../../node_modules/.pnpm/data-uri-to-buffer@4.0.1/node_modules/data-uri-to-buffer/README.md",
+        "../../../node_modules/.pnpm/data-uri-to-buffer@4.0.1/node_modules/data-uri-to-buffer/README.md",
         import.meta.url,
       ),
       join(dependency, "README.md"),
@@ -69,7 +69,7 @@ const fixture = (check) => {
     mkdirSync(join(dependency, "LICENSES"));
     cpSync(
       new URL(
-        "../../node_modules/.pnpm/@earendil-works+pi-mcp@1.0.0/node_modules/@earendil-works/pi-mcp/LICENSES/modelcontextprotocol-typescript-sdk.txt",
+        "../../../node_modules/.pnpm/@earendil-works+pi-mcp@1.0.0/node_modules/@earendil-works/pi-mcp/LICENSES/modelcontextprotocol-typescript-sdk.txt",
         import.meta.url,
       ),
       join(dependency, "LICENSES", "modelcontextprotocol-typescript-sdk.txt"),

@@ -175,7 +175,7 @@
       "env": ["MAIA_SENTINEL_PLANT"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/scripts/lib/git-fixture-environment.mjs",
+        "$TURBO_ROOT$/scripts/lib/testing/git-fixture-environment.mjs",
         "$TURBO_ROOT$/scripts/lib/test-environment.mjs"
       ]
     },
@@ -185,7 +185,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/fixtures/maia-core-skills/**",
-        "$TURBO_ROOT$/scripts/lib/git-fixture-environment.mjs",
+        "$TURBO_ROOT$/scripts/lib/testing/git-fixture-environment.mjs",
         "$TURBO_ROOT$/scripts/lib/test-environment.mjs"
       ]
     },
@@ -224,7 +224,7 @@
         "$TURBO_ROOT$/apps/web/src/**",
         "$TURBO_ROOT$/packages/protocol/src/**",
         "$TURBO_ROOT$/packages/sdk/src/**",
-        "$TURBO_ROOT$/scripts/lib/git-fixture-environment.mjs",
+        "$TURBO_ROOT$/scripts/lib/testing/git-fixture-environment.mjs",
         "$TURBO_ROOT$/scripts/lib/test-environment.mjs"
       ]
     },

@@ -3,13 +3,13 @@ import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import {
-  descriptionTrailerValues,
-  trailerValues,
-} from "../lib/commit-message.mjs";
-import {
   fetchGitHubJson,
   readPullRequestDescription,
-} from "../lib/github-api.mjs";
+} from "../lib/github/api.mjs";
+import {
+  descriptionTrailerValues,
+  trailerValues,
+} from "../lib/github/commit-message.mjs";
 import { runRepositoryGit } from "../lib/process.mjs";
 
 /**
@@ -83,7 +83,7 @@ const missingMessage = (missing) =>
 /**
  * @param {Readonly<{
  *   environment: Readonly<NodeJS.ProcessEnv>;
- *   fetchJson?: import("../lib/github-api.mjs").FetchJson;
+ *   fetchJson?: import("../lib/github/api.mjs").FetchJson;
  *   log: string;
  * }>} options
  * @returns {Promise<Verdict>}

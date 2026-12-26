@@ -95,7 +95,7 @@ const buildProject = (root, overrides = {}) =>
     displayName: "Tool Test",
     embeddedVersionIdentifier: "TOOL_TEST_VERSION",
     entryPoint: "src/bin.ts",
-    generatorPath: "scripts/lib/standalone-executable.test.mjs",
+    generatorPath: "scripts/lib/release/standalone-executable.test.mjs",
     packageDirectory: root,
     repositoryRoot: root,
     ...overrides,
@@ -501,7 +501,7 @@ const preparePiNotices = (root) => {
   );
   rmSync(join(dependency, "LICENSE"));
   cpSync(
-    new URL("../release/notices", import.meta.url),
+    new URL("../../release/notices", import.meta.url),
     join(root, "scripts/release/notices"),
     { recursive: true },
   );

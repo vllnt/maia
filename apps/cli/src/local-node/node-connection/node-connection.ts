@@ -27,7 +27,7 @@ const testRuntimeRootMissing = () =>
  * file must set it, and the options carry the Node origin to prove the suite
  * over a private-network reach listener (D-230). A release build defines
  * `MAIA_RELEASE_BUILD`, which folds this branch away with the names it reads
- * (`scripts/lib/release-build.mjs`).
+ * (`scripts/lib/release/release-build.mjs`).
  */
 const cliDiscoveryOptions = (
   profile?: string,

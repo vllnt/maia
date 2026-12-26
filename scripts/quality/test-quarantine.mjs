@@ -10,7 +10,7 @@ import {
   entryField,
   escapeWorkflowData,
   readEntries,
-} from "../lib/test-quarantine.mjs";
+} from "../lib/testing/test-quarantine.mjs";
 
 /**
  * Flaky test quarantine check (docs/contributing/testing.mdx#flaky-tests): each
