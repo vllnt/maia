@@ -25,8 +25,8 @@ import {
   CurrentNodeSettings,
   defaultNodeSettings,
 } from "../../settings/index.js";
+import { makeMemorySecretStore } from "../../testing/access/index.js";
 import { faultyFileSystem } from "../../testing/faulty-file-system.js";
-import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
 import {
   SECRET_STORE_MARKER_FILE,
   type SecretStoreMarker,

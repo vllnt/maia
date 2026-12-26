@@ -11,7 +11,7 @@ import {
   githubKeyRef,
   type SecretStoreService,
 } from "../secret-store/index.js";
-import { makeMemorySecretStore } from "../testing/memory-secret-store.js";
+import { makeMemorySecretStore } from "../testing/access/index.js";
 
 import { executeGithubRequest } from "./application.js";
 import { encodeAppKey } from "./client/index.js";

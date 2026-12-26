@@ -4,7 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, test } from "vitest";
 
 import { makeSessionTestDatabase } from "../../../../testing/database.js";
-import { seedRunningLiveTerminal } from "../../../../testing/live-terminal.js";
+import { seedRunningLiveTerminal } from "../../../../testing/processes/index.js";
 import {
   listTerminalEvents,
   MAX_SIGNED_SQLITE_INTEGER,

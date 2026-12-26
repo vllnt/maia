@@ -18,7 +18,7 @@ import { runCommand } from "../../lib/process.mjs";
 import {
   FEATURE_SOURCE_PATHS,
   listOperationSourcePaths,
-} from "../../quality/registry-parity.mjs";
+} from "../../quality/registry/registry-parity.mjs";
 import {
   environment as caseEnvironment,
   record as healthyRecord,

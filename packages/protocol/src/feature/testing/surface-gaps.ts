@@ -8,7 +8,7 @@ import type {
  * stays while the decision it names stands. A temporary kind names the UTC
  * day (`YYYY-MM-DD`) on which its owner next reviews every row of that
  * kind, at most 90 days ahead; past that day
- * `scripts/quality/registry-parity.mjs` fails until the owner closes the
+ * `scripts/quality/registry/registry-parity.mjs` fails until the owner closes the
  * rows or sets the next review day. A review day is not a removal promise.
  */
 type MaiaGapKindPolicies = Readonly<
@@ -68,7 +68,7 @@ type MaiaSurfaceGapOperation = Extract<
 
 /**
  * The named exception for each operation a person cannot use from the CLI or
- * from a paired client (D-354). `scripts/quality/registry-parity.mjs` reads
+ * from a paired client (D-354). `scripts/quality/registry/registry-parity.mjs` reads
  * this file: it fails a missing, repeated or stale row with the fix and prints
  * each reason in its inventory. No program reads a reason at run time, so the
  * table sits in `testing/`: no build emits it and lint refuses a production
@@ -229,7 +229,7 @@ type MaiaAgentToolGapKind = keyof typeof MAIA_AGENT_TOOL_GAP_KINDS;
 /**
  * The named exception for each operation a person reaches from the CLI or
  * Desktop that no Session tool projects and whose agent exposure does not
- * keep it for people. `scripts/quality/registry-parity.mjs` (B4) fails a
+ * keep it for people. `scripts/quality/registry/registry-parity.mjs` (B4) fails a
  * missing, repeated or stale row, so the table shrinks as agents get tools
  * and never grows unseen.
  */

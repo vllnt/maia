@@ -31,7 +31,7 @@ import {
   seeded,
   selectionOf,
   setVerdict,
-} from "../../testing/release-fixture.js";
+} from "../../testing/update/index.js";
 import { runProcess } from "../base/index.js";
 import { encodeSelection, POINTER_FORMAT } from "../base/index.js";
 

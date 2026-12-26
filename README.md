@@ -26,7 +26,7 @@ These are the design rules every change follows.
 - **One operation contract.** `packages/protocol` is the registry of every
   operation: its ID, schemas, risk, authorization scope, errors and
   receipt. The SDK, CLI, Node handlers and MCP and agent tools come from it
-  or are checked against it (`scripts/quality/registry-parity.mjs`).
+  or are checked against it (`scripts/quality/registry/registry-parity.mjs`).
 - **Preview, confirm, receipt.** A consequential change shows a preview,
   waits for an explicit confirmation, applies once with an idempotency key
   and leaves a receipt.
@@ -175,7 +175,7 @@ the Maia site per release tag:
 ### For AI tools
 
 - [`llms.txt`](./llms.txt): an index of the documentation and the component
-  READMEs, one line each. `node scripts/quality/llms-files.mjs --full <path>`
+  READMEs, one line each. `node scripts/quality/documentation/llms-files.mjs --full <path>`
   writes that index followed by the full text of every docs page.
 - [`AGENTS.md`](./AGENTS.md): the rules for every change, with the
   documentation and component maps.

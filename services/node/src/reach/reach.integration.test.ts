@@ -19,7 +19,7 @@ import {
   startInteractionTestNode,
   stopInteractionTestNode,
 } from "../testing/built-interaction.js";
-import { freePort, listeningAddresses } from "../testing/listeners.js";
+import { freePort, listeningAddresses } from "../testing/processes/index.js";
 
 // D-230, N2: the built CLI runs its suite through the built Node's
 // private-network listener. The listener binds 127.0.0.2, an address in the

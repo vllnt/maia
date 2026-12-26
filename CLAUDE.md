@@ -301,7 +301,7 @@ it.
   `pnpm dev:clean` removes the ones whose work landed.
 - Public documentation is authored as MDX in [`docs/`](./docs/index.mdx) and
   imported by the docs site per release tag; `CHANGELOG.md` sits at the root
-  (D-242). The [contract](./scripts/quality/documentation-contract.mjs) names
+  (D-242). The [contract](./scripts/quality/documentation/documentation-contract.mjs) names
   the layout. When vocabulary, commands, schemas or protocol support change,
   update the page in `docs/` in the same pull request, and put a decision under
   `### Decision` in the pull request body. A slice's status lives in its pull

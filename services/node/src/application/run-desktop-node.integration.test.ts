@@ -48,12 +48,12 @@ import {
 } from "../terminal/kept/index.js";
 import { interactionTestPlatform } from "../testing/built-interaction.js";
 import { startFakeExecutorNode } from "../testing/fake-executor-node.js";
-import { keptTerminalRecord } from "../testing/kept-terminal.js";
 import {
   freePort,
+  keptTerminalRecord,
   listenersSince,
   listeningAddresses,
-} from "../testing/listeners.js";
+} from "../testing/processes/index.js";
 import {
   allApprovalIds,
   answerAsPerson,

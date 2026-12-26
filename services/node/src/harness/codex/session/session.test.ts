@@ -25,12 +25,12 @@ import {
   type NodeRuntimeError,
 } from "../../../runtime/errors/index.js";
 import { gatewayKeyRef } from "../../../secret-store/index.js";
+import { makeMemorySecretStore } from "../../../testing/access/index.js";
+import { makeLeakScan } from "../../../testing/leak-scan.js";
 import {
   type FakeGateway,
   startFakeGateway,
-} from "../../../testing/fake-gateway.js";
-import { makeLeakScan } from "../../../testing/leak-scan.js";
-import { makeMemorySecretStore } from "../../../testing/memory-secret-store.js";
+} from "../../../testing/network/index.js";
 import { MAIA_WORKER_SKILL } from "../../../worker-skill/index.js";
 import type {
   ActivationPreparation,

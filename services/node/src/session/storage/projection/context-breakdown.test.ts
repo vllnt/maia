@@ -8,8 +8,8 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../../storage/schema/index.js";
+import { seedTestConnection } from "../../../testing/access/index.js";
 import { seedTestAgent } from "../../../testing/agent.js";
-import { seedTestConnection } from "../../../testing/connection-access.js";
 import { seedSessionTestWorkspace } from "../../../testing/database.js";
 
 import {

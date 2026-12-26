@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { foldersOf } from "../../../quality/path-references.mjs";
+import { foldersOf } from "../../../quality/gate-checks/path-references.mjs";
 import { planMove } from "../move.mjs";
 
 import { resolveSpecifier, rewriteImports } from "./imports.mjs";

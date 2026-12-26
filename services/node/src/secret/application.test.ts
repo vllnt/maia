@@ -19,7 +19,7 @@ import {
   namedSecretRef,
   type SecretStoreService,
 } from "../secret-store/index.js";
-import { makeMemorySecretStore } from "../testing/memory-secret-store.js";
+import { makeMemorySecretStore } from "../testing/access/index.js";
 import {
   insertSession,
   openPortLeaseDatabase,

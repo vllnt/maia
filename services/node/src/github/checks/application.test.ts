@@ -5,7 +5,7 @@ import { describe, expect } from "vitest";
 
 import { githubKeyRef } from "../../secret-store/index.js";
 import { makePreviewProofs } from "../../session/preview-proof/index.js";
-import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
+import { makeMemorySecretStore } from "../../testing/access/index.js";
 import { makeGithubHostClient, rerunArguments } from "../host/index.js";
 import {
   encodeAppKey,

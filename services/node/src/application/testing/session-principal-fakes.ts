@@ -20,12 +20,12 @@ import type {
   SessionWorktreeService,
 } from "../../session/worktree/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import { makeMemorySecretStore } from "../../testing/access/index.js";
 import { fixtureControlServices } from "../../testing/control-services.js";
 import {
   steerUnsupported,
   testRegistration,
 } from "../../testing/fake-runtimes/index.js";
-import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
 import type { ControlServices } from "../requests/index.js";
 
 export const freePorts: PortProbe = {

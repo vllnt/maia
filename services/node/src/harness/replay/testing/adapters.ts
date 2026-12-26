@@ -5,7 +5,7 @@ import { Effect, Redacted } from "effect";
 import type { ProcessResourceManagerService } from "../../../runtime/process/resource/index.js";
 import { gatewayKeyRef } from "../../../secret-store/index.js";
 import type { SessionRuntimeAdmission } from "../../../session/runtime/index.js";
-import { makeMemorySecretStore } from "../../../testing/memory-secret-store.js";
+import { makeMemorySecretStore } from "../../../testing/access/index.js";
 import {
   claudeCodeRegistration,
   makeClaudeExecutorRuntime,
