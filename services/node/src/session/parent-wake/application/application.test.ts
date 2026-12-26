@@ -43,7 +43,7 @@ import {
 import {
   steerUnsupported,
   vendorExecutorRegistry,
-} from "../../../testing/executor-registry.js";
+} from "../../../testing/fake-runtimes/index.js";
 import {
   addSessionBindingSequenceSql,
   addSessionExecutorSettingsSql,

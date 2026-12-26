@@ -31,7 +31,7 @@ import {
 import {
   steerUnsupported,
   testRegistration,
-} from "../../testing/executor-registry.js";
+} from "../../testing/fake-runtimes/index.js";
 import { sessionPrincipalFixtureWithHeadroom } from "../testing/session-principal.js";
 
 /** A runtime with an explicit resume declaration, recording the requests and turn port it receives. */

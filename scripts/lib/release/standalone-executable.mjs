@@ -15,7 +15,7 @@ import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 import * as Predicate from "effect/Predicate";
 import { build } from "esbuild";
 
-import { publishedChannelOf } from "../release/publish/version.mjs";
+import { publishedChannelOf } from "../../release/publish/version.mjs";
 
 import {
   collectNativeArtifacts,

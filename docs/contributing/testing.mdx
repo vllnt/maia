@@ -433,7 +433,7 @@ check looks for each word of the test's own name in the file, so a name a
 `test.each` table builds cannot be quarantined; split that case out first. Each
 package that runs Vitest names `runner: "./vitest.runner.mjs"` in its
 `vitest.config.mjs`; that file passes Vitest's `TestRunner` to
-`withQuarantine` from `scripts/lib/test-quarantine.mjs`, and a tooling test
+`withQuarantine` from `scripts/lib/testing/test-quarantine.mjs`, and a tooling test
 fails when a package that runs Vitest does not. The runner prints an excused
 failure's errors, the first 20 lines of each, then a `::warning` with the
 test, the failure, the owner, the fix row and the expiry, and reports the

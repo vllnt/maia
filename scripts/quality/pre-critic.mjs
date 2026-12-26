@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import { CANARY_PLAN } from "../benchmarks/canary-verify.mjs";
 import { KPIS } from "../benchmarks/measure.mjs";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { descriptionTrailerValues } from "../lib/commit-message.mjs";
+import { descriptionTrailerValues } from "../lib/github/commit-message.mjs";
 import { runCommand, runRepositoryGit } from "../lib/process.mjs";
 import { metricsDirectory } from "../metrics/history/history.mjs";
 import {

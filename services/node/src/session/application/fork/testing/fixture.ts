@@ -24,7 +24,7 @@ import {
 import {
   steerUnsupported,
   testRegistration,
-} from "../../../../testing/executor-registry.js";
+} from "../../../../testing/fake-runtimes/index.js";
 import { sessionStartRequestDigest } from "../../../storage/record/index.js";
 import { turnSendRequestDigest } from "../../../turn/storage/index.js";
 import { executeSessionRequest } from "../../index.js";

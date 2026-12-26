@@ -16,8 +16,8 @@ import test from "node:test";
 import { URL } from "node:url";
 
 import { repositoryRoot } from "../dev/environment.mjs";
-import { gitFixtureInjectedEnvironmentEntries } from "../lib/git-fixture-environment.mjs";
 import { runIsolatedGit } from "../lib/process.mjs";
+import { gitFixtureInjectedEnvironmentEntries } from "../lib/testing/git-fixture-environment.mjs";
 
 import {
   baseVariable,

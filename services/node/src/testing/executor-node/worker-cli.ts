@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 
-import type { WorkerCli } from "../harness/worker-mcp/index.js";
+import type { WorkerCli } from "../../harness/worker-mcp/index.js";
 
 /**
  * The CLI bundle this checkout built. A Node test runs from source, where no
@@ -12,7 +12,7 @@ import type { WorkerCli } from "../harness/worker-mcp/index.js";
 export const workspaceWorkerCli = (): WorkerCli => ({
   entries: [
     fileURLToPath(
-      new URL("../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
+      new URL("../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
     ),
   ],
   node: process.execPath,

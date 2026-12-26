@@ -24,6 +24,7 @@ import {
   runInteractionTestCli,
   runInteractionTestCliWith,
 } from "./built-interaction.js";
+import { workspaceWorkerCli } from "./executor-node/index.js";
 import {
   FAKE_CODEX_APP_SERVER_SOURCE,
   FAKE_CODEX_HANG_MARKER,
@@ -34,7 +35,6 @@ import {
   fakeExecutorAnswer,
   makeFakeExecutorRuntimes,
 } from "./fake-executors.js";
-import { workspaceWorkerCli } from "./worker-cli.js";
 
 type TaskItem = {
   readonly line: number;

@@ -12,8 +12,8 @@ import { fileURLToPath } from "node:url";
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
-const root = realpathSync(resolve(here, "../.."));
-const quarantineFile = resolve(here, "../quality/test-quarantine.json");
+const root = realpathSync(resolve(here, "../../.."));
+const quarantineFile = resolve(here, "../../quality/test-quarantine.json");
 
 /** Today in UTC, as `YYYY-MM-DD`. */
 export const currentDate = () => new Date().toISOString().slice(0, 10);

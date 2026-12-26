@@ -27,7 +27,7 @@ import {
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
 import { grantConnectionToProject } from "../../testing/access/index.js";
-import { vendorExecutorRegistry } from "../../testing/executor-registry.js";
+import { vendorExecutorRegistry } from "../../testing/fake-runtimes/index.js";
 import { executeRunLedgerRequest } from "../application.js";
 import type { RunLedgerRequest, RunLedgerResult } from "../store/index.js";
 

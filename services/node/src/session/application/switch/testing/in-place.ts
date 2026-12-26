@@ -18,7 +18,7 @@ import { scopedConnection } from "../../../../testing/database-files.js";
 import {
   steerUnsupported,
   testRegistration,
-} from "../../../../testing/executor-registry.js";
+} from "../../../../testing/fake-runtimes/index.js";
 import { executeSessionRequest } from "../../../index.js";
 
 import {

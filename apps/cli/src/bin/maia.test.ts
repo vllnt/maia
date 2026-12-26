@@ -26,6 +26,7 @@ import {
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const GUIDANCE_ROOT = fileURLToPath(new URL("../../guidance", import.meta.url));
+const SCRIPTS_LIB = new URL("../../../../scripts/lib/", import.meta.url);
 const FIXTURE_ROOT = fileURLToPath(
   new URL("../../../../scripts/fixtures/maia-core-skills", import.meta.url),
 );
@@ -666,8 +667,7 @@ type PayloadReader = {
 // shape that measurement reads.
 void test("records the standalone sizes the size gate reads and keeps removed code out", async () => {
   const reader = (await import(
-    new URL("../../../../scripts/lib/standalone-payload.mjs", import.meta.url)
-      .href
+    new URL("release/standalone-payload.mjs", SCRIPTS_LIB).href
   )) as PayloadReader;
   const sizes = reader.readPayloadSizes(CLI_BIN_PATH, CLI_PAYLOAD_SIZES_PATH);
   assert.notEqual(typeof sizes, "string", String(sizes));

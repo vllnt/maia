@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { makeExecutorRegistry } from "../../harness/registry/index.js";
-import { testRegistration } from "../../testing/executor-registry.js";
+import { testRegistration } from "../../testing/fake-runtimes/index.js";
 
 import { executeSessionCommandRequest } from "./requests.js";
 import { bound, fail, makeNode, run, runtime } from "./testing/session-node.js";

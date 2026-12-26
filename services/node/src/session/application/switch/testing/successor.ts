@@ -9,7 +9,7 @@ import { grantConnectionToProject } from "../../../../testing/access/index.js";
 import {
   steerUnsupported,
   testRegistration,
-} from "../../../../testing/executor-registry.js";
+} from "../../../../testing/fake-runtimes/index.js";
 import { executeSessionRequest } from "../../../index.js";
 
 import {

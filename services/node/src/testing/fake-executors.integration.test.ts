@@ -21,7 +21,7 @@ import {
 import {
   type CoordinatorToolResult,
   startCoordinatorMcp,
-} from "./coordinator-mcp.js";
+} from "./executor-node/index.js";
 import { setUpAsPerson, startFakeExecutorNode } from "./fake-executor-node.js";
 import {
   FAKE_EXECUTOR_HOLD_MARKER,

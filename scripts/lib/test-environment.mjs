@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 
-import { isBlockedGitFixtureVariable } from "./git-fixture-environment.mjs";
 import {
   isTemporaryDirectoryOwned,
   makeTemporaryDirectory,
 } from "./temporary-directory.mjs";
+import { isBlockedGitFixtureVariable } from "./testing/git-fixture-environment.mjs";
 
 /**
  * The hermetic environment of every `node:test` suite: `pnpm test:tooling`

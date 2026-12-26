@@ -10,7 +10,7 @@
   },
   "include": [
     "**/*.mjs",
-    "../../../scripts/lib/*.mjs",
+    "../../../scripts/lib/**/*.mjs",
     "../src/release/build.d.ts"
   ]
 }
