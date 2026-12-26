@@ -291,7 +291,7 @@ const policySteps = (input) => [
   ),
   {
     arguments: [
-      join(input.root, "scripts/quality/catalog-lock.mjs"),
+      join(input.root, "scripts/quality/arch/catalog-lock.mjs"),
       "--check",
     ],
     command: process.execPath,

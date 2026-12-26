@@ -6,7 +6,7 @@ import test from "node:test";
 
 import { initializeFixtureRepository } from "../lib/process.mjs";
 
-import { checks as manifestChecks } from "./architecture-manifest.mjs";
+import { checks as manifestChecks } from "./arch/architecture-manifest.mjs";
 import {
   checkArchitecturePageDrift,
   checkDocumentationDrift,
@@ -218,7 +218,7 @@ void test("the repository states the counts its code holds", () => {
 });
 
 const architecturePath = "docs/contributing/architecture.mdx";
-const fix = "scripts/quality/architecture-manifest.mjs";
+const fix = "scripts/quality/arch/architecture-manifest.mjs";
 
 /** @param {string} packages @param {ReadonlyArray<string>} stages */
 const architecturePage = (packages, stages) =>

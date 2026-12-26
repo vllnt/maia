@@ -9,7 +9,7 @@ import type { MaiaFeatureOperationDescriptor } from "../descriptor/index.js";
 import { MAIA_FEATURE_REGISTRY } from "../registry.js";
 
 /**
- * The registry as the catalog lock (`scripts/quality/catalog-lock.mjs`)
+ * The registry as the catalog lock (`scripts/quality/arch/catalog-lock.mjs`)
  * records it: each operation's risk, scope, surfaces and the JSON Schema of
  * its input, output and error, exported as the strict wire decoders read
  * them: `null` branches and all.

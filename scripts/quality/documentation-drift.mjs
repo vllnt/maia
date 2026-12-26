@@ -297,7 +297,7 @@ const stageFindings = (stages, checks) => {
       .filter(([label]) => !jobs.has(label))
       .map(
         ([label]) =>
-          `${architecturePage}: lists a CI job "${label}" that no check's ci field in scripts/quality/architecture-manifest.mjs names; fix the page`,
+          `${architecturePage}: lists a CI job "${label}" that no check's ci field in scripts/quality/arch/architecture-manifest.mjs names; fix the page`,
       ),
     ...[...jobs].flatMap((label) =>
       compareLists({
@@ -305,7 +305,7 @@ const stageFindings = (stages, checks) => {
         named: stages
           .filter(([name]) => name === label)
           .flatMap(([, ids]) => ids),
-        owner: "scripts/quality/architecture-manifest.mjs",
+        owner: "scripts/quality/arch/architecture-manifest.mjs",
         subject: `"${label}" checks`,
       }),
     ),

@@ -358,7 +358,7 @@ so a check can compare their structure. `manifest.json` lists every shard
 by path with the digest of its text, and the check fails a lock file in any
 shard folder that it does not list.
 
-`node scripts/quality/catalog-lock.mjs --check` runs in `pnpm check:static`
+`node scripts/quality/arch/catalog-lock.mjs --check` runs in `pnpm check:static`
 and the pre-push checks. It exits 1 on a breaking change, which depends on
 the role of the schema:
 

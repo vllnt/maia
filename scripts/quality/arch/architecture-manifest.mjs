@@ -4,11 +4,10 @@ import { join } from "node:path";
 import process from "node:process";
 import { parseArgs } from "node:util";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { runCommand } from "../lib/process.mjs";
-
-import { gateRunsLocally } from "./native-gate.mjs";
-import { NATIVE_UNAVAILABLE } from "./test-diff.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { runCommand } from "../../lib/process.mjs";
+import { gateRunsLocally } from "../native-gate.mjs";
+import { NATIVE_UNAVAILABLE } from "../test-diff.mjs";
 
 /**
  * Architecture guardrails (docs/contributing/architecture.mdx#guardrails):
@@ -146,13 +145,13 @@ export const checks = [
   }),
   solo({
     ci: "static checks job",
-    command: ["scripts/quality/catalog-lock.mjs", "--check"],
+    command: ["scripts/quality/arch/catalog-lock.mjs", "--check"],
     id: "catalog-lock",
     owner: "protocol maintainers",
     removal: "never: the lock records the contract the published clients read",
     rule: "a breaking operation contract change updates the catalog lock",
     runs: "pre-push; CI static checks",
-    source: "scripts/quality/catalog-lock.mjs",
+    source: "scripts/quality/arch/catalog-lock.mjs",
   }),
   solo({
     ci: "test job",
@@ -337,7 +336,7 @@ const ruleFields = /** @type {ReadonlyArray<keyof Rule>} */ (
   "id owner removal rule source".split(" ")
 );
 
-const manifestFix = "fill it in scripts/quality/architecture-manifest.mjs";
+const manifestFix = "fill it in scripts/quality/arch/architecture-manifest.mjs";
 
 /** @param {Check} check @returns {ReadonlyArray<string>} */
 const entryFindings = (check) => [
@@ -421,7 +420,7 @@ const resultFor = (check, { base, exists, run }) => {
   if (missing.length > 0)
     return {
       check,
-      detail: `${missing.join(", ")} is missing; restore the check or remove its entry from scripts/quality/architecture-manifest.mjs`,
+      detail: `${missing.join(", ")} is missing; restore the check or remove its entry from scripts/quality/arch/architecture-manifest.mjs`,
       outcome: "missing",
     };
   if (!check.local)
