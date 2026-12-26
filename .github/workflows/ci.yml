@@ -858,7 +858,7 @@ jobs:
             -- "$(command -v node)" scripts/quality/test-diff.mjs --target node
       - name: Run the agent collaboration primitives
         if: ${{ matrix.part == 'primitives' }}
-        run: pnpm --filter @maiaos/web exec playwright test --config playwright.primitives.config.ts
+        run: pnpm --filter @maiaos/web exec playwright test --config config/playwright.primitives.config.ts
       # A failed primitive does not hide the other primitives' rows.
       - name: Keep the primitives report
         if: ${{ !cancelled() && matrix.part == 'primitives' && steps.build.outcome == 'success' }}

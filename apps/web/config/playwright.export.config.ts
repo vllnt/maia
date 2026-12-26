@@ -9,8 +9,8 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   expect: { timeout: 15_000 },
   fullyParallel: false,
-  globalSetup: "./e2e/export/global-setup.ts",
-  outputDir: "../../.artifacts/playwright/web-export",
+  globalSetup: "../e2e/export/global-setup.ts",
+  outputDir: "../../../.artifacts/playwright/web-export",
   projects: [
     {
       name: "desktop",
@@ -28,7 +28,7 @@ export default defineConfig({
     },
   ],
   reporter: [["line"]],
-  testDir: "./e2e/export",
+  testDir: "../e2e/export",
   timeout: 60_000,
   use: {
     colorScheme: "light",
