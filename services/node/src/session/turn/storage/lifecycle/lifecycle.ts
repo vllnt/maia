@@ -15,37 +15,35 @@ import { Predicate, Schema } from "effect";
 import {
   makeNodeRuntimeError,
   type ProviderUsageLimit,
-} from "../../../runtime/errors/index.js";
+} from "../../../../runtime/errors/index.js";
 import {
   advanceSignedSqliteInteger,
   appendFollowUpEventWithMutation,
-} from "../../../storage/journal/index.js";
-import { inImmediateTransaction } from "../../../storage/transaction/index.js";
+} from "../../../../storage/journal/index.js";
+import { inImmediateTransaction } from "../../../../storage/transaction/index.js";
 import {
   markSessionActivity,
   reconcileSessionActivity,
   type TurnSignalChange,
-} from "../../activity/index.js";
+} from "../../../activity/index.js";
 import {
   type ChildTurnSettledState,
   recordChildWake,
-} from "../../parent-wake/storage/index.js";
-import { sessionRuntimePolicy } from "../../runtime/index.js";
+} from "../../../parent-wake/storage/index.js";
+import { sessionRuntimePolicy } from "../../../runtime/index.js";
 import {
   findSessionGrantRefusal,
   readSession,
   SESSION_AGGREGATE_TYPE,
   type SessionEventWrite,
   sessionRuntimeProfile,
-} from "../../storage/record/index.js";
-import { snapshotTurnTools } from "../../storage/tool-selection/index.js";
-import { utf8Prefix } from "../../stream/index.js";
+} from "../../../storage/record/index.js";
+import { snapshotTurnTools } from "../../../storage/tool-selection/index.js";
+import { utf8Prefix } from "../../../stream/index.js";
 import {
   persistUsageLimit,
   prepareUsageLimit,
-} from "../../usage-limit/index.js";
-
-import { moveTurnToQueueFront } from "./queue-order.js";
+} from "../../../usage-limit/index.js";
 import {
   decodeTurnRow,
   readTurn,
@@ -53,7 +51,9 @@ import {
   statementWithBigInts,
   type TurnRow,
   turnSelect,
-} from "./record.js";
+} from "../record/index.js";
+
+import { moveTurnToQueueFront } from "./queue-order.js";
 
 const TURN_FAILURE_SOURCE_STATES = [
   "queued",

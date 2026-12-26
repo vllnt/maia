@@ -6,30 +6,36 @@ import { DatabaseSync } from "node:sqlite";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { NodeRuntimeError } from "../../../runtime/errors/index.js";
+import { NodeRuntimeError } from "../../../../runtime/errors/index.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../../../storage/schema/index.js";
+} from "../../../../storage/schema/index.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
-} from "../../../testing/database.js";
-import { readSessionActivity } from "../../activity/index.js";
+} from "../../../../testing/database.js";
+import { readSessionActivity } from "../../../activity/index.js";
 import {
   claimQueuedSessionActivation,
   completeSessionActivation,
   createSession,
   listSessionEvents,
   startSession,
-} from "../../storage/index.js";
+} from "../../../storage/index.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
-} from "../../storage/record/index.js";
+} from "../../../storage/record/index.js";
+import { sendTurn } from "../queue/index.js";
+import { showTurn } from "../record/index.js";
+import {
+  turnInterruptRequestDigest,
+  turnSendRequestDigest,
+} from "../record/index.js";
 
 import {
   acknowledgeTurnInterrupt,
@@ -52,12 +58,6 @@ import {
   completeTurn,
   markTurnRunning,
 } from "./lifecycle.js";
-import { showTurn } from "./queries.js";
-import {
-  turnInterruptRequestDigest,
-  turnSendRequestDigest,
-} from "./request-digest.js";
-import { sendTurn } from "./send.js";
 
 const actorId = "actor_local_user";
 

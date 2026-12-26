@@ -1,18 +1,4 @@
 export {
-  type PreparedTurnAttachment,
-  prepareTurnAttachments,
-  readSessionAttachment,
-  readTurnAttachmentContent,
-  type TurnAttachmentContent,
-} from "./attachments.js";
-export {
-  type CheckedTurnSendParameters,
-  type CheckedTurnText,
-  checkTurnText,
-  confirmedCommandText,
-} from "./checked-text.js";
-export { listCompletedTurns, type TurnListEnd } from "./completed.js";
-export {
   acknowledgeTurnInterrupt,
   claimPreparedTurnInterrupt,
   fenceTurnInterruptUnknown,
@@ -26,7 +12,7 @@ export {
   type TurnInterruptParameters,
   type TurnInterruptResult,
   type TurnInterruptRuntimeSettlement,
-} from "./interrupt.js";
+} from "./lifecycle/index.js";
 export {
   claimAdoptedQueuedTurn,
   claimNextQueuedTurn,
@@ -47,29 +33,16 @@ export {
   type TurnCompactionRecord,
   type TurnFailureReason,
   type TurnFailureState,
-} from "./lifecycle.js";
-export {
-  listManagedPiHistory,
-  readForkTurn,
-  readRerunTurn,
-  showTurn,
-} from "./queries.js";
+} from "./lifecycle/index.js";
+export { listCompletedTurns, type TurnListEnd } from "./queue/index.js";
 export {
   cancelQueuedTurn,
   editQueuedTurn,
   type PromotedTurn,
   promoteQueuedTurn,
   readTurnQueue,
-} from "./queue.js";
-export { readDueUsageLimitTurns } from "./queue.js";
-export {
-  turnCancelRequestDigest,
-  turnInterruptRequestDigest,
-  turnPromoteDeliveryDigest,
-  turnQueueEditRequestDigest,
-  turnQueuePromoteRequestDigest,
-  turnSendRequestDigest,
-} from "./request-digest.js";
+} from "./queue/index.js";
+export { readDueUsageLimitTurns } from "./queue/index.js";
 export {
   checkTurnSend,
   queueTurnInCurrentTransaction,
@@ -77,5 +50,32 @@ export {
   sendAuthorizedTurn,
   sendTurn,
   turnSendResultFromCommand,
-} from "./send.js";
-export { nativeSendCommand, nativeSteerCommand } from "./steer.js";
+} from "./queue/index.js";
+export { nativeSendCommand, nativeSteerCommand } from "./queue/index.js";
+export {
+  type PreparedTurnAttachment,
+  prepareTurnAttachments,
+  readSessionAttachment,
+  readTurnAttachmentContent,
+  type TurnAttachmentContent,
+} from "./record/index.js";
+export {
+  type CheckedTurnSendParameters,
+  type CheckedTurnText,
+  checkTurnText,
+  confirmedCommandText,
+} from "./record/index.js";
+export {
+  listManagedPiHistory,
+  readForkTurn,
+  readRerunTurn,
+  showTurn,
+} from "./record/index.js";
+export {
+  turnCancelRequestDigest,
+  turnInterruptRequestDigest,
+  turnPromoteDeliveryDigest,
+  turnQueueEditRequestDigest,
+  turnQueuePromoteRequestDigest,
+  turnSendRequestDigest,
+} from "./record/index.js";

@@ -8,20 +8,20 @@ import type {
 } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { defaultTurnAttachmentLimits } from "../../../configuration/index.js";
-import { NodeRuntimeError } from "../../../runtime/errors/index.js";
-import { makeSessionTestDatabase } from "../../../testing/database.js";
-import { makeReadySession } from "../../../testing/ready-session.js";
+import { defaultTurnAttachmentLimits } from "../../../../configuration/index.js";
+import { NodeRuntimeError } from "../../../../runtime/errors/index.js";
+import { makeSessionTestDatabase } from "../../../../testing/database.js";
+import { makeReadySession } from "../../../../testing/ready-session.js";
+import { claimNextQueuedTurn } from "../lifecycle/index.js";
+import { sendTurn } from "../queue/index.js";
 
 import {
   prepareTurnAttachments,
   readSessionAttachment,
   readTurnAttachmentContent,
 } from "./attachments.js";
-import { claimNextQueuedTurn } from "./lifecycle.js";
 import { showTurn } from "./queries.js";
 import { turnSendRequestDigest } from "./request-digest.js";
-import { sendTurn } from "./send.js";
 
 const actorId = "actor_local_user";
 const recordedAt = "2026-08-10T08:00:04.000Z";

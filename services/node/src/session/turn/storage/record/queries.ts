@@ -10,7 +10,7 @@ import {
 import { type TurnShowResult, turnShowResultSchema } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { HANDOFF_FROM_SQL } from "../../handoff/index.js";
+import { HANDOFF_FROM_SQL } from "../../../handoff/index.js";
 
 import { readTurnAttachmentRecords } from "./attachments.js";
 import {

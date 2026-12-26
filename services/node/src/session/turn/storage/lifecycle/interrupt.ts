@@ -3,12 +3,12 @@ import type { DatabaseSync } from "node:sqlite";
 import { type CommandReceipt, type Turn, turnSchema } from "@maiaos/protocol";
 import { Effect, Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../../../command-receipt/storage/index.js";
-import { appendEvent } from "../../../events/index.js";
+import { commandReceiptFromPersisted } from "../../../../command-receipt/storage/index.js";
+import { appendEvent } from "../../../../events/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../../../runtime/errors/index.js";
+} from "../../../../runtime/errors/index.js";
 import {
   advanceSignedSqliteInteger,
   appendFollowUpEventWithMutation,
@@ -16,24 +16,24 @@ import {
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../../../storage/journal/index.js";
-import { markSessionActivity } from "../../activity/index.js";
-import { recordChildWake } from "../../parent-wake/storage/index.js";
-import { sessionRuntimePolicy } from "../../runtime/index.js";
+} from "../../../../storage/journal/index.js";
+import { markSessionActivity } from "../../../activity/index.js";
+import { recordChildWake } from "../../../parent-wake/storage/index.js";
+import { sessionRuntimePolicy } from "../../../runtime/index.js";
 import {
   readSession,
   SESSION_AGGREGATE_TYPE,
   type SessionEventWrite,
   sessionRuntimeProfile,
-} from "../../storage/record/index.js";
-
-import { interruptTurn } from "./lifecycle.js";
+} from "../../../storage/record/index.js";
 import {
   readTurn,
   readTurnRow,
   statementWithBigInts,
   type TurnRow,
-} from "./record.js";
+} from "../record/index.js";
+
+import { interruptTurn } from "./lifecycle.js";
 
 export const TURN_INTERRUPT_METHOD = "turn.interrupt" as const;
 export const TURN_INTERRUPT_AGGREGATE_TYPE = "turn-interrupt" as const;

@@ -3,31 +3,31 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { listAggregateEvents } from "../../../events/index.js";
-import { makeSessionTestDatabase } from "../../../testing/database.js";
-import { makeReadySession } from "../../../testing/ready-session.js";
-import { listSessionEvents } from "../../storage/index.js";
-import { readSession } from "../../storage/record/index.js";
-
-import { checkTurnText } from "./checked-text.js";
+import { listAggregateEvents } from "../../../../events/index.js";
+import { makeSessionTestDatabase } from "../../../../testing/database.js";
+import { makeReadySession } from "../../../../testing/ready-session.js";
+import { listSessionEvents } from "../../../storage/index.js";
+import { readSession } from "../../../storage/record/index.js";
 import {
   claimNextQueuedTurn,
   completeTurn,
   markTurnRunning,
-} from "./lifecycle.js";
-import { showTurn } from "./queries.js";
+} from "../lifecycle/index.js";
+import { checkTurnText } from "../record/index.js";
+import { showTurn } from "../record/index.js";
+import {
+  turnCancelRequestDigest,
+  turnQueueEditRequestDigest,
+  turnQueuePromoteRequestDigest,
+  turnSendRequestDigest,
+} from "../record/index.js";
+
 import {
   cancelQueuedTurn,
   editQueuedTurn,
   promoteQueuedTurn,
   readTurnQueue,
 } from "./queue.js";
-import {
-  turnCancelRequestDigest,
-  turnQueueEditRequestDigest,
-  turnQueuePromoteRequestDigest,
-  turnSendRequestDigest,
-} from "./request-digest.js";
 import { sendTurn } from "./send.js";
 
 const actorId = "actor_local_user";
