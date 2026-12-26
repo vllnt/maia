@@ -1,14 +1,5 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
 import test from "node:test";
 
 import {
@@ -18,15 +9,11 @@ import {
   checkLock,
   compareSchemas,
   exitCodeOf,
-  placementOf,
-  readLock,
   serializeLock,
-  shardCapacity,
 } from "./catalog-lock.mjs";
 
 /**
  * @typedef {import("./catalog-lock.mjs").CatalogOperation} CatalogOperation
- * @typedef {import("./catalog-lock.mjs").Lock} Lock
  * @typedef {import("./catalog-lock.mjs").LockFile} LockFile
  * @typedef {import("./catalog-lock.mjs").Shard} Shard
  */
@@ -416,14 +403,6 @@ const lockCases = [
     name: "unknown shard in a shard folder",
   },
   {
-    finding: "bogus.lock.json: manifest.json does not list it",
-    lock: {
-      ...lock,
-      files: [...lock.files, { name: "bogus.lock.json", text: "{}" }],
-    },
-    name: "unknown shard outside every shard folder",
-  },
-  {
     finding: "shard-01/empty.lock.json: it locks no operation",
     lock: serializeLock([
       ...shards,
@@ -482,108 +461,6 @@ void test("writes each stored schema on one line beside pretty-printed operation
   assert.deepEqual(checkLock(lock, [operation]), {
     additive: [],
     breaking: [],
-  });
-});
-
-/** @param {number} count */
-const domainsOf = (count) =>
-  Array.from(
-    { length: count },
-    (_, index) => `domain-${String(index).padStart(2, "0")}`,
-  );
-
-/** @param {string} name */
-const folderOf = (name) => name.slice(0, name.indexOf("/"));
-
-void test("places the sorted domains ten to a shard folder, in whatever order they come", () => {
-  const domains = domainsOf(25);
-  const place = placementOf(domains);
-  const names = domains.map(place);
-  assert.deepEqual(names, domains.map(placementOf(domains.toReversed())));
-  assert.equal(names[0], "shard-01/domain-00.lock.json");
-  assert.equal(names[24], "shard-03/domain-24.lock.json");
-  const folders = [...new Set(names.map(folderOf))];
-  assert.deepEqual(
-    folders.map(
-      (folder) => names.filter((name) => folderOf(name) === folder).length,
-    ),
-    [shardCapacity, shardCapacity, 5],
-  );
-});
-
-void test("names every shard file of a large registry in the manifest, within the capacity", () => {
-  const large = serializeLock(
-    domainsOf(25).map((domain) => ({ ...board, domain })),
-  );
-  const names = large.files.map(({ name }) => name);
-  /** @type {{ shards: Record<string, string> }} */
-  const manifest = JSON.parse(large.manifest ?? "{}");
-  assert.deepEqual(Object.keys(manifest.shards), names);
-  new Set(names.map(folderOf)).forEach((folder) => {
-    assert.ok(
-      names.filter((name) => folderOf(name) === folder).length <= shardCapacity,
-      folder,
-    );
-  });
-});
-
-/** @param {string} root @param {Lock} written */
-const writeTo = (root, { files, manifest }) => {
-  [...files, { name: "manifest.json", text: manifest ?? "" }].forEach(
-    ({ name, text }) => {
-      mkdirSync(dirname(join(root, name)), { recursive: true });
-      writeFileSync(join(root, name), text);
-    },
-  );
-};
-
-/** @param {(root: string) => void} body */
-const inFolder = (body) => {
-  const root = mkdtempSync(join(tmpdir(), "catalog-lock-"));
-  try {
-    body(root);
-  } finally {
-    rmSync(root, { force: true, recursive: true });
-  }
-};
-
-void test("reads every lock file in any folder, and the manifest at the root", () => {
-  inFolder((root) => {
-    writeTo(root, {
-      files: [
-        { name: "a.lock.json", text: "1" },
-        { name: "shard-01/b.lock.json", text: "2" },
-        { name: "shard-01/notes.txt", text: "x" },
-        { name: "shard-02/deeper/c.lock.json", text: "3" },
-      ],
-      manifest: "{}",
-    });
-    const found = readLock(root);
-    assert.deepEqual(
-      found.files.map(({ name }) => name),
-      ["a.lock.json", "shard-01/b.lock.json", "shard-02/deeper/c.lock.json"],
-    );
-    assert.equal(found.manifest, "{}");
-  });
-});
-
-void test("refuses a stray file and a hand-edited lock read from the shard folders", () => {
-  inFolder((root) => {
-    writeTo(root, lock);
-    const lockPath = join(root, "shard-01/board.lock.json");
-    assert.deepEqual(checkLock(readLock(root), [operation]).breaking, []);
-    writeFileSync(join(root, "shard-01/stray.lock.json"), "{}");
-    assert.deepEqual(checkLock(readLock(root), [operation]).breaking, [
-      "shard-01/stray.lock.json: manifest.json does not list it",
-    ]);
-    rmSync(join(root, "shard-01/stray.lock.json"));
-    writeFileSync(
-      lockPath,
-      readFileSync(lockPath, "utf8").replace('"since": "', '"since": "x'),
-    );
-    assert.deepEqual(checkLock(readLock(root), [operation]).breaking, [
-      "shard-01/board.lock.json: its text does not match the digest manifest.json records; run --write",
-    ]);
   });
 });
 

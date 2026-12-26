@@ -3,24 +3,24 @@ import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
-  rmdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { registerHooks } from "node:module";
-import { dirname, join, posix, sep } from "node:path";
+import { dirname, join, posix } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
+import * as lockLayout from "./catalog-shards/catalog-shards.mjs";
+
 /**
  * The catalog lock: one `packages/protocol/catalog/shard-NN/<domain>.lock.json`
- * per feature of the operation registry, ten to a shard folder, filled in
- * the sorted order of the domains. Each entry records an operation's
- * risk, scope, surfaces, the protocol version it entered the lock under and
+ * per feature of the operation registry, ten to a folder. Each entry records
+ * an operation's risk, scope, surfaces, the protocol version it entered the
+ * lock under and
  * the digests of its input, output and error JSON Schema, which
  * `packages/protocol/src/feature/testing/catalog.ts` exports from Effect
  * Schema. The shard keeps those schemas, so `--check` compares structure:
@@ -43,10 +43,7 @@ export const catalogDirectory = join(
   repositoryRoot,
   "packages/protocol/catalog",
 );
-const lockSuffix = ".lock.json";
 export const manifestName = "manifest.json";
-/** The most lock files one shard folder holds. */
-export const shardCapacity = 10;
 /** A subtree this long that repeats within a shard goes to `schemas` once. */
 const sharedSubtreeLength = 40;
 /** Hex digits of a shared subtree's digest that name it in `schemas`. */
@@ -639,7 +636,7 @@ const expanderOf = (shard) => {
  * @param {Shard} shard @returns {ReadonlyMap<string, JsonObject>}
  */
 const expandShard = (shard) => {
-  const name = `${shard.domain}${lockSuffix}`;
+  const name = `${shard.domain}${lockLayout.lockSuffix}`;
   checkHeader(shard, name);
   const { expand, reached } = expanderOf(shard);
   const digests = new Set(
@@ -785,36 +782,19 @@ const shardText = ({ domain, operations, schemas, schemaVersion }) => {
 const textDigestOf = (text) =>
   `sha256:${createHash("sha256").update(text).digest("hex")}`;
 
-/** Code-unit order, which no locale changes. @param {string} left @param {string} right */
-const inOrder = (left, right) => Number(left > right) - Number(left < right);
-
-/**
- * Where each domain's lock file goes: the sorted domains fill `shard-01`,
- * `shard-02` and so on, `shardCapacity` to a folder, so the same registry
- * always gets the same paths.
- * @param {ReadonlyArray<string>} domains @returns {(domain: string) => string}
- */
-export const placementOf = (domains) => {
-  const sorted = domains.toSorted(inOrder);
-  return (domain) => {
-    const shard = Math.floor(sorted.indexOf(domain) / shardCapacity) + 1;
-    return `shard-${String(shard).padStart(2, "0")}/${domain}${lockSuffix}`;
-  };
-};
-
 /**
  * The lock files of some shards, and the manifest that names each with the
  * digest of its text.
  * @param {ReadonlyArray<Shard>} shards @returns {Lock}
  */
 export const serializeLock = (shards) => {
-  const placed = placementOf(shards.map(({ domain }) => domain));
+  const placed = lockLayout.placementOf(shards.map(({ domain }) => domain));
   const files = shards
     .map((shard) => ({
       name: placed(shard.domain),
       text: shardText(shard),
     }))
-    .toSorted((left, right) => inOrder(left.name, right.name));
+    .toSorted((left, right) => lockLayout.inOrder(left.name, right.name));
   const manifest = {
     schemaVersion: CATALOG_LOCK_SCHEMA_VERSION,
     shards: Object.fromEntries(
@@ -824,22 +804,9 @@ export const serializeLock = (shards) => {
   return { files, manifest: `${JSON.stringify(manifest, undefined, 2)}\n` };
 };
 
-/**
- * Every lock file under the directory, in any folder, as a `/` path, so a
- * file the manifest does not vouch for fails wherever it sits.
- * @param {string} directory @returns {ReadonlyArray<string>}
- */
-const lockNamesOf = (directory) =>
-  existsSync(directory)
-    ? readdirSync(directory, { encoding: "utf8", recursive: true })
-        .map((name) => name.split(sep).join("/"))
-        .filter((name) => name.endsWith(lockSuffix))
-        .toSorted(inOrder)
-    : [];
-
 /** @param {string} directory @returns {Lock} */
 export const readLock = (directory) => ({
-  files: lockNamesOf(directory).map((name) => ({
+  files: lockLayout.lockNamesOf(directory).map((name) => ({
     name,
     text: readFileSync(join(directory, name), "utf8"),
   })),
@@ -852,18 +819,13 @@ export const readLock = (directory) => ({
 const writeLock = (directory, { files, manifest }) => {
   mkdirSync(directory, { recursive: true });
   const names = new Set(files.map(({ name }) => name));
-  lockNamesOf(directory)
+  lockLayout
+    .lockNamesOf(directory)
     .filter((name) => !names.has(name))
     .forEach((name) => {
       rmSync(join(directory, name));
     });
-  readdirSync(directory, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => join(directory, entry.name))
-    .filter((folder) => readdirSync(folder).length === 0)
-    .forEach((folder) => {
-      rmdirSync(folder);
-    });
+  lockLayout.pruneEmptyFolders(directory);
   files.forEach(({ name, text }) => {
     mkdirSync(dirname(join(directory, name)), { recursive: true });
     writeFileSync(join(directory, name), text);
@@ -905,7 +867,7 @@ const readShard = ({ name, text }, expected) => {
       ],
     };
   const shard = /** @type {Shard} */ (JSON.parse(text));
-  const domain = posix.basename(name, lockSuffix);
+  const domain = posix.basename(name, lockLayout.lockSuffix);
   return {
     problems: [
       ...(shard.domain === domain
