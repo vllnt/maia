@@ -25,7 +25,7 @@ const escaped = (text: string) =>
 const CI_EXCLUDED = Object.entries(
   JSON.parse(
     readFileSync(
-      new URL("playwright.ci-exclusions.json", import.meta.url),
+      new URL("config/playwright.ci-exclusions.json", import.meta.url),
       "utf8",
     ),
   ) as Exclusions,
@@ -146,8 +146,8 @@ export default defineConfig({
     ["json", { outputFile: "../../.artifacts/playwright/web-report.json" }],
   ],
   testDir: "./e2e",
-  // The export's specs need its static host: `playwright.export.config.ts` runs them.
-  // The primitives' journeys use no browser: `playwright.primitives.config.ts` runs them.
+  // The export's specs need its static host: `config/playwright.export.config.ts` runs them.
+  // The primitives' journeys use no browser: `config/playwright.primitives.config.ts` runs them.
   testIgnore: ["export/**", "primitives/**"],
   // The specs: `e2e/flows/flows.test.ts` is a vitest check over them, not a spec.
   testMatch: "**/*.spec.ts",

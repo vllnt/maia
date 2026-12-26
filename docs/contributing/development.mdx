@@ -185,7 +185,7 @@ a violation and raise the baseline to match. It reads
 `dependency-graph-baseline.json`, `reachable-files-baseline.json`,
 `type-escapes-baseline.json` and `native-gate-baselines.json` under
 `scripts/quality/`, and the tests CI leaves out of the web E2E job
-(`apps/web/playwright.ci-exclusions.json`). The same command runs the
+(`apps/web/config/playwright.ci-exclusions.json`). The same command runs the
 [folder and file size check](#folders-and-files-stay-small). A new entry, or a
 count above the base's, fails with the file and the entry: fix the code,
 never the baseline. A new baseline file passes. A file that git sees as

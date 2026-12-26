@@ -21,7 +21,7 @@ type Exclusions = Readonly<Record<string, Readonly<Record<string, Entry>>>>;
 
 const E2E = join(import.meta.dirname, "..");
 const EXCLUSIONS = JSON.parse(
-  readFileSync(join(E2E, "../playwright.ci-exclusions.json"), "utf8"),
+  readFileSync(join(E2E, "../config/playwright.ci-exclusions.json"), "utf8"),
 ) as Exclusions;
 const CAUSES = new Set(["product", "seeded-order", "test-drift"]);
 /** The projects the web E2E job runs (`.github/workflows/ci.yml`). */

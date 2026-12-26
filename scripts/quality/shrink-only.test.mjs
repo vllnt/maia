@@ -220,7 +220,7 @@ void test("a type import that turns static and closes a static cycle still fails
 });
 
 void test("a test CI leaves out of the web E2E job is never added, and its cause may change", () => {
-  const exclusions = covered("apps/web/playwright.ci-exclusions.json");
+  const exclusions = covered("apps/web/config/playwright.ci-exclusions.json");
   const entry = { cause: "product", owner: "web app", why: "a reason" };
   const base = { "shell/a.spec.ts": { "a test": entry } };
   const added = { "shell/a.spec.ts": { "a test": entry, "b test": entry } };

@@ -27,7 +27,7 @@ export const desktopRendererTestArguments = (headed) => [
   "playwright",
   "test",
   "--config",
-  "playwright.export.config.ts",
+  "config/playwright.export.config.ts",
   "--workers=1",
   ...(headed ? ["--headed"] : []),
 ];
