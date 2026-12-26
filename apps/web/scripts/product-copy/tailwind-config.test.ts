@@ -13,7 +13,7 @@ const appRoot = fileURLToPath(new URL("../..", import.meta.url));
 const generatedCss = (): string =>
   execFileSync(
     "node_modules/.bin/tailwindcss",
-    ["--config", "tailwind.config.ts"],
+    ["--config", "config/tailwind.config.ts"],
     { cwd: appRoot, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
   );
 

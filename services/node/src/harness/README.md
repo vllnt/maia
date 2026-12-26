@@ -38,7 +38,7 @@ The approval scenario runs a Session that may write, so a vendor recording needs
 
 `maia-agent` records and replays the same way: the recorder puts a `maia` first on the recording's `PATH` that runs `scripts/harness-maia-agent.mjs`, which runs `maia agent` from the built `@maiaos/agent` package. The scripted model answers with Pi's tool names (`question`, `read`) when the request offers the `question` tool, and a fixture names the checkout by `<repository>`, since Pi's system prompt names where its package keeps its documentation. Its approval scenario runs a reading Session: the agent asks through its question tool. `pi` records the same way with the official `pi` from the built `@maiaos/agent` package's dependency standing first on the recording's `PATH`.
 
-`claude-code`, `codex-cli`, `maia-agent` and `pi` replay all nine scenarios. `KNOWN_GAPS` in `replay/testing/fixture.ts` lists each executor that does not, with the reason and the scenarios it replays all the same; the suite prints each gap. Today it is empty.
+`claude-code`, `codex-cli`, `maia-agent` and `pi` replay all nine scenarios. `KNOWN_GAPS` in `replay/capture/testing/fixture.ts` lists each executor that does not, with the reason and the scenarios it replays all the same; the suite prints each gap. Today it is empty.
 
 `installed/` provides the filesystem-only inventory and executable resolution for those operations.
 

@@ -36,7 +36,7 @@ import { NEUTRAL_HOSTNAME } from "./harness-fixture-scan.mjs";
  */
 
 const serviceRoot = fileURLToPath(new URL("..", import.meta.url));
-const recorder = "src/harness/replay/testing/record.test.ts";
+const recorder = "src/harness/replay/capture/testing/record.test.ts";
 const vitest = join(serviceRoot, "node_modules/vitest/vitest.mjs");
 
 /** The command each process executor's adapter launches. */
