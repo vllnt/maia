@@ -1,5 +1,5 @@
-import { TWO_PHASE_FLAGS } from "../command-line/index.js";
-import { exampleFor, parseUsage, treeNodes } from "../command-tree/index.js";
+import { TWO_PHASE_FLAGS } from "../../command-line/index.js";
+import { exampleFor, parseUsage, treeNodes } from "../../command-tree/index.js";
 
 /**
  * The confirmation contract of every two-phase usage in the tree: it takes
