@@ -26,7 +26,7 @@ import { createMaiaAdapter, UNSUPPORTED, VERBS } from "./adapter.mjs";
 
 const fake = join(
   dirname(fileURLToPath(import.meta.url)),
-  "../fixtures/bench-stories/fakes/fake-maia.sh",
+  "../fixtures/bench-stories/fake-maia.sh",
 );
 const scratch = mkdtempSync(join(tmpdir(), "maia-adapter-"));
 const log = join(scratch, "calls.log");

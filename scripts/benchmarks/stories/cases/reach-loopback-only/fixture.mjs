@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { writeProc } from "../../../../fixtures/bench-stories/fakes/fake-proc.mjs";
+import { writeProc } from "../../../../fixtures/bench-stories/fake-proc.mjs";
 import { makeTemporaryDirectory } from "../../../../lib/temporary-directory.mjs";
 import { copied } from "../../verifier-cases.mjs";
 

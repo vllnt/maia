@@ -24,7 +24,7 @@ import { serverProcesses, stoppedWhileStarting } from "./preview-stop.mjs";
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
-const fake = join(here, "../fixtures/bench-stories/fakes/fake-preview-maia.sh");
+const fake = join(here, "../fixtures/bench-stories/fake-preview-maia.sh");
 const verifier = join(here, "stories/verifiers/preview-stop.mjs");
 const scratch = mkdtempSync(join(tmpdir(), "maia-preview-stop-runner-"));
 test.after(() => {

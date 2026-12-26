@@ -2292,7 +2292,7 @@ When `MAIA_BENCH_RECORDS` names a folder, each verifier's CLI runs
 through `record-cli.mjs`, which answers as the real CLI and logs each
 call in a private temporary folder. `<story>-<n>.json` then holds the
 runner's record (`MAIA_BENCH_EXPECTED`) and every reply the verifier
-read, keyed as the stand-in CLI (`fixtures/bench-stories/fakes/fake-maia.sh`)
+read, keyed as the stand-in CLI (`fixtures/bench-stories/fake-maia.sh`)
 reads them, so a run on a published canary becomes the verifier's test
 fixture; the folder holds nothing else. Before it writes, the recorder
 replaces the value of any key naming a token, secret, credential,
@@ -2567,7 +2567,7 @@ none, a failed stop, a Session the Node still runs, a run that recorded
 no Session, a server that never ran, a stop sent once one process of
 the server ran, not both, and a stop sent once the start had answered. The runner's own `preview-stop.test.mjs` runs
 it against a stand-in CLI
-(`scripts/fixtures/bench-stories/fakes/fake-preview-maia.sh`): a stop that
+(`scripts/fixtures/bench-stories/fake-preview-maia.sh`): a stop that
 ends the server before it answers passes the verifier, and one that
 answers first and ends the server 5 seconds later fails it, and so
 does a stop that goes out once the start failed on its own.
