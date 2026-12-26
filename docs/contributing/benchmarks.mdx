@@ -366,13 +366,13 @@ node apps/web/e2e/sync/latency.ts --remote --state hidden --gap 60 \
 
 ### Model proxy latency
 
-Source candidate. `services/node/scripts/model-proxy-latency.mjs` measures
+Source candidate. `services/node/scripts/latency/model-proxy-latency.mjs` measures
 what the model proxy adds to one streamed model request, with a budget of
 2 ms at p99. It runs the built library, so build the Node first:
 
 ```sh
 pnpm --filter @maiaos/node... build
-node services/node/scripts/model-proxy-latency.mjs [--samples 2000] [--warmup 200] \
+node services/node/scripts/latency/model-proxy-latency.mjs [--samples 2000] [--warmup 200] \
   [--budget-ms 2] [--inject-delay-ms 0]
 ```
 

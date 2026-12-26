@@ -22,9 +22,9 @@ import {
 import { argv, env, stdout, version } from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
-import { verifyReleaseManifest } from "../../../scripts/lib/release-manifest-verifier.mjs";
+import { verifyReleaseManifest } from "../../../../scripts/lib/release-manifest-verifier.mjs";
 
-const packageDirectory = fileURLToPath(new URL("../", import.meta.url));
+const packageDirectory = fileURLToPath(new URL("../../", import.meta.url));
 const repositoryRoot = resolve(packageDirectory, "../..");
 const manifestPath = resolve(
   packageDirectory,
