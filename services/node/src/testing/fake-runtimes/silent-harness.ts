@@ -14,7 +14,7 @@ import {
   type ManagedProcessExit,
   type ProcessResourceManagerService,
   unavailableProcessResourceManagerHealth,
-} from "../runtime/process/resource/index.js";
+} from "../../runtime/process/resource/index.js";
 
 /** What a test reads from a silent harness. */
 export type SilentHarness = {

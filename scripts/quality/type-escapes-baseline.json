@@ -112,7 +112,7 @@
     "services/node/src/terminal/storage/live/controller/policy.test.ts": {
       "as unknown as": 2
     },
-    "services/node/src/testing/fake-claude-query.ts": {
+    "services/node/src/testing/fake-runtimes/fake-claude-query.ts": {
       "as unknown as": 2
     },
     "services/node/src/testing/pi-managed-operation-channel.ts": {

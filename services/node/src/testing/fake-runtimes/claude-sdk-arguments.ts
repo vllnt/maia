@@ -1,4 +1,4 @@
-import type { ClaudeQueryFunction } from "../harness/claude/index.js";
+import type { ClaudeQueryFunction } from "../../harness/claude/index.js";
 
 type QueryOptions = Parameters<ClaudeQueryFunction>[0]["options"];
 

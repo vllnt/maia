@@ -17,7 +17,7 @@ import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import type { ResolvedProfilePaths } from "../../runtime/index.js";
 import { endStoppedSessionRuntime } from "../../session/application/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
-import { testExecutorRegistry } from "../../testing/executor-registry.js";
+import { testExecutorRegistry } from "../../testing/fake-runtimes/index.js";
 import type { HoldRequestServices } from "../request/index.js";
 
 import { createSession, sendTurn, startPiSession } from "./fixture.js";

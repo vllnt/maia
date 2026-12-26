@@ -12,7 +12,7 @@ import {
 import * as ChildProcess from "effect/process/ChildProcess";
 
 const cliBin = fileURLToPath(
-  new URL("../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
+  new URL("../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
 );
 const encoder = new TextEncoder();
 

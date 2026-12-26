@@ -39,7 +39,7 @@ import {
   builtNodeHomeEnvironment,
   uncachedNodeHome,
 } from "../testing/built-node-environment.js";
-import { installDetectFakes } from "../testing/detect-fakes.js";
+import { installDetectFakes } from "../testing/fake-runtimes/index.js";
 
 import {
   AUTHENTICATED_READINESS_P95_BUDGET_MS,

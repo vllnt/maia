@@ -19,7 +19,7 @@ import type {
   SessionStreamHub,
 } from "../session/stream/index.js";
 
-import { testRegistration } from "./executor-registry.js";
+import { testRegistration } from "./fake-runtimes/index.js";
 
 /** A prompt that carries this marker runs until someone interrupts its turn. */
 export const FAKE_EXECUTOR_HOLD_MARKER = "[hold until interrupted]";
