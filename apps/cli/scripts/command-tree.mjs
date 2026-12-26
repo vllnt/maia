@@ -9,7 +9,7 @@ import { optionOccurrences } from "../../../scripts/quality/cli-grammar.mjs";
 /**
  * Generates command-tree usage lines from the protocol catalog lock: for
  * each row in `GENERATED_ROWS`, the usage comes from the operation's input
- * schema in `packages/protocol/catalog/*.lock.json` and the CLI settings
+ * schema in the `.lock.json` files under `packages/protocol/catalog` and the CLI settings
  * below. Every other line stays as written, availability included: the
  * node operation registry owns it and `src/command-tree/tree.test.ts`
  * checks it. It reads committed files alone, so it runs before any build.
@@ -143,7 +143,10 @@ const inputSchema = ({ id, input, schemas }) => {
  * @returns {ReadonlyMap<string, JsonNode>}
  */
 export const readCatalogInputs = (root, operations) => {
-  const found = readdirSync(join(root, CATALOG))
+  const found = readdirSync(join(root, CATALOG), {
+    encoding: "utf8",
+    recursive: true,
+  })
     .filter((name) => name.endsWith(".lock.json"))
     .sort()
     .flatMap((name) => {

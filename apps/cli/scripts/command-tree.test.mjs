@@ -5,13 +5,14 @@ import {
   cpSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 import { fileURLToPath, URL } from "node:url";
@@ -29,7 +30,14 @@ import {
 const repository = fileURLToPath(new URL("../../..", import.meta.url));
 const script = fileURLToPath(new URL("command-tree.mjs", import.meta.url));
 const TREE = "apps/cli/src/board/tree/tree.ts";
-const LOCK = "packages/protocol/catalog/board.lock.json";
+const CATALOG = "packages/protocol/catalog";
+const LOCK = join(
+  CATALOG,
+  readdirSync(join(repository, CATALOG), {
+    encoding: "utf8",
+    recursive: true,
+  }).find((name) => basename(name) === "board.lock.json") ?? "board.lock.json",
+);
 
 const LIST_USAGE =
   "board tasks list [--workspace <workspace-id>] [--session <session-id>] [--project <project-id>] [--in-project <project-id>] [--path <path>] [--state <state>] [--label <key=value>...] [--limit <1..100>] [--after <cursor>] [--as <agent>]";
