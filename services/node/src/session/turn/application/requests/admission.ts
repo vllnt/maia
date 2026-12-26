@@ -18,7 +18,7 @@ import {
   type TurnRequestDatabase,
   type TurnRequestServices,
   wakeQueuedTurn,
-} from "./runtime.js";
+} from "./runtime/index.js";
 
 export const decodePersistedTurnSend = Effect.fn("Turn.decodePersistedSend")(
   (

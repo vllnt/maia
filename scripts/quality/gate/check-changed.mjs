@@ -21,7 +21,7 @@ import {
   plannedRelatedTestFiles,
   testsOf,
   vitestPackages,
-} from "../related-tests.mjs";
+} from "../gate-checks/related-tests.mjs";
 import { summarizeFlag, turboRunVerdict } from "../turbo/turbo-run.mjs";
 
 import { assertPrivateInstall } from "./gate-install.mjs";
@@ -268,7 +268,7 @@ const qualityScript = (root, script, name) => ({
 
 const policyScripts = [
   ["lint-policy/lint-policy.mjs", "lint policy"],
-  ["documentation-policy.mjs", "documentation policy"],
+  ["documentation/documentation-policy.mjs", "documentation policy"],
   ["documentation/documentation-contract.mjs", "documentation contract"],
   ["registry/registry-parity.mjs", "registry parity"],
   ["cli/cli-grammar.mjs", "cli grammar"],
@@ -548,7 +548,7 @@ const testSteps = (input) => {
  */
 const relatedTestStep = ({ base, root, since }) => ({
   arguments: [
-    join(root, "scripts/quality/related-tests.mjs"),
+    join(root, "scripts/quality/gate-checks/related-tests.mjs"),
     "--base",
     base,
     ...(since === undefined ? [] : ["--since", since]),

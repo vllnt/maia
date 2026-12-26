@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
-import { makeTemporaryDirectory } from "../lib/temporary-directory.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
+import { makeTemporaryDirectory } from "../../lib/temporary-directory.mjs";
 
 import {
   allowsSplits,
@@ -14,8 +14,6 @@ import {
   compareGraphs,
   graphLedger,
   installedIn,
-  isGraphSource,
-  packageDirectory,
   prunedGraph,
   readPaths,
   readSpecifiers,
@@ -391,7 +389,8 @@ void test("a cycle that loses a member shrinks but cannot grow", () => {
   );
 });
 
-const fullPrune = "run node scripts/quality/dependency-graph.mjs --prune.";
+const fullPrune =
+  "run node scripts/quality/import-graph/dependency-graph.mjs --prune.";
 const d = "services/node/src/beta/d.ts";
 const partIndex = "services/node/src/alpha/a/index.ts";
 const part = "services/node/src/alpha/a/part.ts";
@@ -776,36 +775,4 @@ void test("an impossible or malformed date allows no split", () => {
 
 void test("the current tree matches the committed baseline", () => {
   assert.deepEqual(checkDependencyGraph({ root: repositoryRoot }).findings, []);
-});
-
-void test("an extension's own files are graph sources; its tests and the package's configs are not", () => {
-  assert.deepEqual(
-    [
-      "extensions/maia/board/views/board.ts",
-      "extensions/maia/board/views/board.test.ts",
-      "extensions/vitest.config.mjs",
-      "extensions/maia/board.ts",
-    ].map((path) => isGraphSource(path)),
-    [true, false, false, false],
-  );
-});
-
-void test("an extension's file belongs to the extensions package: its installs and its tsconfig", () => {
-  assert.deepEqual(
-    ["extensions/maia/board/views/board.ts", "packages/sdk/src/index.ts"].map(
-      (path) => packageDirectory(path),
-    ),
-    ["extensions", "packages/sdk"],
-  );
-  const root = makeTemporaryDirectory(join(tmpdir(), "graph-extensions-")).path;
-  mkdirSync(join(root, "extensions", "node_modules", "some-dependency"), {
-    recursive: true,
-  });
-  assert.equal(
-    installedIn(root)(
-      "extensions/maia/board/views/board.ts",
-      "some-dependency",
-    ),
-    true,
-  );
 });

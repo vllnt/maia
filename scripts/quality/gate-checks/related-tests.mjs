@@ -6,16 +6,21 @@ import { join, posix, relative } from "node:path";
 import process from "node:process";
 import { stripVTControlCharacters } from "node:util";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { makeTemporaryDirectory } from "../lib/temporary-directory.mjs";
-
-import { localChangedPaths, ownChangedPaths, runGit } from "./change-scope.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { makeTemporaryDirectory } from "../../lib/temporary-directory.mjs";
+import {
+  localChangedPaths,
+  ownChangedPaths,
+  runGit,
+} from "../change-scope.mjs";
 import {
   KNOWN_FAILURES_FILE,
   readKnownFailures,
-} from "./test-policy/known-test-failures.mjs";
+} from "../test-policy/known-test-failures.mjs";
 
-/** @typedef {import("./test-policy/known-test-failures.mjs").KnownFailure} KnownFailure */
+import { cleanEnvironment } from "./related-tests-environment.mjs";
+
+/** @typedef {import("../test-policy/known-test-failures.mjs").KnownFailure} KnownFailure */
 
 /**
  * The tests a change can fail, run by the quick checks (the pre-push hook)
@@ -380,32 +385,6 @@ export const staleDependencies = (root, directory, trackedPaths) => {
 };
 
 /**
- * The variables the tests see: a clean environment, as on a CI runner, so a
- * variable of the shell or agent that pushes never decides a test.
- */
-const keptVariables = [
-  "HOME",
-  "LANG",
-  "LC_ALL",
-  "LOGNAME",
-  "PATH",
-  "SHELL",
-  "TERM",
-  "TMPDIR",
-  "USER",
-];
-
-/** @param {string} home @returns {NodeJS.ProcessEnv} */
-const cleanEnvironment = (home) => ({
-  ...Object.fromEntries(
-    keptVariables.flatMap((name) =>
-      process.env[name] === undefined ? [] : [[name, process.env[name]]],
-    ),
-  ),
-  ["MAIA_HOME"]: home,
-});
-
-/**
  * `unexplained`: the run failed, and its report does not name every cause
  * (no failed test, or an error outside any test).
  * @typedef {Readonly<{ failed: ReadonlyArray<string>; unexplained: boolean }>} RunResult
@@ -489,7 +468,7 @@ const toolingSuite = (root, tests) => ({
     ...toolingOptions,
     "--test-reporter=spec",
     "--test-reporter-destination=stdout",
-    "--test-reporter=./scripts/quality/related-tests-reporter.mjs",
+    "--test-reporter=./scripts/quality/gate-checks/related-tests-reporter.mjs",
     `--test-reporter-destination=${report}`,
     ...files,
   ],
@@ -731,7 +710,7 @@ if (isDirectRun(import.meta.url)) {
     });
   } else {
     console.error(
-      "Usage: node scripts/quality/related-tests.mjs --base <ref> [--since <ref>]",
+      "Usage: node scripts/quality/gate-checks/related-tests.mjs --base <ref> [--since <ref>]",
     );
     process.exitCode = 1;
   }
