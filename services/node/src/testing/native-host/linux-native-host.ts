@@ -9,11 +9,11 @@ import { promisify } from "node:util";
 import { Effect } from "effect";
 import { describe, it } from "vitest";
 
-import type { NativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host/artifact/index.js";
+import type { NativeProcessHostReleaseIdentity } from "../../runtime/process/resource/native-host/artifact/index.js";
 import {
   CgroupDelegation,
   cgroupDelegationLayer,
-} from "../runtime/process/resource/native-host/index.js";
+} from "../../runtime/process/resource/native-host/index.js";
 
 /**
  * The real Linux process host for integration tests: whether this machine can
@@ -30,7 +30,7 @@ const delegation = await Effect.runPromise(
 );
 
 const BUILD_SCRIPT = fileURLToPath(
-  new URL("../../scripts/build-linux-process-host.mjs", import.meta.url),
+  new URL("../../../scripts/build-linux-process-host.mjs", import.meta.url),
 );
 const HELPER = "maia-process-host-linux-x64";
 /** Building the helper compiles C and reads the source revision from Git. */
