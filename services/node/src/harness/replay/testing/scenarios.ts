@@ -3,7 +3,7 @@ import {
   FAKE_EXECUTOR_HOLD_MARKER,
   FAKE_EXECUTOR_QUESTION_MARKER,
   FAKE_EXECUTOR_TOOL_MARKER,
-} from "../../../testing/echo-executor.js";
+} from "../../../testing/test-echo/index.js";
 import type { ExecutorCapabilities } from "../../registry/index.js";
 
 /** The Session a step runs on when it names none. */

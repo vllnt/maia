@@ -9,7 +9,7 @@ import {
   makeSessionRuntimeAdmission,
   type SessionRuntimeAdmission,
 } from "../../../session/runtime/index.js";
-import { fakeExecutorRuntimes } from "../../../testing/fake-executors.js";
+import { fakeExecutorRuntimes } from "../../../testing/executors/index.js";
 import type {
   ExecutorRegistration,
   ExecutorRegistry,

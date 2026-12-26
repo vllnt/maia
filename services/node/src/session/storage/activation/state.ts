@@ -2,16 +2,24 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type { FailureDetail, Session } from "@maiaos/protocol";
 
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   advanceSignedSqliteInteger,
   appendFollowUpEventWithMutation,
-} from "../../storage/journal/index.js";
-import type { AutoResumeOutcome } from "../resume/index.js";
+} from "../../../storage/journal/index.js";
+import type { AutoResumeOutcome } from "../../resume/index.js";
 import {
   failSessionInFlightTurns,
   rejectPendingSessionTurns,
-} from "../turn/storage/index.js";
+} from "../../turn/storage/index.js";
+import type { StoredSession } from "../projection/index.js";
+import {
+  inTransaction,
+  readSession,
+  SESSION_AGGREGATE_TYPE,
+  type SessionEventWrite,
+  sessionRuntimeProfile,
+} from "../record/index.js";
 
 import {
   markActivationFailed,
@@ -19,21 +27,13 @@ import {
   markActivationRecovering,
   markActivationRestartQueued,
   markRecoveryReason,
-} from "./activation-mutations.js";
+} from "./mutations.js";
 import {
   readSessionActivation,
   risingUpdatedAtSql,
   type SessionActivationFailureReason,
   type SessionRuntimeActivation,
-} from "./activation-record.js";
-import type { StoredSession } from "./projection/index.js";
-import {
-  inTransaction,
-  readSession,
-  SESSION_AGGREGATE_TYPE,
-  type SessionEventWrite,
-  sessionRuntimeProfile,
-} from "./record/index.js";
+} from "./record.js";
 import { notePendingHandoff } from "./restart-handoff.js";
 
 export const claimQueuedSessionActivation = (

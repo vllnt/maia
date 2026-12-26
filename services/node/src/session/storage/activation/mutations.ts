@@ -2,12 +2,12 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type { FailureDetail } from "@maiaos/protocol";
 
-import { markSessionActivity } from "../activity/index.js";
+import { markSessionActivity } from "../../activity/index.js";
 
 import {
   risingUpdatedAtSql,
   type SessionActivationFailureReason,
-} from "./activation-record.js";
+} from "./record.js";
 
 /** A positively closed native resume becomes a fresh, history-backed launch. */
 export const markActivationRestartQueued = (input: {

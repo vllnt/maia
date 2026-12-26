@@ -15,13 +15,13 @@ import {
   interactionTestPlatform,
   runInteractionTestCli,
 } from "../../testing/built-interaction.js";
+import { idleHostCapacity } from "../../testing/executor-node/index.js";
+import { makeFakeExecutorRuntimes } from "../../testing/executors/index.js";
 import {
   grantToProject,
   setUpAsPerson,
   startFakeExecutorNode,
 } from "../../testing/fake-executor-node.js";
-import { makeFakeExecutorRuntimes } from "../../testing/fake-executors.js";
-import { idleHostCapacity } from "../../testing/host-capacity.js";
 
 type Created = {
   readonly receipt: { readonly aggregateRevision: string };

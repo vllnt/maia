@@ -24,8 +24,8 @@ import {
   interactionTestPlatform,
   runInteractionTestCli,
 } from "./built-interaction.js";
+import { fakeExecutorAnswer } from "./executors/index.js";
 import { setUpAsPerson, startFakeExecutorNode } from "./fake-executor-node.js";
-import { fakeExecutorAnswer } from "./fake-executors.js";
 
 // B6: the bot reference recipe. An always-on chat bot holds one operator bot
 // token and drives a whole test Node through the bot endpoint at `/mcp`: it

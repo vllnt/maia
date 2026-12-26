@@ -13,11 +13,11 @@ import {
   runInteractionTestCli,
   runInteractionTestCliWith,
 } from "../../testing/built-interaction.js";
+import { FAKE_EXECUTOR_HOLD_MARKER } from "../../testing/executors/index.js";
 import {
   setUpAsPerson,
   startFakeExecutorNode,
 } from "../../testing/fake-executor-node.js";
-import { FAKE_EXECUTOR_HOLD_MARKER } from "../../testing/fake-executors.js";
 
 import { HostCapacity } from "./index.js";
 

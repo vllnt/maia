@@ -3,26 +3,25 @@ import type { DatabaseSync } from "node:sqlite";
 import type { SessionSettingsSetParameters } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { NodeRuntimeError } from "../../runtime/errors/index.js";
+import { NodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   grantTestConnection,
   seedTestConnection,
-} from "../../testing/connection-access.js";
+} from "../../../testing/connection-access.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,
   sessionTestRecordedAt,
-} from "../../testing/database.js";
-import { sendTurn, turnSendRequestDigest } from "../turn/storage/index.js";
-
+} from "../../../testing/database.js";
+import { sendTurn, turnSendRequestDigest } from "../../turn/storage/index.js";
 import {
   claimQueuedSessionActivation,
   completeSessionActivation,
   startSession,
-} from "./activation.js";
-import { createSession } from "./create/index.js";
-import { listSessionEvents } from "./events.js";
-import { readSessionDefaults } from "./executor/index.js";
+} from "../activation/index.js";
+import { createSession } from "../create/index.js";
+import { listSessionEvents } from "../events/index.js";
+import { readSessionDefaults } from "../executor/index.js";
 import {
   listSessions,
   readSession,
@@ -32,7 +31,8 @@ import {
   sessionSettingsSetRequestDigest,
   sessionStartRequestDigest,
   showSession,
-} from "./record/index.js";
+} from "../record/index.js";
+
 import { pinSession, renameSession, setSessionSettings } from "./rename.js";
 
 /** The wire value that restores the model default. */
