@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
-import { makeTemporaryDirectory } from "../lib/temporary-directory.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
+import { makeTemporaryDirectory } from "../../lib/temporary-directory.mjs";
 
 import { buildGraph } from "./dependency-graph.mjs";
 import {

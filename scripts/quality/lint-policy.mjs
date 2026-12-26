@@ -25,11 +25,11 @@ import { checkTestQuality } from "../eslint/test-quality/index.mjs";
 import { readStagedFiles } from "../hooks/staged-files/staged-files.mjs";
 import { runChecked } from "../lib/process.mjs";
 
-import { checkDependencyGraph } from "./dependency-graph.mjs";
 import { checkExtensionFiles } from "./extension-files.mjs";
 import { findFrenchWords } from "./french-words.mjs";
-import { checkPackageOwnership } from "./package-ownership.mjs";
-import { checkReachableFiles } from "./reachable-files.mjs";
+import { checkDependencyGraph } from "./import-graph/dependency-graph.mjs";
+import { checkPackageOwnership } from "./import-graph/package-ownership.mjs";
+import { checkReachableFiles } from "./import-graph/reachable-files.mjs";
 import { inspectTestGit } from "./test-git-policy.mjs";
 
 const configPattern = /(?:^|\/)eslint\.config\.(?:[cm]?[jt]s)$/u;

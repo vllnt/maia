@@ -4,7 +4,7 @@ import { posix, resolve } from "node:path";
 
 import { parse } from "yaml";
 
-import { listSourcePaths } from "../eslint/source-organization/index.mjs";
+import { listSourcePaths } from "../../eslint/source-organization/index.mjs";
 
 import {
   computedImportProblems,

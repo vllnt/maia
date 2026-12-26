@@ -283,9 +283,9 @@ engine keeps the [Effect-boundary baseline](./effect.mdx#baseline).
 
 ### Dependency graph baseline
 
-`scripts/quality/dependency-graph.mjs` (part of `pnpm lint:policy`, so of
+`scripts/quality/import-graph/dependency-graph.mjs` (part of `pnpm lint:policy`, so of
 `pnpm check:changed` and CI) resolves every import under each workspace `src/`
-to a source file and records, in `scripts/quality/dependency-graph-baseline.json`:
+to a source file and records, in `scripts/quality/import-graph/dependency-graph-baseline.json`:
 exact edges inside recorded cycles and membership by kind; new acyclic edges
 are free; [package ownership](#package-ownership) checks package edges.
 
@@ -303,7 +303,7 @@ The check fails on a cycle that no recorded one covers, on a new edge inside a
 recorded cycle, and on a recorded cycle that changed or is gone. A swap of equal
 size or a reversed edge therefore fails. There is no accept mode: a new cycle is
 removed, never recorded. After you shrink a cycle, run
-`node scripts/quality/dependency-graph.mjs --prune` and commit the smaller
+`node scripts/quality/import-graph/dependency-graph.mjs --prune` and commit the smaller
 file; `--prune` refuses while anything is new or unresolved. To read an entry,
 look at its level first: a `static` cycle can fail at load time, a `withLazy`
 one when the lazy path runs, a `withTypes` one only couples types. A full scan
@@ -345,7 +345,7 @@ date opens nothing.
 
 ### Package ownership
 
-`scripts/quality/package-ownership.mjs` (also part of `pnpm lint:policy`) reads
+`scripts/quality/import-graph/package-ownership.mjs` (also part of `pnpm lint:policy`) reads
 the same production source and checks, per workspace:
 
 - Every package an import names is in `dependencies`, `optionalDependencies` or
@@ -388,7 +388,7 @@ pnpm exec eslint scripts/eslint/source-organization --max-warnings 0
 
 ### Reachable files
 
-`scripts/quality/reachable-files.mjs` (part of `pnpm lint:policy`) keeps files
+`scripts/quality/import-graph/reachable-files.mjs` (part of `pnpm lint:policy`) keeps files
 that no production entry imports out of the Node. A type-only import counts as
 reaching a file, so the check finds unreferenced files, not proven dead code. Every non-test source file under
 `services/node/src` must be reachable through static, lazy or type imports
@@ -396,8 +396,8 @@ from an entry point: the package `bin`, every `dist/` file a workspace script or
 `package.json` script loads, and the files started by path that `pathStartedEntries` lists with the
 reason each is an entry. A file that only tests or `testing/` support import is
 unreachable. Existing unreachable files sit in
-`scripts/quality/reachable-files-baseline.json`, each with a reason, and the
-file only shrinks: `node scripts/quality/reachable-files.mjs --prune` removes
+`scripts/quality/import-graph/reachable-files-baseline.json`, each with a reason, and the
+file only shrinks: `node scripts/quality/import-graph/reachable-files.mjs --prune` removes
 resolved entries and never adds one. To add a workspace, list its entry points
 in the script.
 

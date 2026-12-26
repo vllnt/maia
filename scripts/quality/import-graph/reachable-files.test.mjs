@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
 
 import {
   checkReachableFiles,
@@ -32,7 +32,7 @@ void test("follows static, lazy and type imports from the package bin", () => {
       "services/app/src/bin/app.ts",
       `import { a } from "../a.js";\nvoid import("../lazy.js");\nimport type { T } from "../types.js";\n`,
     ],
-    ["services/app/src/a.ts", `export { b } from "./scope/index.js";\n`],
+    ["services/app/src/a.ts", `export { b } from "../scope/index.js";\n`],
     ["services/app/src/scope/index.ts", `export const b = 1;\n`],
     ["services/app/src/lazy.ts", "export {};\n"],
     ["services/app/src/types.ts", "export type T = 1;\n"],
@@ -45,8 +45,8 @@ void test("reports a file only a test or testing support imports", () => {
     ["services/app/package.json", manifest],
     ["services/app/src/bin/app.ts", "export {};\n"],
     ["services/app/src/orphan.ts", "export {};\n"],
-    ["services/app/src/orphan.test.ts", `import "./orphan.js";\n`],
-    ["services/app/src/testing/support.ts", `import "../orphan.js";\n`],
+    ["services/app/src/orphan.test.ts", `import "../orphan.js";\n`],
+    ["services/app/src/testing/support.ts", `import "../../orphan.js";\n`],
   ]);
   assert.deepEqual(unreachableFiles(workspace, texts), [
     "services/app/src/orphan.ts",
@@ -57,10 +57,10 @@ void test("counts a listed path-started entry and a script that loads dist", () 
   const texts = textsOf([
     ["services/app/package.json", manifest],
     ["services/app/src/bin/app.ts", "export {};\n"],
-    ["services/app/src/child.ts", `import "./child-helper.js";\n`],
+    ["services/app/src/child.ts", `import "../child-helper.js";\n`],
     ["services/app/src/child-helper.ts", "export {};\n"],
     ["services/app/src/probe.ts", "export {};\n"],
-    ["services/app/scripts/probe.mjs", `import "../dist/probe.js";\n`],
+    ["services/app/scripts/probe.mjs", `import "../../dist/probe.js";\n`],
   ]);
   assert.deepEqual(unreachableFiles(workspace, texts), []);
 });
@@ -72,7 +72,7 @@ void test("the repository has no unreachable file outside its baseline", () => {
 void test("survives a file that imports another 10,000 times", () => {
   const texts = textsOf([
     ["services/app/package.json", manifest],
-    ["services/app/src/bin/app.ts", 'import "../dup.js";\n'.repeat(10_000)],
+    ["services/app/src/bin/app.ts", 'import "../../dup.js";\n'.repeat(10_000)],
     ["services/app/src/dup.ts", "export {};\n"],
   ]);
   assert.deepEqual(unreachableFiles(workspace, texts), []);
@@ -84,7 +84,7 @@ void test("counts a dist file a package.json script names", () => {
       "services/app/package.json",
       JSON.stringify({ scripts: { probe: "node dist/tool/probe.js --x" } }),
     ],
-    ["services/app/src/tool/probe.ts", `import "../helper.js";\n`],
+    ["services/app/src/tool/probe.ts", `import "../../helper.js";\n`],
     ["services/app/src/helper.ts", "export {};\n"],
   ]);
   assert.deepEqual(unreachableFiles(workspace, texts), []);
@@ -120,7 +120,7 @@ const baseline = {
 const ratchetTexts = (extra = []) =>
   textsOf([
     ["services/app/package.json", manifest],
-    ["services/app/src/bin/app.ts", `import "../fixed.js";\n`],
+    ["services/app/src/bin/app.ts", `import "../../fixed.js";\n`],
     ["services/app/src/fixed.ts", "export {};\n"],
     ["services/app/src/debt.ts", "export {};\n"],
     ...extra,
