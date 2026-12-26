@@ -208,7 +208,7 @@ it.live(
   "built container CLI uses authenticated ordinary Node, explicit proofs, CAS, replay and bounded pages",
   () =>
     Effect.gen(function* () {
-      expect(process.versions.node).toBe("24.22.1");
+      expect(process.versions.node).toBe("24.24.0");
       const fs = yield* FileSystem.FileSystem;
       // Register before acquisition so this runs after disposable-root cleanup.
       const disposableRoot: { path?: string } = {};

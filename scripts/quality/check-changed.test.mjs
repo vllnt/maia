@@ -1121,7 +1121,7 @@ const measured = (digit, measurements) => ({
     cpuModel: "m",
     loadAverage: [1, 1, 1],
     memoryBytes: 1,
-    node: "v24.22.1",
+    node: "v24.24.0",
     platform: "linux",
   },
   measurements,

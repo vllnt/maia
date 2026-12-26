@@ -56,7 +56,7 @@ export const runDevelopmentCli = (
         {
           arguments_,
           currentNodeVersion: process.versions.node,
-          expectedNodeVersion: "24.22.1",
+          expectedNodeVersion: "24.24.0",
           io: processIo(),
           version,
         },

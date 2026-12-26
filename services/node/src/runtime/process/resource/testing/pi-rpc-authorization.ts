@@ -26,7 +26,7 @@ const piRpcArtifact: PiRpcLaunchAuthorization["artifact"] = {
   entrySha256: "a".repeat(64),
   interpreterPath: "/opt/node/bin/node",
   interpreterSha256: "b".repeat(64),
-  interpreterVersion: "24.22.1",
+  interpreterVersion: "24.24.0",
   packageClosureSha256: "c".repeat(64),
   packageName: "@earendil-works/pi-coding-agent",
   packageVersion: "0.84.2",

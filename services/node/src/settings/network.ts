@@ -11,7 +11,7 @@ import {
 
 /**
  * Node 24.14 added `setGlobalProxyFromEnv`, and the pinned `@types/node` 24.13
- * predates it. The engine pin of 24.22.1 guarantees the function exists. It
+ * predates it. The engine pin of 24.24.0 guarantees the function exists. It
  * routes the process's `fetch` and `node:https` calls through the `HTTPS_PROXY`
  * entry, skipping the hosts of the `NO_PROXY` entry; the returned function
  * puts the earlier setting back.

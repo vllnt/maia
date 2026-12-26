@@ -1,3 +1,4 @@
+import type { PiRpcIntegrationAuthorization } from "@maiaos/protocol";
 import { Schema } from "effect";
 
 export const PI_RPC_INTEGRATION = "pi-rpc";
@@ -46,6 +47,13 @@ export type PiRpcArtifactManifest = {
   readonly totalBytes: number;
 };
 
+/**
+ * Every Node release a stored Pi RPC plan may name, as the protocol's
+ * authorization reports it.
+ */
+export type PiRpcStoredInterpreterVersion =
+  PiRpcIntegrationAuthorization["interpreterVersion"];
+
 export type PiRpcIntegrationPlanTarget = {
   readonly adapterVersion: string;
   readonly artifact: PiRpcArtifactManifest & {
@@ -64,12 +72,18 @@ export type PiRpcIntegrationPlanTarget = {
     };
     readonly interpreterPath: string;
     readonly interpreterSha256: string;
-    readonly interpreterVersion: "24.22.1";
+    readonly interpreterVersion: "24.24.0";
   };
   readonly conversationPolicyRevision: string;
   readonly ownerKinds: readonly PiRpcOwnerKind[];
   readonly vouchPolicyRevision: string;
 };
+
+/** A stored plan's artifact, which names the release that planned it. */
+export type PiRpcStoredArtifact = Omit<
+  PiRpcIntegrationPlanTarget["artifact"],
+  "entries" | "interpreterVersion"
+> & { readonly interpreterVersion: PiRpcStoredInterpreterVersion };
 
 export type PiRpcIntegrationPlanRecord = {
   readonly createdAt: string;
@@ -81,7 +95,7 @@ export type PiRpcIntegrationPlanRecord = {
   readonly target: {
     readonly adapter: "pi-rpc";
     readonly adapterVersion: string;
-    readonly artifact: Omit<PiRpcIntegrationPlanTarget["artifact"], "entries">;
+    readonly artifact: PiRpcStoredArtifact;
     readonly conversationPolicyRevision: string;
     readonly ownerKinds: readonly PiRpcOwnerKind[];
     readonly vouchPolicyRevision: string;
@@ -96,7 +110,7 @@ export type PiRpcPolicyRevisionSnapshot = {
 
 export type PiRpcAuthorizationProjection = {
   readonly adapterVersion: string;
-  readonly artifact: Omit<PiRpcIntegrationPlanTarget["artifact"], "entries">;
+  readonly artifact: PiRpcStoredArtifact;
   readonly conversationPolicyRevision: string;
   readonly ownerKinds: readonly PiRpcOwnerKind[];
   readonly planDigest: string;
