@@ -67,6 +67,7 @@
     "services/node/src/remote/host/unit.ts",
     "services/node/src/runtime/process/resource/tree/containment.ts",
     "services/node/src/runtime/process/resource/integration-authorization-manager.ts",
+    "services/node/src/runtime/process/resource/integration-authorization-manager/**",
     "services/node/src/runtime/process/resource/integration-authorization/**",
     "services/node/src/testing/restarts/dummy-session-reader.ts",
     "services/node/src/testing/executor-node/fake-executor-node.ts",
