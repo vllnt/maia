@@ -3,14 +3,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import process from "node:process";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
 import {
   activeEntries,
   currentDate,
   entryField,
   escapeWorkflowData,
   readEntries,
-} from "../lib/testing/test-quarantine.mjs";
+} from "../../lib/testing/test-quarantine.mjs";
 
 /**
  * Flaky test quarantine check (docs/contributing/testing.mdx#flaky-tests): each
@@ -35,7 +35,7 @@ export const SHELL_RUNNERS = new Set([
 ]);
 
 const MILLISECONDS_PER_DAY = 86_400_000;
-const SELF = "scripts/quality/test-quarantine.json";
+const SELF = "scripts/quality/test-policy/test-quarantine.json";
 const HINT =
   "package, file, test, reason and owner are text, fix is the ID of the work item that fixes the test, quarantined and expires are real days as YYYY-MM-DD";
 
@@ -240,7 +240,7 @@ if (isDirectRun(import.meta.url)) {
       );
   } else {
     console.error(
-      "Usage: node scripts/quality/test-quarantine.mjs [--active <file>]",
+      "Usage: node scripts/quality/test-policy/test-quarantine.mjs [--active <file>]",
     );
     process.exitCode = 1;
   }

@@ -3,11 +3,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { entryField } from "../lib/testing/test-quarantine.mjs";
-
-import { runGit } from "./change-scope.mjs";
-import { defaultBase } from "./check-changed.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { entryField } from "../../lib/testing/test-quarantine.mjs";
+import { runGit } from "../change-scope.mjs";
+import { defaultBase } from "../check-changed.mjs";
 
 /**
  * Known host failures (docs/contributing/development.mdx#git-hooks): tests
@@ -19,7 +18,8 @@ import { defaultBase } from "./check-changed.mjs";
  * base's list lacks fails. A base without the file accepts every entry.
  */
 
-export const KNOWN_FAILURES_FILE = "scripts/quality/known-test-failures.json";
+export const KNOWN_FAILURES_FILE =
+  "scripts/quality/test-policy/known-test-failures.json";
 
 /** The variable CI names the comparison base in. */
 const baseVariable = "KNOWN_FAILURES_BASE";

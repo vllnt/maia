@@ -14,7 +14,7 @@ import { trailerValues } from "../lib/github/commit-message.mjs";
 import { assertFullHistory } from "../metrics/verdict/acceptance.mjs";
 
 import { runGit } from "./change-scope.mjs";
-import { comparisonBase } from "./known-test-failures.mjs";
+import { comparisonBase } from "./test-policy/known-test-failures.mjs";
 
 /**
  * Line budgets for the agent instruction files

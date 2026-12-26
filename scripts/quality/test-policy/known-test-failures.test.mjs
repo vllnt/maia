@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
+import { defaultBase } from "../check-changed.mjs";
 
-import { defaultBase } from "./check-changed.mjs";
 import {
   checkKnownFailures,
   comparisonBase,
@@ -33,7 +33,7 @@ void test("a well-formed entry the base lists passes", () => {
 
 void test("the list only shrinks: an entry the base lacks fails, a removed one passes", () => {
   assert.deepEqual(check({ baseEntries: [] }), [
-    "scripts/quality/known-test-failures.json: entry 1: the base does not list it, and the list only shrinks: fix the test instead",
+    "scripts/quality/test-policy/known-test-failures.json: entry 1: the base does not list it, and the list only shrinks: fix the test instead",
   ]);
   assert.deepEqual(check({ baseEntries: [entry], entries: [] }), []);
   // The same test on another host is a new entry.

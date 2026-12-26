@@ -3,9 +3,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
+import { packageDirectories } from "../package-ownership.mjs";
 
-import { packageDirectories } from "./package-ownership.mjs";
 import {
   checkTestQuarantine,
   EXPIRY_WARNING_DAYS,
@@ -14,7 +14,7 @@ import {
   SHELL_RUNNERS,
 } from "./test-quarantine.mjs";
 
-const SELF = "scripts/quality/test-quarantine.json";
+const SELF = "scripts/quality/test-policy/test-quarantine.json";
 const HINT =
   "package, file, test, reason and owner are text, fix is the ID of the work item that fixes the test, quarantined and expires are real days as YYYY-MM-DD";
 
@@ -246,9 +246,9 @@ void test("each shell runner with the quarantine reads its own active entries an
     const source = read(file);
     assert.ok(
       source.includes(
-        `scripts/quality/test-quarantine.mjs" --active \\\n  ${file}`,
+        `scripts/quality/test-policy/test-quarantine.mjs" --active \\\n  ${file}`,
       ),
-      `${file} must read node scripts/quality/test-quarantine.mjs --active ${file}`,
+      `${file} must read node scripts/quality/test-policy/test-quarantine.mjs --active ${file}`,
     );
     assert.match(
       source,

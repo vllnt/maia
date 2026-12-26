@@ -250,7 +250,7 @@ export const checks = [
     removal: "when one expiry list covers every kind of temporary code",
     rule: "a quarantined test has an owner and expires",
     runs: "CI static checks",
-    source: "scripts/quality/test-quarantine.mjs",
+    source: "scripts/quality/test-policy/test-quarantine.mjs",
   }),
   solo({
     ci: "growth job",

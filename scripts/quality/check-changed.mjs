@@ -277,8 +277,8 @@ const policyScripts = [
   ["path-references.mjs", "path references"],
   ["environment-variables.mjs", "environment variables"],
   ["add-harness.mjs", "add harness"],
-  ["test-quarantine.mjs", "test quarantine"],
-  ["known-test-failures.mjs", "known test failures"],
+  ["test-policy/test-quarantine.mjs", "test quarantine"],
+  ["test-policy/known-test-failures.mjs", "known test failures"],
   ["shrink-only.mjs", "shrink-only baselines"],
   ["type-escapes.mjs", "type escapes"],
 ];

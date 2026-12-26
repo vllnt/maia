@@ -413,7 +413,7 @@ every stage and still reports its failure, as a warning; through its expiry
 day that failure does not fail the run. A quarantine buys time to fix the
 test, never a pass for anything else in the run.
 
-Add one entry to `scripts/quality/test-quarantine.json`, which holds
+Add one entry to `scripts/quality/test-policy/test-quarantine.json`, which holds
 `{ "entries": [] }` when nothing is quarantined:
 
 | Field         | Value                                                                |
@@ -440,11 +440,11 @@ test, the failure, the owner, the fix row and the expiry, and reports the
 test as passed. The Linux process host checks
 (`run-linux-host-checks.sh`) name a failed scenario `<build> <scenario>`, for
 example `maia-process-host-sanitized vendor-limits`, and read the names that
-still hold with `node scripts/quality/test-quarantine.mjs --active <file>`. A
+still hold with `node scripts/quality/test-policy/test-quarantine.mjs --active <file>`. A
 package that runs `node:test` has no quarantine, and the check rejects an entry
 for it; fix a flaky test there.
 
-`node scripts/quality/test-quarantine.mjs` checks the file. It runs in
+`node scripts/quality/test-policy/test-quarantine.mjs` checks the file. It runs in
 `pnpm check:static`, so CI runs it, and in `pnpm check:changed`, so the
 pre-push hook runs it. It fails on a malformed entry, on a file whose runner has no quarantine, on a test the file
 no longer holds, and on an entry that `expires` before today (UTC), naming the

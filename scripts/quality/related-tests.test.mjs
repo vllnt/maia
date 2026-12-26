@@ -467,11 +467,11 @@ const exitStatusFixture = () => ({
     'export const g = ".github/workflows/*.yml"; export const p = "packages/protocol";\n',
   "scripts/ok.test.mjs":
     'import test from "node:test"; import "./ok.mjs"; const r = "scripts/gone.json"; test("ok", () => { void r; });\n',
-  "scripts/quality/known-test-failures.json": '{"entries":[]}\n',
   "scripts/quality/related-tests-reporter.mjs": readFileSync(
     join(repositoryRoot, "scripts/quality/related-tests-reporter.mjs"),
     "utf8",
   ),
+  "scripts/quality/test-policy/known-test-failures.json": '{"entries":[]}\n',
 });
 
 void test("runRelatedTests preserves exit statuses across empty, missing-base, edit, deletion, glob, directory and fixture diffs", () => {
@@ -495,7 +495,7 @@ void test("runRelatedTests preserves exit statuses across empty, missing-base, e
 });
 
 const remoteHostFixture = {
-  "scripts/quality/known-test-failures.json": '{"entries":[]}\n',
+  "scripts/quality/test-policy/known-test-failures.json": '{"entries":[]}\n',
   "services/node/src/remote/host/script.ts": "export const a = 1;\n",
   "services/node/src/remote/install/install.integration.test.ts":
     'import "../host/script.js";\n',

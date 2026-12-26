@@ -1246,14 +1246,14 @@ directory that predates the hand-over (for example a bare clone's leftover
   them all. The tests run with two Vitest workers and take no host lock, so
   two pushes at once on a loaded host each take longer, not one after the
   other.
-- **Known host failures:** `scripts/quality/known-test-failures.json` lists
+- **Known host failures:** `scripts/quality/test-policy/known-test-failures.json` lists
   the tests that fail on one kind of host and pass in CI. Each entry names
   the test (`<file> > <name>`), the host (a `process.platform` value such as
   `darwin`), the reason and the work item that fixes it. A listed test
   that fails on its host prints as known and does not stop the push; any
   other failure does, and so does a failure no test names (an error outside
   any test or in a hook, a crash, or a runner over its 10-minute limit),
-  even beside a known one. `node scripts/quality/known-test-failures.mjs`, which
+  even beside a known one. `node scripts/quality/test-policy/known-test-failures.mjs`, which
   `pnpm check:static` and the quick checks run, fails on an entry the base
   does not list: the list only shrinks, so fix a new host failure instead.
   CI's static checks compare with the pull request's base, the merge

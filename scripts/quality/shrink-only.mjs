@@ -14,7 +14,7 @@ import { checkPolicyCarry } from "./baseline-splits/policy-carry.mjs";
 import { runGit } from "./change-scope.mjs";
 import { isCalendarDate } from "./dependency-graph.mjs";
 import { checkFolderGrowth } from "./folder-growth/folder-growth.mjs";
-import { comparisonBase } from "./known-test-failures.mjs";
+import { comparisonBase } from "./test-policy/known-test-failures.mjs";
 
 /**
  * Baselines never grow (docs/contributing/development.mdx#baselines-never-grow).
