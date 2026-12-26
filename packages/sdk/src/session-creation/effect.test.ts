@@ -82,6 +82,7 @@ const makeNode = () => {
           })
         : Effect.die(new Error(`Unexpected ${method}.`)),
     createSession: () => Effect.die(new Error("Unused.")),
+    getReceipt: () => Effect.die(new Error("Unused.")),
     listWorkspaces: () =>
       Effect.succeed(
         workspaceListResultSchema.parse({
@@ -249,6 +250,7 @@ void test("a Promise client, which has no typed call here, refuses a batch that 
     planSessionCreation(
       {
         createSession: () => Promise.reject(new Error("Unused.")),
+        getReceipt: () => Promise.reject(new Error("Unused.")),
         listWorkspaces: () => Promise.reject(new Error("Unused.")),
         sendTurn: () => Promise.reject(new Error("Unused.")),
         showSession: () => Promise.reject(new Error("Unused.")),

@@ -8,6 +8,14 @@ import {
   type Turn,
 } from "@maiaos/sdk";
 
+import {
+  at,
+  connections,
+  containers,
+  type FakeFixture,
+  seedSessions,
+} from "./fixtures.js";
+
 export type FakeRuntime = NonNullable<SessionObservation["runtime"]>;
 
 /**
@@ -33,21 +41,12 @@ export type FakeNode = {
   readonly turns: Map<string, Turn>;
 };
 
-export type FakeFixture = {
-  readonly connections?: number;
-  readonly projectsPerWorkspace: number;
-  readonly sessionsPerProject: number;
-  readonly workspaces: number;
-};
-
 type State = Omit<FakeNode, "client" | "failNext" | "loseNext"> & {
   readonly commands: Map<string, object>;
   readonly fixture: FakeFixture;
 };
 
 type Parameters = Readonly<Record<string, unknown>>;
-
-const at = "2026-10-02T10:00:00.000Z";
 
 class Refusal extends Error {
   constructor(readonly code: string) {
@@ -82,27 +81,6 @@ const receiptFor = (
   updatedAt: at,
 });
 
-const seedSession = (project: number, index: number): Session => ({
-  createdAt: at,
-  id: `session_${String(project)}_${String(index)}`,
-  projectId: `project_${String(project)}`,
-  revision: "3",
-  schemaVersion: 4,
-  state: index === 0 && project % 5 === 0 ? "failed" : "idle",
-  updatedAt: `2026-10-02T09:${String(index % 60).padStart(2, "0")}:00.000Z`,
-  workspaceId: `workspace_${String(project)}`,
-  workspaceRevision: "1",
-});
-
-const seedSessions = (fixture: FakeFixture): readonly Session[] =>
-  Array.from(
-    { length: fixture.workspaces * fixture.projectsPerWorkspace },
-    (_, project) =>
-      Array.from({ length: fixture.sessionsPerProject }, (__, index) =>
-        seedSession(project, index),
-      ),
-  ).flat();
-
 const page = <T>(items: readonly T[], parameters: Parameters) => {
   const start = Number(text(parameters, "afterCursor") || "0");
   const limit = Number(parameters.limit);
@@ -113,34 +91,6 @@ const page = <T>(items: readonly T[], parameters: Parameters) => {
       : {}),
   };
 };
-
-const containers = (fixture: FakeFixture) =>
-  Array.from({ length: fixture.workspaces }, (_, index) => ({
-    createdAt: at,
-    id: `container_${String(index)}`,
-    name: `Workspace ${String(index)}`,
-    revision: "1",
-    schemaVersion: "maia.container/v1",
-    updatedAt: at,
-  }));
-
-/** The protocol's "no limit window" is JSON null. */
-const NO_LIMIT = JSON.parse("null") as unknown;
-
-const connections = (fixture: FakeFixture) =>
-  Array.from({ length: fixture.connections ?? 1 }, (_, index) => ({
-    configRoot: { kind: "system-default" },
-    connectionId: `connection_${String(index)}`,
-    createdAt: at,
-    executor: index % 2 === 0 ? "codex-cli" : "claude-code",
-    limitedUntil: NO_LIMIT,
-    maxConcurrentSessions: 2,
-    name: `account-${String(index)}`,
-    revision: "1",
-    schemaVersion: "maia.connection/v1",
-    state: "enabled",
-    updatedAt: at,
-  }));
 
 const commit = (state: State, session: Session): Session => {
   state.sessions.set(session.id, session);
@@ -166,6 +116,18 @@ const once = (state: State, parameters: Parameters, run: () => object) => {
   const result = run();
   state.commands.set(commandId, result);
   return { ...result, delivery: "new" };
+};
+
+/** A sent turn's receipt, with the turn's bare record as its result, as the Node keeps it. */
+const receiptOf = (state: State, parameters: Parameters) => {
+  const sent = state.commands.get(text(parameters, "commandId"));
+  if (sent === undefined || Reflect.get(sent, "method") !== "turn.send")
+    throw new Refusal("resource_not_found");
+  return {
+    method: "receipt.get",
+    receipt: Reflect.get(sent, "receipt"),
+    result: Reflect.get(sent, "turn"),
+  };
 };
 
 const sessionAt = (state: State, parameters: Parameters): Session => {
@@ -667,6 +629,7 @@ const handlers = new Map<string, Handler>([
     }),
   ],
   ["container.index.list", listIndex],
+  ["receipt.get", receiptOf],
   ["session.archive", archive],
   ["session.create", create],
   ["session.diff", diff],

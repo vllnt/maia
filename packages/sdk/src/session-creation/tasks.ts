@@ -105,6 +105,13 @@ export type SessionCreationOutcome = {
   readonly index: number;
   /** Every mutation that committed ends in a receipt; a retry keeps them. */
   readonly receipts: SessionCreationReceipts;
+  /**
+   * The task of a send an earlier run committed, as the Node's turn holds
+   * it, when this run found that send's receipt instead of sending: a later
+   * retry settles the item for this task under the receipt's command, and
+   * for no other.
+   */
+  readonly recoveredTask?: string;
   /** The requests already sent, replayed unchanged on retry. */
   readonly sent: {
     readonly create?: SessionCreateParameters;
@@ -120,6 +127,7 @@ export type SessionCreationOutcome = {
 export type SessionCreationClient = Pick<
   LocalNodeClient,
   | "createSession"
+  | "getReceipt"
   | "listWorkspaces"
   | "sendTurn"
   | "showSession"

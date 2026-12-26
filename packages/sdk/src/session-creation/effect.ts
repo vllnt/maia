@@ -22,6 +22,12 @@ import type { EffectClient } from "../request/effect.js";
 import { classifyClientError, MaiaClientError } from "../request/index.js";
 
 import {
+  findItemSend,
+  itemSendOf,
+  recoveredOutcome,
+  startingOutcomes,
+} from "./retry.js";
+import {
   type Receipt,
   SUCCESSOR_RUNNING_DEADLINE_MILLISECONDS,
   type SuccessorClient,
@@ -34,7 +40,6 @@ import {
   type SessionCreationOperation,
   type SessionCreationOutcome,
   type SessionCreationPlan,
-  sessionCreationSettled,
   type SessionCreationTemplate,
   splitTasks,
 } from "./tasks.js";
@@ -327,6 +332,8 @@ type Outcome = SessionCreationOutcome;
 /** A step's failure, kept with its operation; `state` marks a Session that never ran. */
 class StepFailure extends Data.TaggedError("SessionCreationStepFailure")<{
   readonly cause?: unknown;
+  /** The command a failed step names when this run recorded no request for it. */
+  readonly commandId?: string;
   readonly failure?: FailureDetail;
   readonly operation: SessionCreationOperation;
   readonly state?: Session["state"];
@@ -399,7 +406,7 @@ const createStep = <TError>(
       sessionId: result.session.id,
       stage: "created",
     }));
-    return result.session;
+    return result;
   });
 
 const startStep = <TError>(
@@ -478,6 +485,42 @@ const sendStep = <TError>(
     }));
   });
 
+/**
+ * Whether an earlier run committed the item's task, though this run holds no
+ * record of its send: the Node's receipt of the send's command, bound to this
+ * item, settles it, so a retry returns the first turn and never sends the
+ * task again at a newer revision, which the Node refuses as other input under
+ * a used command ID. Any other record leaves the item to its send, which the
+ * Node refuses when the command ID holds other input.
+ */
+const sentEarlier = <TError>(
+  context: ItemContext<TError>,
+  created: { readonly receipt: Receipt; readonly session: Session },
+  item: SessionCreationItem & { readonly task: string },
+): Effect.Effect<boolean, StepFailure> => {
+  const expected = itemSendOf(created, item);
+  return findItemSend(
+    withMessageId(context.nextId, context.client.getReceipt),
+    expected,
+  ).pipe(
+    Effect.mapError(
+      (cause) =>
+        new StepFailure({
+          cause,
+          commandId: expected.commandId,
+          operation: "turn.send",
+        }),
+    ),
+    Effect.flatMap((found) =>
+      found === undefined
+        ? Effect.succeed(false)
+        : update(context, (outcome) =>
+            recoveredOutcome(outcome, expected.task, found),
+          ).pipe(Effect.as(true)),
+    ),
+  );
+};
+
 /** The command ID a failed mutation step sent. */
 const failedCommand = (
   sent: Outcome["sent"],
@@ -514,7 +557,8 @@ const failedOutcome = (outcome: Outcome, failure: StepFailure): Outcome => {
           operationId,
           retryable: !STOPPED_STATES.has(failure.state),
         };
-  const commandId = failedCommand(outcome.sent, operationId);
+  const commandId =
+    failure.commandId ?? failedCommand(outcome.sent, operationId);
   return {
     ...outcome,
     error: {
@@ -533,25 +577,26 @@ const runItem = <TError>(
 ) =>
   Effect.gen(function* () {
     const created = yield* createStep(context, item);
+    const { delivery, session } = created;
     if (context.until === "created") return;
-    yield* startStep(context, item, created);
+    yield* startStep(context, item, session);
     const { task } = item;
     if (task === undefined) return;
     const replay = (yield* sentBefore(context)).send !== undefined;
-    const running = replay ? created : yield* runningStep(context, created.id);
+    // A new create follows no earlier send: the Node replayed every create an earlier run sent.
+    if (
+      !replay &&
+      delivery !== "new" &&
+      (yield* sentEarlier(context, created, { ...item, task }))
+    )
+      return;
+    const running = replay ? session : yield* runningStep(context, session.id);
     yield* sendStep(context, { ...item, task }, running);
   }).pipe(
     Effect.catch((error) =>
       update(context, (outcome) => failedOutcome(outcome, error)),
     ),
   );
-
-const pending = (item: SessionCreationItem): Outcome => ({
-  index: item.index,
-  receipts: {},
-  sent: {},
-  stage: "pending",
-});
 
 type RunOptions = {
   readonly nextId: NextIdentifier;
@@ -573,51 +618,6 @@ const publisher = (
   report === undefined
     ? Effect.void
     : Effect.flatMap(Effect.forEach(outcomes, Ref.get), report);
-
-/** Whether a previous outcome recorded this plan item's own requests. */
-const belongsTo = (
-  plan: SessionCreationPlan,
-  item: SessionCreationItem,
-  { sent }: Outcome,
-): boolean =>
-  (sent.create === undefined ||
-    (sent.create.commandId === item.commands.create &&
-      sent.create.workspaceId === plan.workspaceId)) &&
-  (sent.start === undefined || sent.start.commandId === item.commands.start) &&
-  (sent.send === undefined ||
-    (sent.send.commandId === item.commands.send &&
-      sent.send.input.text === item.task));
-
-const foreign = (item: SessionCreationItem): Outcome => ({
-  error: {
-    _tag: "MaiaError",
-    code: "previous_mismatch",
-    kind: "invalid",
-    operationId: "session.create",
-    retryable: false,
-  },
-  index: item.index,
-  receipts: {},
-  sent: {},
-  stage: "refused",
-});
-
-/**
- * Each item's starting outcome: its previous one when that recorded this
- * plan's own requests, a refusal that sends nothing when it did not, or a
- * fresh one.
- */
-const startingOutcomes = (
-  plan: SessionCreationPlan,
-  previous: readonly SessionCreationOutcome[] | undefined,
-): readonly (readonly [Outcome, boolean])[] =>
-  plan.items.map((item) => {
-    const prior = previous?.find((outcome) => outcome.index === item.index);
-    if (prior === undefined) return [pending(item), true];
-    return belongsTo(plan, item, prior)
-      ? [prior, !sessionCreationSettled(prior, item)]
-      : [foreign(item), false];
-  });
 
 /**
  * Runs a plan's unsettled items, at most four at a time, and never fails:
