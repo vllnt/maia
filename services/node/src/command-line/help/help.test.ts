@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { createHarness, VERSION } from "../../testing/command-line-harness.js";
+import { createHarness, VERSION } from "../../testing/commands/index.js";
 import { runNodeCli } from "../index.js";
 
 describe("maia-node version", () => {

@@ -5,7 +5,7 @@ import {
   createHarness,
   expectInvalidWithoutStartup,
   VERSION,
-} from "../../testing/command-line-harness.js";
+} from "../../testing/commands/index.js";
 import { selectProfile } from "../profile-name/index.js";
 
 import {

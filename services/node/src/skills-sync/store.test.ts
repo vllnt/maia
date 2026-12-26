@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { listObservationRecords } from "../events/index.js";
 import { NodeRuntimeError } from "../runtime/errors/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
-import { setOf, skillFolder } from "../testing/skills-sync.js";
+import { setOf, skillFolder } from "../testing/storage/index.js";
 
 import { pinOf, verifySet } from "./session-skills/index.js";
 import {

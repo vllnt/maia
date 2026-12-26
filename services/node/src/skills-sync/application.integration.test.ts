@@ -25,7 +25,7 @@ import {
   setOf,
   skillDigestOfFolder,
   skillFolder,
-} from "../testing/skills-sync.js";
+} from "../testing/storage/index.js";
 
 import { makeSkillsSync, type SkillsSyncService } from "./application.js";
 import { makeSkillsSyncDatabaseOperations } from "./database-operations.js";

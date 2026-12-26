@@ -7,7 +7,7 @@ import { fileURLToPath, URL } from "node:url";
 
 import { parse } from "yaml";
 
-import { planGate } from "../check-changed.mjs";
+import { planGate } from "../gate/check-changed.mjs";
 import { toolsPath } from "../native-gate.mjs";
 
 /**
@@ -83,7 +83,7 @@ const relatedTestEvidence = /** @type {const} */ ([
 
 /**
  * The CI jobs and the text that prove CI runs a gate step.
- * @param {import("../check-changed.mjs").GateStep} step
+ * @param {import("../gate/check-changed.mjs").GateStep} step
  * @returns {ReadonlyArray<readonly [job: string, text: string]>}
  */
 const evidence = ({ arguments: arguments_, command, name }) => {

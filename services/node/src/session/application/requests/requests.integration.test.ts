@@ -16,11 +16,11 @@ import {
   type NodeDatabaseResource,
 } from "../../../storage/database/index.js";
 import { grantConnectionToProject } from "../../../testing/access/index.js";
+import { setProjectInstructions } from "../../../testing/commands/index.js";
 import {
   steerUnsupported,
   testExecutorRegistry,
 } from "../../../testing/fake-runtimes/index.js";
-import { setProjectInstructions } from "../../../testing/project-instructions.js";
 import {
   denyHostTurn,
   requirePermissionForExecutor,

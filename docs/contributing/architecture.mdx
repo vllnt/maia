@@ -191,7 +191,7 @@ Sessions of the supported coding executors.
 
 Status: one registry in `packages/protocol` with surface parity checks is
 **Implemented**. The committed catalog lock (one shard per feature, which
-`scripts/quality/catalog-lock.mjs --check` holds additive) is a **Source
+`scripts/quality/arch/catalog-lock.mjs --check` holds additive) is a **Source
 candidate**; one file per operation is **Planned**. The six meta-tools' input
 and result schemas are a **Source candidate** in `packages/protocol`
 (`meta-tool`), an additive part of `maia.protocol/v1alpha1`. `call`
@@ -429,7 +429,7 @@ is not a pass. `pnpm check:architecture --list` prints each check with the
 rules it guards, where else it runs, its owner and when it can be removed.
 `--base <ref>` sets the base of the change checks (default `origin/main`). The
 list lives in
-[`scripts/quality/architecture-manifest.mjs`](https://github.com/vllnt/maia/blob/main/scripts/quality/architecture-manifest.mjs);
+[`scripts/quality/arch/architecture-manifest.mjs`](https://github.com/vllnt/maia/blob/main/scripts/quality/arch/architecture-manifest.mjs);
 a check that is added, merged or deleted updates it in the same pull request.
 
 Where each check runs in CI:

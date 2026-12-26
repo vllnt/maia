@@ -17,7 +17,7 @@ import {
   inImmediateTransaction,
   type StoreConnection,
 } from "../../../../storage/transaction/index.js";
-import { scopedConnection } from "../../../../testing/database-files.js";
+import { scopedConnection } from "../../../../testing/storage/index.js";
 import { MANAGED_HEADER, serviceDefinition } from "../../../host/index.js";
 import {
   makeTestHome,

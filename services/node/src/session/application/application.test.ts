@@ -18,15 +18,15 @@ import {
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import { seedTestAgent } from "../../testing/agent.js";
 import {
+  addProjectKnowledge,
+  removeProjectKnowledge,
+  setProjectInstructions,
+} from "../../testing/commands/index.js";
+import {
   steerUnsupported,
   testExecutorRegistry,
   vendorExecutorRegistry,
 } from "../../testing/fake-runtimes/index.js";
-import { setProjectInstructions } from "../../testing/project-instructions.js";
-import {
-  addProjectKnowledge,
-  removeProjectKnowledge,
-} from "../../testing/project-knowledge.js";
 import { sessionGrantFixture, unique } from "../../testing/session-grants.js";
 import { sessionCreateRequestDigest } from "../storage/record/index.js";
 

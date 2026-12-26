@@ -15,7 +15,7 @@ import { TextDecoder } from "node:util";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
-import { checks } from "./architecture-manifest.mjs";
+import { checks } from "./arch/architecture-manifest.mjs";
 import {
   checkGuidePairs,
   checkInstructionBudgets,

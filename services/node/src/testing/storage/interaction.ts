@@ -9,12 +9,12 @@ import { Effect, Semaphore } from "effect";
 import {
   type InteractionRequest,
   makeInteractionDatabaseOperations,
-} from "../interaction/index.js";
+} from "../../interaction/index.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../storage/schema/index.js";
+} from "../../storage/schema/index.js";
 
 const epoch = "1970-01-01T00:00:00.000Z";
 export const seedInteractionFixtureDatabase = (

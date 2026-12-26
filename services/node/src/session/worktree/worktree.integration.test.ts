@@ -30,7 +30,7 @@ import {
   makePairingCredentialRequestExecutor,
   OPERATOR_CALLER,
 } from "../../runtime/node-api/request/index.js";
-import { fixtureControlServices } from "../../testing/control-services.js";
+import { fixtureControlServices } from "../../testing/commands/index.js";
 
 import { makeRoot, removeRoot, runGit } from "./testing/fixture.js";
 import {

@@ -16,8 +16,8 @@ import {
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../../lib/process.mjs";
-import { runGate } from "../../quality/check-changed.mjs";
-import { runStamped } from "../../quality/gate-stamp.mjs";
+import { runGate } from "../../quality/gate/check-changed.mjs";
+import { runStamped } from "../../quality/gate/gate-stamp.mjs";
 import {
   historyRootFile,
   historyRootFix,
@@ -1067,7 +1067,7 @@ void test("notes the description paragraph a change's acceptance trailers need, 
 
 void test("names the change set's Loop-Time line when the pushed tree's stamp timed the gate, and nothing without it", async (context) => {
   const { initial, root } = pushRepository(context);
-  /** @type {import("../../quality/gate-stamp.mjs").Stamp} */
+  /** @type {import("../../quality/gate/gate-stamp.mjs").Stamp} */
   const stamp = {
     at: "2026-12-05T18:00:00.000Z",
     base: initial,

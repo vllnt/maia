@@ -1,6 +1,6 @@
 import { constants } from "node:sqlite";
 
-import { journalCountDeleteTrigger } from "../storage/migrations/v070-v079/index.js";
+import { journalCountDeleteTrigger } from "../../storage/migrations/v070-v079/index.js";
 
 /** The arguments SQLite passes to an authorizer: action, two names, database, trigger. */
 type AuthorizerArguments = readonly [

@@ -48,7 +48,7 @@ import {
   unknownScopeVariable,
   withListedPaths,
 } from "./change-scope.mjs";
-import { planGate } from "./check-changed.mjs";
+import { planGate } from "./gate/check-changed.mjs";
 
 const eventVariable = "GITHUB_EVENT_NAME";
 
