@@ -2,7 +2,7 @@ import { lstatSync } from "node:fs";
 import { join, relative } from "node:path";
 import process from "node:process";
 
-import { firstWritablePath } from "../lib/write-access.mjs";
+import { firstWritablePath } from "../../lib/write-access.mjs";
 
 /**
  * The Node build refuses a managed Pi worker package that group or others

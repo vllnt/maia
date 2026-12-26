@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { repositoryRoot } from "../../dev/environment.mjs";
-import { defaultBase } from "../check-changed.mjs";
+import { defaultBase } from "../gate/check-changed.mjs";
 
 import {
   checkKnownFailures,

@@ -12,7 +12,7 @@ import { dirname, join, posix } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
 
 import * as lockLayout from "./catalog-shards/catalog-shards.mjs";
 
@@ -74,7 +74,7 @@ const schemaKeys = new Set([
 /** The keys a pure literal node may carry besides annotations. */
 const literalKeys = new Set(["const", "enum", "type"]);
 const fix =
-  "keep the old contract, or, if the break is intended, run `node scripts/quality/catalog-lock.mjs --write` and say why in the pull request";
+  "keep the old contract, or, if the break is intended, run `node scripts/quality/arch/catalog-lock.mjs --write` and say why in the pull request";
 
 /**
  * @typedef {Readonly<Record<string, unknown>>} JsonObject

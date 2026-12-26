@@ -22,13 +22,13 @@ import {
   resolveChangeScope,
   runGit,
 } from "./change-scope.mjs";
-import { defaultBase } from "./check-changed.mjs";
 import {
   acceptanceKeys,
   commitLog,
   missingTrailers,
 } from "./ci-guards/description-trailers.mjs";
-import { coveringStamp } from "./gate-stamp.mjs";
+import { defaultBase } from "./gate/check-changed.mjs";
+import { coveringStamp } from "./gate/gate-stamp.mjs";
 import { changeGrowth, failLines } from "./growth.mjs";
 import { draftProblems } from "./public-check/outgoing.mjs";
 

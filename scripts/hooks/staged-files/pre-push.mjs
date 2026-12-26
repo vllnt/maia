@@ -8,14 +8,14 @@ import { repositoryRoot } from "../../dev/environment.mjs";
 import { runRepositoryGit } from "../../lib/process.mjs";
 import { gitFixtureLocalEnvironmentVariables } from "../../lib/testing/git-fixture-environment.mjs";
 import {
-  defaultBase,
-  requiredQuickCoverage,
-} from "../../quality/check-changed.mjs";
-import {
   commitLog,
   trailerParagraph,
 } from "../../quality/ci-guards/description-trailers.mjs";
-import { coveringStamp, treeState } from "../../quality/gate-stamp.mjs";
+import {
+  defaultBase,
+  requiredQuickCoverage,
+} from "../../quality/gate/check-changed.mjs";
+import { coveringStamp, treeState } from "../../quality/gate/gate-stamp.mjs";
 import { runGenericity } from "../../quality/genericity/genericity.mjs";
 import {
   carriesPrePublicHistory,
@@ -64,7 +64,7 @@ import { runHook, timeStep } from "../hook/hook.mjs";
  * acceptance trailers; it never stops a push.
  */
 
-/** @typedef {import("../../quality/gate-stamp.mjs").Stamp} Stamp */
+/** @typedef {import("../../quality/gate/gate-stamp.mjs").Stamp} Stamp */
 
 /**
  * @typedef {Readonly<{
@@ -480,7 +480,7 @@ const quickChecksStep = (since) => {
  * checks uncommitted files, which a stamp says nothing about, so a dirty
  * working tree has none. `base` is what the gate would compare against.
  * @param {ReadonlyArray<RefUpdate>} updates
- * @param {Readonly<{ base: string; environment?: Readonly<NodeJS.ProcessEnv>; node?: string; now?: number; required?: import("../../quality/gate-stamp.mjs").StampCoverage | (() => import("../../quality/gate-stamp.mjs").StampCoverage | undefined); root: string }>} options
+ * @param {Readonly<{ base: string; environment?: Readonly<NodeJS.ProcessEnv>; node?: string; now?: number; required?: import("../../quality/gate/gate-stamp.mjs").StampCoverage | (() => import("../../quality/gate/gate-stamp.mjs").StampCoverage | undefined); root: string }>} options
  * @returns {ReadonlyArray<Stamp> | undefined}
  */
 export const passedStamps = (updates, options) => {

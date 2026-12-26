@@ -18,7 +18,7 @@ import { fileURLToPath, URL } from "node:url";
 import {
   initializeFixtureRepository,
   runIsolatedGit,
-} from "../lib/process.mjs";
+} from "../../lib/process.mjs";
 
 import {
   coverageCovers,
@@ -746,7 +746,7 @@ void test("a missing, empty or foreign npm_execpath exempts no directory", (cont
 
 /** The repository's own turbo.json, which decides what the stamp binds. */
 const repositoryTurbo = readFileSync(
-  fileURLToPath(new URL("../../turbo.json", import.meta.url)),
+  fileURLToPath(new URL("../../../turbo.json", import.meta.url)),
   "utf8",
 );
 

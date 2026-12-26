@@ -5,8 +5,8 @@ import { join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
-import { runCommand } from "../lib/process.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
+import { runCommand } from "../../lib/process.mjs";
 
 import {
   checkArchitecture,
@@ -166,7 +166,7 @@ void test("the manifest names real files, and every rule has an owner and a remo
 });
 
 void test("an entry without an owner or a removal condition fails the run and names the fix", () => {
-  const fix = "fill it in scripts/quality/architecture-manifest.mjs";
+  const fix = "fill it in scripts/quality/arch/architecture-manifest.mjs";
   const list = [
     check("owned", { rules: [{ ...rule("owned", "owned.mjs"), owner: " " }] }),
     check("kept", { rules: [{ ...rule("kept", "kept.mjs"), removal: "" }] }),
@@ -187,7 +187,7 @@ void test("an entry without an owner or a removal condition fails the run and na
 });
 
 void test("an incomplete entry fails a run whose commands all pass, and the report names it", () => {
-  const fix = "fill it in scripts/quality/architecture-manifest.mjs";
+  const fix = "fill it in scripts/quality/arch/architecture-manifest.mjs";
   const list = [
     check("owned", { rules: [{ ...rule("owned", "owned.mjs"), owner: " " }] }),
     check("empty", { command: [] }),
@@ -207,7 +207,7 @@ void test("an incomplete entry fails a run whose commands all pass, and the repo
 
 void test("pnpm check:architecture --list prints the manifest and runs nothing", () => {
   const result = runCommand({
-    arguments: ["scripts/quality/architecture-manifest.mjs", "--list"],
+    arguments: ["scripts/quality/arch/architecture-manifest.mjs", "--list"],
     command: process.execPath,
     cwd: repositoryRoot,
   });

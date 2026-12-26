@@ -8,9 +8,9 @@ import {
   readRevisionOption,
   requirePositionals,
   writeNodeResult,
-} from "../../command-line/index.js";
+} from "../../../command-line/index.js";
+import { formatTurnMutation, summarizeTurnMutation } from "../output/index.js";
 
-import { formatTurnMutation, summarizeTurnMutation } from "./output.js";
 import { readTurnPrompt } from "./send.js";
 
 type TurnMutationArguments = {
