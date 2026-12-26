@@ -55,7 +55,7 @@ jobs:
       # passes: the canary reports, the pinned build is the gate.
       - name: Build and check the native programs on the latest releases
         continue-on-error: true
-        run: node scripts/quality/native-canary.mjs
+        run: node scripts/quality/native-gate/native-canary.mjs
 
   native-gate-pinned:
     name: Native programs and the native gate, pinned

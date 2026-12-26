@@ -2666,7 +2666,7 @@ void test("the pinned dispatch runs the pinned gate alone; the schedule and the 
         "native-canary",
         "${{ !inputs.pinned }}",
         hosted,
-        [["node scripts/quality/native-canary.mjs", true]],
+        [["node scripts/quality/native-gate/native-canary.mjs", true]],
       ],
       [
         "native-gate-pinned",
