@@ -2,13 +2,20 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { NodeRuntimeError } from "../../runtime/errors/index.js";
-import { MAX_SIGNED_SQLITE_INTEGER } from "../../storage/journal/index.js";
+import { NodeRuntimeError } from "../../../runtime/errors/index.js";
+import { MAX_SIGNED_SQLITE_INTEGER } from "../../../storage/journal/index.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,
   sessionTestRecordedAt,
-} from "../../testing/database.js";
+} from "../../../testing/database.js";
+import { createSession } from "../create/index.js";
+import { listSessionEvents } from "../events/index.js";
+import {
+  readSession,
+  sessionCreateRequestDigest,
+  sessionStartRequestDigest,
+} from "../record/index.js";
 
 import {
   claimQueuedSessionActivation,
@@ -21,14 +28,7 @@ import {
   setRecoveryExhausted,
   startSession as startStoredSession,
 } from "./activation.js";
-import { readSessionActivation } from "./activation-record.js";
-import { createSession } from "./create/index.js";
-import { listSessionEvents } from "./events.js";
-import {
-  readSession,
-  sessionCreateRequestDigest,
-  sessionStartRequestDigest,
-} from "./record/index.js";
+import { readSessionActivation } from "./record.js";
 
 const actorId = "actor_local_user";
 

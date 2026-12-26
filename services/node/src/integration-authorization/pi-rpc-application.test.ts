@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import type {
@@ -5,7 +6,10 @@ import type {
   PiRpcIntegrationPlanTarget,
 } from "../harness/pi-rpc/authorization/index.js";
 
-import { piRpcIntegrationPlanMatchesCurrentTarget } from "./pi-rpc-application.js";
+import {
+  currentPiRpcPlanInterpreterVersion,
+  piRpcIntegrationPlanMatchesCurrentTarget,
+} from "./pi-rpc-application.js";
 
 const sha256 = "a".repeat(64);
 
@@ -31,7 +35,7 @@ const currentTarget: PiRpcIntegrationPlanTarget = {
     interpreterIdentity: { device: 1, inode: 3, sizeBytes: 64 },
     interpreterPath: "/opt/node/bin/node",
     interpreterSha256: sha256,
-    interpreterVersion: "24.22.1",
+    interpreterVersion: "24.24.0",
     manifestBytes: 128,
     packageManifestSha256: sha256,
     packageName: "@earendil-works/pi-coding-agent",
@@ -115,5 +119,29 @@ describe("Pi RPC integration plan current-target comparison", () => {
         currentTarget,
       ),
     ).toBe(false);
+  });
+});
+
+describe("Pi RPC integration plan Node.js version", () => {
+  it("answers with the current pin", () => {
+    expect(
+      Effect.runSync(
+        currentPiRpcPlanInterpreterVersion(planWith(reorderedArtifact)),
+      ),
+    ).toBe("24.24.0");
+  });
+
+  it("refuses a replayed plan an earlier release stored instead of relabelling it", () => {
+    const replayed = planWith({
+      ...reorderedArtifact,
+      interpreterVersion: "24.22.1",
+    });
+    expect(
+      Effect.runSync(Effect.flip(currentPiRpcPlanInterpreterVersion(replayed))),
+    ).toMatchObject({
+      code: "storage_conflict",
+      message:
+        "The replayed Pi RPC integration plan names another Node.js version; plan again with a new command.",
+    });
   });
 });

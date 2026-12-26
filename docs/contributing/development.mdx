@@ -9,7 +9,7 @@ repository root.
 
 ## Setup
 
-Install Node 24.22.1 (`.node-version`) and pnpm 11.20.0, then:
+Install Node 24.24.0 (`.node-version`) and pnpm 11.20.0, then:
 
 ```sh
 pnpm dev:setup    # frozen install, Desktop Rust toolchain, Git hooks
@@ -26,7 +26,7 @@ tests or CI needs Docker or starts a container.
 
 To use Maia rather than change it, install the packages and follow the
 [quick start](../getting-started/quick-start.mdx). This section runs the Node
-and the CLI that this checkout builds. You need Node.js 24.22.1, pnpm 11.20.0,
+and the CLI that this checkout builds. You need Node.js 24.24.0, pnpm 11.20.0,
 macOS or Linux, and Claude Code or the Codex CLI for workers.
 
 ```sh
@@ -2610,7 +2610,7 @@ remove` and `dev:clean` find a Node's files through that record, so they
   `node services/node/dist/bin/maia-node.mjs`.
 - **Remote:** `pnpm dev:remote <ssh-host> [--dir <path>] [--dry-run]` sends the
   tracked files (`git ls-files`, working-tree content) to
-  `<path>/releases/<time>-<commit>` on the host, checks for Node 24.22.1 and
+  `<path>/releases/<time>-<commit>` on the host, checks for Node 24.24.0 and
   pnpm 11.20.0 there, installs the frozen lockfile, builds the Node and CLI,
   points `<path>/current` at the release and keeps three releases. It never
   starts or stops a Node; it prints the command to run one under a dev profile
@@ -3135,7 +3135,17 @@ on the workflow would not allow. Jobs restore the pnpm store and the
 newest Turborepo cache, so unchanged packages are cache hits; only the quality
 job saves it. Every job that needs pnpm installs it through one local action
 (`.github/actions/install-pnpm`), which tries once more after 10 seconds when
-the first attempt fails, so one dropped connection does not fail the job. The
+the first attempt fails, so one dropped connection does not fail the job.
+Every step that sets up Node.js is followed by an inline step that removes
+group and other write access from the installation: a runner image can ship
+the pinned Node.js in its tool cache writable by group, and the Node service
+refuses a runtime another user could rewrite. The step changes only a
+Node.js inside the runner's tool cache, and fails the job when it finds none
+there. The jobs that never run the Node service (the fork scan, the native
+canary, and the publish jobs that run npm alone) leave it out, each named
+with its reason in the CI workflow test. The step is a `run:` command,
+not a local action, so no workflow runs code from a checkout of another
+commit, such as the release commit publish checks out. The
 web E2E job (`web-e2e`) runs in thirteen parts: twelve Playwright shards of
 every browser flow in the web config at the desktop and phone widths, split
 by test count, and the agent collaboration primitives,
@@ -3446,7 +3456,7 @@ helper unit ended it.
   `--base <ref>` to narrow it.
 - **Tooling tests fail locally with "toolchain npm could not be resolved":**
   `node` comes from pnpm's runtime, which has no npm; `pnpm dev:doctor`
-  reports it. Put an official Node 24.22.1 install first on `PATH`.
+  reports it. Put an official Node 24.24.0 install first on `PATH`.
 - **A check you expected did not run in `check:changed`:** run it with
   `--dry-run` to see the scope, add the missing input to `turbo.json`, or run
   `pnpm check`.

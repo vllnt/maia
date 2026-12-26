@@ -120,7 +120,7 @@ void test("renders a snapshot with values, sample counts and owners", () => {
       cpuModel: "m",
       loadAverage: [],
       memoryBytes: 1,
-      node: "v24.22.1",
+      node: "v24.24.0",
       platform: "darwin",
     },
     measurements: [

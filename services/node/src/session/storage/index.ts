@@ -16,14 +16,19 @@ export {
   type SessionPiProviderSelection,
   type SessionRuntimeActivation,
   setRecoveryExhausted,
-} from "./activation.js";
+} from "./activation/index.js";
 export {
   readPlacement,
   requireSuccessorStart,
   sessionStartResultFromCommand,
   startSession,
   type SuccessorExecutor,
-} from "./activation-command.js";
+} from "./activation/index.js";
+export {
+  acknowledgeHandoff,
+  notePendingHandoff,
+  readSessionRestartHandoff,
+} from "./activation/index.js";
 export {
   adoptSession,
   type AdoptSessionInput,
@@ -40,17 +45,17 @@ export {
   sessionCreateResultFromCommand,
   type SessionDelegation,
 } from "./create/index.js";
-export { listSessionEvents } from "./events.js";
+export { listSessionEvents } from "./events/index.js";
 export {
   resumeSession,
   stopSession,
   stopSessionForHold,
   stopSessionsForRestore,
-} from "./lifecycle-command.js";
+} from "./lifecycle/index.js";
 export {
   makeSessionLifecycleDatabaseOperations,
   type SessionLifecycleDatabaseOperations,
-} from "./lifecycle-operations.js";
+} from "./lifecycle/index.js";
 export {
   createSessionMailbox,
   makeSessionMailboxDatabaseOperations,
@@ -82,11 +87,6 @@ export {
   statementWithBigInts,
   usageLimitSnoozedSql,
 } from "./record/index.js";
-export {
-  acknowledgeHandoff,
-  notePendingHandoff,
-  readSessionRestartHandoff,
-} from "./restart-handoff.js";
 export { searchSessions } from "./search/index.js";
 export {
   makeToolSelectionDatabaseOperations,

@@ -18,7 +18,7 @@ const snapshot = {
     cpuModel: "Apple M2 Max",
     loadAverage: [1, 2, 3],
     memoryBytes: 34_359_738_368,
-    node: "v24.22.1",
+    node: "v24.24.0",
     platform: "darwin",
   },
   measurements: [

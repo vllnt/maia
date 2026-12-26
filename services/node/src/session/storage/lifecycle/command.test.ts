@@ -7,29 +7,27 @@ import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,
   sessionTestRecordedAt,
-} from "../../testing/database.js";
+} from "../../../testing/database.js";
 import {
   claimNextQueuedTurn,
   markTurnRunning,
   sendTurn,
   showTurn,
   turnSendRequestDigest,
-} from "../turn/storage/index.js";
-
+} from "../../turn/storage/index.js";
 import {
   claimQueuedSessionActivation,
   completeSessionActivation,
   failSessionActivation,
   startSession,
-} from "./activation.js";
-import { readSessionActivation } from "./activation-record.js";
+} from "../activation/index.js";
+import { readSessionActivation } from "../activation/index.js";
 import {
   claimReadySessionRecovery,
   setRecoveryExhausted,
-} from "./activation-state.js";
-import { createSession } from "./create/index.js";
-import { listSessionEvents } from "./events.js";
-import { resumeSession, stopSession } from "./lifecycle-command.js";
+} from "../activation/index.js";
+import { createSession } from "../create/index.js";
+import { listSessionEvents } from "../events/index.js";
 import {
   listSessions,
   readSession,
@@ -39,7 +37,9 @@ import {
   sessionStartRequestDigest,
   showSession,
   type UnreadableFailure,
-} from "./record/index.js";
+} from "../record/index.js";
+
+import { resumeSession, stopSession } from "./command.js";
 
 const actorId = "actor_local_user";
 const threadIdentity = {

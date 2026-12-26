@@ -20,40 +20,39 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { canonicalJson, hash } from "../../canonical-json/index.js";
-import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { canonicalJson, hash } from "../../../canonical-json/index.js";
+import { commandReceiptFromPersisted } from "../../../command-receipt/storage/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
 import {
   advanceSignedSqliteInteger,
   commitCommandInCurrentTransaction,
   findPersistedCommand,
   type PersistedCommandResult,
-} from "../../storage/journal/index.js";
+} from "../../../storage/journal/index.js";
 import {
   PREVIEW_TTL_MS,
   previewProofBinding,
   type PreviewProofs,
-} from "../preview-proof/index.js";
-
+} from "../../preview-proof/index.js";
 import {
   projectPersistedSession,
   projectStoredSession,
   type StoredSession,
-} from "./projection/index.js";
+} from "../projection/index.js";
 import {
   inTransaction,
   readSession,
   SESSION_AGGREGATE_TYPE,
   sessionRuntimeProfile,
-} from "./record/index.js";
+} from "../record/index.js";
 import {
   applyToolChange,
   toolChangeServers,
   writeToolChange,
-} from "./tool-selection/index.js";
+} from "../tool-selection/index.js";
 
 type EditInput<TParameters> = {
   readonly actorId: string;
