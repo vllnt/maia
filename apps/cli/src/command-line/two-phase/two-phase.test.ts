@@ -321,7 +321,7 @@ const sourceOf = (path: string): ts.SourceFile => {
  * for the ones no shape shows: a blocked plan with no proof never confirms.
  */
 const catalog = () => {
-  const locks = readdirSync(CATALOG)
+  const locks = readdirSync(CATALOG, { encoding: "utf8", recursive: true })
     .filter((name) => name.endsWith(".lock.json"))
     .map(
       (name) =>
