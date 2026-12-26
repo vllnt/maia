@@ -27,12 +27,12 @@ import {
   recoverLiveTerminalAuthorityAfterNodeRestart,
 } from "../terminal/storage/live/index.js";
 import { seedSessionTestWorkspace } from "../testing/database.js";
-import { scopedDirectory } from "../testing/database-files.js";
 import {
   prepareLiveTerminalOperation,
   seedRunningLiveTerminal,
 } from "../testing/processes/index.js";
 import { makeReadySession } from "../testing/ready-session.js";
+import { scopedDirectory } from "../testing/storage/index.js";
 
 import {
   executeNodeSnapshotRequest,

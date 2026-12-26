@@ -16,7 +16,7 @@ import {
   migratedTo,
   scopedConnection,
   writeDatabase,
-} from "../../testing/database-files.js";
+} from "../../testing/storage/index.js";
 import {
   CANARY_2,
   crashingServices,

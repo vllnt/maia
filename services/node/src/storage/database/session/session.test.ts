@@ -9,7 +9,7 @@ import {
 import {
   configuredConnection,
   migratedTo,
-} from "../../../testing/database-files.js";
+} from "../../../testing/storage/index.js";
 import { nodeDatabaseInternals } from "../index.js";
 import { storageTest } from "../testing/database-fixture.js";
 

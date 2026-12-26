@@ -12,7 +12,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import type { CliNodeResult } from "../../local-node/index.js";
+import type { CliNodeResult } from "../../../local-node/index.js";
 
 const unreadable = (path: string) =>
   `Attachment "${basename(path)}" must name a readable file.`;

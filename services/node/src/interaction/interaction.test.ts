@@ -12,7 +12,7 @@ import {
   interactionFixture,
   listRequest,
   showRequest,
-} from "../testing/interaction.js";
+} from "../testing/storage/index.js";
 
 import type { InteractionRequest } from "./base/index.js";
 

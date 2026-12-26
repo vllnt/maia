@@ -320,15 +320,15 @@
       "services/node/src/storage/database/open/sqlite.ts": 1,
       "services/node/src/storage/database/restore/snapshot.ts": 1,
       "services/node/src/team-workspace/testing/bootstrap-database.ts": 1,
-      "services/node/src/testing/database-files.ts": 1,
       "services/node/src/testing/database.ts": 1,
-      "services/node/src/testing/interaction.ts": 1,
-      "services/node/src/testing/journal-private-reads.ts": 1,
       "services/node/src/testing/legacy-session.ts": 1,
       "services/node/src/testing/live-terminal-workspace.ts": 1,
       "services/node/src/testing/port-lease-database.ts": 1,
       "services/node/src/testing/restart-session.ts": 1,
-      "services/node/src/testing/session-grants.ts": 1
+      "services/node/src/testing/session-grants.ts": 1,
+      "services/node/src/testing/storage/database-files.ts": 1,
+      "services/node/src/testing/storage/interaction.ts": 1,
+      "services/node/src/testing/storage/journal-private-reads.ts": 1
     },
     "maia-effect/sqlite-type-import": {
       "services/node/src/agent/permission-database-operations.ts": 1,

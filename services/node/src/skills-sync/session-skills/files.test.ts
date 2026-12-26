@@ -9,7 +9,7 @@ import {
   skillDigestOfFolder,
   type SkillFolder,
   skillFolder,
-} from "../../testing/skills-sync.js";
+} from "../../testing/storage/index.js";
 
 import {
   applySet,

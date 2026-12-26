@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { seedInteractionFixtureDatabase } from "../../../../testing/interaction.js";
+import { seedInteractionFixtureDatabase } from "../../../../testing/storage/index.js";
 
 const at = "2026-10-02T12:00:00.000Z";
 

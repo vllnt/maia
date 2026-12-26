@@ -8,19 +8,13 @@ export {
   type WaitTurnsInput,
 } from "./client/index.js";
 export {
-  runTurnCancel,
-  runTurnInterrupt,
-  runTurnQueueEdit,
-  runTurnQueuePromote,
-} from "./control.js";
-export {
   runTurnAttachmentRead,
   runTurnAttachments,
   runTurnQueue,
   runTurnQueueList,
   runTurnShow,
   runTurnWait,
-} from "./inspect.js";
+} from "./inspect/index.js";
 export {
   type CliTurnAttachments,
   type CliTurnMutation,
@@ -29,6 +23,12 @@ export {
   type CliTurnSteer,
   type CliTurnSteerPreview,
   type CliTurnWait,
-} from "./output.js";
-export { runTurnSend } from "./send.js";
-export { runTurnSteer } from "./steer.js";
+} from "./output/index.js";
+export {
+  runTurnCancel,
+  runTurnInterrupt,
+  runTurnQueueEdit,
+  runTurnQueuePromote,
+  runTurnSend,
+  runTurnSteer,
+} from "./send/index.js";

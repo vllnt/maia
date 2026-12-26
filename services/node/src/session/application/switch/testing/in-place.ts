@@ -14,11 +14,11 @@ import { sendWithTurnContext } from "../../../../harness/turn-context/index.js";
 import { RepositoryInspector } from "../../../../project-workspace/repository/index.js";
 import { makeNodeRuntimeError } from "../../../../runtime/errors/index.js";
 import { grantConnectionToProject } from "../../../../testing/access/index.js";
-import { scopedConnection } from "../../../../testing/database-files.js";
 import {
   steerUnsupported,
   testRegistration,
 } from "../../../../testing/fake-runtimes/index.js";
+import { scopedConnection } from "../../../../testing/storage/index.js";
 import { executeSessionRequest } from "../../../index.js";
 
 import {

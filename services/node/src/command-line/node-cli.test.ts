@@ -7,7 +7,7 @@ import {
   createHarness,
   expectInvalidWithoutStartup,
   VERSION,
-} from "../testing/command-line-harness.js";
+} from "../testing/commands/index.js";
 
 import { ownProfileOption } from "./arguments/index.js";
 import { runNodeCli } from "./node-cli.js";

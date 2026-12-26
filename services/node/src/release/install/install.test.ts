@@ -8,11 +8,11 @@ import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { expect } from "vitest";
 
 import { acquireProcessOwnedLock } from "../../runtime/index.js";
-import { leavingUntouched } from "../../testing/database-files.js";
 import {
   faultyFileSystem,
   type FileSystemFault,
 } from "../../testing/faulty-file-system.js";
+import { leavingUntouched } from "../../testing/storage/index.js";
 import {
   CANARY_2,
   crashingFileSystem,
