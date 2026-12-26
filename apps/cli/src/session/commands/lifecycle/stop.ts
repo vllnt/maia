@@ -1,7 +1,7 @@
 import type { SessionStopResult } from "@maiaos/sdk";
 import { Effect } from "effect";
 
-import { everyNode, everyNodeName } from "../../address-space/index.js";
+import { everyNode, everyNodeName } from "../../../address-space/index.js";
 import {
   CliArgumentError,
   type CommandContext,
@@ -11,9 +11,9 @@ import {
   parseOptions,
   requirePositionals,
   writeSuccess,
-} from "../../command-line/index.js";
-import type { CliNodeResult } from "../../local-node/index.js";
-import { formatSessionResult, writeSessionResult } from "../output/index.js";
+} from "../../../command-line/index.js";
+import type { CliNodeResult } from "../../../local-node/index.js";
+import { formatSessionResult, writeSessionResult } from "../../output/index.js";
 import {
   cancelChildren,
   type ChildStop,
@@ -22,7 +22,7 @@ import {
   resumeSupervised,
   runSessionSpawn as runSpawn,
   type SupervisionRoute,
-} from "../spawn/index.js";
+} from "../../spawn/index.js";
 
 import {
   parseSessionLifecycle,

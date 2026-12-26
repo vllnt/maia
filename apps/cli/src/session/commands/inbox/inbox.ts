@@ -14,8 +14,8 @@ import {
   parseOptions,
   readExpectedRevision,
   requirePositionals,
-} from "../../command-line/index.js";
-import { writeSessionResult } from "../output/index.js";
+} from "../../../command-line/index.js";
+import { writeSessionResult } from "../../output/index.js";
 
 export const requireSessionOption = (
   options: ReadonlyMap<string, string>,
