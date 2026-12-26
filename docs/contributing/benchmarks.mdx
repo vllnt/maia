@@ -791,7 +791,7 @@ pnpm bench:lint     # one line per finding: <file>: <field>: <problem>; exit 1 o
 a missing budget, a duplicate id and an unknown key. Budgets are first
 guesses until AX-1c measures a baseline.
 
-The onboarding budget (ONB-K) measures today's `first-run` path, whose story budgets (3 commands, 60 s) stay the target: `scripts/benchmarks/onboarding-budget.json` holds the commands, prompts, copied values and terminals of the [quick start](../getting-started/quick-start.mdx) up to its first message, and a first-answer baseline per run kind; `onboarding-budget.test.mjs` in `pnpm test:tooling` fails, naming the count, when the flow grows or the budget rises, and fails the parse on a page format that would hide a step. Where a current Linux build exists (an older one skips, saying so), it drives the flow on a fresh home against the built Node and a stand-in Codex and checks the commands the shell ran, the questions and the terminals. The first-answer time is wall time, so it is reported, never gated, and no CI job measures it yet (ONB-K2). A run that raises the Node's load limit or runs `--base HEAD` as `--host-authority` is substituted: `node scripts/benchmarks/onboarding-drive.mjs --runs 5` reports it apart from a documented run and compares each kind only with its own baseline, on the same CPU count, within a margin matched to the noise of the baseline's own runs.
+The onboarding budget (ONB-K) measures today's `first-run` path, whose story budgets (3 commands, 60 s) stay the target: `scripts/benchmarks/onboarding/budget.json` holds the commands, prompts, copied values and terminals of the [quick start](../getting-started/quick-start.mdx) up to its first message, and a first-answer baseline per run kind; `onboarding-budget.test.mjs` in `pnpm test:tooling` fails, naming the count, when the flow grows or the budget rises, and fails the parse on a page format that would hide a step. Where a current Linux build exists (an older one skips, saying so), it drives the flow on a fresh home against the built Node and a stand-in Codex and checks the commands the shell ran, the questions and the terminals. The first-answer time is wall time, so it is reported, never gated, and no CI job measures it yet (ONB-K2). A run that raises the Node's load limit or runs `--base HEAD` as `--host-authority` is substituted: `node scripts/benchmarks/onboarding/drive.mjs --runs 5` reports it apart from a documented run and compares each kind only with its own baseline, on the same CPU count, within a margin matched to the noise of the baseline's own runs.
 
 A verifier reads the Node's own records through the public CLI with `--json`
 (`MAIA_BENCH_CLI`, `maia` by default), never an agent's claim, and prints one
@@ -2330,7 +2330,7 @@ installed Node of `first-run` keeps a user's default settings: it allows no
 host-authority Session, so on a host that cannot run the Codex sandbox the
 story is blocked, never passed with a setting.
 
-A result is `maia.bench.kpi/v1` (`scripts/benchmarks/kpi-result.mjs`, Effect
+A result is `maia.bench.kpi/v1` (`scripts/benchmarks/runs/kpi-result.mjs`, Effect
 Schema, strict). It holds each series' raw samples with their p50 and p95
 (nearest rank), the run and warm-up counts, the agent that answered, the
 command without `--out`, the commit (`-dirty` with local changes), the UTC
@@ -2470,7 +2470,7 @@ not apply; and an update check that reports the release before the
 switch, invents an available release or is missing. A switch back that
 restored the backup after a migration passes. Removing any one check
 from the verifier fails a case. The story's own
-`scripts/benchmarks/release-channels.test.mjs` proves that it installs
+`scripts/benchmarks/updates/release-channels.test.mjs` proves that it installs
 the canary right after reading the tags and then the canary before it,
 past a nightly published between them, against a registry that
 publishes the next canary as soon as anything installs.
@@ -2862,7 +2862,7 @@ unit with no test setting and uses the pinned actions of `ci.yml`.
 ### Adapter
 
 A story runner reaches a tool only through the adapter interface in
-`scripts/benchmarks/adapter.mjs`: 14 tool-neutral verbs, each returning
+`scripts/benchmarks/harness/adapter.mjs`: 14 tool-neutral verbs, each returning
 `{ status: "ok", data }`, `{ status: "failed", reason }` or
 `{ status: "unsupported", reason }`. A verb never throws. A missing binary, a
 non-zero exit, output that is not JSON and an input the verb needs but lacks
@@ -2898,11 +2898,11 @@ verb throw and that all 14 verbs answer.
 
 ### Collector and runs
 
-`scripts/benchmarks/collector.mjs` turns what a story runner observed into one
+`scripts/benchmarks/runs/collector.mjs` turns what a story runner observed into one
 run in schema `maia.bench/v1` and writes it to `<id>.json`. It measures
 nothing live: it reads a per-run cgroup v2 directory and the install tree, and
 takes the verifier's output, the driver's counters and the cold start samples
-as given. `scripts/benchmarks/run-schema.mjs` holds the schema (Effect Schema,
+as given. `scripts/benchmarks/runs/run-schema.mjs` holds the schema (Effect Schema,
 strict: an unknown field is an error). A run that does not decode is never
 written, and the error names the run: `<run id>: <problem> at ["<field>"]`.
 

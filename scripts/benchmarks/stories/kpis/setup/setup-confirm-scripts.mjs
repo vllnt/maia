@@ -1,5 +1,5 @@
-import { MS, p95Of } from "../../../kpi-result.mjs";
-import { setupConfirmScripts } from "../../../setup-confirm-scripts.mjs";
+import { setupConfirmScripts } from "../../../onboarding/setup-confirm-scripts.mjs";
+import { MS, p95Of } from "../../../runs/kpi-result.mjs";
 
 /** The setup-confirm-scripts story's KPI: its p95 wall time judged by its budget. */
 export const kpi = {

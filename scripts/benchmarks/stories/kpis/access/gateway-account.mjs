@@ -1,5 +1,5 @@
-import { gatewayAccount } from "../../../gateway-account.mjs";
-import { MS, p95Of } from "../../../kpi-result.mjs";
+import { gatewayAccount } from "../../../providers/gateway-account.mjs";
+import { MS, p95Of } from "../../../runs/kpi-result.mjs";
 
 /** The gateway-account story's KPI: its p95 wall time judged by its budget. */
 export const kpi = {

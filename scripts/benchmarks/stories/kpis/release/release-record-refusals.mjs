@@ -1,5 +1,5 @@
-import { MS, p95Of } from "../../../kpi-result.mjs";
-import { releaseRecordRefusals } from "../../../release-record-refusals.mjs";
+import { MS, p95Of } from "../../../runs/kpi-result.mjs";
+import { releaseRecordRefusals } from "../../../updates/release-record-refusals.mjs";
 
 /**
  * The release-record-refusals story's KPI: its p95 wall time judged by its

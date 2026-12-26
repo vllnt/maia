@@ -1,5 +1,5 @@
-import { MS, p95Of } from "../../../kpi-result.mjs";
-import { teamRoles } from "../../../team-roles.mjs";
+import { MS, p95Of } from "../../../runs/kpi-result.mjs";
+import { teamRoles } from "../../../trust/team-roles.mjs";
 
 /** The team-roles story's KPI: its p95 wall time judged by its budget. */
 export const kpi = {

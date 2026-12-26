@@ -13,16 +13,16 @@ import {
   storyOutcome,
   summaryOf,
 } from "./canary-verify.mjs";
-import { judgedSamples, KPIS, parseArguments, STORY_KPIS } from "./measure.mjs";
-import { StoryFailure } from "./onboarding-drive.mjs";
 import {
   recordVerifierRun,
   verifying,
   verifyingStory,
-} from "./verified-story.mjs";
+} from "./harness/verified-story.mjs";
+import { judgedSamples, KPIS, parseArguments, STORY_KPIS } from "./measure.mjs";
+import { StoryFailure } from "./onboarding/drive.mjs";
 
 /**
- * @typedef {import("./kpi-result.mjs").KpiResult} KpiResult
+ * @typedef {import("./runs/kpi-result.mjs").KpiResult} KpiResult
  * @typedef {import("./canary-verify.mjs").StoryRun} StoryRun
  * @typedef {import("./measure.mjs").Measured} Measured
  */

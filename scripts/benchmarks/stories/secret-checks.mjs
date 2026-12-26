@@ -9,13 +9,13 @@ import {
 } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 
-import { wholeHistory } from "../history-pages.mjs";
+import { wholeHistory } from "../runs/history-pages.mjs";
 import {
   formsOf,
   holdsAny,
   partOfValue,
   valueHolds,
-} from "../secret-forms.mjs";
+} from "../security/secret-forms.mjs";
 
 import {
   environment,
@@ -41,7 +41,7 @@ import {
  * @typedef {Readonly<{ digest?: unknown; name: string; request: string; set: string }>} Set
  * @typedef {Readonly<{ agent?: unknown; echo?: unknown; header?: unknown; hits?: Readonly<{ bound?: unknown; landing?: unknown; other?: unknown; untrusted?: unknown }>; node?: unknown; received?: Readonly<{ authorization?: unknown; header?: unknown }>; session?: unknown; sets?: ReadonlyArray<Set>; steps?: ReadonlyArray<Step> }>} Run
  * @typedef {Readonly<{ code: string } | { masked: readonly [string, string]; status: number }>} Expected
- * @typedef {import("../secret-forms.mjs").Forms} Forms
+ * @typedef {import("../security/secret-forms.mjs").Forms} Forms
  */
 
 /** The header of its own the secrets-echo story sets a secret in. */

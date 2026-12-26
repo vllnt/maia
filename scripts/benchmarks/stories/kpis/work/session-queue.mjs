@@ -1,5 +1,5 @@
-import { MS, p95Of } from "../../../kpi-result.mjs";
-import { sessionQueue } from "../../../session-queue.mjs";
+import { MS, p95Of } from "../../../runs/kpi-result.mjs";
+import { sessionQueue } from "../../../sessions/session-queue.mjs";
 
 /** The session-queue story's KPI: its p95 wall time judged by its budget. */
 export const kpi = {

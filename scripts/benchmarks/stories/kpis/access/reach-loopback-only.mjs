@@ -1,5 +1,5 @@
-import { MS, p95Of } from "../../../kpi-result.mjs";
-import { reachLoopbackOnly } from "../../../reach-loopback-only.mjs";
+import { reachLoopbackOnly } from "../../../networking/reach-loopback-only.mjs";
+import { MS, p95Of } from "../../../runs/kpi-result.mjs";
 
 /** The listener story's KPI: its p95 wall time judged by its budget. */
 export const kpi = {

@@ -1,5 +1,5 @@
-import { MS, p95Of } from "../../../kpi-result.mjs";
-import { secretsEcho } from "../../../secrets.mjs";
+import { MS, p95Of } from "../../../runs/kpi-result.mjs";
+import { secretsEcho } from "../../../security/secrets.mjs";
 
 /** The secrets-echo story's KPI: its p95 wall time judged by its budget. */
 export const kpi = {
