@@ -5,7 +5,7 @@ import { expect } from "vitest";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeSessionRuntimeAdmission } from "../../session/runtime/index.js";
-import { fakeExecutorRuntimes } from "../../testing/fake-executors.js";
+import { fakeExecutorRuntimes } from "../../testing/executors/index.js";
 import {
   steerUnsupported,
   testRegistration,

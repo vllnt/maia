@@ -20,12 +20,12 @@ import {
   interactionTestProfile,
   runInteractionTestCli,
 } from "../../testing/built-interaction.js";
+import { makeFakeExecutorRuntimes } from "../../testing/executors/index.js";
 import {
   grantToProject,
   setUpAsPerson,
   startFakeExecutorNode,
 } from "../../testing/fake-executor-node.js";
-import { makeFakeExecutorRuntimes } from "../../testing/fake-executors.js";
 import {
   steerUnsupported,
   testRegistration,

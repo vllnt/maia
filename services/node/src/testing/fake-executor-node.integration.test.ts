@@ -26,15 +26,15 @@ import {
 } from "./built-interaction.js";
 import { workspaceWorkerCli } from "./executor-node/index.js";
 import {
+  FAKE_EXECUTOR_SLOW_MARKER,
+  fakeExecutorAnswer,
+  makeFakeExecutorRuntimes,
+} from "./executors/index.js";
+import {
   FAKE_CODEX_APP_SERVER_SOURCE,
   FAKE_CODEX_HANG_MARKER,
 } from "./fake-codex-app-server.js";
 import { setUpAsPerson, startFakeExecutorNode } from "./fake-executor-node.js";
-import {
-  FAKE_EXECUTOR_SLOW_MARKER,
-  fakeExecutorAnswer,
-  makeFakeExecutorRuntimes,
-} from "./fake-executors.js";
 
 type TaskItem = {
   readonly line: number;

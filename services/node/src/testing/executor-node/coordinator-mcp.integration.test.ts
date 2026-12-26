@@ -26,23 +26,23 @@ import {
   runInteractionTestCli,
 } from "../built-interaction.js";
 import {
+  FAKE_EXECUTOR_HOLD_MARKER,
+  FAKE_EXECUTOR_RUNTIME_NAME,
+  fakeExecutorAnswer,
+} from "../executors/index.js";
+import {
   grantToProject,
   nodeBundle,
   setUpAsPerson,
   startFakeExecutorNode,
 } from "../fake-executor-node.js";
-import {
-  FAKE_EXECUTOR_HOLD_MARKER,
-  FAKE_EXECUTOR_RUNTIME_NAME,
-  fakeExecutorAnswer,
-} from "../fake-executors.js";
-import { idleHostCapacity } from "../host-capacity.js";
 
 import {
   type CoordinatorStep,
   type CoordinatorToolResult,
   startCoordinatorMcp,
 } from "./coordinator-mcp.js";
+import { idleHostCapacity } from "./host-capacity.js";
 
 /**
  * Usability budget of the Skill's loop: fan out two Codex and two Claude Code

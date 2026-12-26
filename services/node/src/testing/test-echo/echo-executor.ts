@@ -11,15 +11,14 @@ import {
   makeConversationRuntimeService,
   type SessionConversation,
   type WorkerApprovals,
-} from "../harness/conversation/index.js";
-import type { ExecutorCommands } from "../harness/registry/index.js";
-import type { SessionRuntimeAdmission } from "../session/runtime/index.js";
+} from "../../harness/conversation/index.js";
+import type { ExecutorCommands } from "../../harness/registry/index.js";
+import type { SessionRuntimeAdmission } from "../../session/runtime/index.js";
 import type {
   SessionItemSink,
   SessionStreamHub,
-} from "../session/stream/index.js";
-
-import { testRegistration } from "./fake-runtimes/index.js";
+} from "../../session/stream/index.js";
+import { testRegistration } from "../fake-runtimes/index.js";
 
 /** A prompt that carries this marker runs until someone interrupts its turn. */
 export const FAKE_EXECUTOR_HOLD_MARKER = "[hold until interrupted]";

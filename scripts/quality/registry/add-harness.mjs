@@ -81,7 +81,7 @@ const ACP_ADAPTER = `${HARNESS}/acp`;
 const EXECUTORS = "services/node/src/executors";
 const FIXTURES = `${HARNESS}/replay/fixtures`;
 const SCENARIOS = `${HARNESS}/replay/testing/scenarios.ts`;
-const TEST_EXECUTOR = "services/node/src/testing/echo-executor.ts";
+const TEST_EXECUTOR = "services/node/src/testing/test-echo/echo-executor.ts";
 const DOCS = "docs/executors";
 export const GAPS = "scripts/quality/registry/add-harness-gaps.json";
 

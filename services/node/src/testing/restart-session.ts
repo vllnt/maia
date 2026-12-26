@@ -29,8 +29,8 @@ import {
   runInteractionTestCli,
 } from "./built-interaction.js";
 import { builtNodeReader } from "./built-node-environment.js";
+import { FAKE_EXECUTOR_RUNTIME_NAME } from "./executors/index.js";
 import { setUpAsPerson } from "./fake-executor-node.js";
-import { FAKE_EXECUTOR_RUNTIME_NAME } from "./fake-executors.js";
 
 /**
  * What a person does with a Session across a Node stop and start: start it,
