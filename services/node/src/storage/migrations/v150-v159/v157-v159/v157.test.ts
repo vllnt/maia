@@ -8,7 +8,7 @@ import {
   prepareExecutionWorktreeCreate,
   settleExecutionWorktreeOperation,
 } from "../../../../execution/storage/index.js";
-import { seedSessionTestProject } from "../../../../testing/database.js";
+import { seedSessionTestProject } from "../../../../testing/database/index.js";
 import {
   applyMigrations,
   configureDatabase,

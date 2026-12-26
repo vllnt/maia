@@ -11,7 +11,7 @@ import {
   makeSessionTestDatabase,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
-} from "../../../testing/database.js";
+} from "../../../testing/database/index.js";
 import { listSessionEvents } from "../index.js";
 import {
   listSessions,

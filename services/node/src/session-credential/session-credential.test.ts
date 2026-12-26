@@ -15,7 +15,7 @@ import {
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
-} from "../testing/database.js";
+} from "../testing/database/index.js";
 
 import { makeSessionCredentialDatabaseOperations } from "./database-operations.js";
 import { makeSessionCredentials } from "./service.js";

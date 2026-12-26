@@ -5,7 +5,7 @@ import { skillsSyncShowResultSchema } from "@maiaos/protocol";
 import { Effect, FileSystem, Semaphore } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { makeSessionTestDatabase } from "../testing/database.js";
+import { makeSessionTestDatabase } from "../testing/database/index.js";
 import { setOf, skillFolder } from "../testing/storage/index.js";
 
 import {

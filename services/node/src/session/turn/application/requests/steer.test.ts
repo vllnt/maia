@@ -17,7 +17,7 @@ import {
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../../../../storage/journal/index.js";
-import { makeSessionTestDatabase } from "../../../../testing/database.js";
+import { makeSessionTestDatabase } from "../../../../testing/database/index.js";
 import { testRegistration } from "../../../../testing/fake-runtimes/index.js";
 import { makePreviewProofs } from "../../../preview-proof/index.js";
 import { nativeSteerCommand } from "../../storage/index.js";

@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import { seedSessionTestWorkspace } from "../../../../testing/database.js";
+import { seedSessionTestWorkspace } from "../../../../testing/database/index.js";
 import { applyMigrations, configureDatabase } from "../../../schema/index.js";
 
 describe("migration 149 Session background marks", () => {

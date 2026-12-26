@@ -9,7 +9,7 @@ import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   makeMigratedTestDatabase,
   seedSessionTestProject,
-} from "../../../testing/database.js";
+} from "../../../testing/database/index.js";
 import {
   createSessionMailbox,
   makeSessionMailboxDatabaseOperations,

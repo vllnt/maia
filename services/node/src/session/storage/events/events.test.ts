@@ -8,7 +8,7 @@ import { NodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
-} from "../../../testing/database.js";
+} from "../../../testing/database/index.js";
 import { createSession } from "../create/index.js";
 import { sessionCreateRequestDigest } from "../record/index.js";
 

@@ -5,7 +5,7 @@ import { sessionCreateRequestDigest } from "../../../session/storage/record/inde
 import {
   seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,
-} from "../../../testing/database.js";
+} from "../../../testing/database/index.js";
 import {
   configuredConnection,
   migratedTo,

@@ -20,7 +20,7 @@ import {
   SESSION_ID,
   type ShipFixture,
   WORK_TREE,
-} from "../testing/ship.js";
+} from "../testing/seeds/index.js";
 
 import type { ShipInput } from "./contract.js";
 import { confirmShip, previewShip } from "./ship.js";

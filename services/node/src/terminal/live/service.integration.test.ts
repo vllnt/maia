@@ -21,7 +21,7 @@ import {
   profilePaths,
   runGit,
   seedWorkspace,
-} from "../../testing/live-terminal-workspace.js";
+} from "../../testing/seeds/index.js";
 
 import { makeLiveTerminalRuntime } from "./service.js";
 

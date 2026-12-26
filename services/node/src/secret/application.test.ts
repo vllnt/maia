@@ -23,7 +23,7 @@ import { makeMemorySecretStore } from "../testing/access/index.js";
 import {
   insertSession,
   openPortLeaseDatabase,
-} from "../testing/port-lease-database.js";
+} from "../testing/seeds/index.js";
 
 import { executeSecretRequest, type SecretRequest } from "./application.js";
 import { makeSecretRecords } from "./records.js";

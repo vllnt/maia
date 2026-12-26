@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
 import { GhWriteFailure, type GhWriteReason } from "../../github/host/index.js";
-import { makeFakeCodeHost } from "../../testing/ship.js";
+import { makeFakeCodeHost } from "../../testing/seeds/index.js";
 
 import {
   codeHostFailure,

@@ -11,7 +11,7 @@ import { expect, vi } from "vitest";
 import { type BrowserRequest, isBrowserRequest } from "../../browser/index.js";
 import { systemPortProbe } from "../../port-lease/index.js";
 import { browserInstalled } from "../../testing/network/index.js";
-import { setSessionState } from "../../testing/port-lease-database.js";
+import { setSessionState } from "../../testing/seeds/index.js";
 
 import { actorId } from "./testing/fixture.js";
 import {

@@ -20,7 +20,7 @@ import {
   seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
-} from "../../../../testing/database.js";
+} from "../../../../testing/database/index.js";
 import {
   steerUnsupported,
   testRegistration,

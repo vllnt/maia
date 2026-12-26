@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { sessionTestRecordedAt } from "../../../testing/database.js";
+import { sessionTestRecordedAt } from "../../../testing/database/index.js";
 import { executeSessionRequest } from "../../index.js";
 import { sendTurnRequest } from "../../turn/application/index.js";
 

@@ -6,8 +6,8 @@ import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
 import { makeProjectWorkspaceDatabaseOperations } from "../../../project-workspace/index.js";
-import { makeSessionTestDatabase } from "../../../testing/database.js";
-import { makeReadySession } from "../../../testing/ready-session.js";
+import { makeSessionTestDatabase } from "../../../testing/database/index.js";
+import { makeReadySession } from "../../../testing/seeds/index.js";
 import {
   claimQueuedSessionActivation,
   completeSessionActivation,

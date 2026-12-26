@@ -3,7 +3,7 @@ import { constants, type DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
 import { appendEvent } from "../../events/index.js";
-import { makeMigratedTestDatabase } from "../database.js";
+import { makeMigratedTestDatabase } from "../database/index.js";
 
 import { isPrivateJournalRead } from "./journal-private-reads.js";
 

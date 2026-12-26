@@ -30,7 +30,7 @@ import {
 import {
   seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,
-} from "../../testing/database.js";
+} from "../../testing/database/index.js";
 import { MAX_SIGNED_SQLITE_INTEGER } from "../journal/index.js";
 import { configureDatabase } from "../schema/index.js";
 

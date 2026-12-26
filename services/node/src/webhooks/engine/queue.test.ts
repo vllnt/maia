@@ -12,7 +12,7 @@ import {
 import { readSession } from "../../session/storage/index.js";
 import { appendDerivedEvent } from "../../storage/journal/index.js";
 import { inImmediateTransaction } from "../../storage/transaction/index.js";
-import { makeSessionTestDatabase } from "../../testing/database.js";
+import { makeSessionTestDatabase } from "../../testing/database/index.js";
 import { SOURCE_KINDS } from "../hook/index.js";
 import { makeWebhooksDatabaseOperations } from "../index.js";
 

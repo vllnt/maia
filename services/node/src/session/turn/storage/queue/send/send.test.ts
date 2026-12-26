@@ -2,8 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { makeSessionTestDatabase } from "../../../../../testing/database.js";
-import { makeReadySession } from "../../../../../testing/ready-session.js";
+import { makeSessionTestDatabase } from "../../../../../testing/database/index.js";
+import { makeReadySession } from "../../../../../testing/seeds/index.js";
 import { readSession } from "../../../../storage/record/index.js";
 import { queueHelpers } from "../testing/fixture.js";
 
