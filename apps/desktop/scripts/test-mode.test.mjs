@@ -15,7 +15,7 @@ void test("defaults Desktop renderer tests to headless mode", () => {
     "playwright",
     "test",
     "--config",
-    "playwright.export.config.ts",
+    "config/playwright.export.config.ts",
     "--workers=1",
   ]);
 });

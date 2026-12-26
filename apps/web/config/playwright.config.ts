@@ -24,10 +24,7 @@ const escaped = (text: string) =>
  */
 const CI_EXCLUDED = Object.entries(
   JSON.parse(
-    readFileSync(
-      new URL("playwright.ci-exclusions.json", import.meta.url),
-      "utf8",
-    ),
+    readFileSync(new URL("ci-exclusions.json", import.meta.url), "utf8"),
   ) as Exclusions,
 ).flatMap(([file, tests]) =>
   Object.entries(tests).flatMap(([title, { projects }]) =>
@@ -78,9 +75,9 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   fullyParallel: false,
   // One seeded stack for the shell specs (`e2e/stack/stack.ts`); the older specs start their own.
-  globalSetup: "./e2e/stack/global-setup.ts",
+  globalSetup: "../e2e/stack/global-setup.ts",
   grepInvert: process.env.CI === "true" ? CI_EXCLUDED : undefined,
-  outputDir: "../../.artifacts/playwright/web",
+  outputDir: "../../../.artifacts/playwright/web",
   projects: [
     {
       name: "desktop",
@@ -143,9 +140,9 @@ export default defineConfig({
   // The JSON report feeds `pnpm --filter @maiaos/web flows:report` (e2e/flows/flows.ts).
   reporter: [
     ["line"],
-    ["json", { outputFile: "../../.artifacts/playwright/web-report.json" }],
+    ["json", { outputFile: "../../../.artifacts/playwright/web-report.json" }],
   ],
-  testDir: "./e2e",
+  testDir: "../e2e",
   // The export's specs need its static host: `playwright.export.config.ts` runs them.
   // The primitives' journeys use no browser: `playwright.primitives.config.ts` runs them.
   testIgnore: ["export/**", "primitives/**"],

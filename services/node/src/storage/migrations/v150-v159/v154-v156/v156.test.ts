@@ -2,13 +2,13 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import { seedSessionTestWorkspace } from "../../../testing/database.js";
-import { seedRunningLiveTerminal } from "../../../testing/live-terminal.js";
+import { seedSessionTestWorkspace } from "../../../../testing/database.js";
+import { seedRunningLiveTerminal } from "../../../../testing/live-terminal.js";
 import {
   applyMigrations,
   configureDatabase,
   storageCompatibilityOf,
-} from "../../schema/index.js";
+} from "../../../schema/index.js";
 
 /** This migration's number; the schema it upgrades is one below. */
 const VERSION = 156;

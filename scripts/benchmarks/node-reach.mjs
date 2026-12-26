@@ -75,7 +75,7 @@ const BINDS = JSON.parse(
   readFileSync(
     join(
       dirname(fileURLToPath(import.meta.url)),
-      "../fixtures/bench-stories/node-reach-binds.json",
+      "../fixtures/bench-stories/networking/node-reach-binds.json",
     ),
     "utf8",
   ),

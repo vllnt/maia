@@ -75,6 +75,7 @@ test.after(() => {
   rmSync(scratch, { force: true, recursive: true });
 });
 const fake = join(stories, "../../fixtures/bench-stories/fake-maia.sh");
+const fixtures = join(stories, "../../fixtures/bench-stories");
 
 /**
  * A cases module's runner record, written for the verifier to read: the
@@ -105,29 +106,18 @@ const casesExpected = (id) => {
 };
 /** What a published canary's CLI answered the audit-trail verifier, recorded after the story's changes. @type {World} */
 const auditTrail = /** @type {World} */ (
-  JSON.parse(
-    readFileSync(
-      join(stories, "../../fixtures/bench-stories/audit-trail.json"),
-      "utf8",
-    ),
-  )
+  JSON.parse(readFileSync(join(fixtures, "trust/audit-trail.json"), "utf8"))
 );
 /** What a published canary's CLI answered the confirm-before-change verifier, each call keyed `<arguments>#<n>` for its nth call. @type {World} */
 const confirmTrail = /** @type {World} */ (
   JSON.parse(
-    readFileSync(
-      join(stories, "../../fixtures/bench-stories/confirm-before-change.json"),
-      "utf8",
-    ),
+    readFileSync(join(fixtures, "trust/confirm-before-change.json"), "utf8"),
   )
 );
 /** What a published canary's CLI answered the parallel-sessions verifier, each call keyed `<arguments>#<n>` for its nth call. @type {World} */
 const parallelTrail = /** @type {World} */ (
   JSON.parse(
-    readFileSync(
-      join(stories, "../../fixtures/bench-stories/parallel-sessions.json"),
-      "utf8",
-    ),
+    readFileSync(join(fixtures, "sessions/parallel-sessions.json"), "utf8"),
   )
 );
 /** The Project the recorded parallel-sessions Sessions start in. */
@@ -1050,10 +1040,7 @@ const forkRun = forkRecord("healthy");
 /** What a published canary did and answered in the release-channels story: the run's record and the replies to the verifier's reads. */
 const releaseChannels = /** @type {{ record: unknown; world: World }} */ (
   JSON.parse(
-    readFileSync(
-      join(stories, "../../fixtures/bench-stories/release-channels.json"),
-      "utf8",
-    ),
+    readFileSync(join(fixtures, "updates/release-channels.json"), "utf8"),
   )
 );
 const releaseRun = join(scratch, "release-channels-run.json");
@@ -1063,10 +1050,7 @@ writeFileSync(releaseRun, JSON.stringify(releaseChannels.record));
 const nodeReach =
   /** @type {{ proc: { foreign: string[]; processes: Array<{ parent: number; pid: number; sockets: string[] }> }; record: unknown; world: World }} */ (
     JSON.parse(
-      readFileSync(
-        join(stories, "../../fixtures/bench-stories/node-reach.json"),
-        "utf8",
-      ),
+      readFileSync(join(fixtures, "networking/node-reach.json"), "utf8"),
     )
   );
 const reachRun = join(scratch, "node-reach-run.json");
@@ -1079,12 +1063,7 @@ const reachProc = writeProc(
 
 /** What the setup-file runner recorded and the replies its Node gave the verifier, as a `canary-verify` run with `record` on kept them from the published packages (`setup-file.test.mjs` plants its mistakes). */
 const setupFile = /** @type {{ record: unknown; world: World }} */ (
-  JSON.parse(
-    readFileSync(
-      join(stories, "../../fixtures/bench-stories/setup-file.json"),
-      "utf8",
-    ),
-  )
+  JSON.parse(readFileSync(join(fixtures, "onboarding/setup-file.json"), "utf8"))
 );
 const setupFileRun = join(scratch, "setup-file-run.json");
 writeFileSync(setupFileRun, JSON.stringify(setupFile.record));
@@ -1092,10 +1071,7 @@ writeFileSync(setupFileRun, JSON.stringify(setupFile.record));
 /** What a published canary did and answered in the provider-connect story: the run's record and the control Node's replies to the verifier's reads. */
 const providerConnect = /** @type {{ record: unknown; world: World }} */ (
   JSON.parse(
-    readFileSync(
-      join(stories, "../../fixtures/bench-stories/provider-connect.json"),
-      "utf8",
-    ),
+    readFileSync(join(fixtures, "onboarding/provider-connect.json"), "utf8"),
   )
 );
 const providerRun = join(scratch, "provider-connect-run.json");

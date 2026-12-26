@@ -15,7 +15,7 @@ import { changedIn, copied } from "../verifier-cases.mjs";
 /**
  * The release-record-refusals verifier's cases. No canary run has recorded
  * this story yet: the record in its fixture
- * (`scripts/fixtures/bench-stories/release-record-refusals.json`) is
+ * (`scripts/fixtures/bench-stories/updates/release-record-refusals.json`) is
  * hand-written, pending a recording, in the shape the runner writes, for
  * 0.1.0-canary.460 with 0.1.0-canary.458 and 0.1.0-canary.459 before it.
  * The setup's results hold the fields a reader needs and no more, as in
@@ -42,7 +42,7 @@ const recording = /** @type {{ record: Run; world: World }} */ (
     readFileSync(
       join(
         dirname(fileURLToPath(import.meta.url)),
-        "../../../fixtures/bench-stories/release-record-refusals.json",
+        "../../../fixtures/bench-stories/updates/release-record-refusals.json",
       ),
       "utf8",
     ),

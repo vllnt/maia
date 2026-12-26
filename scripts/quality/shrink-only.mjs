@@ -85,8 +85,8 @@ export const baselines = [
     path: "scripts/quality/dependency-graph-baseline.json",
   },
   { path: "scripts/quality/reachable-files-baseline.json" },
-  // The tests CI leaves out of the web E2E job (apps/web/playwright.config.ts).
-  { keysAt: "apps/web/e2e", path: "apps/web/playwright.ci-exclusions.json" },
+  // The tests CI leaves out of the web E2E job (apps/web/config/playwright.config.ts).
+  { keysAt: "apps/web/e2e", path: "apps/web/config/ci-exclusions.json" },
   { path: "scripts/quality/type-escapes-baseline.json" },
   {
     path: "scripts/quality/native-gate-baselines.json",

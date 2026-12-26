@@ -345,15 +345,18 @@ command.
 ## Catalog lock
 
 Status: Source candidate. The protocol's operations are locked in
-`packages/protocol/catalog/<domain>.lock.json`, one file per registry
-feature. Each entry holds an operation's ID, risk, scope (`loopback-only`,
+`packages/protocol/catalog/shard-NN/<domain>.lock.json`, one file per
+registry feature. The sorted domains fill `shard-01`, `shard-02` and so on,
+ten to a folder, so the same registry always gets the same paths. Each entry
+holds an operation's ID, risk, scope (`loopback-only`,
 `paired-operator`, `paired-reader`), surfaces, the protocol version it entered
 the lock under (`since`), and the digests of its input, output and error JSON
 Schema. The protocol's own exporter writes each schema from Effect Schema as
 a strict decoder reads it, `null` branches included. The file keeps those
 schemas too, one per line, each repeated subtree once behind a short `$ref`,
 so a check can compare their structure. `manifest.json` lists every shard
-with the digest of its text.
+by path with the digest of its text, and the check fails a lock file in any
+shard folder that it does not list.
 
 `node scripts/quality/catalog-lock.mjs --check` runs in `pnpm check:static`
 and the pre-push checks. It exits 1 on a breaking change, which depends on

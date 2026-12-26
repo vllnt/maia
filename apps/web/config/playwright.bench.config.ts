@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-import { webPorts } from "./scripts/front/ports.ts";
+import { webPorts } from "../scripts/front/ports.ts";
 
 const { next } = webPorts().e2e;
 
@@ -11,7 +11,7 @@ const { next } = webPorts().e2e;
  */
 export default defineConfig({
   fullyParallel: false,
-  outputDir: "../../.artifacts/playwright/web-bench",
+  outputDir: "../../../.artifacts/playwright/web-bench",
   projects: [
     {
       name: "desktop",
@@ -22,12 +22,13 @@ export default defineConfig({
     },
   ],
   reporter: [["line"]],
-  testDir: "./e2e/bench",
+  testDir: "../e2e/bench",
   testMatch: "**/*.bench.ts",
   timeout: 45 * 60_000,
   use: { colorScheme: "light", ignoreHTTPSErrors: true },
   webServer: {
     command: "node .next/standalone/apps/web/server.js",
+    cwd: "..",
     env: { ["HOSTNAME"]: "127.0.0.1", ["PORT"]: String(next) },
     reuseExistingServer: false,
     timeout: 60_000,

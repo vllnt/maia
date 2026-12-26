@@ -30,7 +30,7 @@ import { copied } from "../../verifier-cases.mjs";
 /** The story's committed fixture, which predates the runner's record format 2. */
 const FIXTURE = join(
   dirname(fileURLToPath(import.meta.url)),
-  "../../../../fixtures/bench-stories/reach-loopback-only.json",
+  "../../../../fixtures/bench-stories/networking/reach-loopback-only.json",
 );
 
 const {

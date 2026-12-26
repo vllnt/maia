@@ -390,20 +390,20 @@ const lock = serializeLock(shards);
 /** Each case: lock files and the problem `--check` must report. */
 const lockCases = [
   {
-    finding: "board.lock.json: manifest.json lists it, but it is gone",
+    finding: "shard-01/board.lock.json: manifest.json lists it, but it is gone",
     lock: { ...lock, files: [] },
     name: "deleted shard",
   },
   {
-    finding: "bogus.lock.json: manifest.json does not list it",
+    finding: "shard-01/bogus.lock.json: manifest.json does not list it",
     lock: {
       ...lock,
-      files: [...lock.files, { name: "bogus.lock.json", text: "{}" }],
+      files: [...lock.files, { name: "shard-01/bogus.lock.json", text: "{}" }],
     },
-    name: "unknown shard",
+    name: "unknown shard in a shard folder",
   },
   {
-    finding: "empty.lock.json: it locks no operation",
+    finding: "shard-01/empty.lock.json: it locks no operation",
     lock: serializeLock([
       ...shards,
       { ...board, domain: "empty", operations: [], schemas: {} },
@@ -411,10 +411,10 @@ const lockCases = [
     name: "empty shard",
   },
   {
-    finding: "other.lock.json: it holds the domain board",
+    finding: "shard-01/other.lock.json: it holds the domain board",
     lock: vouched(
       shardFile(board, {}).map(({ text }) => ({
-        name: "other.lock.json",
+        name: "shard-01/other.lock.json",
         text,
       })),
     ),
@@ -427,7 +427,7 @@ const lockCases = [
   },
   {
     finding:
-      "board.lock.json: its text does not match the digest manifest.json records; run --write",
+      "shard-01/board.lock.json: its text does not match the digest manifest.json records; run --write",
     lock: {
       ...lock,
       files: lock.files.map(({ name, text }) => ({
@@ -450,7 +450,7 @@ void test("stores each schema once by digest and a repeated subtree once more", 
 
 void test("writes each stored schema on one line beside pretty-printed operations", () => {
   const [file] = lock.files;
-  assert.equal(file?.name, "board.lock.json");
+  assert.equal(file?.name, "shard-01/board.lock.json");
   const text = file.text;
   assert.deepEqual(JSON.parse(text), board);
   const schemaLines = text
