@@ -9,17 +9,17 @@ import { Effect } from "effect";
 import type {
   ExecutorRegistry,
   PiManagedRuntimeService,
-} from "../../../../harness/conversation/index.js";
+} from "../../../../../harness/conversation/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../../runtime/errors/index.js";
-import type { NodeDatabaseOperations } from "../../../../storage/database/operations/index.js";
-import { denyHostSession } from "../../../host-authority/index.js";
+} from "../../../../../runtime/errors/index.js";
+import type { NodeDatabaseOperations } from "../../../../../storage/database/operations/index.js";
+import { denyHostSession } from "../../../../host-authority/index.js";
 import {
   type CheckedTurnSendParameters,
   checkTurnText,
-} from "../../storage/index.js";
+} from "../../../storage/index.js";
 
 export const LOCAL_USER_ACTOR_ID = "actor_local_user";
 

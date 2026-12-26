@@ -23,9 +23,9 @@ import {
   type TurnRequest,
   type TurnRequestServices,
   wakeSessionQueue,
-} from "./runtime.js";
+} from "./runtime/index.js";
 import { interruptForNow, type NativeNowTarget, nowTarget } from "./send.js";
-import { derivedInterrupt } from "./steer.js";
+import { derivedInterrupt } from "./steer/index.js";
 
 export const cancelQueuedTurnRequest = (
   database: TurnQueueDatabase,

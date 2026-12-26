@@ -18,7 +18,7 @@ import {
   type TurnRequest,
   type TurnRequestDatabase,
   type TurnRequestServices,
-} from "./runtime.js";
+} from "./runtime/index.js";
 
 const publicTurnInterruptResult = (
   delivery: "duplicate" | "new",

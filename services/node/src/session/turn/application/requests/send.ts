@@ -22,13 +22,13 @@ import {
   type Sender,
   type SendRequest,
   type TurnRequestServices,
-} from "./runtime.js";
+} from "./runtime/index.js";
 import {
   derivedInterrupt,
   liveRuntimeTurnId,
   requireSteerRevision,
   steerExecutor,
-} from "./steer.js";
+} from "./steer/index.js";
 
 /**
  * Sends a turn as `actorId`: the operator, or a parent Session steering its
