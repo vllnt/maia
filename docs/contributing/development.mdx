@@ -438,7 +438,7 @@ lists the old spelling.
 ### Environment variables
 
 `pnpm check:static` (so CI too) and `pnpm check:changed` run
-`node scripts/quality/environment-variables.mjs`. A person runs Maia with no
+`node scripts/quality/arch/environment-variables.mjs`. A person runs Maia with no
 environment variable, and at most 4 `MAIA_` variables are ever theirs to set;
 every other setting is a `config.toml` key. The check reads shipped source (the
 `src` of each app, package and service, the Node's `native` C sources,
