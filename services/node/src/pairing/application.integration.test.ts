@@ -29,7 +29,7 @@ import {
   inboxItemIdOf,
   postInboxItem,
 } from "../inbox/index.js";
-import { call } from "../testing/restart-session.js";
+import { call } from "../testing/restarts/index.js";
 
 /** Starts the Node from source on a scratch root and returns its owner fiber, its profile location and the operator's SDK client. */
 const startNode = (root: string) =>

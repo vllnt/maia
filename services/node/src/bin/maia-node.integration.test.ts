@@ -38,7 +38,7 @@ import {
   builtNodeConfig,
   builtNodeHomeEnvironment,
   uncachedNodeHome,
-} from "../testing/built-node-environment.js";
+} from "../testing/binaries/index.js";
 import { installDetectFakes } from "../testing/fake-runtimes/index.js";
 
 import {

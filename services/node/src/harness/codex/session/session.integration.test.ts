@@ -24,7 +24,7 @@ import {
 import { makeTestProcessResourceManager } from "../../../runtime/process/resource/index.js";
 import type { LaunchDirectory } from "../../../runtime/start-directory/index.js";
 import { workspaceWorkerCli } from "../../../testing/executor-node/index.js";
-import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../../testing/fake-codex-app-server.js";
+import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../../testing/fake-runtimes/index.js";
 import {
   backgroundJobId,
   BackgroundJobs,

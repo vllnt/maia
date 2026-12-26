@@ -58,7 +58,7 @@ export const versions = Object.freeze({
 /** The upgrade suite, the case of it that installs the packed canary, and the variable that hands the case its plan. */
 export const suite = Object.freeze({
   case: "What a packed canary installed by the updater keeps",
-  file: "src/testing/restart-session.integration.test.ts",
+  file: "src/testing/restarts/restart-session.integration.test.ts",
   plan: "MAIA_NODE_CANARY_INSTALL",
 });
 const manifests = [

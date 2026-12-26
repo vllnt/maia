@@ -11,7 +11,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessHandle } from "effect/process/ChildProcessSpawner";
 import { describe, expect } from "vitest";
 
-import { builtNodeHomeEnvironment } from "../../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../../testing/binaries/index.js";
 
 const BUILT_CLI = fileURLToPath(
   new URL("../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),

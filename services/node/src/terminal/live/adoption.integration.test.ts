@@ -30,18 +30,6 @@ import {
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
 import {
-  decoded,
-  DUMMY_SESSION,
-  loadOracle,
-  notYet,
-  numberedLineCount,
-  programOutput,
-  type Read,
-  readerAfter,
-  readFrom,
-  readUntilShown,
-} from "../../testing/dummy-session-reader.js";
-import {
   profilePaths,
   runGit,
   seedWorkspace,
@@ -53,6 +41,18 @@ import {
   describeHost,
 } from "../../testing/native-host/index.js";
 import { keptTerminalRecord } from "../../testing/processes/index.js";
+import {
+  decoded,
+  DUMMY_SESSION,
+  loadOracle,
+  notYet,
+  numberedLineCount,
+  programOutput,
+  type Read,
+  readerAfter,
+  readFrom,
+  readUntilShown,
+} from "../../testing/restarts/index.js";
 import {
   keptTerminalDirectory,
   makeKeptTerminalRecords,

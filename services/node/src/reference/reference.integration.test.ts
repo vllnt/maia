@@ -5,16 +5,16 @@ import { Effect, FileSystem } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import { expect } from "vitest";
 
-import { captureCliOutput } from "../testing/built-cli-output.js";
 import {
+  captureCliOutput,
   interactionTestEnvironment,
   interactionTestPlatform,
   interactionTestProfile,
-} from "../testing/built-interaction.js";
+} from "../testing/binaries/index.js";
 import {
   setUpAsPerson,
   startFakeExecutorNode,
-} from "../testing/fake-executor-node.js";
+} from "../testing/executor-node/index.js";
 
 const cliBin = fileURLToPath(
   new URL("../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
