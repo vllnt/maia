@@ -16,7 +16,7 @@ import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
-import { grantConnectionToProject } from "../../testing/connection-access.js";
+import { grantConnectionToProject } from "../../testing/access/index.js";
 import {
   executeHoldRequest,
   type HoldRequestServices,

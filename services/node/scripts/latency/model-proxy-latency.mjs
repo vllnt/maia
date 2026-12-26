@@ -30,7 +30,7 @@ import {
 } from "../../dist/model-proxy/index.js";
 import { UpstreamTransport } from "../../dist/model-proxy/proxy.js";
 import { gatewayKeyRef } from "../../dist/secret-store/index.js";
-import { issue } from "../../src/testing/x509.ts";
+import { issue } from "../../src/testing/network/x509.ts";
 
 /**
  * Added latency of the model proxy per streamed request. One process runs a

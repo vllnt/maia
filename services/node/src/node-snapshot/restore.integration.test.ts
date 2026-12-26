@@ -31,7 +31,7 @@ import { scopedDirectory } from "../testing/database-files.js";
 import {
   prepareLiveTerminalOperation,
   seedRunningLiveTerminal,
-} from "../testing/live-terminal.js";
+} from "../testing/processes/index.js";
 import { makeReadySession } from "../testing/ready-session.js";
 
 import {

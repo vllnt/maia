@@ -30,7 +30,7 @@ import type * as SecureRandom from "effect/crypto/SecureRandom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { faultyFileSystem } from "../../testing/faulty-file-system.js";
-import { withHandleMethods } from "../../testing/file-handle.js";
+import { withHandleMethods } from "../../testing/update/index.js";
 
 import {
   CredentialFileFailure,

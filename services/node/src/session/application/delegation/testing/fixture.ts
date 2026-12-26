@@ -1,4 +1,4 @@
-import { grantTestConnection } from "../../../../testing/connection-access.js";
+import { grantTestConnection } from "../../../../testing/access/index.js";
 import { sessionTestRecordedAt } from "../../../../testing/database.js";
 
 /** The raw test database that the connection grant helper takes. */

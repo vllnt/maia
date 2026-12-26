@@ -2,7 +2,7 @@ import { layer } from "@effect/vitest";
 import { Effect, FileSystem } from "effect";
 import { expect } from "vitest";
 
-import { platformLayer } from "../../testing/release-fixture.js";
+import { platformLayer } from "../../testing/update/index.js";
 
 import { FreeSpace, freeSpaceLayer } from "./free-space.js";
 

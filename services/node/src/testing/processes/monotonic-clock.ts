@@ -3,7 +3,7 @@ import { Context, Effect, Layer, Ref } from "effect";
 import {
   MonotonicClock,
   type MonotonicSources,
-} from "../monotonic-clock/index.js";
+} from "../../monotonic-clock/index.js";
 
 type Host = {
   readonly bootId: string;

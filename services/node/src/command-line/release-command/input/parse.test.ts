@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { NIGHTLY_1 } from "../../../testing/release-fixture.js";
+import { NIGHTLY_1 } from "../../../testing/update/index.js";
 
 import { parseReleaseCommandLine } from "./parse.js";
 

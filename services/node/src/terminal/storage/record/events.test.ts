@@ -4,7 +4,7 @@ import {
   makeSessionTestDatabase,
   shadowTableWithLooseCopy,
 } from "../../../testing/database.js";
-import { seedRunningLiveTerminal } from "../../../testing/live-terminal.js";
+import { seedRunningLiveTerminal } from "../../../testing/processes/index.js";
 
 import { listTerminalEvents } from "./events.js";
 

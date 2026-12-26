@@ -1,6 +1,6 @@
 import { Data, Effect } from "effect";
 
-import { execFilePromise } from "./native-host/index.js";
+import { execFilePromise } from "../native-host/index.js";
 
 /**
  * A failed inspection names its step and nothing else. The tool's output can

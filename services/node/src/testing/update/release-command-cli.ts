@@ -1,7 +1,7 @@
 import { Effect, Layer, Schema, Stdio, Stream } from "effect";
 
-import { type NodeCliIo, runNodeCli } from "../command-line/index.js";
-import { FreeSpace } from "../release/index.js";
+import { type NodeCliIo, runNodeCli } from "../../command-line/index.js";
+import { FreeSpace } from "../../release/index.js";
 
 import {
   CANARY_2,

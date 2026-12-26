@@ -12,7 +12,7 @@ import {
   type FakeGateway,
   type FakeGatewayOptions,
   startFakeGateway,
-} from "../../testing/fake-gateway.js";
+} from "../../testing/network/index.js";
 import { executeConnectionRequest } from "../application.js";
 import { makeConnectionDatabaseOperations } from "../database-operations.js";
 import {

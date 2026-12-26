@@ -20,8 +20,8 @@ import {
   secretStoreLayer,
   triggerSecretRef,
 } from "../secret-store/index.js";
+import { makeMemorySecretStore } from "../testing/access/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
-import { makeMemorySecretStore } from "../testing/memory-secret-store.js";
 import { signingSecret } from "../testing/routine-trigger.js";
 
 import { executeRoutineRequest } from "./application.js";

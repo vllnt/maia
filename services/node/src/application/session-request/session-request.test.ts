@@ -8,7 +8,7 @@ import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
 import { insertSessionLineage } from "../../session-guard/index.js";
-import { grantConnectionToProject } from "../../testing/connection-access.js";
+import { grantConnectionToProject } from "../../testing/access/index.js";
 import {
   CODING_WORKTREE,
   count,

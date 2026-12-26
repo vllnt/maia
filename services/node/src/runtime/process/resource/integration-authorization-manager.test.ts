@@ -18,7 +18,7 @@ import { makeMigratedTestDatabaseFile } from "../../../testing/database.js";
 import {
   keptTerminalAdoption,
   keptTerminalRecord,
-} from "../../../testing/kept-terminal.js";
+} from "../../../testing/processes/index.js";
 import { makeNodeRuntimeError } from "../../errors/index.js";
 
 import {

@@ -5,7 +5,7 @@ import { it } from "@effect/vitest";
 import { Effect, FileSystem, Option } from "effect";
 import { expect } from "vitest";
 
-import { keptTerminalRecord } from "../../testing/kept-terminal.js";
+import { keptTerminalRecord } from "../../testing/processes/index.js";
 
 import { makeKeptTerminalRecords } from "./records.js";
 

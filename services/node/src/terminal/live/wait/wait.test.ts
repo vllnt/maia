@@ -10,7 +10,7 @@ import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
 import { makeSessionTestDatabase } from "../../../testing/database.js";
-import { seedRunningLiveTerminal } from "../../../testing/live-terminal.js";
+import { seedRunningLiveTerminal } from "../../../testing/processes/index.js";
 import { showTerminal } from "../../storage/index.js";
 import {
   type LiveTerminalOutputPolicy,

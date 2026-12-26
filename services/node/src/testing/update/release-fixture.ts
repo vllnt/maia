@@ -3,9 +3,7 @@ import { join } from "node:path";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { ConfigProvider, Effect, FileSystem, Layer } from "effect";
 
-import { installRelease, layoutOf } from "../release/index.js";
-
-import { crashingFileSystem } from "./crashing-file-system.js";
+import { installRelease, layoutOf } from "../../release/index.js";
 import {
   CANARY_2,
   FAKE_TAGS,
@@ -19,7 +17,9 @@ import {
   type PnpmBehavior,
   type ReleaseWorld,
   spawnerLayer,
-} from "./release-fixture/index.js";
+} from "../release-fixture/index.js";
+
+import { crashingFileSystem } from "./crashing-file-system.js";
 export {
   CANARY_2,
   FAKE_PNPM_VERSION,
@@ -33,9 +33,9 @@ export {
   NIGHTLY_3,
   NIGHTLY_4,
   type SourceCalls,
-} from "./release-fixture/index.js";
-export { type PnpmBehavior } from "./release-fixture/index.js";
-export { type ReleaseWorld } from "./release-fixture/index.js";
+} from "../release-fixture/index.js";
+export { type PnpmBehavior } from "../release-fixture/index.js";
+export { type ReleaseWorld } from "../release-fixture/index.js";
 export {
   platformLayer,
   runningInstallIn,
@@ -43,7 +43,7 @@ export {
   spawnerProbing,
   spawnerWithoutProcessList,
   stopProcess,
-} from "./release-fixture/index.js";
+} from "../release-fixture/index.js";
 export {
   databasePathOf,
   holdProfile,
@@ -51,7 +51,7 @@ export {
   PROFILE,
   selectionOf,
   setVerdict,
-} from "./release-fixture/index.js";
+} from "../release-fixture/index.js";
 
 const FAKE_BUNDLE = `import { readFileSync } from "node:fs";
 import { join } from "node:path";

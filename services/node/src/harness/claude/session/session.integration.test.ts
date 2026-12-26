@@ -21,11 +21,11 @@ import { afterAll, describe, expect, it } from "vitest";
 import type { NodeRuntimeError } from "../../../runtime/errors/index.js";
 import { sessionTemporaryRoot } from "../../../runtime/session-temporary/index.js";
 import { gatewayKeyRef } from "../../../secret-store/index.js";
+import { makeMemorySecretStore } from "../../../testing/access/index.js";
 import {
   type FakeGateway,
   startFakeGateway,
-} from "../../../testing/fake-gateway.js";
-import { makeMemorySecretStore } from "../../../testing/memory-secret-store.js";
+} from "../../../testing/network/index.js";
 import type {
   ConversationPromptRun,
   ExecutorSessionActivationInput,
