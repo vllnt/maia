@@ -17,7 +17,7 @@
     "typecheck": "tsc --project tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo"
   },
   "engines": {
-    "node": "24.22.1"
+    "node": "24.24.0"
   },
   "devDependencies": {
     "@maiaos/protocol": "workspace:*",

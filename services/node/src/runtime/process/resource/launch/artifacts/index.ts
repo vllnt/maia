@@ -8,8 +8,8 @@ export {
   type ResolvedManagedPiWorkerArtifact,
   verifyResolvedManagedPiWorkerArtifact,
   writablePackageFolder,
-  writablePackagesRefusal,
 } from "./managed-pi-artifact.js";
+export { writablePackagesRefusal } from "./path-refusals.js";
 export {
   inspectSkillsFiles,
   type ResolvedSkillsPackage,

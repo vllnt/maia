@@ -1469,7 +1469,7 @@ void test("node install defaults --node-runtime to this Node.js only when it is 
     arch: "x64",
     execPath: "/usr/bin/node",
     platform: "linux",
-    version: "24.22.1",
+    version: "24.24.0",
   };
   assert.equal(nodeRuntimeOf("/stage/node", linux), "/stage/node");
   assert.equal(nodeRuntimeOf(undefined, linux), "/usr/bin/node");
@@ -1480,7 +1480,7 @@ void test("node install defaults --node-runtime to this Node.js only when it is 
   ].forEach((other) => {
     assert.throws(
       () => nodeRuntimeOf(undefined, other),
-      /--node-runtime is required: this Node\.js is \w+-\w+ 24\.\d+\.\d+, and a remote host needs a linux-x64 24\.22\.1 build\./u,
+      /--node-runtime is required: this Node\.js is \w+-\w+ 24\.\d+\.\d+, and a remote host needs a linux-x64 24\.24\.0 build\./u,
     );
   });
 });

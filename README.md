@@ -102,7 +102,7 @@ has the full design, with the
 
 ## Prerequisites
 
-- Node.js 24.22.1 and pnpm.
+- Node.js 24.24.0 and pnpm.
 - A Git repository for the Project.
 - Claude Code or the Codex CLI, installed and signed in.
 - On Linux, a umask of `022` in the shell you install from, and pnpm's

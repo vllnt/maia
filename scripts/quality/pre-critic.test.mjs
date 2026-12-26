@@ -96,8 +96,8 @@ void test("a change touches the stories its benchmark files are named for", () =
     touchedStories(ids, [
       "scripts/benchmarks/stories/fork.yaml",
       "scripts/benchmarks/stories/verifiers/sandbox.mjs",
-      "scripts/benchmarks/session-worktrees-story.mjs",
-      "scripts/benchmarks/secrets.test.mjs",
+      "scripts/benchmarks/sessions/session-worktrees-story.mjs",
+      "scripts/benchmarks/security/secrets.test.mjs",
       "services/node/src/secrets.ts",
     ]),
     ["fork", "sandbox", "secrets", "session-worktrees"],

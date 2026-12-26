@@ -1,5 +1,5 @@
-import { MS, p95Of } from "../../../kpi-result.mjs";
-import { sdkDecode } from "../../../sdk-decode.mjs";
+import { sdkDecode } from "../../../networking/sdk-decode.mjs";
+import { MS, p95Of } from "../../../runs/kpi.mjs";
 
 /** The sdk-decode story's KPI: its p95 wall time judged by its budget. */
 export const kpi = {

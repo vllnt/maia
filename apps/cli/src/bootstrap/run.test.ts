@@ -23,8 +23,8 @@ const createIo = () => {
 
 const input = (arguments_: readonly string[], io: CliIo) => ({
   arguments_,
-  currentNodeVersion: "24.22.1",
-  expectedNodeVersion: "24.22.1",
+  currentNodeVersion: "24.24.0",
+  expectedNodeVersion: "24.24.0",
   io,
   version: "0.0.0",
 });
@@ -225,13 +225,13 @@ void test("reports an unsupported Node runtime in the error envelope under --jso
     const capture = createIo();
     const exitCode = await Effect.runPromise(
       runMaiaBootstrap(
-        { ...input(arguments_, capture.io), currentNodeVersion: "24.24.0" },
+        { ...input(arguments_, capture.io), currentNodeVersion: "24.22.1" },
         dependencies,
       ),
     );
     return { exitCode, stderr: capture.stderr, stdout: capture.stdout };
   };
-  const message = "Maia CLI requires Node 24.22.1; received 24.24.0.";
+  const message = "Maia CLI requires Node 24.24.0; received 24.22.1.";
 
   const json = await Promise.all(
     [
