@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 /**
  * The tests CI leaves out (`config/ci-exclusions.json`, read by
- * `playwright.config.ts` under CI). Each names a spec file, a test that
+ * `config/playwright.config.ts` under CI). Each names a spec file, a test that
  * still exists there, a cause and an owner, so a fixed or removed test
  * comes off the list; the baselines check keeps it from growing
  * (development.mdx#baselines-never-grow).
