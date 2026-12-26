@@ -11,7 +11,7 @@ import {
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
-import { onHolder } from "../address-space/index.js";
+import { onHolder } from "../../address-space/index.js";
 import {
   CliArgumentError,
   type CliServices,
@@ -25,10 +25,11 @@ import {
   requirePositionals,
   runTwoPhase,
   TWO_PHASE_FLAGS,
-} from "../command-line/index.js";
-import type { CliNodeEffect, ParameterSchema } from "../local-node/index.js";
+} from "../../command-line/index.js";
+import type { CliNodeEffect, ParameterSchema } from "../../local-node/index.js";
+import { formatUpdateChanges, type RoutineResult } from "../output/index.js";
 
-import { atRevision, write } from "./commands.js";
+import { atRevision, write } from "./core.js";
 import {
   readRoutineMoveInput,
   readRoutineTransitionInput,
@@ -37,7 +38,6 @@ import {
   ROUTINE_TRANSITION_OPTIONS,
   ROUTINE_UPDATE_OPTIONS,
 } from "./input.js";
-import { formatUpdateChanges, type RoutineResult } from "./output/index.js";
 
 /** The options of a previewed change and how this call confirms; a piped preview names the routine, so no ID. */
 const readPreviewed = (

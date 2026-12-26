@@ -3,9 +3,8 @@ import test from "node:test";
 
 import * as Effect from "effect/Effect";
 
-import { makeTestCli } from "../testing/cli.js";
-
-import { captureIo, makeDependencies } from "./testing/dependencies.js";
+import { makeTestCli } from "../../testing/cli.js";
+import { captureIo, makeDependencies } from "../testing/dependencies.js";
 
 const REFUSED = {
   error: {

@@ -17,43 +17,33 @@ import {
   type CliServices,
   type CommandContext,
   type CommandEffect,
-  type ParsedOptions,
   parseOptions,
   readInputMode,
-  readOptionalRevision,
   runInputTwoPhase,
-  writeNodeResult,
 } from "../command-line/index.js";
-import {
-  changeAtRevision,
-  type CliNodeEffect,
-  type CliNodeResult,
-} from "../local-node/index.js";
+import type { CliNodeEffect } from "../local-node/index.js";
 
 import {
+  atRevision,
+  missing,
   readRoutineList,
   readRoutineRuns,
   readRoutineShow,
   readRoutineTransitionInput,
   ROUTINE_TRANSITION_OPTIONS,
   routineInputInvalid,
-} from "./input.js";
-import {
-  formatRoutineList,
-  formatRoutineResult,
-  type RoutineResult,
-} from "./output/index.js";
+  write,
+} from "./commands/index.js";
+import { formatRoutineList, type RoutineResult } from "./output/index.js";
 import { importRoutines } from "./portable/index.js";
 import { runTriggerAdd } from "./trigger/index.js";
 
-export const write = (
-  result: CliNodeResult<RoutineResult>,
-  context: CommandContext,
-): number =>
-  writeNodeResult(result, context, {
-    toResult: (value) => ({ command: value.method, result: value }),
-    toText: formatRoutineResult,
-  });
+export {
+  runRoutineDisable,
+  runRoutineMove,
+  runRoutineRun,
+  runRoutineUpdate,
+} from "./commands/index.js";
 
 const run = <TInput>(
   operation: ((input: TInput) => CliNodeEffect<RoutineResult>) | undefined,
@@ -67,8 +57,6 @@ const run = <TInput>(
     Effect.map((result) => write(result, context)),
   );
 };
-
-const missing = () => Effect.die(new Error("Missing routine client."));
 
 /**
  * `maia routine list`: one Node's routines as before, or, without `--node`,
@@ -131,28 +119,6 @@ export const runRoutineRuns = (
       context,
     ),
   );
-
-/**
- * Sends `change` at the revision the command line names, or else at the one
- * `routine show` reads now, which replaces the stand-in of an input that names
- * none. A caller gives the `verb` when `routine <verb> <routine-id>` is the
- * whole command: the message after a moved revision then names it.
- */
-export const atRevision =
-  <TInput extends RoutineTransitionParameters, TValue>(
-    change: (input: TInput) => CliNodeEffect<TValue>,
-    { dependencies: { showRoutine } }: CommandContext,
-    { options }: ParsedOptions,
-  ) =>
-  (input: TInput, verb?: string): CliNodeEffect<TValue> =>
-    changeAtRevision(readOptionalRevision(options), {
-      change: (expectedRevision) => change({ ...input, expectedRevision }),
-      read: () => showRoutine?.({ routineId: input.routineId }) ?? missing(),
-      ...(verb === undefined
-        ? {}
-        : { retry: `routine ${verb} ${input.routineId}` }),
-      revisionOf: ({ routine }) => ({ ok: true, value: routine.revision }),
-    });
 
 /** A pause or a resume: one request, at the revision named or read. */
 const transition = (

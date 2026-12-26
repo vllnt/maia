@@ -10,7 +10,14 @@ import {
   type CommandEffect,
   parseOptions,
   requirePositionals,
-} from "../command-line/index.js";
+} from "../../command-line/index.js";
+import {
+  writeDispatchSettleResult,
+  writeDispatchShowResult,
+  writeQuestionCancelResult,
+  writeQuestionOpenResult,
+  writeQuestionReplyResult,
+} from "../output/index.js";
 
 import {
   coordinatorEpoch,
@@ -18,14 +25,7 @@ import {
   type Parsed,
   requireOption,
   revision,
-} from "./commands.js";
-import {
-  writeDispatchSettleResult,
-  writeDispatchShowResult,
-  writeQuestionCancelResult,
-  writeQuestionOpenResult,
-  writeQuestionReplyResult,
-} from "./output/index.js";
+} from "./core.js";
 
 const questionScope = (parsed: Parsed, runId: string, dispatchId: string) => ({
   coordinatorEpoch: coordinatorEpoch(parsed),

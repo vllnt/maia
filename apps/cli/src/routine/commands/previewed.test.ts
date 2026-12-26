@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { Effect } from "effect";
 
-import { type CliDependencies, type CliIo, makeCli } from "../index.js";
+import { type CliDependencies, type CliIo, makeCli } from "../../index.js";
 
 const routineId = `routine_${"a".repeat(32)}`;
 

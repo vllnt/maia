@@ -11,11 +11,17 @@ import {
   decodeJsonText,
   parseOptions,
   readCursor,
-  readExpectedRevision,
   readPageSize,
   requirePositionals,
 } from "../command-line/index.js";
 
+import {
+  coordinatorEpoch,
+  mutationCommandId,
+  type Parsed,
+  requireOption,
+  revision,
+} from "./commands/index.js";
 import {
   writeInboxAckResult,
   writeInboxCheckResult,
@@ -26,32 +32,13 @@ import {
   writeTaskShowResult,
 } from "./output/index.js";
 
-export type Parsed = ReturnType<typeof parseOptions>;
-
-export const requireOption = (parsed: Parsed, name: string): string => {
-  const value = parsed.options.get(name);
-  if (value === undefined) {
-    throw new CliArgumentError(`Option '${name}' is required.`);
-  }
-  return value;
-};
-
-export const coordinatorEpoch = (parsed: Parsed): 1 => {
-  if (requireOption(parsed, "--coordinator-epoch") !== "1") {
-    throw new CliArgumentError(
-      "Option '--coordinator-epoch' must be exactly 1 for local v1.",
-    );
-  }
-  return 1;
-};
-
-export const revision = (parsed: Parsed, name: string): string =>
-  readExpectedRevision(requireOption(parsed, name));
-
-export const mutationCommandId = (parsed: Parsed) => {
-  const commandId = parsed.options.get("--command-id");
-  return commandId === undefined ? {} : { commandId };
-};
+export {
+  runDispatchSettleTerminal,
+  runDispatchShow,
+  runQuestionCancel,
+  runQuestionOpen,
+  runQuestionReply,
+} from "./commands/index.js";
 
 const parseRunCreateScope = (tokens: readonly string[]) => {
   const parsed = parseOptions(
