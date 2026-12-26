@@ -5,13 +5,13 @@ import type {
 import { Clock, Effect } from "effect";
 import { constUndefined, identity } from "effect/Function";
 
-import type { ExecutorRegistry } from "../../harness/registry/index.js";
+import type { ExecutorRegistry } from "../../../harness/registry/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
   toProtocolError,
-} from "../../runtime/errors/index.js";
-import type { HostPlacement } from "../admission/index.js";
+} from "../../../runtime/errors/index.js";
+import type { HostPlacement } from "../../admission/index.js";
 
 /**
  * What a placement read needs of the Node's ledger. This type restates the

@@ -5,11 +5,11 @@ import { describe, expect, it } from "vitest";
 import type {
   ExecutorRuntimeService,
   RuntimeSessionObservation,
-} from "../../harness/conversation/index.js";
+} from "../../../harness/conversation/index.js";
 import {
   steerUnsupported,
   testExecutorRegistry,
-} from "../../testing/executor-registry.js";
+} from "../../../testing/executor-registry.js";
 
 import {
   describeRuntime,

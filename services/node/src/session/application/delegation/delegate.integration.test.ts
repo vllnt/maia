@@ -13,33 +13,36 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
 
-import type { ExecutorRuntimeService } from "../../harness/conversation/index.js";
-import { makeExecutorRegistry } from "../../harness/registry/index.js";
-import { RepositoryInspector } from "../../project-workspace/repository/index.js";
-import { readSessionLineage } from "../../session-guard/index.js";
-import { nodeDatabaseInternals } from "../../storage/database/index.js";
+import type { ExecutorRuntimeService } from "../../../harness/conversation/index.js";
+import { makeExecutorRegistry } from "../../../harness/registry/index.js";
+import { RepositoryInspector } from "../../../project-workspace/repository/index.js";
+import { readSessionLineage } from "../../../session-guard/index.js";
+import { nodeDatabaseInternals } from "../../../storage/database/index.js";
 import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../../storage/schema/index.js";
+} from "../../../storage/schema/index.js";
 import {
   grantConnectionToProject,
   grantTestConnection,
-} from "../../testing/connection-access.js";
+} from "../../../testing/connection-access.js";
 import {
   seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
-} from "../../testing/database.js";
+} from "../../../testing/database.js";
 import {
   steerUnsupported,
   testRegistration,
-} from "../../testing/executor-registry.js";
-import { previewProofBinding } from "../preview-proof/index.js";
+} from "../../../testing/executor-registry.js";
+import { previewProofBinding } from "../../preview-proof/index.js";
+import {
+  createSessionRequest,
+  executeSessionRequest,
+} from "../requests/index.js";
 
 import { spawnDigest } from "./delegate.js";
-import { createSessionRequest, executeSessionRequest } from "./requests.js";
 
 // Each test opens two Nodes on real SQLite, which a loaded host takes longer than the default 5 s to do.
 vi.setConfig({ testTimeout: 30_000 });

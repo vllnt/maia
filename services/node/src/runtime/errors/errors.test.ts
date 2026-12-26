@@ -119,9 +119,9 @@ const REVIEWED_FAILURE_PRODUCERS = [
   "runtime/errors/errors.ts: new NodeRuntimeError({",
   // Constant sentences for refused, held and interrupted launches. A revoked
   // grant reuses the Node's own refusal sentence through failureDetailOf.
-  "session/application/activation.ts: const notActivatable: FailureDetail = {",
-  "session/application/activation.ts: const heldFailure: FailureDetail = {",
-  "session/application/activation.ts: failure: {",
+  "session/application/activation/activation.ts: const notActivatable: FailureDetail = {",
+  "session/application/activation/activation.ts: const heldFailure: FailureDetail = {",
+  "session/application/activation/activation.ts: failure: {",
   // A constant sentence for an empty provider pool; it carries no failure.
   "session/application/switch/plan.ts: new NodeRuntimeError({",
   // Not a producer: the turn read rebuilds what storage holds.

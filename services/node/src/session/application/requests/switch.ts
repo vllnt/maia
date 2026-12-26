@@ -4,8 +4,7 @@ import { Effect } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
-
+} from "../../../runtime/errors/index.js";
 import {
   type InPlaceCommitInput,
   type InPlaceSwitchServices,
@@ -15,7 +14,7 @@ import {
   type SwitchDatabase,
   switchDigest,
   type SwitchTarget,
-} from "./switch/index.js";
+} from "../switch/index.js";
 
 /** Drains a runtime under `stillWanted` and fails retryably if teardown times out. */
 export const drainRuntimeUnder = Effect.fn("Session.drainRuntimeUnder")(
@@ -136,4 +135,4 @@ export {
   type SwitchedExecutor,
   switchedExecutor,
   type SwitchTarget,
-} from "./switch/index.js";
+} from "../switch/index.js";

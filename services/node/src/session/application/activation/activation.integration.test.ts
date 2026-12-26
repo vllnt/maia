@@ -9,32 +9,32 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   makeConversationRuntimeService,
   type SessionConversation,
-} from "../../harness/conversation/index.js";
-import type { PiManagedSessionActivationInput } from "../../harness/pi-managed/index.js";
-import { RepositoryInspector } from "../../project-workspace/repository/index.js";
-import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
-import { makeProcessExitError } from "../../runtime/errors/index.js";
-import type { ResolvedProfilePaths } from "../../runtime/index.js";
+} from "../../../harness/conversation/index.js";
+import type { PiManagedSessionActivationInput } from "../../../harness/pi-managed/index.js";
+import { RepositoryInspector } from "../../../project-workspace/repository/index.js";
+import { projectWorkspaceRequestDigest } from "../../../project-workspace/storage/index.js";
+import { makeProcessExitError } from "../../../runtime/errors/index.js";
+import type { ResolvedProfilePaths } from "../../../runtime/index.js";
 import {
   CurrentNodeSettings,
   defaultNodeSettings,
-} from "../../settings/index.js";
+} from "../../../settings/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../../storage/database/index.js";
+} from "../../../storage/database/index.js";
 import {
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
   sessionStartRequestDigest,
-} from "../storage/record/index.js";
-import { turnSendRequestDigest } from "../turn/storage/index.js";
+} from "../../storage/record/index.js";
+import { turnSendRequestDigest } from "../../turn/storage/index.js";
+import { executeSessionRequest } from "../requests/index.js";
 
 import {
   reconcileSessionActivations,
   scheduleResumedSession,
 } from "./activation.js";
-import { executeSessionRequest } from "./requests.js";
 
 const actorId = "actor_local_user";
 

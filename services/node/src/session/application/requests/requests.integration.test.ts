@@ -6,36 +6,36 @@ import type { ConnectionCreateParameters } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { ExecutorSessionActivationInput } from "../../harness/conversation/index.js";
-import { RepositoryInspector } from "../../project-workspace/repository/index.js";
-import { projectWorkspaceRequestDigest } from "../../project-workspace/storage/index.js";
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
-import type { ResolvedProfilePaths } from "../../runtime/index.js";
+import type { ExecutorSessionActivationInput } from "../../../harness/conversation/index.js";
+import { RepositoryInspector } from "../../../project-workspace/repository/index.js";
+import { projectWorkspaceRequestDigest } from "../../../project-workspace/storage/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import type { ResolvedProfilePaths } from "../../../runtime/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../../storage/database/index.js";
-import { grantConnectionToProject } from "../../testing/connection-access.js";
+} from "../../../storage/database/index.js";
+import { grantConnectionToProject } from "../../../testing/connection-access.js";
 import {
   steerUnsupported,
   testExecutorRegistry,
-} from "../../testing/executor-registry.js";
-import { setProjectInstructions } from "../../testing/project-instructions.js";
+} from "../../../testing/executor-registry.js";
+import { setProjectInstructions } from "../../../testing/project-instructions.js";
 import {
   denyHostTurn,
   requirePermissionForExecutor,
-} from "../host-authority/index.js";
+} from "../../host-authority/index.js";
 import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
-} from "../storage/record/index.js";
+} from "../../storage/record/index.js";
 import {
   selectSessionTurnRuntime,
   sendTurnRequest,
-} from "../turn/application/index.js";
-import { turnSendRequestDigest } from "../turn/storage/index.js";
+} from "../../turn/application/index.js";
+import { turnSendRequestDigest } from "../../turn/storage/index.js";
+import { reconcileSessionActivations } from "../activation/index.js";
 
-import { reconcileSessionActivations } from "./activation.js";
 import {
   createSessionRequest,
   executeSessionRequest,
