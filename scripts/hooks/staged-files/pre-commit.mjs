@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { repositoryRoot } from "../../dev/environment.mjs";
 import { runChecked } from "../../lib/process.mjs";
-import { isFormatCheckedPath } from "../../quality/check-changed.mjs";
+import { isFormatCheckedPath } from "../../quality/gate/check-changed.mjs";
 import {
   applyLintPolicyBaseline,
   checkLintPolicy,

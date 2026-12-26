@@ -3,7 +3,7 @@ import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, delimiter, dirname, resolve } from "node:path";
 import process from "node:process";
 
-import { runRepositoryGit } from "../lib/process.mjs";
+import { runRepositoryGit } from "../../lib/process.mjs";
 
 /**
  * A stamp says this machine passed the quick checks on a Git tree, alone
