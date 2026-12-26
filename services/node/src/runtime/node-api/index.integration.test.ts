@@ -39,7 +39,7 @@ import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
 } from "../../testing/database.js";
-import { freePort } from "../../testing/listeners.js";
+import { freePort } from "../../testing/processes/index.js";
 import { makeNodeRuntimeError } from "../errors/index.js";
 
 import { NodeApiServer } from "./index.js";

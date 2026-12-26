@@ -6,7 +6,7 @@ import { describe, expect } from "vitest";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { githubKeyRef } from "../secret-store/index.js";
-import { makeMemorySecretStore } from "../testing/memory-secret-store.js";
+import { makeMemorySecretStore } from "../testing/access/index.js";
 
 import { makeGithubClient } from "./client/index.js";
 import { encodeAppKey } from "./client/index.js";

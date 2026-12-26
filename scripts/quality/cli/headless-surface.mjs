@@ -6,7 +6,7 @@ import process from "node:process";
 import ts from "typescript";
 
 import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
-import { listTreeSourcePaths } from "../registry-parity.mjs";
+import { listTreeSourcePaths } from "../registry/registry-parity.mjs";
 
 import { commandOf, optionsOf, parseTreeUsages } from "./cli-grammar.mjs";
 

@@ -96,7 +96,7 @@ import {
   type ShipInstall,
   type ShipResult,
   shipResult,
-} from "./ship-result.js";
+} from "./update/index.js";
 
 /**
  * What survives a real Node stop and start, in the order a person cares: a

@@ -28,7 +28,7 @@ import {
   spawnerLayer,
   spawnerWithoutProcessList,
   stopProcess,
-} from "../../testing/release-fixture.js";
+} from "../../testing/update/index.js";
 import { layoutOf, programPath, type ReleaseLayout } from "../base/index.js";
 import { installRelease } from "../install/index.js";
 import { useRelease } from "../install/index.js";

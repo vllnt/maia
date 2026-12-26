@@ -12,7 +12,7 @@ import {
   grantTestConnections,
   poolTestConnections,
   seedTestConnection,
-} from "../../../testing/connection-access.js";
+} from "../../../testing/access/index.js";
 import {
   makeMigratedTestDatabase,
   seedSessionTestProject,

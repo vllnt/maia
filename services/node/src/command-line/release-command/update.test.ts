@@ -7,14 +7,16 @@ import { expect, vi } from "vitest";
 
 import { listUpdates } from "../../release/index.js";
 import { acquireProcessOwnedLock, ProfilePaths } from "../../runtime/index.js";
-import { cli, jsonOf, roomFor } from "../../testing/release-command-cli.js";
 import {
+  cli,
+  jsonOf,
   NIGHTLY_1,
   NIGHTLY_2,
   platformLayer,
   releaseWorld,
+  roomFor,
   setVerdict,
-} from "../../testing/release-fixture.js";
+} from "../../testing/update/index.js";
 
 const failures = vi.hoisted(() => ({ userLookup: false }));
 

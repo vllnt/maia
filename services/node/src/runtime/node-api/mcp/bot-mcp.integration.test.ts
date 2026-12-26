@@ -11,7 +11,7 @@ import { makeApprovalService } from "../../../approval/index.js";
 import { makeInboxService } from "../../../inbox/index.js";
 import { makePrincipalDatabaseOperations } from "../../../principal/index.js";
 import { makeSessionTestDatabase } from "../../../testing/database.js";
-import { freePort } from "../../../testing/listeners.js";
+import { freePort } from "../../../testing/processes/index.js";
 import { makeNodeRuntimeError } from "../../errors/index.js";
 import { NodeApiServer } from "../index.js";
 import { localNodeErrorResponse } from "../request/index.js";

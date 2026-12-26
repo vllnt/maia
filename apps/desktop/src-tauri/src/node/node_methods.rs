@@ -1,6 +1,6 @@
 //! The reviewed Desktop renderer allowlist and its registry risk classes.
 //!
-//! `scripts/quality/registry-parity.mjs` checks this table against every
+//! `scripts/quality/registry/registry-parity.mjs` checks this table against every
 //! protocol feature descriptor with `desktop: "reviewed-renderer-local-node"`:
 //! the method sets and each risk class must match exactly.
 

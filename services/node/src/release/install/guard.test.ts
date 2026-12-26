@@ -10,7 +10,7 @@ import {
   NIGHTLY_1,
   NIGHTLY_2,
   platformLayer,
-} from "../../testing/release-fixture.js";
+} from "../../testing/update/index.js";
 import { encodeSelection, layoutOf, PROGRAMS } from "../base/index.js";
 import { INSTALL_RECORD_FILE } from "../store/index.js";
 import {

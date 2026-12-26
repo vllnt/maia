@@ -7,11 +7,11 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { NodeRuntimeError } from "../../../runtime/errors/index.js";
-import { seedTestAgent } from "../../../testing/agent.js";
 import {
   grantTestConnection,
   seedTestConnection,
-} from "../../../testing/connection-access.js";
+} from "../../../testing/access/index.js";
+import { seedTestAgent } from "../../../testing/agent.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,

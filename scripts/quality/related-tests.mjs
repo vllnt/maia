@@ -13,9 +13,9 @@ import { localChangedPaths, ownChangedPaths, runGit } from "./change-scope.mjs";
 import {
   KNOWN_FAILURES_FILE,
   readKnownFailures,
-} from "./known-test-failures.mjs";
+} from "./test-policy/known-test-failures.mjs";
 
-/** @typedef {import("./known-test-failures.mjs").KnownFailure} KnownFailure */
+/** @typedef {import("./test-policy/known-test-failures.mjs").KnownFailure} KnownFailure */
 
 /**
  * The tests a change can fail, run by the quick checks (the pre-push hook)

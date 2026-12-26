@@ -22,10 +22,7 @@ import {
   LATEST_SCHEMA_VERSION,
 } from "../storage/schema/index.js";
 
-import {
-  grantConnectionToProject,
-  setProjectPool,
-} from "./connection-access.js";
+import { grantConnectionToProject, setProjectPool } from "./access/index.js";
 
 const actorId = "actor_local_user";
 let sequence = 0;

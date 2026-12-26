@@ -7,12 +7,12 @@ import { DatabaseSync } from "node:sqlite";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { seedSessionTestWorkspace } from "../../../../testing/database.js";
-import { seedRunningLiveTerminal } from "../../../../testing/live-terminal.js";
 import {
   databaseFilesHoldOutput,
   tablesHoldingOutput,
-} from "../../../../testing/stored-output.js";
+} from "../../../../testing/access/index.js";
+import { seedSessionTestWorkspace } from "../../../../testing/database.js";
+import { seedRunningLiveTerminal } from "../../../../testing/processes/index.js";
 import {
   applyMigrations,
   configureDatabase,

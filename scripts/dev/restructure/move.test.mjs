@@ -15,7 +15,7 @@ import {
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../../lib/process.mjs";
-import { checkPathReferences } from "../../quality/path-references.mjs";
+import { checkPathReferences } from "../../quality/gate-checks/path-references.mjs";
 
 import {
   applyRestructure,

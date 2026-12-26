@@ -11,7 +11,7 @@ import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
 import { makeSessionTestDatabase } from "../../../testing/database.js";
-import { seedRunningLiveTerminal } from "../../../testing/live-terminal.js";
+import { seedRunningLiveTerminal } from "../../../testing/processes/index.js";
 import {
   createTerminal,
   recoverLiveTerminalAuthorityAfterNodeRestart,

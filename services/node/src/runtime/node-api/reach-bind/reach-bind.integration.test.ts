@@ -12,7 +12,7 @@ import {
   freePort,
   listenersSince,
   listeningAddresses,
-} from "../../../testing/listeners.js";
+} from "../../../testing/processes/index.js";
 import { NODE_API_MAX_CONNECTIONS, NodeApiServer } from "../index.js";
 import {
   nextClose,

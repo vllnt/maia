@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "unreachable": {
     "services/node/src/harness/pi-managed/protocol.ts": "Only its own test imports it; the worker protocol comes from @maiaos/agent.",
-    "services/node/src/monotonic-clock/index.ts": "Only src/testing/monotonic-clock.ts imports it; no production caller.",
-    "services/node/src/monotonic-clock/monotonic-clock.ts": "Only src/testing/monotonic-clock.ts imports it; no production caller.",
-    "services/node/src/monotonic-clock/read-text-now.ts": "Only src/testing/monotonic-clock.ts imports it; no production caller.",
+    "services/node/src/monotonic-clock/index.ts": "Only src/testing/processes/monotonic-clock.ts imports it; no production caller.",
+    "services/node/src/monotonic-clock/monotonic-clock.ts": "Only src/testing/processes/monotonic-clock.ts imports it; no production caller.",
+    "services/node/src/monotonic-clock/read-text-now.ts": "Only src/testing/processes/monotonic-clock.ts imports it; no production caller.",
     "services/node/src/project-workspace/index.ts": "A scope entry that nothing imports; F7b deletes it or a consumer imports it.",
     "services/node/src/runtime/process/resource/native-host/protocol/protocol.ts": "Only its own test imports it; the scope entry exports the other protocol files.",
     "services/node/src/terminal/index.ts": "A scope entry that nothing imports; F7b deletes it or a consumer imports it.",

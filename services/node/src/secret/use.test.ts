@@ -16,7 +16,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
-import { makeMemorySecretStore } from "../testing/memory-secret-store.js";
+import { makeMemorySecretStore } from "../testing/access/index.js";
 import {
   insertSession,
   openPortLeaseDatabase,
