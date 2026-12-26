@@ -14,17 +14,16 @@ import {
   readWaitTimeoutSeconds,
   requirePositionals,
   writeNodeResult,
-} from "../../command-line/index.js";
-import type { CliNodeEffect } from "../../local-node/index.js";
-
-import type { WaitTurnsInput } from "./client/index.js";
+} from "../../../command-line/index.js";
+import type { CliNodeEffect } from "../../../local-node/index.js";
+import type { WaitTurnsInput } from "../client/index.js";
 import type {
   CliTurnAttachmentRead,
   CliTurnAttachments,
   CliTurnQueue,
   CliTurnShow,
   CliTurnWait,
-} from "./output.js";
+} from "../output/index.js";
 import {
   formatTurnAttachmentRead,
   formatTurnAttachments,
@@ -32,7 +31,7 @@ import {
   formatTurnShow,
   formatTurnWait,
   turnWaitExitCode,
-} from "./output.js";
+} from "../output/index.js";
 
 const utf8 = new TextEncoder();
 

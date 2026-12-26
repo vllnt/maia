@@ -15,19 +15,19 @@ import {
   requirePositionals,
   writeNodeResult,
   writeSuccess,
-} from "../../command-line/index.js";
+} from "../../../command-line/index.js";
 import {
   changeAtRevision,
   type CliNodeEffect,
-} from "../../local-node/index.js";
-
-import { readTurnAttachments } from "./attachments.js";
-import type { CliTurnMutation } from "./output.js";
+} from "../../../local-node/index.js";
+import type { CliTurnMutation } from "../output/index.js";
 import {
   formatTurnSend,
   summarizeTurnMutation,
   turnWaitExitCode,
-} from "./output.js";
+} from "../output/index.js";
+
+import { readTurnAttachments } from "./attachments.js";
 
 /** `--wait` has no default deadline of its own: it waits up to the longest `turn wait` allows. */
 const SEND_WAIT_MILLISECONDS = 24 * 60 * 60 * 1000;

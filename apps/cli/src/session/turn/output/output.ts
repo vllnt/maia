@@ -21,8 +21,8 @@ import {
   fields,
   formatRows,
   tab,
-} from "../../command-line/emit/index.js";
-import { formatFailure } from "../output/index.js";
+} from "../../../command-line/emit/index.js";
+import { formatFailure } from "../../output/index.js";
 
 type SteerPreview = TurnSteerPreviewResult;
 type SteerConfirmed = TurnSteerConfirmResult;
