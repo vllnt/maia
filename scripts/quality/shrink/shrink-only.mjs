@@ -70,7 +70,7 @@ import { comparisonBase } from "../known-test-failures.mjs";
 /** @type {ReadonlyArray<Baseline>} */
 export const baselines = [
   {
-    path: "scripts/quality/lint-policy-baseline.json",
+    path: "scripts/quality/lint-policy/lint-policy-baseline.json",
     rules: {
       sections: ["effectBoundaries", "sourceOrganization", "testQuality"],
       sources: "scripts/eslint",

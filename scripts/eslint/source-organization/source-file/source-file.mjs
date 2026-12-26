@@ -105,7 +105,7 @@ export const fileKey = (source) => `${source.root}/${source.file}`;
 
 /**
  * A file in an extension's own folder: the lint policy's extension check
- * (scripts/quality/extension-files.mjs) owns its layout and test pairing,
+ * (scripts/quality/lint-policy/extension-files.mjs) owns its layout and test pairing,
  * since an extension's views are JSON its tests sit beside.
  * @param {SourceFile} source
  */

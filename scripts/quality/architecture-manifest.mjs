@@ -77,7 +77,7 @@ const solo = ({ ci, command, local = true, runs, script, skip, ...rule }) => ({
 export const checks = [
   {
     ci: "static checks job",
-    command: ["scripts/quality/lint-policy.mjs"],
+    command: ["scripts/quality/lint-policy/lint-policy.mjs"],
     id: "lint-policy",
     local: true,
     rules: [
@@ -133,7 +133,7 @@ export const checks = [
       },
     ],
     runs: "pnpm lint:policy; CI static checks",
-    script: "scripts/quality/lint-policy.mjs",
+    script: "scripts/quality/lint-policy/lint-policy.mjs",
   },
   solo({
     ci: "static checks job",

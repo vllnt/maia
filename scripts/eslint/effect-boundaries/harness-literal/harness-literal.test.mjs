@@ -145,6 +145,6 @@ void test("a baselined file may keep its literal and may not grow", () => {
     ],
   );
   assert.deepEqual(checkFixture("export const kind = 1;\n"), [
-    `scripts/quality/lint-policy-baseline.json: remove the resolved ${ruleId} entry for ${outside}`,
+    `scripts/quality/lint-policy/lint-policy-baseline.json: remove the resolved ${ruleId} entry for ${outside}`,
   ]);
 });

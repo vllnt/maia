@@ -15,21 +15,21 @@ import {
   visit,
 } from "yaml";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { checkEffectBoundaries } from "../eslint/effect-boundaries/index.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { checkEffectBoundaries } from "../../eslint/effect-boundaries/index.mjs";
 import {
   checkSourceOrganizationBaseline,
   listSourcePaths,
-} from "../eslint/source-organization/index.mjs";
-import { checkTestQuality } from "../eslint/test-quality/index.mjs";
-import { readStagedFiles } from "../hooks/staged-files/staged-files.mjs";
-import { runChecked } from "../lib/process.mjs";
+} from "../../eslint/source-organization/index.mjs";
+import { checkTestQuality } from "../../eslint/test-quality/index.mjs";
+import { readStagedFiles } from "../../hooks/staged-files/staged-files.mjs";
+import { runChecked } from "../../lib/process.mjs";
+import { checkDependencyGraph } from "../import-graph/dependency-graph.mjs";
+import { checkPackageOwnership } from "../import-graph/package-ownership.mjs";
+import { checkReachableFiles } from "../import-graph/reachable-files.mjs";
 
 import { checkExtensionFiles } from "./extension-files.mjs";
 import { findFrenchWords } from "./french-words.mjs";
-import { checkDependencyGraph } from "./import-graph/dependency-graph.mjs";
-import { checkPackageOwnership } from "./import-graph/package-ownership.mjs";
-import { checkReachableFiles } from "./import-graph/reachable-files.mjs";
 import { inspectTestGit } from "./test-git-policy.mjs";
 
 const configPattern = /(?:^|\/)eslint\.config\.(?:[cm]?[jt]s)$/u;
@@ -986,8 +986,8 @@ const inspectActionPolicy = ({ content, path }) => {
 /** The word list and this policy's test hold French words themselves. */
 const englishPolicyOwnFiles = new Set([
   "pnpm-lock.yaml",
-  "scripts/quality/french-words.mjs",
-  "scripts/quality/lint-policy.test.mjs",
+  "scripts/quality/lint-policy/french-words.mjs",
+  "scripts/quality/lint-policy/lint-policy.test.mjs",
 ]);
 
 /** @param {string} path */
@@ -1110,7 +1110,7 @@ export const checkLintPolicy = ({
         ...checkExtensionFiles(root),
       ];
 
-const baselinePath = "scripts/quality/lint-policy-baseline.json";
+const baselinePath = "scripts/quality/lint-policy/lint-policy-baseline.json";
 
 /**
  * Legacy findings that predate the policy (R0a). The list

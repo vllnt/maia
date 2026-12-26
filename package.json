@@ -70,7 +70,7 @@
     "lint:changelog": "node scripts/release/notes/changelog.mjs check",
     "lint:documentation": "node scripts/quality/documentation-policy.mjs",
     "lint:documentation-contract": "node scripts/quality/documentation-contract.mjs",
-    "lint:policy": "node scripts/quality/lint-policy.mjs",
+    "lint:policy": "node scripts/quality/lint-policy/lint-policy.mjs",
     "test": "pnpm test:tooling && turbo run test",
     "test:desktop": "pnpm --filter @maiaos/desktop test:headless",
     "test:desktop:headed": "pnpm --filter @maiaos/desktop test:headed",
