@@ -1,17 +1,19 @@
-export { migrationOneHundredFiftySql } from "./v150.js";
-export { migrationOneHundredFiftyOneSql } from "./v151.js";
-export { migrationOneHundredFiftyTwoSql } from "./v152.js";
-export { migrationOneHundredFiftyThreeSql } from "./v153.js";
 export {
+  migrationOneHundredFiftyOneSql,
+  migrationOneHundredFiftySql,
+  migrationOneHundredFiftyThreeSql,
+  migrationOneHundredFiftyTwoSql,
+} from "./v150-v153/index.js";
+export {
+  migrationOneHundredFiftyFiveSql,
   migrationOneHundredFiftyFourSql,
+  migrationOneHundredFiftySixSql,
   sessionCurrentBindingViewSql,
   turnAttributionColumnsSql,
-} from "./v154.js";
-export { migrationOneHundredFiftyFiveSql } from "./v155.js";
-export { migrationOneHundredFiftySixSql } from "./v156.js";
-export { migrationOneHundredFiftySevenSql } from "./v157.js";
-export { migrationOneHundredFiftyEightSql } from "./v158.js";
+} from "./v154-v156/index.js";
 export {
+  migrationOneHundredFiftyEightSql,
   migrationOneHundredFiftyNineSql,
+  migrationOneHundredFiftySevenSql,
   sessionRestartHandoffsTableSql,
-} from "./v159.js";
+} from "./v157-v159/index.js";

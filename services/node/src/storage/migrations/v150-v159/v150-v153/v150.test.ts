@@ -2,8 +2,8 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import { seedSessionTestWorkspace } from "../../../testing/database.js";
-import { applyMigrations, configureDatabase } from "../../schema/index.js";
+import { seedSessionTestWorkspace } from "../../../../testing/database.js";
+import { applyMigrations, configureDatabase } from "../../../schema/index.js";
 
 const now = "2026-12-08T12:00:00.000Z";
 
