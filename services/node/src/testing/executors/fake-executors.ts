@@ -11,25 +11,24 @@ import { Deferred, Duration, Effect } from "effect";
 import type {
   ExecutorTestServices,
   MakeExecutorRuntimes,
-} from "../application/index.js";
+} from "../../application/index.js";
 import {
   CLAUDE_CODE_COMMANDS,
   claudeCodeRegistration,
-} from "../harness/claude/index.js";
+} from "../../harness/claude/index.js";
 import {
   CODEX_COMMANDS,
   codexCliRegistration,
-} from "../harness/codex/index.js";
+} from "../../harness/codex/index.js";
 import {
   type ConversationPromptRun,
   type ExecutorKind,
   type ExecutorSessionActivationInput,
   makeConversationRuntimeService,
   type SessionConversation,
-} from "../harness/conversation/index.js";
-import { declareCapabilities } from "../harness/registry/index.js";
-import type { SessionRuntimeAdmission } from "../session/runtime/index.js";
-
+} from "../../harness/conversation/index.js";
+import { declareCapabilities } from "../../harness/registry/index.js";
+import type { SessionRuntimeAdmission } from "../../session/runtime/index.js";
 import {
   echoRegistration,
   type EchoServices,
@@ -37,7 +36,7 @@ import {
   FAKE_EXECUTOR_QUESTION_MARKER,
   holdRun,
   quietEchoRegistration,
-} from "./echo-executor.js";
+} from "../test-echo/index.js";
 
 /**
  * Every fake runtime's name; the built `maia-node` executable must never
@@ -303,4 +302,4 @@ export const makeFakeExecutorRuntimes = fakeExecutorRuntimes();
 export {
   FAKE_EXECUTOR_HOLD_MARKER,
   FAKE_EXECUTOR_QUESTION_MARKER,
-} from "./echo-executor.js";
+} from "../test-echo/index.js";

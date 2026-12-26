@@ -13,7 +13,7 @@ import {
   FAKE_EXECUTOR_HOLD_MARKER,
   FAKE_EXECUTOR_QUESTION_MARKER,
   FAKE_EXECUTOR_TOOL_MARKER,
-} from "../../../testing/echo-executor.js";
+} from "../../../testing/test-echo/index.js";
 
 /** The model name a recording runs on; no model service knows it. */
 export const SCRIPTED_MODEL = "scripted";

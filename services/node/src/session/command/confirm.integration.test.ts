@@ -20,13 +20,13 @@ import {
   runInteractionTestCli,
 } from "../../testing/built-interaction.js";
 import {
-  ECHO_EXECUTOR_ID,
-  echoRegistration,
-} from "../../testing/echo-executor.js";
-import {
   grantToProject,
   startFakeExecutorNode,
 } from "../../testing/fake-executor-node.js";
+import {
+  ECHO_EXECUTOR_ID,
+  echoRegistration,
+} from "../../testing/test-echo/index.js";
 
 type Created = {
   readonly items: readonly {

@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { expect } from "vitest";
 
 import { PROMPT_MARKER } from "../../../../scripts/harness-fixture-scan.mjs";
-import { FAKE_EXECUTOR_TOOL_MARKER } from "../../../testing/echo-executor.js";
+import { FAKE_EXECUTOR_TOOL_MARKER } from "../../../testing/test-echo/index.js";
 
 import { SCRIPTED_MODEL, scriptedModel } from "./model.js";
 
