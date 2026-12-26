@@ -19,19 +19,19 @@ import {
   TWO_PHASE_FLAGS,
   type TwoPhaseMode,
   writeNodeResult,
-} from "../../command-line/index.js";
+} from "../../../command-line/index.js";
 import {
   type CliNodeResult,
   commandIdentifier,
-} from "../../local-node/index.js";
-
-import type { TurnSteer } from "./client/index.js";
-import type { CliTurnSteer, CliTurnSteerPreview } from "./output.js";
+} from "../../../local-node/index.js";
+import type { TurnSteer } from "../client/index.js";
+import type { CliTurnSteer, CliTurnSteerPreview } from "../output/index.js";
 import {
   formatTurnSteer,
   formatTurnSteerPreview,
   summarizeTurnMutation,
-} from "./output.js";
+} from "../output/index.js";
+
 import { readTurnPrompt } from "./send.js";
 
 type Confirmed = TurnSteerConfirmResult;
