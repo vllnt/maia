@@ -134,15 +134,15 @@ const UNMARKED_WRITERS = new Map<string, string>([
     "the archived_at column",
   ],
   [
-    "session/turn/storage/lifecycle/interrupt.ts#updateFailedTurnRow",
+    "session/turn/storage/lifecycle/interrupt-command/turn-rows.ts#updateFailedTurnRow",
     "helper:updateSessionRevision",
   ],
   [
-    "session/turn/storage/lifecycle/interrupt.ts#updateInterruptedTurnRow",
+    "session/turn/storage/lifecycle/interrupt-command/turn-rows.ts#updateInterruptedTurnRow",
     "helper:updateSessionRevision",
   ],
   [
-    "session/turn/storage/lifecycle/interrupt.ts#updateSteeredTurnRow",
+    "session/turn/storage/lifecycle/interrupt-command/turn-rows.ts#updateSteeredTurnRow",
     "helper:updateSessionRevision",
   ],
   [
