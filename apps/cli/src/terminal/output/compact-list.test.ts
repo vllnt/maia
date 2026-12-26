@@ -1,16 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type {
-  TerminalEventsListResult,
-  TerminalListResult,
-  TerminalReadResult,
-  TerminalShowResult,
-} from "@maiaos/sdk";
 import {
+  type TerminalEventsListResult,
   terminalEventsListResultSchema,
+  type TerminalListResult,
   terminalListResultSchema,
+  type TerminalReadResult,
   terminalReadResultSchema,
+  type TerminalShowResult,
   terminalShowResultSchema,
 } from "@maiaos/sdk";
 
