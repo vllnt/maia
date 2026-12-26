@@ -55,7 +55,7 @@ export const EDGES: readonly Flow[] = [
     title:
       "A page left open asks the Node a bounded number of reads and meets no 429",
     userFlow: "F13",
-    // Reads do not change with the width: the tablets skip it (playwright.config.ts).
+    // Reads do not change with the width: the tablets skip it (config/playwright.config.ts).
     viewports: ["desktop", "mobile"],
   }),
   // States the native shells alone reach (D-381): the shared UI draws them.
