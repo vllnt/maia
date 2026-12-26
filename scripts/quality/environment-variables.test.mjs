@@ -70,7 +70,7 @@ const TREE = [
   ],
   ["services/node/node_modules/dep/src/skip.ts", '"MAIA_DEPENDENCY"\n'],
   [
-    "services/node/scripts/maia-node-launcher.mjs",
+    "services/node/scripts/bundle/maia-node-launcher.mjs",
     'const g = "MAIA_FROM_LAUNCHER";\n',
   ],
   ["services/node/scripts/other.mjs", '"MAIA_FROM_SCRIPT"\n'],
@@ -297,7 +297,7 @@ void test("the reader finds quoted names with their line in shipped source and t
         "apps/desktop/src-tauri/src/var.rs:1 PLATFORM_RUST",
         "packages/sdk/src/read.ts:2 MAIA_SINGLE",
         "services/node/native/process-host/host.c:1 PLATFORM_C",
-        "services/node/scripts/maia-node-launcher.mjs:1 MAIA_FROM_LAUNCHER",
+        "services/node/scripts/bundle/maia-node-launcher.mjs:1 MAIA_FROM_LAUNCHER",
         "services/node/src/reads.ts:1 MAIA_PROPERTY_READ",
         "services/node/src/reads.ts:2 PLATFORM_BRACKET",
         "services/node/src/reads.ts:3 PLATFORM_CONFIG",

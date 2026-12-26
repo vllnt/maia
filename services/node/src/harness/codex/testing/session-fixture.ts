@@ -8,8 +8,8 @@ import { Effect, FileSystem, Schedule } from "effect";
 import { afterAll, beforeAll, expect } from "vitest";
 
 import { makeTestProcessResourceManager } from "../../../runtime/process/resource/index.js";
+import { workspaceWorkerCli } from "../../../testing/executor-node/index.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../../testing/fake-codex-app-server.js";
-import { workspaceWorkerCli } from "../../../testing/worker-cli.js";
 import type {
   ConversationPromptRun,
   ExecutorSessionActivationInput,

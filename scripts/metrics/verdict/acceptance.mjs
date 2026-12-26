@@ -1,7 +1,7 @@
 import {
   descriptionTrailerValues,
   trailerValues,
-} from "../../lib/commit-message.mjs";
+} from "../../lib/github/commit-message.mjs";
 import { runRepositoryGit } from "../../lib/process.mjs";
 
 /**

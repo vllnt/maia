@@ -18,11 +18,11 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
 
 import { parse } from "yaml";
 
-import { isolatedGitFixtureEnvironment } from "../lib/git-fixture-environment.mjs";
 import {
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../lib/process.mjs";
+import { isolatedGitFixtureEnvironment } from "../lib/testing/git-fixture-environment.mjs";
 
 import {
   checkChangelog,
@@ -2249,7 +2249,7 @@ void test("a release job runs no script that statically imports a package before
     ),
   );
   assert.ok(scripts.includes("scripts/release/verify/installed-lifecycle.mjs"));
-  assert.ok(scripts.includes("scripts/quality/genericity.mjs"));
+  assert.ok(scripts.includes("scripts/quality/genericity/genericity.mjs"));
   [...new Set(scripts)].forEach((script) => {
     assert.deepEqual(
       installedImports(join(repositoryRoot, script)),

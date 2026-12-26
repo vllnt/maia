@@ -9,7 +9,7 @@ import {
   steerUnsupported,
   testExecutorRegistry,
   testRegistration,
-} from "../../../testing/executor-registry.js";
+} from "../../../testing/fake-runtimes/index.js";
 import { makePreviewProofs } from "../../preview-proof/index.js";
 
 import { executeTurnRequest, sendTurnRequest } from "./requests.js";

@@ -18,7 +18,7 @@ const spawnNamePattern = /^(?:exec|spawn)/u;
  * @type {ReadonlySet<string>}
  */
 const helperTests = new Set([
-  "scripts/lib/git-fixture-environment.test.mjs",
+  "scripts/lib/testing/git-fixture-environment.test.mjs",
   "scripts/lib/process.test.mjs",
 ]);
 

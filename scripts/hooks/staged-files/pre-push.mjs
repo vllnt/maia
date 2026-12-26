@@ -5,8 +5,8 @@ import { resolve } from "node:path";
 import process from "node:process";
 
 import { repositoryRoot } from "../../dev/environment.mjs";
-import { gitFixtureLocalEnvironmentVariables } from "../../lib/git-fixture-environment.mjs";
 import { runRepositoryGit } from "../../lib/process.mjs";
+import { gitFixtureLocalEnvironmentVariables } from "../../lib/testing/git-fixture-environment.mjs";
 import {
   defaultBase,
   requiredQuickCoverage,
@@ -16,12 +16,7 @@ import {
   trailerParagraph,
 } from "../../quality/description-trailers.mjs";
 import { coveringStamp, treeState } from "../../quality/gate-stamp.mjs";
-import { runGenericity } from "../../quality/genericity.mjs";
-import {
-  changeGrowth,
-  describeGrowth,
-  growthVerdict,
-} from "../../quality/growth.mjs";
+import { runGenericity } from "../../quality/genericity/genericity.mjs";
 import {
   carriesPrePublicHistory,
   describeForeignRoots,
@@ -30,7 +25,12 @@ import {
   historyRootUnverified,
   prePublicCarry,
   readHistoryRoot,
-} from "../../quality/history-root.mjs";
+} from "../../quality/genericity/history-root.mjs";
+import {
+  changeGrowth,
+  describeGrowth,
+  growthVerdict,
+} from "../../quality/growth.mjs";
 import { splitObject } from "../../quality/public-check/identity.mjs";
 import {
   outgoingObjects,

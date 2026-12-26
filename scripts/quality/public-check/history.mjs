@@ -2,8 +2,8 @@ import { Buffer } from "node:buffer";
 import { spawn } from "node:child_process";
 import process from "node:process";
 
-import { gitFixtureLocalEnvironmentVariables } from "../../lib/git-fixture-environment.mjs";
 import { runRepositoryGit } from "../../lib/process.mjs";
+import { gitFixtureLocalEnvironmentVariables } from "../../lib/testing/git-fixture-environment.mjs";
 
 import { addressesIn, splitObject } from "./identity.mjs";
 

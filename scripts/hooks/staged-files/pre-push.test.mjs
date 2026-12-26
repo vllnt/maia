@@ -22,7 +22,7 @@ import {
   historyRootFile,
   historyRootFix,
   prePublicCarry,
-} from "../../quality/history-root.mjs";
+} from "../../quality/genericity/history-root.mjs";
 
 import {
   checkSignatures,

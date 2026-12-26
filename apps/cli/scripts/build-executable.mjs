@@ -6,11 +6,11 @@ import {
   foldLibraryGates,
   releaseBuildFromEnvironment,
   sourceCommitFromEnvironment,
-} from "../../../scripts/lib/release-build.mjs";
+} from "../../../scripts/lib/release/release-build.mjs";
 import {
   buildStandaloneExecutable,
   npmPackageVersionOverrideFromEnvironment,
-} from "../../../scripts/lib/standalone-executable.mjs";
+} from "../../../scripts/lib/release/standalone-executable.mjs";
 
 const packageDirectory = fileURLToPath(new URL("../", import.meta.url));
 const releaseBuild = releaseBuildFromEnvironment(process.env);

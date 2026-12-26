@@ -18,8 +18,8 @@ import {
   CODEX_WORKER_PROMPT_ARGUMENTS,
   isSupportedCodexVersion,
 } from "../../../harness/codex/index.js";
-import { installDetectFakes } from "../../../testing/detect-fakes.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../../testing/fake-codex-app-server.js";
+import { installDetectFakes } from "../../../testing/fake-runtimes/index.js";
 import {
   type FakePrompt,
   type VendorFakes,

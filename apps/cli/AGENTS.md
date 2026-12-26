@@ -35,7 +35,7 @@ the [CLI README](./README.md) and the
   is a section index; JSON `help` describes the whole tree without typed
   arguments, which each command's `--help --json` adds. Do not add `--agent`, `--fields` or `--include`.
 - One name per concept, `-stdin` for a stdin input, one-letter short flags and
-  lowercase kebab-case long flags: `scripts/quality/cli-grammar.mjs` fails a
+  lowercase kebab-case long flags: `scripts/quality/cli/cli-grammar.mjs` fails a
   second spelling, so name a new option with the spelling its concept already
   has. A renamed option stays readable for one canary in
   `src/command-tree/deprecated.ts`.
@@ -83,7 +83,7 @@ the [CLI README](./README.md) and the
 - A leaf that the bot recipe, the quick start or the cutover uses is listed in
   `qualified-leaves.json` with what uses it; the change that adds its command
   adds it there, and the list never shrinks below the floor that
-  `scripts/quality/cli-qualification.mjs` names. That check (run by
+  `scripts/quality/cli/cli-qualification.mjs` names. That check (run by
   `pnpm check:static`, `pnpm check:changed` and its tooling test) fails a listed leaf that no CLI
   test runs with its whole path in a call to the CLI, and
   `src/command-tree/command-tree.test.ts` fails one whose `--help --json`

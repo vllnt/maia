@@ -6,7 +6,7 @@ import type { ExecutorRuntimeService } from "../harness/conversation/index.js";
 import {
   steerUnsupported,
   testExecutorRegistry,
-} from "../testing/executor-registry.js";
+} from "../testing/fake-runtimes/index.js";
 
 import type { ConnectionRequest } from "./records/index.js";
 import {
