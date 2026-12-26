@@ -94,9 +94,9 @@ const declarationsOf = (
     }));
 
 /**
- * Writers without their own mark. A `helper:` entry names the function in the
- * same file that marks the Session in the same transaction; the test checks
- * that it does. Any other entry names a column that cannot change activity.
+ * Writers without their own mark. A `helper:` entry names a function in the
+ * owning scope folder whose declarations all mark the Session in the same
+ * transaction; any other entry names a column that cannot change activity.
  */
 const UNMARKED_WRITERS = new Map<string, string>([
   ["session/activity/settle.ts#settleActivity", "the checkpoint column"],
@@ -196,15 +196,22 @@ const UNMARKED_WRITERS = new Map<string, string>([
 ]);
 
 type Declarations = ReturnType<typeof declarationsOf>;
+type Declaration = Declarations[number];
 
 /** The declarations a declaration calls by name. */
 const calledBy = (
   declarations: Declarations,
   caller: string,
 ): readonly string[] => {
-  const body = declarations.find(({ name }) => name === caller)?.body ?? "";
+  if (caller === "") return [];
+  const body = declarations
+    .filter(({ name }) => name === caller)
+    .map((declaration) => declaration.body)
+    .join("\n");
   return declarations
-    .filter(({ name }) => name !== caller && body.includes(`${name}(`))
+    .filter(
+      ({ name }) => name !== "" && name !== caller && body.includes(`${name}(`),
+    )
     .map(({ name }) => name);
 };
 
@@ -213,75 +220,90 @@ const reaches = (
   search: {
     readonly from: readonly string[];
     readonly seen?: readonly string[];
-    readonly target: string;
+    readonly targets: ReadonlySet<string>;
   },
 ): boolean => {
   const [name, ...rest] = search.from;
   const seen = search.seen ?? [];
   if (name === undefined) return false;
-  if (name === search.target) return true;
+  if (search.targets.has(name)) return true;
+  const from = seen.includes(name)
+    ? rest
+    : [...new Set([...rest, ...calledBy(declarations, name)])].filter(
+        (callee) => callee !== name && !seen.includes(callee),
+      );
   return reaches(declarations, {
-    from: seen.includes(name)
-      ? rest
-      : [...rest, ...calledBy(declarations, name)],
+    from,
     seen: [...seen, name],
-    target: search.target,
+    targets: search.targets,
   });
 };
 
 /**
- * A `helper:` exemption holds when the helper marks the Session, a runner
- * (a declaration that runs a `mutateTurn` callback and calls the helper) exists,
- * and a call path leads from the writer's entry to that runner. The entry is
- * the writer when it passes `mutateTurn` inline, else the declarations that
- * run `mutateTurn` and call the writer.
+ * A `helper:` exemption holds when every declaration of the helper in the
+ * owning scope marks the Session, a runner (calls `mutateTurn(` and the helper)
+ * exists, and a call path leads from the writer's entry (the writer if it
+ * passes `mutateTurn:` inline, else a `mutateTurn` caller) to that runner.
  */
 const helperServes = (
   declarations: Declarations,
-  writer: { readonly body: string; readonly name: string },
+  writer: Declaration,
   helper: string,
 ): boolean => {
-  const marks = declarations.some(
-    ({ body, name }) => name === helper && body.includes("markSessionActivity"),
-  );
-  const runners = declarations.filter(
-    ({ body, name }) =>
-      name !== helper &&
-      body.includes(`${helper}(`) &&
-      body.includes("mutateTurn("),
+  const helpers = declarations.filter(({ name }) => name === helper);
+  const marks =
+    helpers.length > 0 &&
+    helpers.every(({ body }) => body.includes("markSessionActivity"));
+  const isRunner = ({ body, name }: Declaration) =>
+    name !== "" &&
+    name !== helper &&
+    body.includes(`${helper}(`) &&
+    body.includes("mutateTurn(");
+  const runners = new Set(
+    declarations
+      .filter(
+        (item) =>
+          isRunner(item) &&
+          declarations.every((d) => d.name !== item.name || isRunner(d)),
+      )
+      .map(({ name }) => name),
   );
   const entries = writer.body.includes("mutateTurn:")
     ? [writer.name]
     : declarations
         .filter(
           ({ body, name }) =>
+            name !== "" &&
             name !== writer.name &&
             body.includes("mutateTurn") &&
             body.includes(`${writer.name}(`),
         )
         .map(({ name }) => name);
-  return (
-    marks &&
-    runners.some(({ name }) =>
-      reaches(declarations, { from: entries, target: name }),
-    )
-  );
+  return marks && reaches(declarations, { from: entries, targets: runners });
 };
 
-/** The writers in one file that neither mark the Session nor hold a valid exemption. */
-const unmarkedIn = (path: string, text: string): readonly string[] => {
+/**
+ * The writers in one file that neither mark the Session nor hold a valid
+ * exemption. `helper:` exemptions resolve across the owning scope folder.
+ */
+const unmarkedIn = (
+  path: string,
+  text: string,
+  siblings: readonly string[] = [],
+): readonly string[] => {
   const declarations = declarationsOf(text);
-  return declarations
-    .filter(
-      ({ body }) => WRITES.test(body) && !body.includes("markSessionActivity"),
-    )
+  const unmarked = declarations.filter(
+    ({ body }) => WRITES.test(body) && !body.includes("markSessionActivity"),
+  );
+  if (unmarked.length === 0) return [];
+  const scope = [...declarations, ...siblings.flatMap(declarationsOf)];
+  return unmarked
     .filter((writer) => {
-      const { name } = writer;
-      const reason = UNMARKED_WRITERS.get(`${path}#${name}`);
+      const reason = UNMARKED_WRITERS.get(`${path}#${writer.name}`);
       if (reason === undefined) return true;
       return (
         reason.startsWith("helper:") &&
-        !helperServes(declarations, writer, reason.slice("helper:".length))
+        !helperServes(scope, writer, reason.slice("helper:".length))
       );
     })
     .map(({ name }) => `${path}#${name}`);
@@ -289,6 +311,8 @@ const unmarkedIn = (path: string, text: string): readonly string[] => {
 
 const lifecycleWriter = (callback: boolean, runnerCall: string) =>
   `export const interruptTurn = (db) => {\n  ${callback ? `${runnerCall}(db, { mutateTurn: () => {` : "{"}\n    db.prepare("UPDATE session_turns SET x = 1").run();\n  ${callback ? "} });" : "}"}\n};\n`;
+const lifecycleCaller = (runnerCall: string, callback: boolean) =>
+  `export const completeTurn = (db) => {\n  ${callback ? `${runnerCall}(db, { mutateTurn: () => {` : "{"}\n    updateCompletedTurn(db);\n  ${callback ? "} });" : "}"}\n};\n`;
 const lifecycleHelper = (mark: string) =>
   `const updateSessionRevision = (db) => {\n  ${mark}\n};\n`;
 const lifecycleRunner = (callsHelper: boolean) =>
@@ -311,12 +335,19 @@ const lifecycleText = (
 
 describe("session activity coverage", () => {
   it("marks the Session inside every function that writes what decides its activity", () => {
-    const unmarked = sourceFiles(sourceRoot)
-      .map((path) => relative(sourceRoot, path))
-      .filter((path) => !EXEMPT.has(path))
-      .flatMap((path) =>
-        unmarkedIn(path, readFileSync(join(sourceRoot, path), "utf8")),
-      );
+    const files = sourceFiles(sourceRoot).map(
+      (file) =>
+        [relative(sourceRoot, file), readFileSync(file, "utf8")] as const,
+    );
+    const byScope = Map.groupBy(files, ([path]) => dirname(path));
+    const unmarked = files
+      .filter(([path]) => !EXEMPT.has(path))
+      .flatMap(([path, text]) => {
+        const siblings = (byScope.get(dirname(path)) ?? [])
+          .filter(([other]) => other !== path)
+          .map(([, sibling]) => sibling);
+        return unmarkedIn(path, text, siblings);
+      });
     expect(unmarked).toEqual([]);
   });
 
@@ -338,5 +369,26 @@ describe("session activity coverage", () => {
     expect(unmarkedIn(path, lifecycleText({ runnerCall: "run" }))).toEqual(
       flagged,
     );
+  });
+
+  it("resolves a helper across sibling files in the owning scope and rejects broken cross-file links", () => {
+    const path = "session/turn/storage/lifecycle/lifecycle.ts";
+    const writer =
+      'const updateCompletedTurn = (db) => {\n  db.prepare("UPDATE session_turns SET state = 1").run();\n};\n';
+    const marked = lifecycleHelper("markSessionActivity(db);");
+    const core = marked + lifecycleRunner(true);
+    const entry = lifecycleCaller("applyMutation", true);
+    const flagged = [`${path}#updateCompletedTurn`];
+    expect(unmarkedIn(path, writer, [entry, core])).toEqual([]);
+    [
+      [],
+      [lifecycleCaller("applyMutation", false), core],
+      [lifecycleCaller("run", true), core],
+      [entry, marked + lifecycleRunner(false)],
+      [entry, core, lifecycleRunner(false)],
+      [entry, core, lifecycleHelper("")],
+    ].forEach((siblings) => {
+      expect(unmarkedIn(path, writer, siblings)).toEqual(flagged);
+    });
   });
 });
