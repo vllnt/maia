@@ -3,16 +3,16 @@ import type { DatabaseSync } from "node:sqlite";
 import { SESSION_ACTIVITY_SUBJECT_TYPE } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { pruneOldest } from "../../events/retention/index.js";
-import { NodeRuntimeError } from "../../runtime/errors/index.js";
+import { pruneOldest } from "../../../events/retention/index.js";
+import { NodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
-} from "../../testing/database.js";
+} from "../../../testing/database.js";
+import { createSession } from "../create/index.js";
+import { sessionCreateRequestDigest } from "../record/index.js";
 
-import { createSession } from "./create/index.js";
 import { listSessionEvents } from "./events.js";
-import { sessionCreateRequestDigest } from "./record/index.js";
 
 const actorId = "actor_local_user";
 

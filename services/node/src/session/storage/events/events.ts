@@ -14,18 +14,17 @@ import {
 import {
   listAggregateEventsPage,
   type PersistedEvent,
-} from "../../events/index.js";
+} from "../../../events/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
-} from "../../runtime/errors/index.js";
-import { getAggregateRevision } from "../../storage/journal/index.js";
-
+} from "../../../runtime/errors/index.js";
+import { getAggregateRevision } from "../../../storage/journal/index.js";
 import {
   requirePersistedSessionIdentity,
   type StoredSession,
-} from "./projection/index.js";
-import { readSession, SESSION_AGGREGATE_TYPE } from "./record/index.js";
+} from "../projection/index.js";
+import { readSession, SESSION_AGGREGATE_TYPE } from "../record/index.js";
 
 const MAX_EVENT_PAGE_BYTES = 256 * 1024;
 /** Every Session event type the protocol defines: a type missing or extra fails the type check. */
