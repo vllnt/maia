@@ -1,18 +1,14 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rm } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { projectWorkspaceRequestDigest } from "../../../project-workspace/storage/index.js";
-import type { ResolvedProfilePaths } from "../../../runtime/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../../../storage/database/index.js";
-import { grantConnectionToProject } from "../../../testing/connection-access.js";
 import {
   sessionArchiveRequestDigest,
   sessionCreateRequestDigest,
@@ -21,10 +17,15 @@ import {
   sessionUnarchiveRequestDigest,
 } from "../record/index.js";
 
-const actorId = "actor_local_user";
-const baseRevision = "a".repeat(40);
+import { makePaths, roots } from "./testing/paths.js";
+import {
+  actorId,
+  baseRevision,
+  createConnection,
+  run,
+} from "./testing/workspace.js";
+
 const branchRevision = "b".repeat(40);
-const roots: string[] = [];
 const releases: NodeDatabaseResource[] = [];
 
 afterEach(async () => {
@@ -39,26 +40,6 @@ afterEach(async () => {
     roots.splice(0).map((root) => rm(root, { force: true, recursive: true })),
   );
 });
-
-const run = <TValue, TError>(effect: Effect.Effect<TValue, TError>) =>
-  Effect.runPromise(effect);
-
-const makePaths = async (): Promise<ResolvedProfilePaths> => {
-  const root = await mkdtemp(join(tmpdir(), "maia-s5-storage-"));
-  roots.push(root);
-  return {
-    connectionDescriptorPath: join(root, "connection.json"),
-    credentialPath: join(root, "auth.token"),
-    databasePath: join(root, "maia.sqlite"),
-    endpointAddress: join(root, "node.sock"),
-    lockPath: join(root, "instance.lock"),
-    observabilityPath: join(root, "events.ndjson"),
-    profile: "test",
-    runtimeDirectory: root,
-    stateDirectory: root,
-    transport: "unix",
-  };
-};
 
 const registerWorkspace = async (database: NodeDatabaseResource) => {
   const parameters = {
@@ -91,30 +72,6 @@ const registerWorkspace = async (database: NodeDatabaseResource) => {
     projectId: registered.project.id,
     workspaceId: registered.workspace.id,
   };
-};
-
-const createConnection = async (
-  database: NodeDatabaseResource,
-  projectId: string,
-) => {
-  const result = await run(
-    database.executeConnectionRequest(actorId, {
-      method: "connection.create",
-      parameters: {
-        commandId: "command_s5_connection",
-        configRootKind: "maia-managed",
-        executor: "codex-cli",
-        maxConcurrentSessions: 16,
-        name: "coder",
-      },
-    }),
-  );
-  if (!("connection" in result)) throw new Error("Connection missing.");
-  const { connectionId } = result.connection;
-  await run(
-    grantConnectionToProject(database, { actorId, connectionId, projectId }),
-  );
-  return connectionId;
 };
 
 const fixture = async () => {
@@ -398,6 +355,34 @@ describe("coding Session worktree storage", () => {
         }),
       ),
     ).rejects.toMatchObject({ code: "storage_conflict" });
+  });
+
+  it("clears a switch's fence and moves the stop epoch when it archives a coding Session", async () => {
+    const current = await fixture();
+    const { session } = await run(createCoding(current));
+    const raw = new DatabaseSync(current.paths.databasePath);
+    try {
+      raw
+        .prepare(
+          "UPDATE sessions SET switch_fence = 'command_switch', stop_revision = 7 WHERE session_id = ?",
+        )
+        .run(session.id);
+      await run(
+        archive(current, {
+          currentRevision: session.revision,
+          sessionId: session.id,
+        }),
+      );
+      const row = raw
+        .prepare(
+          "SELECT switch_fence AS fence, stop_revision AS epoch FROM sessions WHERE session_id = ?",
+        )
+        .get(session.id);
+      expect(row?.fence).toBeNull();
+      expect(Number(row?.epoch)).toBeGreaterThan(7);
+    } finally {
+      raw.close();
+    }
   });
 
   it("keeps the caller's summary and transcript path with the archive receipt and replays them", async () => {

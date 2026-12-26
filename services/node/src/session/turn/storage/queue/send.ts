@@ -40,6 +40,7 @@ import type { StoredSession } from "../../../storage/projection/index.js";
 import {
   defaultSessionTitle,
   readSession,
+  refuseHeldSwitchFence,
   requireSessionAdmission,
   SESSION_AGGREGATE_TYPE,
   sessionRuntimeProfile,
@@ -58,6 +59,7 @@ import {
 
 import { listCompletedTurns } from "./completed.js";
 import type { SendTurnInput } from "./send-input.js";
+import { notRunningStep, SENDABLE_STATES } from "./send-state/index.js";
 import { nowDeliveryResultJson } from "./steer.js";
 
 /** How a stored send reads back: the bare turn, or the turn beside the path it took. */
@@ -74,25 +76,6 @@ const countRowSchema = Schema.Struct({ value: Schema.Number });
 const decodeCountRow = Schema.decodeUnknownSync(countRowSchema);
 
 const newTurnId = (): string => `turn_${randomUUID().replaceAll("-", "")}`;
-
-/**
- * A Session takes a turn while it runs, and while it starts or recovers: the
- * turn waits in its queue until it runs. A send through a client resumes or
- * starts any other Session first (`resumeForSend`); this refuses the rest.
- */
-const SENDABLE_STATES: ReadonlySet<StoredSession["state"]> = new Set([
-  "recovering",
-  "running",
-  "starting",
-]);
-
-/** What makes a Session that takes no turn take one, where no send resumed it. */
-const notRunningStep = (state: StoredSession["state"]): string => {
-  if (state === "idle") return "start it, then send the turn";
-  return state === "stopping"
-    ? "send the turn again once it stopped"
-    : "resume it, then send the turn";
-};
 
 /** What a send's checks read: its parameters, and whether the send resumed the Session. */
 type SendCheck = Pick<
@@ -194,6 +177,7 @@ const requireReadySession = (
   recordedAt: string,
 ): StoredSession => {
   const session = requireSendableSession(database, check);
+  refuseHeldSwitchFence(database, session.id);
   const earlyProbeReset =
     check.usageLimitTurnId === undefined
       ? undefined

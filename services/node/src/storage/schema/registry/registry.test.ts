@@ -14,7 +14,7 @@ const ranges = [
   { first: 40, last: 79, list: migrationsV040ToV079 },
   { first: 80, last: 119, list: migrationsV080ToV119 },
   { first: 120, last: 159, list: migrationsV120ToV159 },
-  { first: 160, last: 160, list: migrationsV160ToV199 },
+  { first: 160, last: 161, list: migrationsV160ToV199 },
 ] as const;
 
 const versionsFrom = (first: number, last: number): number[] =>

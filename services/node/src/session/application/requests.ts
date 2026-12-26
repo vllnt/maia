@@ -49,9 +49,7 @@ import {
 import {
   claimsManagerSlot,
   type CreateSessionWorktree,
-  sessionCreateResultFromCommand,
   type SessionDelegation,
-  sessionStartResultFromCommand,
   type SessionToolSelection,
   successorToolSelection,
 } from "../storage/index.js";
@@ -91,7 +89,12 @@ import {
   personListReads,
   type SessionListServices,
 } from "./observe.js";
+import {
+  decodePersistedSessionCreation,
+  decodePersistedSessionStart,
+} from "./persisted-result/index.js";
 import { type PlacementServices, showPlacement } from "./placement.js";
+import { noResumeDrain, openResumeRecovery } from "./resume-recovery/index.js";
 import {
   type SessionSettingsServices,
   setSessionSettingsRequest,
@@ -179,23 +182,6 @@ export type SessionRequestServices = SessionSettingsServices &
     /** Coding Sessions; a Node without it refuses them. */
     readonly worktrees?: SessionWorktreeService;
   };
-
-const decodePersistedSessionCreation = Effect.fn(
-  "Session.decodePersistedCreation",
-)(
-  (
-    commandId: string,
-    persisted: Parameters<typeof sessionCreateResultFromCommand>[1],
-  ) =>
-    Effect.try({
-      catch: () =>
-        makeNodeRuntimeError(
-          "storage_corrupt",
-          "The persisted session creation result is invalid.",
-        ),
-      try: () => sessionCreateResultFromCommand(commandId, persisted),
-    }),
-);
 
 const resolveDefinitionSnapshot = (
   services: SessionRequestServices,
@@ -1330,21 +1316,6 @@ const previewedSessionRequest = (
   }
 };
 
-const decodePersistedSessionStart = Effect.fn("Session.decodePersistedStart")(
-  (
-    commandId: string,
-    persisted: Parameters<typeof sessionStartResultFromCommand>[1],
-  ) =>
-    Effect.try({
-      catch: () =>
-        makeNodeRuntimeError(
-          "storage_corrupt",
-          "The persisted session start result is invalid.",
-        ),
-      try: () => sessionStartResultFromCommand(commandId, persisted),
-    }),
-);
-
 const requireCurrentSessionIdentity = Effect.fn(
   "Session.requireCurrentIdentity",
 )(function* (
@@ -1559,8 +1530,11 @@ const RESUMABLE_SESSION_STATES = new Set<Session["state"]>([
   "stopped",
 ]);
 
-/** Drain the old runtime at the expected Session revision. */
-const drainStaleRuntime = Effect.fn("Session.drainStaleRuntime")(function* (
+/**
+ * Prepares the old runtime's drain at the expected Session revision, without
+ * running it, and opens the recovery that guards it and the commit after it.
+ */
+const prepareStaleDrain = Effect.fn("Session.prepareStaleDrain")(function* (
   services: SessionRequestServices,
   sessionId: string,
   expectedRevision: string,
@@ -1569,17 +1543,23 @@ const drainStaleRuntime = Effect.fn("Session.drainStaleRuntime")(function* (
   const isTarget = (shown: Session) =>
     RESUMABLE_SESSION_STATES.has(shown.state) &&
     shown.revision === expectedRevision;
-  if (!isTarget(session)) return;
+  if (!isTarget(session)) return noResumeDrain(services.database);
+  const recovery = yield* openResumeRecovery(
+    services.database,
+    sessionId,
+    scheduleResumedSession(activationServices(services), sessionId),
+  );
   const stillResumable = services.database
     .showSession(sessionId)
     .pipe(Effect.map((shown) => isTarget(shown.session)));
-  yield* drainRuntimeUnder(
-    services.database,
+  const drain = drainRuntimeUnder(
+    recovery,
     (wanted) =>
       runtimeFor(services, session)?.stopSession?.(session.id, wanted) ??
       Effect.succeed(true),
     { noun: "resume", sessionId: session.id, stillWanted: stillResumable },
-  );
+  ).pipe(Effect.asVoid);
+  return { drain, recovery };
 });
 
 type ResumeCommand = {
@@ -1588,7 +1568,7 @@ type ResumeCommand = {
   readonly usageLimitTurnId?: string;
 };
 
-const drainFreshResume = Effect.fn("Session.drainFreshResume")(function* (
+const prepareFreshResume = Effect.fn("Session.prepareFreshResume")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.resume" }>,
   command: ResumeCommand,
@@ -1598,16 +1578,15 @@ const drainFreshResume = Effect.fn("Session.drainFreshResume")(function* (
     commandId: request.parameters.commandId,
     method: request.method,
   });
-  const fresh = prior === undefined;
-  if (fresh) {
-    yield* services.headroom ?? Effect.void;
-    yield* drainStaleRuntime(
-      services,
-      request.parameters.sessionId,
-      request.parameters.expectedRevision,
-    );
-  }
-  return fresh;
+  if (prior !== undefined)
+    return { ...noResumeDrain(services.database), fresh: false };
+  yield* services.headroom ?? Effect.void;
+  const prepared = yield* prepareStaleDrain(
+    services,
+    request.parameters.sessionId,
+    request.parameters.expectedRevision,
+  );
+  return { ...prepared, fresh: true };
 });
 
 const initialResumeProvider = Effect.fn("Session.initialResumeProvider")(
@@ -1666,8 +1645,13 @@ export const resumeSessionRequest = Effect.fn("Session.resume")(function* (
     request.parameters,
   );
   const command = { ...identity, requestDigest };
-  const fresh = yield* drainFreshResume(services, request, command);
-  const result = yield* commitResume(services, request, { ...command, fresh });
+  const prepared = yield* prepareFreshResume(services, request, command);
+  const result = yield* prepared.drain.pipe(
+    Effect.andThen(
+      commitResume(services, request, { ...command, fresh: prepared.fresh }),
+    ),
+    prepared.recovery.restoreOnError,
+  );
   if (result.delivery === "new")
     yield* scheduleResumedSession(
       activationServices(services),

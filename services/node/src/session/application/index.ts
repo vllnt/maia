@@ -2,6 +2,7 @@ export {
   launchStartDirectory,
   reconcileSessionActivations,
   scheduleNewSessionActivation,
+  scheduleResumedSession,
   type SessionActivationServices,
 } from "./activation.js";
 export { type ReadHeldTasks, showSessionHolding } from "./held.js";

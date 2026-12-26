@@ -68,6 +68,7 @@ import { RESUME_ATTEMPTS, sessionRuntimePolicy } from "../runtime/index.js";
 import type { SessionRuntimeActivation } from "../storage/index.js";
 
 import { planAutoResume, resumeSessionsCut } from "./resume.js";
+import { turnSettingsOf } from "./settings/index.js";
 
 export type SessionActivationRuntime = {
   readonly maiaVersion: string;
@@ -288,21 +289,6 @@ const activationCallbacks = (
   onStarted: makeActivationStartedCallback(services, activation),
   onUnavailable: makeActivationUnavailableCallback(services, activation),
 });
-
-const turnSettingsOf = ({
-  executor,
-  useDefaultEffort,
-}: {
-  readonly executor?: Session["executor"];
-  readonly useDefaultEffort?: true;
-}) =>
-  executor === undefined
-    ? undefined
-    : {
-        ...(executor.effort === undefined ? {} : { effort: executor.effort }),
-        ...(executor.model === undefined ? {} : { model: executor.model }),
-        ...(useDefaultEffort === true ? { useDefaultEffort } : {}),
-      };
 
 const makePiTurnOperations = (
   services: SessionActivationServices,
@@ -1518,6 +1504,7 @@ export const reconcileSessionActivations = Effect.fn(
   // A Session it resumes checks its repository, so a volume a reboot
   // renumbered is re-adopted first.
   yield* services.database.readoptRenumberedVolumes;
+  yield* services.database.inPlaceSwitch.settleOrphans();
   const resume = yield* planAutoResume();
   yield* failUncertainLaunches(services.database);
   const kept = yield* resumeSessionsCut(services.database, resume);

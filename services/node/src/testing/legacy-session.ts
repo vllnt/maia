@@ -56,6 +56,7 @@ import {
   sessionRestartHandoffsTableSql,
   turnAttributionColumnsSql,
 } from "../storage/migrations/v150-v159/index.js";
+import { migrationOneHundredSixtyOneSql } from "../storage/migrations/v160-v169/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
 
 import { seedTriggersTableSql } from "./database.js";
@@ -163,14 +164,16 @@ ALTER TABLE sessions DROP COLUMN tool_selection_revision;`;
 export const dropProjectArchivedAtSql =
   "ALTER TABLE projects DROP COLUMN archived_at;";
 
-/** Gives current Session code its v154 current-binding view and turn attribution columns, and v159's handoff table, on a legacy store. */
+/** Gives current Session code its v154 current-binding view and turn attribution columns, v159's handoff table and v161's switch fence, on a legacy store. */
 export const addSessionBindingSequenceSql = `ALTER TABLE session_executor_bindings ADD COLUMN sequence INTEGER NOT NULL DEFAULT 1;
 ${sessionCurrentBindingViewSql}
 ${turnAttributionColumnsSql}
-${sessionRestartHandoffsTableSql}`;
+${sessionRestartHandoffsTableSql}
+${migrationOneHundredSixtyOneSql}`;
 
-/** Removes migration 154's view, turn attribution columns and sequence column, and v159's handoff table, before dropping legacy tables. */
-export const dropSessionBindingSequenceSql = `DROP TABLE session_restart_handoffs;
+/** Removes migration 154's view, turn attribution columns and sequence column, v159's handoff table and v161's switch fence, before dropping legacy tables. */
+export const dropSessionBindingSequenceSql = `ALTER TABLE sessions DROP COLUMN switch_fence;
+DROP TABLE session_restart_handoffs;
 DROP VIEW session_current_binding;
 ALTER TABLE session_turns DROP COLUMN requested_model;
 ALTER TABLE session_turns DROP COLUMN activation_command_id;

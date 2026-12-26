@@ -66,14 +66,18 @@ export const updateSessionState = (
   markSessionActivity(database, session.id, recordedAt);
 };
 
-/** Keeps the revision of a stop event on the Session row, for the attention rules. */
+/**
+ * Keeps the revision of a stop event on the Session row, for the attention
+ * rules, and releases any switch's fence: a stop wins over the switch, whose
+ * commit then fails and whose abort finds the fence no longer its own.
+ */
 export const markSessionStopped = (
   database: DatabaseSync,
   session: StoredSession,
 ): void => {
   database
     .prepare(
-      "UPDATE sessions SET stop_revision = MAX(COALESCE(stop_revision, 0) + 1, ?) WHERE session_id = ?",
+      "UPDATE sessions SET stop_revision = MAX(COALESCE(stop_revision, 0) + 1, ?), switch_fence = NULL WHERE session_id = ?",
     )
     .run(BigInt(session.revision), session.id);
 };
@@ -97,3 +101,25 @@ export const inTransaction = <TValue>(
   database: DatabaseSync,
   body: () => TValue,
 ): TValue => inImmediateTransaction(database, body);
+
+/**
+ * Refuses a switch, an edit or a resume, retryably, while a switch holds the
+ * Session's fence: that switch alone commits through it or stops the
+ * Session, and every way it ends releases the fence.
+ */
+export const refuseHeldSwitchFence = (
+  database: DatabaseSync,
+  sessionId: string,
+): void => {
+  const held = database
+    .prepare(
+      "SELECT 1 FROM sessions WHERE session_id = ? AND switch_fence IS NOT NULL",
+    )
+    .get(sessionId);
+  if (held !== undefined)
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "Another switch is changing this Session; retry once it settles.",
+      true,
+    );
+};
