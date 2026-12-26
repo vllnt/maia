@@ -14,18 +14,18 @@ import { Effect, FileSystem } from "effect";
 import { expect } from "vitest";
 
 import {
+  interactionCliResult,
+  interactionTestPlatform,
+  runInteractionTestCli,
+} from "./binaries/index.js";
+import {
   type BotClient as Bot,
   botClient,
   personClient,
   type ToolResult,
 } from "./bot-recipe.js";
-import {
-  interactionCliResult,
-  interactionTestPlatform,
-  runInteractionTestCli,
-} from "./built-interaction.js";
+import { setUpAsPerson, startFakeExecutorNode } from "./executor-node/index.js";
 import { fakeExecutorAnswer } from "./executors/index.js";
-import { setUpAsPerson, startFakeExecutorNode } from "./fake-executor-node.js";
 
 // B6: the bot reference recipe. An always-on chat bot holds one operator bot
 // token and drives a whole test Node through the bot endpoint at `/mcp`: it

@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   builtNodeHomeEnvironment,
   builtNodeReader,
-} from "../../../testing/built-node-environment.js";
+} from "../../../testing/binaries/index.js";
 import {
   type PiRpcAuthorizationProjection,
   projectPiRpcAuthorization,

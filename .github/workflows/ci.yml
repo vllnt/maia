@@ -1011,7 +1011,7 @@ jobs:
           "${delegate[@]}" -p Delegate=yes -p DelegateSubgroup=driver \
             "--working-directory=$PWD/services/node" "--setenv=PATH=$PATH" \
             "--setenv=HOME=$HOME" --setenv=MAIA_NODE_RUN_LINUX_HOST=1 \
-            -- "$PWD/services/node/node_modules/.bin/vitest" run --maxWorkers=2 src/agents/detection/skills-list.integration.test.ts src/runtime/process/resource/native-host/lease/attach.integration.test.ts src/runtime/process/resource/native-host/lease/lease.integration.test.ts src/session/worktree/setup.integration.test.ts src/terminal/live/adoption.integration.test.ts src/testing/restart-session.integration.test.ts src/testing/kill-restart.integration.test.ts src/remote/host/unit.integration.test.ts
+            -- "$PWD/services/node/node_modules/.bin/vitest" run --maxWorkers=2 src/agents/detection/skills-list.integration.test.ts src/runtime/process/resource/native-host/lease/attach.integration.test.ts src/runtime/process/resource/native-host/lease/lease.integration.test.ts src/session/worktree/setup.integration.test.ts src/terminal/live/adoption.integration.test.ts src/testing/restarts/restart-session.integration.test.ts src/testing/restarts/kill-restart.integration.test.ts src/remote/host/unit.integration.test.ts
 
   native-host-macos:
     name: macOS process host

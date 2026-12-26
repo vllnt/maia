@@ -8,7 +8,7 @@ import { connectNodeApi } from "@maiaos/sdk/node";
 import { Effect } from "effect";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { builtNodeHomeEnvironment } from "../../../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../../../testing/binaries/index.js";
 
 import type { DrainClient } from "./client.js";
 import { drainToIdle } from "./drain.js";

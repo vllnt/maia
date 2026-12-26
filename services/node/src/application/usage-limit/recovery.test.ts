@@ -1,125 +1,16 @@
 import { it } from "@effect/vitest";
-import { DateTime, Effect } from "effect";
+import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { nodeAutomationActorId } from "../../node-automation/index.js";
-import type { NodeDatabaseResource } from "../../storage/database/index.js";
-import { sessionPrincipalFixture } from "../testing/session-principal.js";
-
-import { startUsageLimitRecovery } from "./recovery.js";
-
-const fixture = Effect.gen(function* () {
-  const node = yield* sessionPrincipalFixture;
-  const connectionId = yield* node.connection(4);
-  const created = yield* node.operator({
-    method: "session.create",
-    parameters: {
-      commandId: "command_create_limit",
-      connectionId,
-      expectedRevision: "0",
-      workspaceId: node.workspaceId,
-    },
-  });
-  if (created.method !== "session.create")
-    return yield* Effect.die("Expected a Session.");
-  const sessionId = created.session.id;
-  const send = (commandId: string, text: string) =>
-    Effect.gen(function* () {
-      const { session } = yield* node.database.showSession(sessionId);
-      yield* node.operator({
-        method: "turn.send",
-        parameters: {
-          commandId,
-          expectedRevision: session.revision,
-          input: { text, type: "text" },
-          sessionId,
-        },
-      });
-    });
-  const action = (choice: "at-reset" | "resume-now" | "snooze") =>
-    Effect.gen(function* () {
-      const { session } = yield* node.database.showSession(sessionId);
-      return yield* node.operator({
-        method: "session.usage-limit.set",
-        parameters: {
-          action: choice,
-          commandId: `command_limit_${choice}`,
-          expectedRevision: session.revision,
-          sessionId,
-        },
-      });
-    });
-  yield* send("command_original", "Continue the work.");
-  const read = node.database.showSession(sessionId);
-  const take = (database = node.database) =>
-    database
-      .claimNextQueuedTurn(sessionId)
-      .pipe(
-        Effect.flatMap((turn) =>
-          turn === undefined
-            ? Effect.die("Expected a queued turn.")
-            : Effect.succeed(turn),
-        ),
-      );
-  const source = yield* take();
-  const startWorker = (database = node.database) =>
-    Effect.flatMap(node.turnsOn(database), (turns) =>
-      startUsageLimitRecovery(database, turns),
-    );
-  return {
-    ...node,
-    action,
-    connectionId,
-    read,
-    send,
-    sessionId,
-    source,
-    startWorker,
-    take,
-  };
-});
-
-type Fixture = Effect.Success<typeof fixture>;
-
-const future = (milliseconds: number) =>
-  DateTime.now.pipe(
-    Effect.map((now) =>
-      new Date(DateTime.toEpochMillis(now) + milliseconds).toISOString(),
-    ),
-  );
-
-const failLimited = (
-  node: Fixture,
-  resetAt?: string,
-  {
-    database = node.database,
-    replayable = true,
-    turnId = node.source.id,
-  }: {
-    readonly database?: NodeDatabaseResource;
-    readonly replayable?: boolean;
-    readonly turnId?: string;
-  } = {},
-) =>
-  database.failTurn({
-    reason: "runtime_failed",
-    state: "failed",
-    turnId,
-    usageLimit: {
-      replayable,
-      ...(resetAt === undefined ? {} : { resetAt }),
-    },
-  });
-
-const receipts = (node: Fixture, database = node.database) =>
-  database
-    .listReceipts({
-      actor: nodeAutomationActorId("usage-limit", node.sessionId),
-      limit: 20,
-      method: "turn.send",
-    })
-    .pipe(Effect.map(({ items }) => items.map(({ commandId }) => commandId)));
+import {
+  failLimited,
+  fence,
+  fixture,
+  future,
+  receiptOf,
+  receipts,
+} from "./testing/recovery.js";
 
 describe("durable usage-limit recovery", () => {
   it.effect("preserves a due retry across Project archive and restore", () =>
@@ -371,6 +262,44 @@ describe("durable usage-limit recovery", () => {
         yield* TestClock.adjust("5 seconds");
         expect((yield* node.read).session.usageLimit).toBeUndefined();
         expect(yield* receipts(node)).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+  it.effect(
+    "refuses a usage-limit change, retryably, while a switch holds the fence",
+    () =>
+      Effect.gen(function* () {
+        const node = yield* fixture;
+        yield* failLimited(node, yield* future(5000), { replayable: false });
+        fence(node, true);
+        const before = (yield* node.read).session.revision;
+        const result = yield* Effect.result(node.action("snooze"));
+        expect(result).toMatchObject({
+          failure: { code: "storage_conflict", retryable: true },
+        });
+        const { session } = yield* node.read;
+        expect(session.revision).toBe(before);
+        expect(session.usageLimit?.snoozed).toBe(false);
+        expect(receiptOf(node, "command_limit_snooze")).toBeUndefined();
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "ends a snooze only once the switch holding the fence lets go",
+    () =>
+      Effect.gen(function* () {
+        const node = yield* fixture;
+        yield* failLimited(node, yield* future(5000), { replayable: false });
+        yield* node.action("snooze");
+        fence(node, true);
+        const before = (yield* node.read).session.revision;
+        yield* node.startWorker();
+        yield* TestClock.adjust("6 seconds");
+        const fenced = (yield* node.read).session;
+        expect(fenced.revision).toBe(before);
+        expect(fenced.usageLimit?.snoozed).toBe(true);
+        fence(node, false);
+        yield* TestClock.adjust("1 second");
+        expect((yield* node.read).session.usageLimit?.snoozed).toBe(false);
       }).pipe(Effect.scoped),
   );
 });

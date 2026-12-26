@@ -7,11 +7,11 @@ import {
   interactionCliResult,
   interactionTestPlatform,
   runInteractionTestCli,
-} from "../../testing/built-interaction.js";
+} from "../../testing/binaries/index.js";
 import {
   setUpAsPerson,
   startFakeExecutorNode,
-} from "../../testing/fake-executor-node.js";
+} from "../../testing/executor-node/index.js";
 
 type Page<TItem> = { readonly items: readonly TItem[] };
 type Grant = { readonly state: string };

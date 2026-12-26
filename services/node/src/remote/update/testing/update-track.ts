@@ -2,7 +2,7 @@ import { join } from "node:path";
 
 import { Effect } from "effect";
 
-import { interactionTestProfile } from "../../../testing/built-interaction.js";
+import { interactionTestProfile } from "../../../testing/binaries/index.js";
 import { fakeSource } from "../../../testing/update/index.js";
 import { assertNotPaused } from "../../install/index.js";
 import { platformLayer } from "../../testing/host.js";

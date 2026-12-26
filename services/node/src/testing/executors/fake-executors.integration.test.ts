@@ -10,12 +10,15 @@ import {
   interactionTestEnvironment,
   interactionTestPlatform,
   interactionTestProfile,
-} from "../built-interaction.js";
+} from "../binaries/index.js";
 import {
   type CoordinatorToolResult,
   startCoordinatorMcp,
 } from "../executor-node/index.js";
-import { setUpAsPerson, startFakeExecutorNode } from "../fake-executor-node.js";
+import {
+  setUpAsPerson,
+  startFakeExecutorNode,
+} from "../executor-node/index.js";
 
 import {
   FAKE_EXECUTOR_QUESTION_MARKER,

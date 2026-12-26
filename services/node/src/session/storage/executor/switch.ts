@@ -1,5 +1,3 @@
-import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-
 import * as p from "@maiaos/protocol";
 import { type Effect, Option, Schema } from "effect";
 
@@ -11,124 +9,39 @@ import { markSessionActivity } from "../../activity/index.js";
 import { requireResumeSlot } from "../../spawn-caps/index.js";
 import * as pr from "../projection/index.js";
 
-type Db = DatabaseSync;
-type Ex = NonNullable<p.Session["executor"]>;
-type Ef = NonNullable<Ex["effort"]>;
-type SS = pr.StoredSession;
+import {
+  AGGREGATE,
+  type CommitInput,
+  type Context,
+  type Db,
+  type Ex,
+  exec,
+  type FenceInput,
+  type FenceTarget,
+  holds,
+  type InPlaceSwitchDeps,
+  type InPlaceSwitchInput,
+  q1,
+  readAct,
+  release,
+  type ReplayInput,
+  S,
+  settleOrphansTx,
+  SQL_FENCE_A,
+  type SS,
+  stopFencedTx,
+} from "./in-place/index.js";
+
 type SwitchResult = Extract<
   p.SessionResult,
   { readonly method: "session.switch.confirm" }
 >;
-export type InPlaceSwitchDeps = {
-  readonly clearSessionUsageLimit: (db: Db, id: string) => void;
-  readonly insertSessionExecutorBinding: (
-    db: Db,
-    input: {
-      readonly executor: Ex;
-      readonly recordedAt: string;
-      readonly sessionId: string;
-    },
-  ) => void;
-  readonly inTransaction: <T>(db: Db, fn: () => T) => T;
-  readonly nextSession: (
-    s: SS,
-    input: { readonly recordedAt: string; readonly state: SS["state"] },
-  ) => SS;
-  /** Records the handoff the switch leaves pending, in the switch's transaction. */
-  readonly notePendingHandoff: (
-    db: Db,
-    input: {
-      readonly recordedAt: string;
-      readonly sessionId: string;
-      readonly switchedJson: string;
-    },
-  ) => void;
-  readonly openQuestionSql: (column: string) => string;
-  readonly pendingApprovalSql: (column: string) => string;
-  readonly readSession: (db: Db, id: string) => SS;
-  readonly requireActiveCapacity: (db: Db) => void;
-  readonly requireBindableConnection: (
-    db: Db,
-    input: {
-      readonly connectionId: string;
-      readonly effort?: Ef;
-      readonly executor?: string;
-      readonly model?: string;
-    },
-  ) => Ex;
-  readonly requireExecutorCapacity: (
-    db: Db,
-    x: Pick<Ex, "connectionId" | "kind">,
-    input: { readonly ignoreSessionId?: string; readonly recordedAt: string },
-  ) => void;
-  readonly requireHostAccount: (db: Db, x: Ex) => void;
-  readonly requireNotArchived: (db: Db, id: string) => void;
-  readonly requirePiProvider: (
-    provider: InPlaceSwitchInput["provider"],
-  ) => void;
-  readonly requireWorkAdmission: (
-    db: Db,
-    input: { readonly connectionId: string; readonly projectId: string },
-  ) => void;
-  readonly selectExecutorConnection: (
-    db: Db,
-    input: {
-      readonly kind: string;
-      readonly projectId: string;
-      readonly recordedAt: string;
-      readonly systemDefault: boolean;
-    },
-  ) => Ex;
-  readonly sessionRuntimeProfile: (s: SS) => {
-    readonly profile: string;
-    readonly runtime: string;
-  };
-  readonly updateSessionState: (db: Db, next: SS, at: string) => void;
-  readonly withEffort: (x: Ex, effort: Ef | undefined) => Ex;
-};
-export type InPlaceSwitchInput = {
-  readonly expectedRevision?: string;
-  readonly isSourceCommand?: (text: string) => boolean;
-  readonly isTargetCommand?: (text: string) => boolean;
-  readonly provider?: {
-    readonly model: string;
-    readonly poolId: string;
-    readonly providerId: string;
-  };
-  readonly sessionId: string;
-  readonly target: {
-    readonly connectionId?: string;
-    readonly effort?: Ef;
-    readonly kind: string;
-    readonly model?: string;
-  };
-  readonly targetSupportsAttachments: boolean;
-};
-type CommitInput = InPlaceSwitchInput & {
-  readonly actorId: string;
-  readonly commandId: string;
-  readonly expectedRevision: string;
-  readonly requestDigest: string;
-};
-type ReplayInput = Pick<
-  CommitInput,
-  "actorId" | "commandId" | "requestDigest" | "sessionId"
->;
-type Context = {
-  readonly at: string;
-  readonly deps: InPlaceSwitchDeps;
-};
 
-const AGGREGATE = "session" as const;
 const ENDED = new Set(["failed", "stopped"]);
 
 const LIVE = new Set(["launching", "queued", "ready", "recovering"]);
-const S = Schema.String;
 const dQueued = Schema.decodeUnknownSync(
   Schema.Struct({ a: Schema.Number, c: S, r: Schema.NullOr(S), t: S }),
-);
-const dAct = Schema.decodeUnknownSync(
-  Schema.Struct({ cid: S, model: Schema.NullOr(S), status: S, wd: S }),
 );
 const dStored = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -139,10 +52,6 @@ const dStored = Schema.decodeUnknownSync(
   ),
 );
 const nil = Option.getOrNull(Option.none<string>());
-const q1 = (db: Db, sql: string, ...values: SQLInputValue[]) =>
-  db.prepare(sql).get(...values);
-const exec = (db: Db, sql: string, values: readonly SQLInputValue[]) =>
-  db.prepare(sql).run(...values);
 const fail = (
   code: Parameters<typeof e.makeNodeRuntimeError>[0],
   message: string,
@@ -167,14 +76,6 @@ const stopRevOf = (db: Db, id: string) => {
   );
   return typeof row?.v === "string" ? row.v : "0";
 };
-const readAct = (db: Db, id: string) => {
-  const row = q1(
-    db,
-    "SELECT command_id cid, status, working_directory wd, model FROM session_runtime_activations WHERE session_id=?",
-    id,
-  );
-  return row ? dAct(row) : undefined;
-};
 const endOf = (x?: Ex, pv?: { readonly model: null | string }) => {
   const model = x?.model ?? pv?.model;
   return {
@@ -190,8 +91,6 @@ const SQL_Q =
   "SELECT command_id c, input_text t, resume_text r, EXISTS (SELECT 1 FROM session_turn_attachments a WHERE a.turn_id=session_turns.turn_id) a FROM session_turns WHERE session_id=? AND state='queued' ORDER BY sequence";
 const SQL_INS_ACT =
   "INSERT INTO session_runtime_activations(session_id,command_id,runtime,profile,status,working_directory,provider_pool_id,provider_id,model,created_at,updated_at) VALUES (?,?,?,?,'queued',?,?,?,?,?,?)";
-const SQL_FENCE_A =
-  "UPDATE session_runtime_activations SET status='stopped', updated_at=max(?, strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds')) WHERE session_id=?";
 
 const checkQueued = (db: Db, input: InPlaceSwitchInput, id: string) => {
   db.prepare(SQL_Q)
@@ -470,62 +369,28 @@ const writeSwitch = (db: Db, input: CommitInput, ctx: Context) => {
   return committed;
 };
 
-const fenceTx = (db: Db, input: InPlaceSwitchInput, ctx: Context) =>
+/**
+ * Takes the Session's one fence for this switch: it names the switch as its
+ * owner, moves the stop epoch so older launches end, and stops a live
+ * activation while the Session stays live. Another switch's fence refuses
+ * it, before it drains anything.
+ */
+const fenceTx = (db: Db, input: FenceInput, ctx: Context) =>
   ctx.deps.inTransaction(db, () => {
     const { act, s } = validate(db, input, ctx);
+    ctx.deps.refuseHeldSwitchFence(db, s.id);
     const prior = BigInt(stopRevOf(db, s.id));
     const rev = BigInt(s.revision);
     const stop = prior >= rev ? prior + 1n : rev;
-    exec(db, "UPDATE sessions SET stop_revision=? WHERE session_id=?", [
-      stop,
-      s.id,
-    ]);
+    exec(
+      db,
+      "UPDATE sessions SET stop_revision=?, switch_fence=? WHERE session_id=?",
+      [stop, input.commandId, s.id],
+    );
     if (act && act.status !== "stopped" && act.status !== "failed")
       exec(db, SQL_FENCE_A, [ctx.at, s.id]);
-    return {
-      hadActivation: act !== undefined,
-      stopRevision: stop.toString(),
-    };
+    return { stopRevision: stop.toString() };
   });
-
-const stopEvent = (
-  s: pr.StoredSession,
-  next: pr.StoredSession,
-  ctx: { readonly commandId: string; readonly deps: InPlaceSwitchDeps },
-) => ({
-  aggregateId: s.id,
-  aggregateType: AGGREGATE,
-  commandId: ctx.commandId,
-  eventPayloadJson: JSON.stringify(ctx.deps.sessionRuntimeProfile(next)),
-  eventType: "session.stopped" as const,
-  expectedRevision: BigInt(s.revision),
-});
-
-const stopFencedTx = (
-  db: Db,
-  target: { readonly sessionId: string; readonly stopRevision: string },
-  ctx: Pick<Context, "at" | "deps">,
-) => {
-  const { at, deps } = ctx;
-  deps.inTransaction(db, () => {
-    const s = deps.readSession(db, target.sessionId);
-    const act = readAct(db, s.id);
-    const live =
-      s.state === "running" ||
-      s.state === "starting" ||
-      s.state === "recovering";
-    if (!act || stopRevOf(db, s.id) !== target.stopRevision || !live) return;
-    const next = deps.nextSession(s, { recordedAt: at, state: "stopped" });
-    journal.appendFollowUpEventWithMutation({
-      database: db,
-      event: stopEvent(s, next, { commandId: act.cid, deps }),
-      mutate: () => {
-        deps.updateSessionState(db, next, at);
-      },
-      recordedAt: at,
-    });
-  });
-};
 
 const findCommand = (db: Db, input: ReplayInput) =>
   journal.findPersistedCommand(db, {
@@ -535,24 +400,28 @@ const findCommand = (db: Db, input: ReplayInput) =>
     requestDigest: input.requestDigest,
   });
 
+/** A retry replays its receipt first; a fresh commit needs its own fence, which it releases. */
+const commitHeld = (db: Db, input: CommitInput, ctx: Context) => {
+  if (!holds(db, input))
+    fail("storage_conflict", "The switch no longer holds the Session's fence.");
+  const written = writeSwitch(db, input, ctx);
+  release(db, input.sessionId);
+  return written;
+};
+
 const commitTx = (db: Db, input: CommitInput, ctx: Context) =>
   toResult(
     input.commandId,
     input.sessionId,
     ctx.deps.inTransaction(
       db,
-      () => findCommand(db, input) ?? writeSwitch(db, input, ctx),
+      () => findCommand(db, input) ?? commitHeld(db, input, ctx),
     ),
   );
 
 const replayTx = (db: Db, input: ReplayInput) => {
   const found = findCommand(db, input);
   return found ? toResult(input.commandId, input.sessionId, found) : undefined;
-};
-
-type StopTarget = {
-  readonly sessionId: string;
-  readonly stopRevision: string;
 };
 
 type RunSwitch = <T>(
@@ -570,9 +439,11 @@ export const makeInPlaceSwitchOps = (store: SwitchStore, run: RunSwitch) => {
   return {
     commit: (input: CommitInput) =>
       run("Switch commit failed.", (at) => commitTx(db, input, ctx(at))),
-    fence: (input: InPlaceSwitchInput) =>
+    fence: (input: FenceInput) =>
       run("Switch fence failed.", (at) => fenceTx(db, input, ctx(at))),
-    markStopped: (target: StopTarget) =>
+    holds: (target: FenceTarget) =>
+      run("Switch fence read failed.", () => holds(db, target)),
+    markStopped: (target: FenceTarget) =>
       run("Switch fence stop failed.", (at) => {
         stopFencedTx(db, target, { at, deps });
       }),
@@ -580,7 +451,15 @@ export const makeInPlaceSwitchOps = (store: SwitchStore, run: RunSwitch) => {
       run("Switch preview failed.", (at) => ({
         goalCarried: hasGoal(db, validate(db, input, ctx(at)).s.id),
       })),
+    refuseHeld: (sessionId: string) =>
+      run("Switch fence read failed.", () => {
+        deps.refuseHeldSwitchFence(db, sessionId);
+      }),
     replay: (input: ReplayInput) =>
       run("Switch replay failed.", () => replayTx(db, input)),
+    settleOrphans: () =>
+      run("Switch fence settle failed.", (at) => {
+        settleOrphansTx(db, { at, deps });
+      }),
   };
 };

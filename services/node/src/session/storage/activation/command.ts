@@ -48,6 +48,7 @@ import {
   openQuestionSql,
   pendingApprovalSql,
   readSession,
+  refuseHeldSwitchFence,
   requireSessionAdmission,
   requireWorkAdmission,
   SESSION_AGGREGATE_TYPE,
@@ -55,7 +56,10 @@ import {
   statementWithBigInts,
   updateSessionState,
 } from "../record/index.js";
-import { requireNotArchived } from "../worktree/index.js";
+import {
+  decodePrimaryCheckout,
+  requireNotArchived,
+} from "../worktree/index.js";
 
 import type { SessionPiProviderSelection } from "./record.js";
 import { notePendingHandoff } from "./restart-handoff.js";
@@ -66,31 +70,6 @@ type StartSessionInput = {
   readonly parameters: SessionStartParameters;
   readonly provider?: SessionPiProviderSelection;
   readonly requestDigest: string;
-};
-
-const decodePrimaryCheckout = (
-  row: unknown,
-  workspaceRevision: string,
-): string => {
-  try {
-    const decoded = Schema.decodeUnknownSync(
-      Schema.Struct({ path: Schema.String, revision: Schema.BigInt }),
-    )(row);
-    if (decoded.revision.toString() !== workspaceRevision) {
-      throw makeNodeRuntimeError(
-        "storage_conflict",
-        "The workspace changed before the session was started.",
-        true,
-      );
-    }
-    return decoded.path;
-  } catch (error) {
-    if (error instanceof NodeRuntimeError) throw error;
-    throw makeNodeRuntimeError(
-      "storage_corrupt",
-      "The session primary checkout is invalid.",
-    );
-  }
 };
 
 const readPrimaryWorkingDirectory = (
@@ -385,6 +364,7 @@ const requireStartableSession = (
     );
   }
   requireNotArchived(database, current.id);
+  refuseHeldSwitchFence(database, current.id);
   return current;
 };
 
@@ -434,6 +414,7 @@ const commitSessionStart = (
     database,
     input: makeStartCommand({ command, session }),
     mutate: () => {
+      refuseHeldSwitchFence(database, current.id);
       requireStartCapacity(database, current, capacity);
       insertActivation({
         commandId: parameters.commandId,
@@ -498,6 +479,7 @@ const inPlaceSwitchDeps = {
   openQuestionSql,
   pendingApprovalSql,
   readSession,
+  refuseHeldSwitchFence,
   requireBindableConnection,
   requireExecutorCapacity,
   requireHostAccount,

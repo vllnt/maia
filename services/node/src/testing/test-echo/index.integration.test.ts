@@ -10,8 +10,11 @@ import {
   interactionCliResult,
   interactionTestPlatform,
   runInteractionTestCli,
-} from "../built-interaction.js";
-import { setUpAsPerson, startFakeExecutorNode } from "../fake-executor-node.js";
+} from "../binaries/index.js";
+import {
+  setUpAsPerson,
+  startFakeExecutorNode,
+} from "../executor-node/index.js";
 
 import { ECHO_EXECUTOR_ID, QUIET_ECHO_EXECUTOR_ID } from "./index.js";
 import {

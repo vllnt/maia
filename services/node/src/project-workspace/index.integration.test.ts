@@ -20,7 +20,7 @@ import {
   runInteractionTestCli,
   startInteractionTestNode,
   stopInteractionTestNode,
-} from "../testing/built-interaction.js";
+} from "../testing/binaries/index.js";
 
 it.live(
   "archives and restores a Project through the built CLI and authenticated Node",

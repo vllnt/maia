@@ -1,3 +1,4 @@
+export { assertUsageLimitAction, usageLimitRetryAt } from "./action.js";
 export {
   consumeUsageLimit,
   deferUsageLimit,

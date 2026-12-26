@@ -1,4 +1,7 @@
-import { migrationOneHundredSixtySql } from "../../migrations/v160-v169/index.js";
+import {
+  migrationOneHundredSixtyOneSql,
+  migrationOneHundredSixtySql,
+} from "../../migrations/v160-v169/index.js";
 
 import { migrationChecksum } from "./checksum.js";
 
@@ -9,5 +12,11 @@ export const migrationsV160ToV199 = [
     name: "pi-rpc-interpreter-24-24-0",
     sql: migrationOneHundredSixtySql,
     version: 160,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredSixtyOneSql),
+    name: "session-switch-fence",
+    sql: migrationOneHundredSixtyOneSql,
+    version: 161,
   },
 ];

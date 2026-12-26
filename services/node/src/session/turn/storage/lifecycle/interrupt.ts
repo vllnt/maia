@@ -22,6 +22,7 @@ import { recordChildWake } from "../../../parent-wake/storage/index.js";
 import { sessionRuntimePolicy } from "../../../runtime/index.js";
 import {
   readSession,
+  refuseHeldSwitchFence,
   SESSION_AGGREGATE_TYPE,
   type SessionEventWrite,
   sessionRuntimeProfile,
@@ -33,6 +34,7 @@ import {
   type TurnRow,
 } from "../record/index.js";
 
+import { interruptReceiptRowSchema } from "./interrupt-receipt/index.js";
 import { interruptTurn } from "./lifecycle.js";
 
 export const TURN_INTERRUPT_METHOD = "turn.interrupt" as const;
@@ -92,18 +94,6 @@ const commandIdRowSchema = Schema.Struct({
 const decodeCommandIdRow = Schema.decodeUnknownSync(commandIdRowSchema);
 const countRowSchema = Schema.Struct({ value: Schema.Number });
 const decodeCountRow = Schema.decodeUnknownSync(countRowSchema);
-const interruptReceiptRowSchema = Schema.Struct({
-  actorId: Schema.String,
-  aggregateRevision: Schema.BigInt,
-  createdAt: Schema.String,
-  eventCursor: Schema.BigInt,
-  method: Schema.String,
-  receiptId: Schema.String,
-  requestDigest: Schema.String,
-  resultJson: Schema.String,
-  targetId: Schema.String,
-  targetType: Schema.String,
-});
 const decodeInterruptReceiptRow = Schema.decodeUnknownSync(
   interruptReceiptRowSchema,
 );
@@ -372,6 +362,7 @@ const requireSessionRevision = (
   expectedRevision: string,
 ): void => {
   const session = readSession(database, row.sessionId);
+  refuseHeldSwitchFence(database, session.id);
   if (session.revision !== expectedRevision) {
     throw makeNodeRuntimeError(
       "storage_conflict",

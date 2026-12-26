@@ -46,8 +46,8 @@ import {
   keptTerminalDirectory,
   makeKeptTerminalRecords,
 } from "../terminal/kept/index.js";
-import { interactionTestPlatform } from "../testing/built-interaction.js";
-import { startFakeExecutorNode } from "../testing/fake-executor-node.js";
+import { interactionTestPlatform } from "../testing/binaries/index.js";
+import { startFakeExecutorNode } from "../testing/executor-node/index.js";
 import {
   freePort,
   keptTerminalRecord,
@@ -66,7 +66,7 @@ import {
   resumeTurns,
   sessionTurns,
   startAskingSession,
-} from "../testing/restart-session.js";
+} from "../testing/restarts/index.js";
 
 import { runDesktopNode } from "./run-desktop-node.js";
 

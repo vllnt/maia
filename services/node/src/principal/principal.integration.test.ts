@@ -22,19 +22,19 @@ import {
   interactionTestEnvironment,
   interactionTestPlatform,
   interactionTestProfile,
-} from "../testing/built-interaction.js";
+} from "../testing/binaries/index.js";
 import { startCoordinatorMcp } from "../testing/executor-node/index.js";
 import { idleHostCapacity } from "../testing/executor-node/index.js";
+import {
+  setUpAsPerson,
+  startFakeExecutorNode,
+} from "../testing/executor-node/index.js";
 import {
   FAKE_EXECUTOR_APPROVAL_MARKER,
   FAKE_EXECUTOR_HOLD_MARKER,
   fakeExecutorRuntimes,
   type FakeLaunchCredentials,
 } from "../testing/executors/index.js";
-import {
-  setUpAsPerson,
-  startFakeExecutorNode,
-} from "../testing/fake-executor-node.js";
 import { signBody } from "../webhooks/index.js";
 
 // AUTH: one authorization matrix over two whole Nodes, A and B, each with its

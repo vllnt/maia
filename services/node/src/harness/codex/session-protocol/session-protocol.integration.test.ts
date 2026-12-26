@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { makeTestProcessResourceManager } from "../../../runtime/process/resource/index.js";
 import { workspaceWorkerCli } from "../../../testing/executor-node/index.js";
-import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../../testing/fake-codex-app-server.js";
+import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../../testing/fake-runtimes/index.js";
 import type { ExecutorSessionActivationInput } from "../../conversation/index.js";
 import { openCodexConversation } from "../session/index.js";
 

@@ -6,7 +6,7 @@ import { connectNodeApi } from "@maiaos/sdk/node";
 import * as Predicate from "effect/Predicate";
 import { afterAll, afterEach, describe } from "vitest";
 
-import { builtNodeHomeEnvironment } from "../../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../../testing/binaries/index.js";
 
 import {
   appendBounded,

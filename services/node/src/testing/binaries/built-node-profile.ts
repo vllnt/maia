@@ -35,7 +35,7 @@ export const EXACT_NODE = process.execPath;
 const MAX_CAPTURE_BYTES = 64 * 1024;
 const MAX_OBSERVABILITY_BYTES = 4 * 1024 * 1024;
 export const BUILT_NODE = fileURLToPath(
-  new URL("../../dist/bin/maia-node.mjs", import.meta.url),
+  new URL("../../../dist/bin/maia-node.mjs", import.meta.url),
 );
 
 export const platformLayer = Layer.mergeAll(
