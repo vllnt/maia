@@ -1,4 +1,4 @@
-import { findNode, type TreeNode, treeNodes } from "./tree.js";
+import { findNode, type TreeNode, treeNodes } from "./tree/index.js";
 
 const PATH_WORD = /^[a-z][a-z0-9-]*$/u;
 const MAXIMUM_SUGGESTIONS = 3;

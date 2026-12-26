@@ -43,7 +43,7 @@ the [CLI README](./README.md) and the
   a time. Read them with `readTwoPhaseMode` (or `readInputMode` for an
   `--input-stdin` leaf), never by hand. `--yes` previews, then confirms with the
   digest that preview returned, through the same SDK operations; it never
-  skips the Node's checks. `src/command-tree/tree.test.ts` and
+  skips the Node's checks. `src/command-tree/tree/tree.test.ts` and
   `src/cli/testing/confirmation.test.ts` fail a new two-phase usage that lacks a
   flag or ignores one.
 - The release entry is a standalone tree-shaken executable with an external

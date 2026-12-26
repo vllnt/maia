@@ -4,15 +4,15 @@ import test from "node:test";
 import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
-import type { CliDependencies, CliIo } from "../index.js";
-import { makeTestCli } from "../testing/cli.js";
+import type { CliDependencies, CliIo } from "../../index.js";
+import { makeTestCli } from "../../testing/cli.js";
 import {
   absentNodeConnector,
   scriptedDependencies,
-} from "../testing/scripted-node.js";
+} from "../../testing/scripted-node.js";
+import { leafExample } from "../index.js";
 
 import { CLI_PROTOCOL_VERSION } from "./commands.js";
-import { leafExample } from "./help.js";
 import { treeNodes } from "./tree.js";
 
 const capture = () => {
