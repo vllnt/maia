@@ -36,7 +36,7 @@ public schema.
   the build fails when any scope `index.d.ts` or package export reaches
   `effect`.
 - Public export names are locked in `public-exports.json`; regenerate it with
-  `node scripts/quality/protocol-public-exports.mjs --write` only for a
+  `node scripts/quality/arch/protocol-public-exports.mjs --write` only for a
   reviewed public change.
 - Describe every request method in a feature descriptor (`<scope>/feature.ts`,
   or one file per operation under `<scope>/operations/` that it lists). Its

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { CANARY_PLAN } from "../benchmarks/canary-verify.mjs";
+import { CANARY_PLAN } from "../../benchmarks/canary-verify.mjs";
 
 import {
   ciProof,
@@ -157,7 +157,7 @@ void test("counts a story's cases module as its own planted-mistake test", () =>
 });
 
 void test("the canary plan's verified KPIs name the story whose verifier they run", async () => {
-  const { KPIS } = await import("../benchmarks/measure.mjs");
+  const { KPIS } = await import("../../benchmarks/measure.mjs");
   const verifies = Object.keys(CANARY_PLAN).flatMap((id) => {
     const measure = KPIS[id]?.measure;
     return measure !== undefined && "verifies" in measure

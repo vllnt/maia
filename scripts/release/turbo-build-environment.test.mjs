@@ -51,7 +51,7 @@ const BUILD_FILES = {
   ],
   "@maiaos/panel#build": ["apps/panel/vite.config.ts"],
   "@maiaos/protocol#build": [
-    "scripts/quality/verify-protocol-public-declarations.mjs",
+    "scripts/quality/arch/verify-protocol-public-declarations.mjs",
   ],
   "@maiaos/web#build": [
     "apps/web/next.config.ts",
