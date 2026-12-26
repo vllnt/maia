@@ -3,21 +3,20 @@ import { Effect } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../runtime/errors/index.js";
-import { makeTestProcessResourceManager } from "../../../runtime/process/resource/index.js";
-
-import { type Adapter, registrationOf } from "./adapters.js";
-import { makeRegistry } from "./drive.js";
-import { CALM_POLLS, POLL, type WorldParts } from "./stage.js";
-import type { Trace, TraceEvent } from "./trace.js";
+} from "../../../../runtime/errors/index.js";
+import { makeTestProcessResourceManager } from "../../../../runtime/process/resource/index.js";
+import { type Adapter, registrationOf } from "../../testing/adapters.js";
+import { makeRegistry } from "../../testing/drive.js";
+import { CALM_POLLS, POLL, type WorldParts } from "../../testing/stage.js";
+import type { Trace, TraceEvent } from "../../testing/tape/index.js";
 import {
   hostHook,
   mergeTape,
   type PlacedLine,
   type WireCodec,
   type WireLine,
-} from "./wire.js";
-import { recordingManager } from "./wire-record.js";
+} from "../../testing/tape/index.js";
+import { recordingManager } from "../../testing/tape/index.js";
 
 /** What a recording's tap collects, and whether anything moved since the last look. */
 type Tap = {

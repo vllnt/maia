@@ -4,18 +4,17 @@ import { Deferred, Effect } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../../runtime/errors/index.js";
-
+} from "../../../../runtime/errors/index.js";
 import {
   type Adapter,
   launcherOf,
   registrationOf,
   worldOf,
-} from "./adapters.js";
-import { makeRegistry, runScenario } from "./drive.js";
-import { scriptedModel } from "./model.js";
-import type { Rig } from "./rig.js";
-import type { Scenario } from "./scenarios.js";
+} from "../../testing/adapters.js";
+import { makeRegistry, runScenario } from "../../testing/drive.js";
+import { scriptedModel } from "../../testing/model.js";
+import type { Rig } from "../../testing/rig.js";
+import type { Scenario } from "../../testing/scenarios.js";
 import {
   codecOf,
   EGRESS_OFF,
@@ -26,17 +25,18 @@ import {
   REPLAY_MODEL,
   type Stage,
   type WorldParts,
-} from "./stage.js";
-import { recordingParts, tapOf, tracedBy, withTapeEnd } from "./tap.js";
-import type { Trace, TraceEvent } from "./trace.js";
+} from "../../testing/stage.js";
+import type { Trace, TraceEvent } from "../../testing/tape/index.js";
+import type { recordingManager } from "../../testing/tape/index.js";
 import {
   type PlacedLine,
   splitTape,
   traceLine,
   type WireCodec,
-} from "./wire.js";
-import type { recordingManager } from "./wire-record.js";
-import { makeWirePlayer, type WirePlayer } from "./wire-replay.js";
+} from "../../testing/tape/index.js";
+import { makeWirePlayer, type WirePlayer } from "../../testing/tape/index.js";
+
+import { recordingParts, tapOf, tracedBy, withTapeEnd } from "./tap.js";
 
 /**
  * The executors that run a CLI as a process: the vendor CLIs, `maia agent

@@ -6,7 +6,7 @@ import {
 } from "../../../runtime/errors/index.js";
 
 import { FIRST_SESSION, type Step } from "./scenarios.js";
-import type { TraceEvent } from "./trace.js";
+import type { TraceEvent } from "./tape/index.js";
 import {
   activationFor,
   note,
