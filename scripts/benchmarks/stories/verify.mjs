@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 
 import { runCommand } from "../../lib/process.mjs";
-import { wholeHistory } from "../history-pages.mjs";
+import { wholeHistory } from "../runs/history-pages.mjs";
 
 /**
  * The shared half of a story verifier. A verifier reads the Node's records

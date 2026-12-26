@@ -1,5 +1,5 @@
-import { MS, p95Of } from "../../../kpi-result.mjs";
-import { previewStop } from "../../../preview-stop.mjs";
+import { MS, p95Of } from "../../../runs/kpi.mjs";
+import { previewStop } from "../../../sessions/preview-stop.mjs";
 
 /** The preview-stop story's KPI: its p95 wall time judged by its budget. */
 export const kpi = {

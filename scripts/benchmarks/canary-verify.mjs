@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { parse } from "yaml";
 
-import { writeKpiResult } from "./kpi-result.mjs";
+import { messageOf } from "./harness/measure-node.mjs";
 import {
   commitOf,
   installProduct,
@@ -18,9 +18,9 @@ import {
   valueAt,
   withStories,
 } from "./measure.mjs";
-import { messageOf } from "./measure-node.mjs";
-import { at, REPOSITORY_ROOT } from "./onboarding-drive.mjs";
-import { changedConfig, providerConfigDigest } from "./sandbox.mjs";
+import { at, REPOSITORY_ROOT } from "./onboarding/drive.mjs";
+import { writeKpiResult } from "./runs/kpi.mjs";
+import { changedConfig, providerConfigDigest } from "./security/sandbox.mjs";
 
 /**
  * Proves a published build against the user stories, as a user gets it:
@@ -44,10 +44,10 @@ import { changedConfig, providerConfigDigest } from "./sandbox.mjs";
  * With `--out`, it writes each KPI result, `coverage.json` and `summary.md`
  * (Markdown, for a CI job summary). It exits 1 unless every story passed.
  *
- * @typedef {import("./kpi-result.mjs").KpiResult} KpiResult
- * @typedef {import("./kpi-result.mjs").Verdict} Verdict
+ * @typedef {import("./runs/kpi.mjs").KpiResult} KpiResult
+ * @typedef {import("./runs/kpi.mjs").Verdict} Verdict
  * @typedef {"blocked" | "fail" | "pass"} Outcome
- * @typedef {import("./kpi-result.mjs").Product} Product
+ * @typedef {import("./runs/kpi.mjs").Product} Product
  * @typedef {import("./measure.mjs").Installed} Installed
  * @typedef {Readonly<{ budgets: ReadonlyArray<Verdict>; changed: ReadonlyArray<string>; id: string; reason?: string; result?: KpiResult; seconds: number; settings: ReadonlyArray<string>; tags: ReadonlyArray<string>; title: string; verdict: Outcome }>} StoryRun one story's outcome, its evidence, the Node settings it needed beyond a user's default, and the provider files that changed during it
  * @typedef {Readonly<{ from: string; out: string | undefined; runs?: string; stories: ReadonlyArray<string> }>} VerifyOptions
