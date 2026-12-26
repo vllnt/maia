@@ -1201,16 +1201,6 @@ void test("--help and a usage error come before the baseline file is read", () =
   assert.equal(cliScratch(["--all", "--entry", "src/main.ts"]).status, 2);
 });
 
-void test("pnpm native:gate --help prints the usage and exits 0", () => {
-  const result = runCommand({
-    arguments: ["scripts/quality/native-gate/native-gate.mjs", "--help"],
-    command: process.execPath,
-    cwd: repositoryRoot,
-  });
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^Usage: pnpm native:gate <package>/u);
-});
-
 /**
  * A fake scriptc run that records where it ran and prints `stdout`.
  * @param {Array<string>} ran @param {string} stdout
