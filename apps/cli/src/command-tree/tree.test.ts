@@ -626,9 +626,9 @@ void test("the dispatcher's reference check agrees with the resolver's placehold
   assert.deepEqual(disagreeing, []);
 });
 
-const GRAMMAR_LINT_PATH = fileURLToPath(
-  new URL("../../../../scripts/quality/cli-grammar.mjs", import.meta.url),
-);
+const CLI_CHECKS = new URL("../../../../scripts/quality/cli/", import.meta.url);
+
+const GRAMMAR_LINT_PATH = fileURLToPath(new URL("cli-grammar.mjs", CLI_CHECKS));
 
 const runGrammarLint = (...arguments_: readonly string[]) =>
   spawnSync(process.execPath, [GRAMMAR_LINT_PATH, ...arguments_], {
@@ -639,7 +639,7 @@ const runGrammarLint = (...arguments_: readonly string[]) =>
   });
 
 const SURFACE_CHECK_PATH = fileURLToPath(
-  new URL("../../../../scripts/quality/headless-surface.mjs", import.meta.url),
+  new URL("headless-surface.mjs", CLI_CHECKS),
 );
 
 void test("the headless surface check reads exactly the leaves, statuses, marks and options of the tree", () => {

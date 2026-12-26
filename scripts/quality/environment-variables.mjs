@@ -145,7 +145,7 @@ export const ENVIRONMENT_VARIABLE_FAMILIES = [WEBHOOK_SECRET_ENV_PREFIX];
 /** @typedef {Readonly<{ build?: ReadonlyArray<string>; constant?: ReadonlyArray<string>; internal?: ReadonlyArray<string>; platform?: ReadonlyArray<string>; removed?: ReadonlyArray<string>; test?: ReadonlyArray<string>; user?: ReadonlyArray<string> }>} Registry */
 
 const SELF = "scripts/quality/environment-variables.mjs";
-const LAUNCHER = "services/node/scripts/maia-node-launcher.mjs";
+const LAUNCHER = "services/node/scripts/bundle/maia-node-launcher.mjs";
 const SOURCE_FOLDERS = ["native", "src", "src-tauri/src"];
 const SKIPPED_FOLDERS = new Set([
   ".test-dist",

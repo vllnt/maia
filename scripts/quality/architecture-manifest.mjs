@@ -203,7 +203,7 @@ export const checks = [
     removal: "its gap list is deleted at zero gaps; the check stays strict",
     rule: "setup and migration run headless, from the CLI",
     runs: "CI static checks",
-    source: "scripts/quality/headless-surface.mjs",
+    source: "scripts/quality/cli/headless-surface.mjs",
   }),
   solo({
     ci: "static checks job",
@@ -318,7 +318,7 @@ export const checks = [
     removal: "never",
     rule: "no deployment-specific identifiers in tracked files or commits",
     runs: "pre-push with the private term list; the CI genericity workflow",
-    source: "scripts/quality/genericity.mjs",
+    source: "scripts/quality/genericity/genericity.mjs",
   }),
   solo({
     ci: "no CI job",

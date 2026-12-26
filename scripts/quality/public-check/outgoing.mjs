@@ -6,8 +6,8 @@ import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
 import { findSecrets } from "../../hooks/staged-files/staged-guard.mjs";
 import { runRepositoryGit } from "../../lib/process.mjs";
 import { planningMaterialFindings } from "../ci-guards/planning-material.mjs";
-import { runGenericity } from "../genericity.mjs";
-import { privateDataMatcher } from "../private-data-policy.mjs";
+import { runGenericity } from "../genericity/genericity.mjs";
+import { privateDataMatcher } from "../genericity/private-data-policy.mjs";
 
 import {
   objectIdentityProblems,

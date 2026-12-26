@@ -414,7 +414,7 @@ private, matching the count it states.
 ### CLI grammar
 
 `pnpm check:static` (so CI too) and `pnpm check:changed` run
-`node scripts/quality/cli-grammar.mjs`. It reads the usage of every `maia`
+`node scripts/quality/cli/cli-grammar.mjs`. It reads the usage of every `maia`
 command from the command tree's feature fragments, as source, so it runs
 before any build, and prints one line per finding, naming the file, the line,
 the rule and the fix. The CLI's `tree.test.ts` proves that the usages it reads
@@ -489,7 +489,7 @@ list's rules.
 
 An agent sets Maia up, configures it and migrates to it through the CLI alone,
 with no person at a screen and no file to edit. `pnpm check:static` (so CI
-too) and `pnpm check:changed` run `node scripts/quality/headless-surface.mjs`,
+too) and `pnpm check:changed` run `node scripts/quality/cli/headless-surface.mjs`,
 which measures that against the command tree. The `ACTIONS` list in the script
 names each setup, configuration and migration action and the one leaf that
 does it. An action that every leaf under a group does names the group as
@@ -514,7 +514,7 @@ not of a release; the table's Status column and the summary line say which
 measured leaves are candidates.
 
 A measure that fails is a gap. The gaps of today sit in
-`scripts/quality/headless-surface-gaps.json`, one entry for each action, leaf
+`scripts/quality/cli/headless-surface-gaps.json`, one entry for each action, leaf
 and missing flag, and the list only shrinks:
 
 - A gap that the list lacks fails the check. The finding names the leaf, the
@@ -529,7 +529,7 @@ and missing flag, and the list only shrinks:
   An action the list already names earns no new entry: its leaf gets the flag
   instead.
 
-`node scripts/quality/headless-surface.mjs --table` prints the measure as a
+`node scripts/quality/cli/headless-surface.mjs --table` prints the measure as a
 Markdown table with the count of gaps and of candidates. The check reads what the tree states:
 the CLI's own tests prove that a leaf prints JSON under `--json` and never
 prompts.
@@ -1191,7 +1191,7 @@ directory that predates the hand-over (for example a bare clone's leftover
   `origin/main`. It reads the whole history, not
   what the tracking branches lack, because an old clone's tracking branches
   hold the old history too. The Genericity workflow runs the same check,
-  `node scripts/quality/history-root.mjs HEAD`, on every pull request, push
+  `node scripts/quality/genericity/history-root.mjs HEAD`, on every pull request, push
   to main and merge group.
 - **Prettier** checks what is staged and never rewrites files: rewriting and
   re-staging would also stage the hunks you left out with `git add -p`. A
@@ -1429,7 +1429,7 @@ noreply address too.
 
 ### Private-data policy
 
-One module, `scripts/quality/private-data-policy.mjs`, decides whether text
+One module, `scripts/quality/genericity/private-data-policy.mjs`, decides whether text
 is private for every scanner: the [genericity check](#genericity-check)
 (tracked files, generated files given with `--paths`, commits, pull request
 text and drafts), the pre-push public-data rules, the npm tarball check of
@@ -1513,7 +1513,7 @@ what matched (a term's class goes unsaid).
 ## Genericity check
 
 Maia code stays free of identifiers that belong to one deployment: private
-hosts, organizations, people and the like. `node scripts/quality/genericity.mjs`
+hosts, organizations, people and the like. `node scripts/quality/genericity/genericity.mjs`
 fails on them, and on the user-home paths, private addresses and private
 hostnames of the
 [private-data policy](#private-data-policy), which need no term list. The
@@ -1584,8 +1584,8 @@ run and report, and the draft is never called publishable. Export
 `MAIA_GEN_DENYLIST_FILE` before you run it.
 
 ```bash
-MAIA_GEN_DENYLIST_FILE=<path to your denylist> node scripts/quality/genericity.mjs
-MAIA_GEN_DENYLIST_FILE=<path to your denylist> node scripts/quality/genericity.mjs --commits origin/main..HEAD
+MAIA_GEN_DENYLIST_FILE=<path to your denylist> node scripts/quality/genericity/genericity.mjs
+MAIA_GEN_DENYLIST_FILE=<path to your denylist> node scripts/quality/genericity/genericity.mjs --commits origin/main..HEAD
 ```
 
 The flags: `--commits <range>` also scans the commit messages of a Git range;

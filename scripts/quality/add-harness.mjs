@@ -233,7 +233,7 @@ const unreadable = (facts) =>
 /** The absence of an executor's fixtures for the `lacking` scenarios. @param {string} id @param {ReadonlyArray<string>} lacking @returns {Absence} */
 const lackingFixtures = (id, lacking) => ({
   lacking,
-  message: `no fixture for the ${lacking.join(", ")} scenario${lacking.length === 1 ? "" : "s"}; record them with node services/node/scripts/record-harness-fixtures.mjs ${id}`,
+  message: `no fixture for the ${lacking.join(", ")} scenario${lacking.length === 1 ? "" : "s"}; record them with node services/node/scripts/harness/record-harness-fixtures.mjs ${id}`,
   where: `${FIXTURES}/${id}`,
 });
 

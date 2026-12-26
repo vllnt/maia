@@ -12,7 +12,7 @@ import {
   buildWindowsCommandLineFixture,
   buildWindowsProcessHost,
   buildWindowsProcessHostFixture,
-} from "../../../../../scripts/build-windows-process-host.mjs";
+} from "../../../../../scripts/process-host/build-windows-process-host.mjs";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,

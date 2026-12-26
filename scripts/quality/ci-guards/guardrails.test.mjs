@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, join, relative } from "node:path";
 import process from "node:process";
 import test from "node:test";
 import { fileURLToPath, URL } from "node:url";
@@ -88,7 +88,7 @@ const relatedTestEvidence = /** @type {const} */ ([
  */
 const evidence = ({ arguments: arguments_, command, name }) => {
   if (command === process.execPath) {
-    const script = `scripts/quality/${basename(arguments_[0] ?? "")}`;
+    const script = `scripts/quality/${relative(join(root, "scripts/quality"), arguments_[0] ?? "")}`;
     if (name === "related tests") return relatedTestEvidence;
     if (name === "exact metrics") {
       return [["metrics", "scripts/metrics/compare/compare.mjs"]];

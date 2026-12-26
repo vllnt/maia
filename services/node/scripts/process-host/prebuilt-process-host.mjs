@@ -4,9 +4,9 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { env } from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
-import { pinnedSourceRevision } from "./source-revision.mjs";
+import { pinnedSourceRevision } from "../bundle/source-revision.mjs";
 
-const packageDirectory = fileURLToPath(new URL("../", import.meta.url));
+const packageDirectory = fileURLToPath(new URL("../../", import.meta.url));
 const repositoryRoot = resolve(packageDirectory, "../..");
 
 /**
