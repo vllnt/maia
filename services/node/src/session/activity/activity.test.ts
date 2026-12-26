@@ -182,14 +182,17 @@ const UNMARKED_WRITERS = new Map<string, string>([
     "the sequence column",
   ],
   [
-    "session/turn/storage/queue/queue.ts#reviseQueuedTurn",
+    "session/turn/storage/queue/changes/change.ts#reviseQueuedTurn",
     "the input_text and revision columns",
   ],
   [
-    "session/turn/storage/queue/send.ts#advanceSessionRevision",
+    "session/turn/storage/queue/send/insert.ts#advanceSessionRevision",
     "the revision column",
   ],
-  ["session/turn/storage/queue/send.ts#titleFromFirstTurn", "the title column"],
+  [
+    "session/turn/storage/queue/send/insert.ts#titleFromFirstTurn",
+    "the title column",
+  ],
 ]);
 
 type Declarations = ReturnType<typeof declarationsOf>;
