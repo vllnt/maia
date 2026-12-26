@@ -1,14 +1,34 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { makeCli } from "../../index.js";
+
 import {
   finalText,
   movedId,
+  projectId,
   sourceId,
   workspaceId,
 } from "./testing/records.js";
-import { envelope, killed, MOVE, move, writes } from "./testing/runs.js";
+import { envelope, execute, killed, writes } from "./testing/runs.js";
 import { world } from "./testing/world.js";
+
+/** The command this file runs, spelled here because the CLI qualification check reads one file at a time. */
+const MOVE = [
+  "session",
+  "move",
+  sourceId,
+  "--to-node",
+  "worker",
+  "--project",
+  projectId,
+] as const;
+
+const move = (
+  fleet: ReturnType<typeof world>,
+  argv: readonly string[],
+  stdin?: string,
+) => execute(makeCli(fleet.resolver), argv, stdin);
 
 void test("a retry with the same --command-id reuses the new Session and finishes the archive", async () => {
   const fleet = world({ archive: "unavailable", turnText: finalText });

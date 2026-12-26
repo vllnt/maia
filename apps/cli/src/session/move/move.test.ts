@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { LeafRunner } from "../../command-tree/index.js";
+import { makeCli } from "../../index.js";
 
 import { runSessionMove } from "./index.js";
 import {
@@ -12,8 +13,25 @@ import {
   sourceId,
   workspaceId,
 } from "./testing/records.js";
-import { envelope, MOVE, move, movedLabels, writes } from "./testing/runs.js";
+import { envelope, execute, movedLabels, writes } from "./testing/runs.js";
 import { world } from "./testing/world.js";
+
+/** The command this file runs, spelled here because the CLI qualification check reads one file at a time. */
+const MOVE = [
+  "session",
+  "move",
+  sourceId,
+  "--to-node",
+  "worker",
+  "--project",
+  projectId,
+] as const;
+
+const move = (
+  fleet: ReturnType<typeof world>,
+  argv: readonly string[],
+  stdin?: string,
+) => execute(makeCli(fleet.resolver), argv, stdin);
 
 void test("the move's own context type fits the CLI's context", () => {
   const runner: LeafRunner = runSessionMove;

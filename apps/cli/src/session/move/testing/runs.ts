@@ -6,12 +6,12 @@ import * as Exit from "effect/Exit";
 import { type CliIo, makeCli } from "../../../index.js";
 import { testEnvironment } from "../../../testing/cli.js";
 
-import { projectId, sourceId } from "./records.js";
+import { sourceId } from "./records.js";
 import type { world } from "./world.js";
 
-/** Runs one invocation; `stdin` serves `--summary-stdin`. */
-export const move = async (
-  fleet: ReturnType<typeof world>,
+/** Runs one invocation of a CLI; `stdin` serves `--summary-stdin`. */
+export const execute = async (
+  cli: ReturnType<typeof makeCli>,
   argv: readonly string[],
   stdin?: string,
 ) => {
@@ -23,9 +23,7 @@ export const move = async (
     stdout: (text) => stdout.push(text),
   };
   const code = await Effect.runPromise(
-    makeCli(fleet.resolver)(argv, "0.0.0", io).pipe(
-      Effect.provide(testEnvironment([])),
-    ),
+    cli(argv, "0.0.0", io).pipe(Effect.provide(testEnvironment([]))),
   );
   return { code, stderr: stderr.join(""), stdout: stdout.join("") };
 };
@@ -54,16 +52,6 @@ export const movedLabels = Object.fromEntries([
   ["moved-from-node", "local"],
   ["moved-from-session", sourceId],
 ]);
-
-export const MOVE = [
-  "session",
-  "move",
-  sourceId,
-  "--to-node",
-  "worker",
-  "--project",
-  projectId,
-] as const;
 
 /** The writes a move makes: the target gains a Session (and a note), the source gets archived. */
 export const writes = (calls: readonly string[]) =>
