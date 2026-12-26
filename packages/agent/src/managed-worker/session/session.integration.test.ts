@@ -11,17 +11,17 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Effect } from "effect";
 
-import { observeHostilePiProfile } from "../testing/hostile-pi-profile.js";
-
+import { observeHostilePiProfile } from "../../testing/hostile-pi-profile.js";
 import {
+  parseManagedPiWorkerCommand,
   WorkerChannelError,
   type WorkerOperationPort,
-} from "./operation-channel.js";
-import { parseManagedPiWorkerCommand } from "./protocol.js";
+} from "../index.js";
+
 import {
   createReadOnlyManagedPiSession,
   makeManagedPiSession,
-} from "./worker.js";
+} from "./session.js";
 
 const root = Effect.acquireRelease(
   Effect.tryPromise(() => mkdtemp(join(process.cwd(), ".tmp-read-factory-"))),
@@ -297,7 +297,7 @@ void test("initialize accepts only the exact internal selector, not grants, targ
   });
 });
 
-const workerEntry = new URL("worker.js", import.meta.url).href;
+const workerEntry = new URL("session.js", import.meta.url).href;
 const effectEntry = import.meta.resolve("effect");
 const nodeInitialize = `{
     agentDirectory: join(root, "node-agent"),

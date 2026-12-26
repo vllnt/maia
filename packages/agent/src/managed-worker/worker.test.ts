@@ -4,7 +4,8 @@ import test from "node:test";
 import { constVoid } from "effect/Function";
 
 import type { ManagedPiWorkerEvent } from "./protocol.js";
-import { type ManagedPiSession, ManagedPiWorker } from "./worker.js";
+import type { ManagedPiSession } from "./session/index.js";
+import { ManagedPiWorker } from "./worker.js";
 
 const initialize = {
   agentDirectory: "/agent",
