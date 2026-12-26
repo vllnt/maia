@@ -7,7 +7,7 @@ import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-pr
 import { createNodeApiClient } from "@maiaos/sdk/node";
 import { Effect, FileSystem } from "effect";
 
-import { interactionTestProfile } from "./built-interaction.js";
+import { interactionTestProfile } from "./binaries/index.js";
 
 const PROTOCOL_VERSION = "2026-07-28";
 const META = Object.fromEntries([

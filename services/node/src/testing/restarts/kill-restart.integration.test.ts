@@ -5,15 +5,15 @@ import { it } from "@effect/vitest";
 import { Effect, FileSystem, Metric, Schedule, Schema } from "effect";
 import { expect } from "vitest";
 
-import { interactionTestPlatform } from "./built-interaction.js";
-import { builtNodeReader } from "./built-node-environment.js";
+import { builtNodeReader, interactionTestPlatform } from "../binaries/index.js";
+import { describeContained, reason } from "../native-host/index.js";
+
 import {
   cli,
   createKillRestartRoot,
   type KillRestartRoot,
   startProductNode,
 } from "./kill-restart.js";
-import { describeContained, reason } from "./native-host/index.js";
 
 /**
  * The Linux twin of the macOS host's test after its Node dies, for the whole

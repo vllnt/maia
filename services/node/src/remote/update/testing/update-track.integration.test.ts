@@ -17,7 +17,7 @@ import {
   runInteractionTestCli,
   startInteractionTestNode,
   stopInteractionTestNode,
-} from "../../../testing/built-interaction.js";
+} from "../../../testing/binaries/index.js";
 import { readState } from "../state/index.js";
 
 import { outcomes, scratch, scratchPath } from "./fake-updater.js";

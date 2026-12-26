@@ -9,7 +9,7 @@ import { expect } from "vitest";
 import {
   interactionCliResult,
   runInteractionTestCliWith,
-} from "../../built-interaction.js";
+} from "../../binaries/index.js";
 import {
   FAKE_EXECUTOR_HOLD_MARKER,
   type FakeLaunchCredentials,

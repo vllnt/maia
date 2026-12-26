@@ -648,7 +648,7 @@ export const timingSchemaVersion = "maia.canary-timing/v1";
 const canaryCommand =
   "pnpm metrics:canary (scripts/metrics/dx/canary/canary.mjs), which times each step of the local-canary path (scripts/metrics/dx/canary/canary-path.mjs), runs the packed-install case of the upgrade suite and passes its own timing file and ship result to collect";
 const shipCommand =
-  "MAIA_NODE_RUN_LINUX_HOST=1 MAIA_NODE_SHIP_RESULT=<file> vitest run src/testing/restart-session.integration.test.ts in services/node, in a delegated cgroup; node scripts/metrics/dx/dx.mjs collect --ship-result <file>";
+  "MAIA_NODE_RUN_LINUX_HOST=1 MAIA_NODE_SHIP_RESULT=<file> vitest run src/testing/restarts/restart-session.integration.test.ts in services/node, in a delegated cgroup; node scripts/metrics/dx/dx.mjs collect --ship-result <file>";
 const standIn =
   "The ship result is of the in-process restart, a stand-in that stops and starts the same code and installs nothing: it is no canary install.";
 

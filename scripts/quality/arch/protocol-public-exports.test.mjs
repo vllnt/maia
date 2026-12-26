@@ -12,6 +12,6 @@ void test("@maiaos/protocol publishes exactly the names in its export snapshot",
   assert.equal(
     serializePublicExports(readPublicExports()),
     readFileSync(snapshotPath, "utf8"),
-    "Public protocol names changed; review the change, then run node scripts/quality/protocol-public-exports.mjs --write.",
+    "Public protocol names changed; review the change, then run node scripts/quality/arch/protocol-public-exports.mjs --write.",
   );
 });

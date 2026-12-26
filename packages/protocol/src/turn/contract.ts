@@ -103,7 +103,7 @@ export type TurnCancelParameters = InferRuntimeSchema<
  * Each result that carries a turn names `Turn` and `CommandReceipt` rather
  * than letting the compiler spell both out in its declaration, which keeps
  * the public declarations within their byte budget
- * (scripts/quality/verify-protocol-public-declarations.mjs). Each schema's
+ * (scripts/quality/arch/verify-protocol-public-declarations.mjs). Each schema's
  * annotation checks that the schema decodes into its name, and the contract
  * test checks that the name is no wider than the schema.
  */

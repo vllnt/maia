@@ -7,9 +7,12 @@ import { Deferred, Effect, FileSystem, Stream } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessHandle } from "effect/process/ChildProcessSpawner";
 
-import { captureCliOutput, spoolDiagnostics } from "./built-cli-output.js";
-import { builtNodeHomeEnvironment } from "./built-node-environment.js";
-import { FAKE_CODEX_APP_SERVER_SOURCE } from "./fake-codex-app-server.js";
+import {
+  builtNodeHomeEnvironment,
+  captureCliOutput,
+  spoolDiagnostics,
+} from "../binaries/index.js";
+import { FAKE_CODEX_APP_SERVER_SOURCE } from "../fake-runtimes/index.js";
 
 /**
  * A product Node killed with SIGKILL in the middle of a turn: the built
@@ -20,10 +23,10 @@ import { FAKE_CODEX_APP_SERVER_SOURCE } from "./fake-codex-app-server.js";
  */
 
 const nodeBin = fileURLToPath(
-  new URL("../../dist/bin/maia-node.mjs", import.meta.url),
+  new URL("../../../dist/bin/maia-node.mjs", import.meta.url),
 );
 const cliBin = fileURLToPath(
-  new URL("../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
+  new URL("../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
 );
 const PROFILE = "kill-restart";
 

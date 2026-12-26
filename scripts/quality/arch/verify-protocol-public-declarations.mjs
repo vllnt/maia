@@ -5,7 +5,7 @@ import process from "node:process";
 
 import ts from "typescript";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
 
 const maximumDeclarationBytes = 256 * 1024;
 /**

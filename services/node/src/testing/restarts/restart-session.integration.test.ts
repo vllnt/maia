@@ -25,13 +25,13 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { afterAll, beforeAll, describe, expect } from "vitest";
 
-import type { MakeExecutorRuntimes } from "../application/index.js";
+import type { MakeExecutorRuntimes } from "../../application/index.js";
 import {
   DEFAULT_DRAIN,
   type DrainClient,
   drainToIdle,
   RemoteInstallError,
-} from "../remote/install/index.js";
+} from "../../remote/install/index.js";
 import {
   describeError,
   liveOperations,
@@ -40,14 +40,35 @@ import {
   type UpdateOperations,
   type UpdaterConfig,
   type UpdateReport,
-} from "../remote/update/index.js";
-import { processResourceLayer } from "../runtime/process/resource/index.js";
-
+} from "../../remote/update/index.js";
+import { processResourceLayer } from "../../runtime/process/resource/index.js";
 import {
   createInteractionTestRepository,
   interactionTestPlatform,
   interactionTestProfile,
-} from "./built-interaction.js";
+} from "../binaries/index.js";
+import { idleHostCapacity } from "../executor-node/index.js";
+import { startFakeExecutorNode } from "../executor-node/index.js";
+import {
+  FAKE_EXECUTOR_HOLD_MARKER,
+  makeFakeExecutorRuntimes,
+} from "../executors/index.js";
+import {
+  BUILD_TIMEOUT_MILLISECONDS,
+  buildHelper,
+  type BuiltHelper,
+  describeHost,
+} from "../native-host/index.js";
+import {
+  clearShipResult,
+  recordShipResult,
+  SAME_COMMIT_LIMIT,
+  SHIP_RESULT_VARIABLE,
+  type ShipInstall,
+  type ShipResult,
+  shipResult,
+} from "../update/index.js";
+
 import {
   DUMMY_SESSION,
   loadDummySession,
@@ -59,18 +80,6 @@ import {
   readUntilShown,
   type TerminalPages,
 } from "./dummy-session-reader.js";
-import { idleHostCapacity } from "./executor-node/index.js";
-import {
-  FAKE_EXECUTOR_HOLD_MARKER,
-  makeFakeExecutorRuntimes,
-} from "./executors/index.js";
-import { startFakeExecutorNode } from "./fake-executor-node.js";
-import {
-  BUILD_TIMEOUT_MILLISECONDS,
-  buildHelper,
-  type BuiltHelper,
-  describeHost,
-} from "./native-host/index.js";
 import {
   allApprovalIds,
   answerAsPerson,
@@ -88,15 +97,6 @@ import {
   startSession,
   turnQueue,
 } from "./restart-session.js";
-import {
-  clearShipResult,
-  recordShipResult,
-  SAME_COMMIT_LIMIT,
-  SHIP_RESULT_VARIABLE,
-  type ShipInstall,
-  type ShipResult,
-  shipResult,
-} from "./update/index.js";
 
 /**
  * What survives a real Node stop and start, in the order a person cares: a

@@ -13,24 +13,23 @@ import { Effect, Option, Schedule, Schema } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { expect } from "vitest";
 
-import type { MakeExecutorRuntimes } from "../application/index.js";
-import { claudeCodeRegistration } from "../harness/claude/index.js";
-import { codexCliRegistration } from "../harness/codex/index.js";
+import type { MakeExecutorRuntimes } from "../../application/index.js";
+import { claudeCodeRegistration } from "../../harness/claude/index.js";
+import { codexCliRegistration } from "../../harness/codex/index.js";
 import {
   type ExecutorSessionActivationInput,
   makeConversationRuntimeService,
   type WorkerApprovalAsk,
   type WorkerApprovals,
-} from "../harness/conversation/index.js";
-import type { SessionRuntimeAdmission } from "../session/runtime/index.js";
-
+} from "../../harness/conversation/index.js";
+import type { SessionRuntimeAdmission } from "../../session/runtime/index.js";
 import {
+  builtNodeReader,
   interactionTestProfile,
   runInteractionTestCli,
-} from "./built-interaction.js";
-import { builtNodeReader } from "./built-node-environment.js";
-import { FAKE_EXECUTOR_RUNTIME_NAME } from "./executors/index.js";
-import { setUpAsPerson } from "./fake-executor-node.js";
+} from "../binaries/index.js";
+import { setUpAsPerson } from "../executor-node/index.js";
+import { FAKE_EXECUTOR_RUNTIME_NAME } from "../executors/index.js";
 
 /**
  * What a person does with a Session across a Node stop and start: start it,

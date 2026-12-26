@@ -13,17 +13,17 @@ import {
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { expect } from "vitest";
 
-import type { MakeExecutorRuntimes } from "../application/index.js";
-import { makeClaudeExecutorRegistration } from "../harness/claude/index.js";
-import { makeCodexExecutorRegistration } from "../harness/codex/index.js";
-import { makeTestProcessResourceManager } from "../runtime/process/resource/index.js";
+import type { MakeExecutorRuntimes } from "../../application/index.js";
+import { makeClaudeExecutorRegistration } from "../../harness/claude/index.js";
+import { makeCodexExecutorRegistration } from "../../harness/codex/index.js";
+import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
+import { interactionTestPlatform } from "../binaries/index.js";
+import { workspaceWorkerCli } from "../executor-node/index.js";
+import { startFakeExecutorNode } from "../executor-node/index.js";
+import { makeFakeExecutorRuntimes } from "../executors/index.js";
+import { FAKE_CODEX_APP_SERVER_SOURCE } from "../fake-runtimes/index.js";
+import { fakeClaudeQuery, STREAMED_CHUNKS } from "../fake-runtimes/index.js";
 
-import { interactionTestPlatform } from "./built-interaction.js";
-import { workspaceWorkerCli } from "./executor-node/index.js";
-import { makeFakeExecutorRuntimes } from "./executors/index.js";
-import { FAKE_CODEX_APP_SERVER_SOURCE } from "./fake-codex-app-server.js";
-import { startFakeExecutorNode } from "./fake-executor-node.js";
-import { fakeClaudeQuery, STREAMED_CHUNKS } from "./fake-runtimes/index.js";
 import {
   readNodeDatabase,
   sessionTurns,

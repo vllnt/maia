@@ -6,7 +6,7 @@ import { Effect, Schedule } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/errors/index.js";
+} from "../../runtime/errors/index.js";
 
 /**
  * A reader of the dummy Session's output (`scripts/update/dummy-session.mjs`):
@@ -18,7 +18,7 @@ import {
 
 /** The program of the upgrade suite: numbered lines, one per interval, and the oracle that judges what a reader saw. */
 export const DUMMY_SESSION = fileURLToPath(
-  new URL("../../../../scripts/update/dummy-session.mjs", import.meta.url),
+  new URL("../../../../../scripts/update/dummy-session.mjs", import.meta.url),
 );
 
 /** What a reader needs of a Node: one page of a Terminal's chunks after a cursor. */

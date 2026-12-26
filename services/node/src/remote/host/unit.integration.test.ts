@@ -22,11 +22,11 @@ import { afterAll, describe, expect } from "vitest";
 
 import {
   captureCliOutput,
+  interactionTestPlatform,
   spoolDiagnostics,
-} from "../../testing/built-cli-output.js";
-import { interactionTestPlatform } from "../../testing/built-interaction.js";
-import { writeBuiltNodeHome } from "../../testing/built-node-environment.js";
-import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
+  writeBuiltNodeHome,
+} from "../../testing/binaries/index.js";
+import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-runtimes/index.js";
 import { describeContained, reason } from "../../testing/native-host/index.js";
 
 import { serviceDefinition } from "./plan.js";

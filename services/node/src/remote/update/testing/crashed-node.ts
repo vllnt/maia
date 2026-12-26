@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { Effect } from "effect";
 
-import { builtNodeReader } from "../../../testing/built-node-environment.js";
+import { builtNodeReader } from "../../../testing/binaries/index.js";
 import { RemoteCommand } from "../../command/index.js";
 import {
   type HostFacts,

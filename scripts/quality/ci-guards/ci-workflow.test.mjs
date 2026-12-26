@@ -2382,8 +2382,8 @@ const linuxHostTestFiles = [
   "src/runtime/process/resource/native-host/lease/lease.integration.test.ts",
   "src/session/worktree/setup.integration.test.ts",
   "src/terminal/live/adoption.integration.test.ts",
-  "src/testing/restart-session.integration.test.ts",
-  "src/testing/kill-restart.integration.test.ts",
+  "src/testing/restarts/restart-session.integration.test.ts",
+  "src/testing/restarts/kill-restart.integration.test.ts",
   "src/remote/host/unit.integration.test.ts",
 ];
 

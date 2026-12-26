@@ -22,7 +22,7 @@ import {
   runInteractionTestCli,
   startInteractionTestNode,
   stopInteractionTestNode,
-} from "../testing/built-interaction.js";
+} from "../testing/binaries/index.js";
 
 it.live(
   "built Session presentation pages real idle Sessions without changing execution focus",

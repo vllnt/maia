@@ -12,7 +12,7 @@ import {
 import { connectNodeApi } from "@maiaos/sdk/node";
 import { afterEach, expect, it } from "vitest";
 
-import { builtNodeHomeEnvironment } from "../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../testing/binaries/index.js";
 
 const roots = new Set<string>();
 const builtChildren = new Set<ChildProcess>();

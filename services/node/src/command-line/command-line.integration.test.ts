@@ -8,11 +8,11 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import { describe, expect } from "vitest";
 
 import { nodeDatabaseInternals } from "../storage/database/index.js";
-import { builtNodeReader } from "../testing/built-node-environment.js";
 import {
   awaitExit,
   BUILT_NODE,
   builtNodeOptions,
+  builtNodeReader,
   call,
   EXACT_NODE,
   expectEphemeraRemoved,
@@ -22,7 +22,7 @@ import {
   readLock,
   readObservability,
   startProfile,
-} from "../testing/built-node-profile.js";
+} from "../testing/binaries/index.js";
 
 const verifyDatabase = (path: string) =>
   Effect.acquireUseRelease(

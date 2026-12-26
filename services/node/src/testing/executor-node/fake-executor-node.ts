@@ -13,23 +13,23 @@ import {
   type RunDesktopNodeOptions,
   runDesktopNodeWithExecutors,
   type TestNodeHost,
-} from "../application/index.js";
-import { PROCESS_HOST_PROTOCOL_VERSION } from "../runtime/process/resource/index.js";
-
+} from "../../application/index.js";
+import { PROCESS_HOST_PROTOCOL_VERSION } from "../../runtime/process/resource/index.js";
 import {
   createInteractionTestRepository,
   interactionCliResult,
   interactionTestProfile,
   runInteractionTestCli,
-} from "./built-interaction.js";
-import { idleHostCapacity } from "./executor-node/index.js";
-import { makeFakeExecutorRuntimes } from "./executors/index.js";
+} from "../binaries/index.js";
+import { makeFakeExecutorRuntimes } from "../executors/index.js";
+
+import { idleHostCapacity } from "./index.js";
 
 export const nodeBundle = fileURLToPath(
-  new URL("../../dist/bin/maia-node.mjs", import.meta.url),
+  new URL("../../../dist/bin/maia-node.mjs", import.meta.url),
 );
 const releaseManifest = fileURLToPath(
-  new URL("../../dist/bin/maia-node.release.json", import.meta.url),
+  new URL("../../../dist/bin/maia-node.release.json", import.meta.url),
 );
 
 type Release = {

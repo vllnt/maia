@@ -29,11 +29,11 @@ import { expect } from "vitest";
 
 import {
   assertDiagnosticSecretsAbsent,
+  builtNodeHomeEnvironment,
   captureCliOutput as capture,
   maxCaptureBytes as maxBytes,
   spoolDiagnostics,
-} from "../../testing/built-cli-output.js";
-import { builtNodeHomeEnvironment } from "../../testing/built-node-environment.js";
+} from "../../testing/binaries/index.js";
 
 const nodeBin = fileURLToPath(
   new URL("../../../dist/bin/maia-node.mjs", import.meta.url),
