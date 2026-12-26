@@ -152,7 +152,7 @@ const readName = (name: string): string => {
 };
 
 /** The Node.js build the release pins for a remote host. */
-const PINNED_NODE_VERSION = "24.22.1";
+const PINNED_NODE_VERSION = "24.24.0";
 
 type Interpreter = {
   readonly arch: string;

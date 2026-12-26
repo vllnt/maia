@@ -31,7 +31,7 @@ Three Maia clients use it today:
 
 ## Requirements
 
-Node.js 24.22.1, and a Maia Node to talk to through `@maiaos/sdk`, which
+Node.js 24.24.0, and a Maia Node to talk to through `@maiaos/sdk`, which
 installs with this package.
 
 ## Install

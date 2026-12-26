@@ -20,7 +20,7 @@ change. Everyone who takes part follows the
 
 ## Set up
 
-You need Node.js 24.22.1 and pnpm 11.20.0. Then:
+You need Node.js 24.24.0 and pnpm 11.20.0. Then:
 
 ```sh
 pnpm dev:setup    # frozen install, toolchain, Git hooks

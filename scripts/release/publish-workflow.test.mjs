@@ -23,6 +23,10 @@ import {
   runIsolatedGit,
 } from "../lib/process.mjs";
 import { isolatedGitFixtureEnvironment } from "../lib/testing/git-fixture-environment.mjs";
+import {
+  nodeWriteAccessStep,
+  requireRecord,
+} from "../quality/workflows/testing/workflows.mjs";
 
 import {
   checkChangelog,
@@ -46,13 +50,6 @@ import { archiveOf } from "./publish/web-release.mjs";
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const workflowPath = `${repositoryRoot}/.github/workflows/publish.yml`;
 const source = readFileSync(workflowPath, "utf8");
-
-/** @param {unknown} value @returns {Record<string, unknown>} */
-const requireRecord = (value) => {
-  assert.equal(typeof value, "object");
-  assert.ok(value && !Array.isArray(value));
-  return /** @type {Record<string, unknown>} */ (value);
-};
 
 // The release job reads pull requests to fill the changelog and pushes the tag.
 const releasePermissions = { contents: "write", ["pull-requests"]: "read" };
@@ -821,6 +818,7 @@ void test("waits for npm, then installs the release, with no token and no id-tok
     "!cancelled() && needs.build.result == 'success' && needs.publish.result == 'success'",
   );
   assert.deepEqual(commandsOf("verify"), [
+    nodeWriteAccessStep.run,
     LIST_CHECK,
     FILE_CHECK,
     'node scripts/release/publish/publish-npm.mjs served --directory "$ARTIFACTS" --version "$VERSION"',

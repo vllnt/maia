@@ -117,7 +117,7 @@ const artifactFromResolved = (
   ),
   interpreterPath: artifact.interpreterPath,
   interpreterSha256: artifact.interpreterSha256,
-  interpreterVersion: "24.22.1",
+  interpreterVersion: "24.24.0",
   manifestBytes: artifact.manifestBytes,
   ...packageIdentity(artifact),
   totalBytes: artifact.totalBytes,
@@ -206,6 +206,27 @@ const readRequiredPlan = Effect.fn(
     ),
   );
 });
+
+/**
+ * The Node.js version a plan answers with. A command an earlier release
+ * planned replays the plan it stored, which names the Node.js that release
+ * ran on, so the Node refuses that plan rather than relabel it.
+ * @param plan - the plan the command created or replayed
+ * @returns the current pin, or a storage conflict for an older plan
+ */
+export const currentPiRpcPlanInterpreterVersion = (
+  plan: PiRpcIntegrationPlanRecord,
+): Effect.Effect<"24.24.0", NodeRuntimeError> => {
+  const version = plan.target.artifact.interpreterVersion;
+  return version === "24.24.0"
+    ? Effect.succeed(version)
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "storage_conflict",
+          "The replayed Pi RPC integration plan names another Node.js version; plan again with a new command.",
+        ),
+      );
+};
 
 export const piRpcIntegrationPlanMatchesCurrentTarget = (
   plan: PiRpcIntegrationPlanRecord,

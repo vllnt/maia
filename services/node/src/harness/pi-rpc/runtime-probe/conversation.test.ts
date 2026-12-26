@@ -232,7 +232,7 @@ const makePlan = (
       entrySha256: sha,
       interpreterPath: exactNode,
       interpreterSha256: sha,
-      interpreterVersion: "24.22.1",
+      interpreterVersion: "24.24.0",
       packageClosureSha256: sha,
       packageName: "@earendil-works/pi-coding-agent",
       packageVersion: "1.0.0",

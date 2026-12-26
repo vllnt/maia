@@ -4,7 +4,6 @@ import {
   chmodSync,
   existsSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -37,6 +36,11 @@ import {
   scopedTurboArguments,
   unknownScopeVariable,
 } from "./change-scope.mjs";
+import {
+  nodeWriteAccessStep,
+  requireRecord,
+  workflowFiles,
+} from "./workflows/testing/workflows.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const workflow = /** @type {Record<string, unknown>} */ (
@@ -131,13 +135,6 @@ const gatedJobs = {
  */
 const gatedCondition = (/** @type {string} */ output) =>
   `\${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.${output} != 'false' && needs.scope.outputs.tested != 'true')) }}`;
-
-/** @param {unknown} value @returns {Record<string, unknown>} */
-const requireRecord = (value) => {
-  assert.equal(typeof value, "object");
-  assert.ok(value && !Array.isArray(value));
-  return /** @type {Record<string, unknown>} */ (value);
-};
 
 /** Every job name, in workflow order. */
 const jobNames = Object.keys(requireRecord(workflow.jobs));
@@ -350,19 +347,6 @@ void test("a pull request's newer push cancels its older run; main keeps its run
     "ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.ref || github.sha }}",
   );
 });
-
-/** Every workflow file, parsed. */
-const workflowFiles = () => {
-  const directory = `${repositoryRoot}/.github/workflows`;
-  return readdirSync(directory)
-    .filter((file) => /\.ya?ml$/u.test(file))
-    .map((file) => ({
-      file,
-      parsed: requireRecord(
-        parse(readFileSync(`${directory}/${file}`, "utf8")),
-      ),
-    }));
-};
 
 /** Every workflow file a pull request starts, parsed. */
 const pullRequestWorkflows = () =>
@@ -1810,6 +1794,7 @@ void test("the growth job also guards secrets and file sizes, from the base of e
     [
       "Check out source",
       "Install Node.js",
+      nodeWriteAccessStep.name,
       "Check the growth budget",
       trailersStepName,
       contentStepName,
@@ -2959,6 +2944,7 @@ void test("the metrics job runs with the full history, in a fixed step order", (
       "Say whether the scope is known",
       "Install pnpm",
       "Install Node.js",
+      nodeWriteAccessStep.name,
       "Restore Turborepo cache",
       "Install dependencies",
       "Build the measured packages",

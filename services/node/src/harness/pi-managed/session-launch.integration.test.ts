@@ -255,7 +255,7 @@ describePosix(
         mode,
         () =>
           Effect.gen(function* () {
-            expect(process.versions.node).toBe("24.22.1");
+            expect(process.versions.node).toBe("24.24.0");
             expect(
               import.meta
                 .resolve("@maiaos/agent/managed-worker/operation-channel"),

@@ -16,7 +16,7 @@
     "shard-02/harness-installed.lock.json": "sha256:f413052eb5f4862ef8a661d029d30d975166d3f31f42d91a1ab011d228f9611f",
     "shard-02/hold.lock.json": "sha256:a107f59a9eb352fa1bb671b15eafabfd46d08984bab22909069d3a6016152062",
     "shard-02/inbox.lock.json": "sha256:4be5264ccf72c5859caeb3ed79f8cf6cfa1e114805cebbb901668987260cbd36",
-    "shard-02/integration-authorization.lock.json": "sha256:b308fd5c7c6eb921ed7877b19657ccebbaeb1024d5f71ba19a04f7e1f6c62da4",
+    "shard-02/integration-authorization.lock.json": "sha256:13f0ea4b42a099edb62a52c939f4baeca252eaacc9e68346d7262a6a011ce932",
     "shard-02/interaction.lock.json": "sha256:aa662426623cde91b582e318b33f4da5d2589d0b740f348fecf4ed3df57a836b",
     "shard-02/invocation-context.lock.json": "sha256:86960a9dfed344757079ec8973e060955a4982d7a6df5cd7a8f1bb5a422b68fa",
     "shard-02/mcp-servers.lock.json": "sha256:6a3de690eb5077cb097dfabac352c9686733a28399bcc8442461e714a93b9159",

@@ -4,7 +4,8 @@
 is `workflows/*.yml` and its local actions. `actions/install-pnpm` installs
 the pinned pnpm for every CI job and tries once more when the first attempt
 fails; `actions/install-web-browser` installs the web E2E browser and its
-system packages from a restored cache, with a bounded retry. A local action lives in a focused child with an `action.yml` and must
+system packages from a restored cache, with a bounded retry; and
+`actions/unknown-scope` says when the scope job did not succeed. A local action lives in a focused child with an `action.yml` and must
 not hide product policy or credentials.
 
 Workflows orchestrate repository commands instead of reimplementing their

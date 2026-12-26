@@ -258,7 +258,7 @@ const insertPlan = (
         conversation_policy_revision, vouch_policy_revision, plan_json,
         plan_digest, plan_bytes, created_at, created_at_ms, expires_at,
         expires_at_ms
-      ) VALUES (?, 'pi-rpc', 'pi-rpc', ?, ?, ?, ?, ?, '24.22.1', ?, ?, ?, ?,
+      ) VALUES (?, 'pi-rpc', 'pi-rpc', ?, ?, ?, ?, ?, '24.24.0', ?, ?, ?, ?,
         ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(...planInsertValues(candidate, recordedAt));

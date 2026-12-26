@@ -28,6 +28,12 @@ import {
   NodeRuntimeError,
 } from "../../../../errors/index.js";
 
+import {
+  ownerAllowed,
+  runtimeRefusal,
+  writablePackageMessage,
+} from "./path-refusals.js";
+
 const MANAGED_PI_WORKER_PACKAGE = "@maiaos/agent";
 const MANAGED_PI_WORKER_ENTRY = "dist/managed-worker/main.js";
 const MANAGED_PI_WORKER_BIN = "maia-agent-worker";
@@ -51,7 +57,7 @@ const MANAGED_PI_WORKER_LOADING_FIELDS = [
   "type",
 ] as const;
 const MANAGED_PI_WORKER_MANIFEST = "package.json";
-const NODE_VERSION = "24.22.1";
+const NODE_VERSION = "24.24.0";
 const digestPattern = /^[0-9a-f]{64}$/u;
 const packageVersionPattern =
   /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u;
@@ -203,32 +209,23 @@ const sameIdentity = (
 
 const safeIdentity = (path: string, identity: FilesystemIdentity): boolean => {
   const current = inspectPath(path);
-  const currentUid =
-    typeof process.getuid === "function" ? process.getuid() : undefined;
-  const ownerAllowed =
-    currentUid === undefined ||
-    current.userId === 0n ||
-    current.userId === BigInt(currentUid);
   return (
     sameIdentity(identity, current) &&
-    ownerAllowed &&
+    ownerAllowed(current) &&
     (identity.mode & 0o022) === 0
   );
 };
 
 type PathKind = "package" | "runtime";
 
-const writableMessages: Readonly<Record<PathKind, string>> = {
-  package:
-    "A path of the managed Pi worker package is writable by group or others, as an install under a login umask of 002 leaves it; remove group and other write access from the package, then start the Node again.",
-  runtime:
-    "The Node.js runtime is writable by group or others; use a Node.js installation that only you or root can write.",
-};
+/** Whether group or others may write the path, the case a person can fix. */
+const writableByOthers = (identity: FilesystemIdentity): boolean =>
+  (identity.mode & 0o022) !== 0;
 
 /**
  * A path another user could rewrite is the one refusal a person can fix, so the
  * message names the kind of path and what to do. A login umask of 002 causes
- * the package case; a world-writable tool cache causes the runtime case.
+ * the package case.
  */
 const requireSafeIdentity = (
   path: string,
@@ -236,9 +233,14 @@ const requireSafeIdentity = (
   kind: PathKind = "package",
 ): void => {
   if (safeIdentity(path, identity)) return;
-  throw (identity.mode & 0o022) === 0
-    ? artifactError()
-    : makeNodeRuntimeError("path_invalid", writableMessages[kind]);
+  if (kind === "runtime")
+    throw (
+      runtimeRefusal(path, identity, writableByOthers(identity)) ??
+      artifactError()
+    );
+  throw writableByOthers(identity)
+    ? makeNodeRuntimeError("path_invalid", writablePackageMessage)
+    : artifactError();
 };
 
 type BindOptions = {
@@ -280,11 +282,17 @@ const requireSafeFileIdentity = (
   const identity = inspectPath(path);
   if (
     identity.type !== "file" ||
-    identity.linkCount !== 1n ||
     identity.size < 0n ||
     identity.size > BigInt(maximumBytes)
   ) {
     return failArtifact();
+  }
+  if (identity.linkCount !== 1n) {
+    throw (
+      (kind === "runtime"
+        ? runtimeRefusal(path, identity, writableByOthers(identity))
+        : undefined) ?? artifactError()
+    );
   }
   requireSafeIdentity(path, identity, kind);
   return identity;
@@ -638,7 +646,12 @@ const inspectClosure = (
 };
 
 const inspectInterpreter = (selectedPath: string) => {
-  if (process.versions.node !== NODE_VERSION) return failArtifact();
+  if (process.versions.node !== NODE_VERSION) {
+    throw makeNodeRuntimeError(
+      "transport_failed",
+      `The Node runs on Node.js ${process.versions.node}, and this release needs Node.js ${NODE_VERSION}. Start it with Node.js ${NODE_VERSION}.`,
+    );
+  }
   const binding = bindPath(selectedPath, "file", {
     allowSelectedSymlink: true,
     kind: "runtime",
@@ -681,10 +694,6 @@ type ManagedPackageInspection = {
   readonly selectedEntryPath: string;
 };
 
-/** A path quoted for a POSIX shell, so a person can paste the command. */
-const shellQuoted = (path: string): string =>
-  `'${path.replaceAll("'", "'\\''")}'`;
-
 /**
  * The folder of the worker package when `error` is its group-writable
  * refusal, the one refusal a chmod fixes; nothing for any other error.
@@ -698,7 +707,7 @@ export const writablePackageFolder = (
 ): string | undefined => {
   if (
     !(error instanceof NodeRuntimeError) ||
-    error.message !== writableMessages.package
+    error.message !== writablePackageMessage
   ) {
     return undefined;
   }
@@ -708,24 +717,6 @@ export const writablePackageFolder = (
     return undefined;
   }
 };
-
-/**
- * The group-writable refusal with the one command that fixes it: a reinstall
- * does not, since the package manager reuses the same copies. The same umask
- * left the bundled Skills CLI writable, which the Skills check refuses, so
- * `folders` names its folders beside the worker package's: each package
- * folder by its real path, never a folder other software shares. The message
- * reaches the person who started the Node alone.
- * @param folders - the worker package folder, then the Skills closure's
- * @returns the refusal
- */
-export const writablePackagesRefusal = (
-  folders: readonly string[],
-): NodeRuntimeError =>
-  makeNodeRuntimeError(
-    "path_invalid",
-    `The managed Pi worker package is writable by group or others, as an install under a login umask of 002 leaves it, and so is the bundled Skills CLI. Remove that access, then start the Node again: chmod -R go-w ${[...new Set(folders)].map(shellQuoted).join(" ")}. A reinstall does not help: the package manager reuses the same copies.`,
-  );
 
 const inspectPackage = (entryPath: string): ManagedPackageInspection => {
   const selectedEntryPath = requireAbsolutePath(entryPath);
