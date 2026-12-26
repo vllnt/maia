@@ -27,7 +27,7 @@ const recorded =
       readFileSync(
         join(
           dirname(fileURLToPath(import.meta.url)),
-          "../../../../fixtures/bench-stories/webhook-loopback.json",
+          "../../../../fixtures/bench-stories/networking/webhook-loopback.json",
         ),
         "utf8",
       ),

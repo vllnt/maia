@@ -5,7 +5,7 @@
  * OKLCH channels ("L C H") like the package's own, and every colour a
  * component shows comes from a token here or from the package. The dark
  * column is the design (hex in the comment); the light column keeps the same
- * roles on a light canvas. `tailwind.config.ts` names the new tokens.
+ * roles on a light canvas. `config/tailwind.config.ts` names the new tokens.
  */
 :focus-visible {
   outline: 2px solid oklch(var(--shell-text-primary));

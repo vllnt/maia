@@ -6,7 +6,7 @@ import {
   applyMigrations,
   configureDatabase,
   storageCompatibilityOf,
-} from "../../schema/index.js";
+} from "../../../schema/index.js";
 
 /** This migration's number; the schema it upgrades is one below. */
 const VERSION = 153;

@@ -7,13 +7,13 @@ import {
   claimPreparedExecutionWorktreeOperation,
   prepareExecutionWorktreeCreate,
   settleExecutionWorktreeOperation,
-} from "../../../execution/storage/index.js";
-import { seedSessionTestProject } from "../../../testing/database.js";
+} from "../../../../execution/storage/index.js";
+import { seedSessionTestProject } from "../../../../testing/database.js";
 import {
   applyMigrations,
   configureDatabase,
   storageCompatibilityOf,
-} from "../../schema/index.js";
+} from "../../../schema/index.js";
 
 /** This migration's number; the schema it upgrades is one below. */
 const VERSION = 157;

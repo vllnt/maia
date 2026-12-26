@@ -456,18 +456,18 @@ void test("a push takes only the baseline of its parent commit", async (context)
   assert.equal("status" in lagging ? lagging.status : "", "none");
 });
 
-void test("a merge group runs on its queue branch, so no baseline of main stands in and it measures its parent", async (context) => {
+void test("a merge group takes its parent's baseline from main, the base branch in its queue branch", async (context) => {
   const root = fixtureRoot(context, "maia-metrics-queue-");
   const parent = commitPath(root, "docs/a.md");
   const head = commitPath(root, "apps/client/b.ts");
-  const group = lookup(root, head, {
-    ["GITHUB_REF_NAME"]: "gh-readonly-queue/main/pr-7-abc",
-  });
   const baseline = await findBaselineArtifact({
-    ...group,
+    ...lookup(root, head, {
+      ["GITHUB_EVENT_NAME"]: "merge_group",
+      ["GITHUB_REF_NAME"]: `gh-readonly-queue/main/pr-1013-${sha("d")}`,
+    }),
     fetchJson: github(baselinesOf([parent])),
   });
-  assert.equal("status" in baseline ? baseline.status : "", "none");
+  assert.deepEqual(baseline, { runId: "10", sha: parent });
 });
 
 void test("a push counts its parent commit as the baseline and no older one", (context) => {

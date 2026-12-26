@@ -5,14 +5,14 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import { seedSessionTestWorkspace } from "../../../testing/database.js";
+import { seedSessionTestWorkspace } from "../../../../testing/database.js";
 import {
   applyMigrations,
   configureDatabase,
   migrationInternals,
   readPragmaNumber,
   storageCompatibilityOf,
-} from "../../schema/index.js";
+} from "../../../schema/index.js";
 
 /** This migration's number; the schema it upgrades is one below. */
 const VERSION = 154;
