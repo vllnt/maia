@@ -31,7 +31,7 @@ import {
   type Stage,
   type WorldParts,
 } from "./stage.js";
-import type { Launcher } from "./wire.js";
+import type { Launcher } from "./tape/index.js";
 
 /** The reading executors that ask a person through Maia's question tool. */
 const QUESTION_EXECUTORS: ReadonlySet<string> = new Set([

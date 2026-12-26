@@ -7,21 +7,21 @@ import {
   FIXTURE_PATTERNS,
   namePattern,
   NEUTRAL_HOSTNAME,
-} from "../../../../scripts/harness-fixture-scan.mjs";
-import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
-import { ECHO_EXECUTOR_ID } from "../../../testing/echo-executor.js";
+} from "../../../../../scripts/harness-fixture-scan.mjs";
+import { makeNodeRuntimeError } from "../../../../runtime/errors/index.js";
+import { ECHO_EXECUTOR_ID } from "../../../../testing/echo-executor.js";
+import { runScenario } from "../../testing/drive.js";
+import { type Scenario, SCENARIOS } from "../../testing/scenarios.js";
+import type { TraceEvent } from "../../testing/tape/index.js";
+import { launchesPath, withLaunches } from "../../testing/tape/index.js";
+import { mergeTape } from "../../testing/tape/index.js";
 
-import { runScenario } from "./drive.js";
-import { launchesPath, withLaunches } from "./launches.js";
-import { type Scenario, SCENARIOS } from "./scenarios.js";
-import type { TraceEvent } from "./trace.js";
 import {
   recordVendorScenario,
   replayVendorScenario,
   VENDOR_EXECUTORS,
   type VendorCli,
 } from "./vendor.js";
-import { mergeTape } from "./wire.js";
 
 /**
  * The executors that take every scenario from their fixtures. The test
@@ -58,7 +58,7 @@ export const recordedScenarios = (executorId: string): readonly Scenario[] =>
 
 /** Where the committed fixtures live, one folder per executor. */
 export const FIXTURES_DIRECTORY = fileURLToPath(
-  new URL("../fixtures", import.meta.url),
+  new URL("../../fixtures", import.meta.url),
 );
 
 export const fixturePath = (

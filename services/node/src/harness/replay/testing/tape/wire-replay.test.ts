@@ -1,11 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, type Scope } from "effect";
 
-import type { NodeRuntimeError } from "../../../runtime/errors/index.js";
+import type { NodeRuntimeError } from "../../../../runtime/errors/index.js";
 import type {
   ManagedProcess,
   ProcessResourceLaunchRequest,
-} from "../../../runtime/process/resource/index.js";
+} from "../../../../runtime/process/resource/index.js";
 
 import { makeTrace } from "./trace.js";
 import {
