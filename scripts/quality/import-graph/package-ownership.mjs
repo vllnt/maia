@@ -5,6 +5,7 @@ import { posix, resolve } from "node:path";
 import { parse } from "yaml";
 
 import { listSourcePaths } from "../../eslint/source-organization/index.mjs";
+
 import {
   computedImportProblems,
   exportEntry,
@@ -13,7 +14,7 @@ import {
   packageParts,
   readPaths,
   readSpecifiers,
-} from "../dependency-graph.mjs";
+} from "./dependency-graph.mjs";
 
 /**
  * Package ownership: every package that production source imports is a
@@ -144,7 +145,7 @@ const isLocal = (members, directory, specifier) => {
 
 /**
  * @param {Readonly<{ members: Members; path: string; used: Set<string> }>} context used: the packages source imports, by workspace
- * @param {import("../dependency-graph.mjs").Load} load
+ * @param {import("./dependency-graph.mjs").Load} load
  */
 const inspectLoad = ({ members, path, used }, { line, specifier }) => {
   if (specifier === "") return computedImportProblems(path, line);
