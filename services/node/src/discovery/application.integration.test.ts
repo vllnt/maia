@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { NodeApiServer } from "../runtime/node-api/index.js";
 import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.js";
-import { makeSilentHarness } from "../testing/silent-harness.js";
+import { makeSilentHarness } from "../testing/fake-runtimes/index.js";
 
 import { executeDiscoveryRequest } from "./application.js";
 import { isDiscoveryRequest } from "./contract.js";

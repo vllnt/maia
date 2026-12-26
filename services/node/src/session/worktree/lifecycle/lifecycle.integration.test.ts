@@ -16,7 +16,7 @@ import {
   makeConversationRuntimeService,
 } from "../../../harness/conversation/index.js";
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
-import { vendorExecutorRegistry } from "../../../testing/executor-registry.js";
+import { vendorExecutorRegistry } from "../../../testing/fake-runtimes/index.js";
 import {
   MAIA_WORKER_SKILL,
   WORKER_SKILL_WORKTREE_PATH,

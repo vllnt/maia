@@ -5,11 +5,11 @@ import { expect } from "vitest";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeSessionRuntimeAdmission } from "../../session/runtime/index.js";
+import { fakeExecutorRuntimes } from "../../testing/fake-executors.js";
 import {
   steerUnsupported,
   testRegistration,
-} from "../../testing/executor-registry.js";
-import { fakeExecutorRuntimes } from "../../testing/fake-executors.js";
+} from "../../testing/fake-runtimes/index.js";
 import {
   claudeCodeRegistration,
   claudeHostPermission,

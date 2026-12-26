@@ -14,7 +14,7 @@ import { PREVIEW_TTL_MS } from "../../session/preview-proof/index.js";
 import {
   steerUnsupported,
   vendorExecutorRegistry,
-} from "../../testing/executor-registry.js";
+} from "../../testing/fake-runtimes/index.js";
 import { type DiscoveryRequest, executeDiscoveryRequest } from "../index.js";
 import {
   writeClaudePidRecord,

@@ -19,7 +19,7 @@ import {
   findPersistedCommand,
 } from "../../../../storage/journal/index.js";
 import { makeSessionTestDatabase } from "../../../../testing/database.js";
-import { testRegistration } from "../../../../testing/executor-registry.js";
+import { testRegistration } from "../../../../testing/fake-runtimes/index.js";
 import { makeReadySession } from "../../../../testing/ready-session.js";
 import { makePreviewProofs } from "../../../preview-proof/index.js";
 import { showSession } from "../../../storage/index.js";
