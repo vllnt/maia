@@ -2,8 +2,8 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_HOME } from "../../../project-page/index.js";
-import { applyMigrations, configureDatabase } from "../../schema/index.js";
+import { DEFAULT_HOME } from "../../../../project-page/index.js";
+import { applyMigrations, configureDatabase } from "../../../schema/index.js";
 
 /** This migration's number; the schema it upgrades is one below. */
 const VERSION = 124;
