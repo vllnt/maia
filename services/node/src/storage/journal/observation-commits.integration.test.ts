@@ -29,7 +29,7 @@ import { describe, expect, it } from "vitest";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import { NodeApiServer } from "../../runtime/node-api/index.js";
-import { writeBenchmarkReport } from "../../testing/benchmark-report.js";
+import { writeBenchmarkReport } from "../../testing/storage/index.js";
 import { NodeDatabase, type NodeDatabaseResource } from "../database/index.js";
 
 const token = "b".repeat(43);

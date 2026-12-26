@@ -8,8 +8,8 @@ import {
   layoutOf,
   programPath,
   type ReleaseLayout,
-} from "../release/index.js";
-import { ServiceManager, type ServiceRequest } from "../service/index.js";
+} from "../../release/index.js";
+import { ServiceManager, type ServiceRequest } from "../../service/index.js";
 
 export const SERVICE_VERSION = "0.1.0-canary.2";
 export const SERVICE_PROFILE = "default";

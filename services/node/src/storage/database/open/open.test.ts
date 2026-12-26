@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Effect, FileSystem } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { scopedConnection } from "../../../testing/database-files.js";
+import { scopedConnection } from "../../../testing/storage/index.js";
 import { readPragmaNumber } from "../../schema/index.js";
 import { createMigrationBackup } from "../file/index.js";
 import { nodeDatabaseInternals } from "../index.js";

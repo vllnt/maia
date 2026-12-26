@@ -11,7 +11,7 @@ import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   expectInvalidWithoutStartup,
   VERSION,
-} from "../../testing/command-line-harness.js";
+} from "../../testing/commands/index.js";
 import { runNodeCli } from "../index.js";
 
 describe("maia-node error file option", () => {

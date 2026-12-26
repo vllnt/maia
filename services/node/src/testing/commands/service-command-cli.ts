@@ -1,8 +1,8 @@
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { Effect, Layer, Schema } from "effect";
 
-import { runNodeCli } from "../command-line/index.js";
-import { RemoteCommand } from "../remote/command/index.js";
+import { runNodeCli } from "../../command-line/index.js";
+import { RemoteCommand } from "../../remote/command/index.js";
 
 import type { fakeServiceManager, ServiceWorld } from "./user-service.js";
 

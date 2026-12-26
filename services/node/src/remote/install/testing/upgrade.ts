@@ -5,7 +5,7 @@ import { Effect, Logger } from "effect";
 import { expect } from "vitest";
 
 import { inImmediateTransaction } from "../../../storage/transaction/index.js";
-import { scopedConnection } from "../../../testing/database-files.js";
+import { scopedConnection } from "../../../testing/storage/index.js";
 import {
   makeTestHome,
   removeTestHome,

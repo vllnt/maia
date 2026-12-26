@@ -40,12 +40,12 @@ import {
   type SessionStreamDatabaseOperations,
   type SessionStreamHub,
 } from "../../../../session/stream/index.js";
-import { writeBenchmarkReport } from "../../../../testing/benchmark-report.js";
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
 } from "../../../../testing/database.js";
 import { quietObservationCommits } from "../../../../testing/observation-commits.js";
+import { writeBenchmarkReport } from "../../../../testing/storage/index.js";
 import { NodeApiServer } from "../../index.js";
 import { makeLocalNodeRequestExecutor } from "../../request/index.js";
 

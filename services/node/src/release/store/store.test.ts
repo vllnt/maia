@@ -4,11 +4,11 @@ import { layer } from "@effect/vitest";
 import { Effect, FileSystem } from "effect";
 import { expect } from "vitest";
 
-import { leavingUntouched } from "../../testing/database-files.js";
 import {
   faultyFileSystem,
   type FileSystemFault,
 } from "../../testing/faulty-file-system.js";
+import { leavingUntouched } from "../../testing/storage/index.js";
 import {
   CANARY_2,
   flushLedger,

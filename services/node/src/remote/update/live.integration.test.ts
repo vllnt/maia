@@ -6,7 +6,7 @@ import { layer } from "@effect/vitest";
 import { Effect, FileSystem, Option } from "effect";
 import { describe, expect } from "vitest";
 
-import { serviceWorld } from "../../testing/user-service.js";
+import { serviceWorld } from "../../testing/commands/index.js";
 import { pauseUpdates } from "../install/index.js";
 import { platformLayer } from "../testing/host.js";
 

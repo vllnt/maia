@@ -10,7 +10,7 @@ import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
-} from "../storage/schema/index.js";
+} from "../../storage/schema/index.js";
 
 export const databaseFileName = "maia.sqlite";
 

@@ -14,8 +14,8 @@ import {
   tablesHoldingOutput,
 } from "../../../testing/access/index.js";
 import { seedSessionTestWorkspace } from "../../../testing/database.js";
-import { scopedDirectory } from "../../../testing/database-files.js";
 import { seedRunningLiveTerminal } from "../../../testing/processes/index.js";
+import { scopedDirectory } from "../../../testing/storage/index.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 import { nodeDatabaseInternals } from "../index.js";
 

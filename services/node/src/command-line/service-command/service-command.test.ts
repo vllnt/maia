@@ -5,13 +5,14 @@ import { layer } from "@effect/vitest";
 import { Effect, FileSystem } from "effect";
 import { expect } from "vitest";
 
-import { cli, jsonOf } from "../../testing/service-command-cli.js";
 import {
+  cli,
   fakeServiceManager,
+  jsonOf,
   SERVICE_LABEL,
   SERVICE_TEMPORARY,
   serviceWorld,
-} from "../../testing/user-service.js";
+} from "../../testing/commands/index.js";
 
 import { SERVICE_USAGE } from "./parse.js";
 

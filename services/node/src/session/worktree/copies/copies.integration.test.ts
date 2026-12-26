@@ -19,7 +19,7 @@ import {
   skillDigestOfFolder,
   skillFolder,
   writeSyncedSkill,
-} from "../../../testing/skills-sync.js";
+} from "../../../testing/storage/index.js";
 import { executeSessionRequest } from "../../application/index.js";
 import {
   actorId,

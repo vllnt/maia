@@ -27,7 +27,7 @@ import {
   type ServiceWorld as World,
   serviceWorld as world,
   writeTool,
-} from "../testing/user-service.js";
+} from "../testing/commands/index.js";
 
 import { MANAGED_COMMENT } from "./definition.js";
 import { ServiceError } from "./error.js";

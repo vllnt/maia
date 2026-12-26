@@ -10,24 +10,22 @@ import { expect, vi } from "vitest";
 import { InstanceLock, ProfilePaths } from "../../runtime/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../storage/schema/index.js";
 import {
+  databasePathOf,
   editedChecksum,
   futureMigration,
   holdHotWal,
   leavingUntouched,
   migratedTo,
-  scopedDirectory,
-  snapshotTree,
-  visitDatabase,
-  withSidecars,
-  writeDatabase,
-} from "../../testing/database-files.js";
-import {
-  databasePathOf,
   olderSchema,
   prepareProfile,
   run,
+  scopedDirectory,
+  snapshotTree,
   VERSION,
-} from "../../testing/state-check-cli.js";
+  visitDatabase,
+  withSidecars,
+  writeDatabase,
+} from "../../testing/storage/index.js";
 
 import { checkState } from "./state-check.js";
 
