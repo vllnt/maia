@@ -1,7 +1,10 @@
 import { Effect, Redacted } from "effect";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
-import type { SecretRef, SecretStoreService } from "../secret-store/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import type {
+  SecretRef,
+  SecretStoreService,
+} from "../../secret-store/index.js";
 
 const MEMORY_MAXIMUM_BYTES = 4096;
 

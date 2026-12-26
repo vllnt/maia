@@ -11,7 +11,7 @@ import {
   type BrowserMemory,
   type BrowserNetwork,
   detectBrowserAutomation,
-} from "../browser/index.js";
+} from "../../browser/index.js";
 
 /** The public name the test network maps to loopback, so a `public` browser reaches the fixture. */
 export const PUBLIC_TEST_HOST = "site.test";

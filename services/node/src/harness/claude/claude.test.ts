@@ -23,9 +23,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
+import { treeBytes } from "../../testing/access/index.js";
 import { passedVariables } from "../../testing/launcher-environment.js";
 import { skillFolder, syncedSkillAt } from "../../testing/skills-sync.js";
-import { treeBytes } from "../../testing/tree-bytes.js";
 import { workspaceWorkerCli } from "../../testing/worker-cli.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type {

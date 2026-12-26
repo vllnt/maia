@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 
 import { interactionTestProfile } from "../../../testing/built-interaction.js";
-import { fakeSource } from "../../../testing/release-fixture.js";
+import { fakeSource } from "../../../testing/update/index.js";
 import { assertNotPaused } from "../../install/index.js";
 import { platformLayer } from "../../testing/host.js";
 import type { UpdaterConfig, UpdaterNode } from "../config/index.js";

@@ -29,7 +29,7 @@ import {
   gatewayKeyRef,
   type SecretStoreService,
 } from "../secret-store/index.js";
-import { issue } from "../testing/x509.js";
+import { issue } from "../testing/network/index.js";
 
 import { nodeLoopbackListener, nodeUpstreamTransport } from "./node-http.js";
 import {

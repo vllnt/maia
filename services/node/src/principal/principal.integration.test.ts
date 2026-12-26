@@ -17,6 +17,7 @@ import { Clock, ConfigProvider, Effect, FileSystem } from "effect";
 import { expect } from "vitest";
 
 import { routineActorId } from "../routine/index.js";
+import { makeMemorySecretStore } from "../testing/access/index.js";
 import {
   interactionTestEnvironment,
   interactionTestPlatform,
@@ -34,7 +35,6 @@ import {
   type FakeLaunchCredentials,
 } from "../testing/fake-executors.js";
 import { idleHostCapacity } from "../testing/host-capacity.js";
-import { makeMemorySecretStore } from "../testing/memory-secret-store.js";
 import { signBody } from "../webhooks/index.js";
 
 // AUTH: one authorization matrix over two whole Nodes, A and B, each with its

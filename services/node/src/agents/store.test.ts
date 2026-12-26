@@ -20,7 +20,7 @@ import {
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
 } from "../session/storage/record/index.js";
-import { grantTestConnection } from "../testing/connection-access.js";
+import { grantTestConnection } from "../testing/access/index.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,

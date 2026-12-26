@@ -1,5 +1,5 @@
-import type { ManagedTerminalAdoption } from "../runtime/process/resource/contract/index.js";
-import type { KeptTerminalRecord } from "../terminal/kept/index.js";
+import type { ManagedTerminalAdoption } from "../../runtime/process/resource/contract/index.js";
+import type { KeptTerminalRecord } from "../../terminal/kept/index.js";
 
 /** The answers a helper gives for a Terminal that launched under a lease. */
 export const keptTerminalAdoption: ManagedTerminalAdoption = {

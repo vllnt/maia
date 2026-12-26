@@ -26,7 +26,7 @@ import {
 import {
   grantConnectionToProject,
   grantTestConnection,
-} from "../../testing/connection-access.js";
+} from "../../testing/access/index.js";
 import {
   seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,

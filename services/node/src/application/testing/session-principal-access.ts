@@ -17,7 +17,7 @@ import type { SecretStoreService } from "../../secret-store/index.js";
 import { sessionListReads } from "../../session/application/index.js";
 import { makeSessionCredentials } from "../../session-credential/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
-import { grantConnectionToProject } from "../../testing/connection-access.js";
+import { grantConnectionToProject } from "../../testing/access/index.js";
 import { githubRequestServicesOf } from "../handlers/index.js";
 import {
   type ControlServices,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { NIGHTLY_1, NIGHTLY_2 } from "../../testing/release-fixture.js";
+import { NIGHTLY_1, NIGHTLY_2 } from "../../testing/update/index.js";
 
 import { formatRelease } from "./text.js";
 

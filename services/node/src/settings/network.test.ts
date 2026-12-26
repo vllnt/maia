@@ -12,7 +12,7 @@ import {
   releaseSourceLayer,
 } from "../release/index.js";
 import { resolveChannelVersion } from "../remote/update/index.js";
-import { startTlsWorld, type TlsWorld } from "../testing/tls-world.js";
+import { startTlsWorld, type TlsWorld } from "../testing/network/index.js";
 import { makePinnedFetch } from "../webhooks/transport/index.js";
 
 import { applyNetworkSettings, withTrustAdvice } from "./network.js";

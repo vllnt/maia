@@ -8,21 +8,21 @@ import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { expect } from "vitest";
 
 import { acquireProcessOwnedLock } from "../../runtime/index.js";
-import { crashingFileSystem } from "../../testing/crashing-file-system.js";
 import { leavingUntouched } from "../../testing/database-files.js";
 import {
   faultyFileSystem,
   type FileSystemFault,
 } from "../../testing/faulty-file-system.js";
-import { flushLedger } from "../../testing/flush-ledger-file-system.js";
 import {
   CANARY_2,
+  crashingFileSystem,
   FAKE_PNPM_VERSION,
   FAKE_TAGS,
   type FakeAssets,
   fakeAssets,
   fakeReleases,
   fakeSource,
+  flushLedger,
   NIGHTLY_1,
   NIGHTLY_2,
   platformLayer,
@@ -34,7 +34,7 @@ import {
   spawnerLayer,
   spawnerProbing,
   stopProcess,
-} from "../../testing/release-fixture.js";
+} from "../../testing/update/index.js";
 import { runProcess } from "../base/index.js";
 import { layoutOf } from "../base/index.js";
 import {

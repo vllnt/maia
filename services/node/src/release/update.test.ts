@@ -29,7 +29,7 @@ import {
   setVerdict,
   type SourceCalls,
   spawnerLayer,
-} from "../testing/release-fixture.js";
+} from "../testing/update/index.js";
 
 import type { ReleaseSource } from "./base/index.js";
 import { encodeSelection } from "./base/index.js";

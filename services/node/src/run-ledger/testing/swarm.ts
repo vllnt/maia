@@ -26,7 +26,7 @@ import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
-import { grantConnectionToProject } from "../../testing/connection-access.js";
+import { grantConnectionToProject } from "../../testing/access/index.js";
 import { vendorExecutorRegistry } from "../../testing/executor-registry.js";
 import { executeRunLedgerRequest } from "../application.js";
 import type { RunLedgerRequest, RunLedgerResult } from "../store/index.js";

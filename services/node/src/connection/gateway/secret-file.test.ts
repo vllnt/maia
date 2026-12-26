@@ -45,11 +45,11 @@ import {
   type SecretStoreService,
   triggerSecretRef,
 } from "../../secret-store/index.js";
-import { withHandleMethods } from "../../testing/file-handle.js";
 import {
   CONTRACT_CONNECTIONS,
   describeSecretStoreContract,
 } from "../../testing/secret-store-contract.js";
+import { withHandleMethods } from "../../testing/update/index.js";
 
 import {
   GATEWAY_KEY_FILE_NAME,

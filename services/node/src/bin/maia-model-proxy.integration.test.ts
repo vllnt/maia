@@ -22,7 +22,10 @@ import * as ChildProcess from "effect/process/ChildProcess";
 
 import { makeGatewayFileSecretStore } from "../connection/index.js";
 import { gatewayKeyRef } from "../secret-store/index.js";
-import { type FakeGateway, startFakeGateway } from "../testing/fake-gateway.js";
+import {
+  type FakeGateway,
+  startFakeGateway,
+} from "../testing/network/index.js";
 
 const BIN = new URL("../../dist/bin/maia-model-proxy.mjs", import.meta.url)
   .pathname;

@@ -14,7 +14,7 @@ import {
   type NodeDatabaseResource,
 } from "../../../../storage/database/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../../../storage/schema/index.js";
-import { grantConnectionToProject } from "../../../../testing/connection-access.js";
+import { grantConnectionToProject } from "../../../../testing/access/index.js";
 import {
   makeMigratedTestDatabaseFile,
   seedSessionTestPrimaryCheckout,

@@ -13,7 +13,7 @@ import { makeExecutorRegistry } from "../../../../harness/registry/index.js";
 import { sendWithTurnContext } from "../../../../harness/turn-context/index.js";
 import { RepositoryInspector } from "../../../../project-workspace/repository/index.js";
 import { makeNodeRuntimeError } from "../../../../runtime/errors/index.js";
-import { grantConnectionToProject } from "../../../../testing/connection-access.js";
+import { grantConnectionToProject } from "../../../../testing/access/index.js";
 import { scopedConnection } from "../../../../testing/database-files.js";
 import {
   steerUnsupported,

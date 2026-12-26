@@ -19,7 +19,7 @@ import {
 /** The result `scripts/metrics/dx/dx.test.mjs` collects a report from, so the writer here and the reader there agree on one shape. */
 const SHIP_RESULT_FIXTURE = fileURLToPath(
   new URL(
-    "../../../../scripts/metrics/dx/fixtures/ship-result.json",
+    "../../../../../scripts/metrics/dx/fixtures/ship-result.json",
     import.meta.url,
   ),
 );

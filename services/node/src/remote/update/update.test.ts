@@ -7,7 +7,7 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect } from "vitest";
 
-import { shipResult } from "../../testing/ship-result.js";
+import { shipResult } from "../../testing/update/index.js";
 import { platformLayer } from "../testing/host.js";
 
 import { applySource } from "./control.js";

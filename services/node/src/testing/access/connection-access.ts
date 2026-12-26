@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Effect } from "effect";
 
-import type { NodeDatabaseResource } from "../storage/database/index.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
 
 export type TestGrantScope = {
   readonly id: string;

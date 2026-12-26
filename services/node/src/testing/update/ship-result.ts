@@ -1,6 +1,6 @@
 import { Config, Effect, FileSystem, Option } from "effect";
 
-import type { UpdateReport } from "../remote/update/index.js";
+import type { UpdateReport } from "../../remote/update/index.js";
 
 /**
  * The result of one canary reaching test Nodes through the update run: counts,

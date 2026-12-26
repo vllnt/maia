@@ -5,7 +5,7 @@ import { TestClock } from "effect/testing";
 import type { ExecutorRuntimeService } from "../../../../harness/conversation/index.js";
 import { makeExecutorRegistry } from "../../../../harness/registry/index.js";
 import { RepositoryInspector } from "../../../../project-workspace/repository/index.js";
-import { grantConnectionToProject } from "../../../../testing/connection-access.js";
+import { grantConnectionToProject } from "../../../../testing/access/index.js";
 import {
   steerUnsupported,
   testRegistration,

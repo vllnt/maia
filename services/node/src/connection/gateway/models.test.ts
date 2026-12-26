@@ -5,7 +5,7 @@ import {
   type FakeGateway,
   type FakeGatewayOptions,
   startFakeGateway,
-} from "../../testing/fake-gateway.js";
+} from "../../testing/network/index.js";
 
 import { gatewayHttpClientLayer, makeGatewayModelsService } from "./models.js";
 

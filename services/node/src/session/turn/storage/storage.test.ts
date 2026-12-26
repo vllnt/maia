@@ -13,7 +13,7 @@ import { MAX_SIGNED_SQLITE_INTEGER } from "../../../storage/journal/index.js";
 import {
   grantTestConnection,
   seedTestConnection,
-} from "../../../testing/connection-access.js";
+} from "../../../testing/access/index.js";
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,

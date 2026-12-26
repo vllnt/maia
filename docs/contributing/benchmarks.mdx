@@ -378,7 +378,7 @@ node services/node/scripts/latency/model-proxy-latency.mjs [--samples 2000] [--w
 
 - **Upstream:** a synthetic SSE server over HTTPS on loopback. The run makes
   a certificate authority and a certificate for the upstream's name with
-  `src/testing/x509.ts`, keeps both keys in memory, and trusts the authority
+  `src/testing/network/x509.ts`, keeps both keys in memory, and trusts the authority
   in its own process alone, as `network.ca_file` does, until it ends. No
   provider, network, real key, CA store or host setting is touched. It
   answers 400 unless the request is the exact one the client sent: method,

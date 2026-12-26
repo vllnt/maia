@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import { expect } from "vitest";
 
-import { platformLayer } from "../../testing/release-fixture.js";
+import { platformLayer } from "../../testing/update/index.js";
 
 import { runProcess } from "./child-process.js";
 

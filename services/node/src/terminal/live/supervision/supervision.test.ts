@@ -42,19 +42,17 @@ import {
   type NodeDatabaseResource,
 } from "../../../storage/database/index.js";
 import { configureDatabase } from "../../../storage/schema/index.js";
+import {
+  databaseFilesHoldOutput,
+  tablesHoldingOutput,
+} from "../../../testing/access/index.js";
 import { seedSessionTestWorkspace } from "../../../testing/database.js";
 import {
   keptTerminalAdoption,
   keptTerminalRecord,
-} from "../../../testing/kept-terminal.js";
-import {
   prepareLiveTerminalOperation,
   seedRunningLiveTerminal,
-} from "../../../testing/live-terminal.js";
-import {
-  databaseFilesHoldOutput,
-  tablesHoldingOutput,
-} from "../../../testing/stored-output.js";
+} from "../../../testing/processes/index.js";
 import {
   cleanTerminalExit,
   lostHelperTerminalProcess,

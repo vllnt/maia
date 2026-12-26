@@ -2,7 +2,7 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import { fakeAssets, NIGHTLY_1 } from "../../testing/release-fixture.js";
+import { fakeAssets, NIGHTLY_1 } from "../../testing/update/index.js";
 
 import {
   decodeInstallRecord,

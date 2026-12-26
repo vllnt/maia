@@ -1,6 +1,6 @@
 import { Effect, FileSystem, Layer, PlatformError } from "effect";
 
-import { withHandleMethods } from "./file-handle.js";
+import { withHandleMethods } from "./update/index.js";
 
 /**
  * The operation that fails, and the paths it fails for. `skipsDescent` fails
