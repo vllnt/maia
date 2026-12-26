@@ -13,8 +13,8 @@ import { join } from "node:path";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
-import { launchScriptc, readBaselines } from "../native-gate.mjs";
 
+import { launchScriptc, readBaselines } from "./native-gate.mjs";
 import { checkProgram, countNames, fixedRuns } from "./native-outcome.mjs";
 import { nativeProgramRoots } from "./native-programs.mjs";
 

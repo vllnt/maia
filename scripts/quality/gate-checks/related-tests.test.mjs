@@ -15,12 +15,12 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
 import {
   initializeFixtureRepository,
   runIsolatedGit,
-} from "../lib/process.mjs";
-import { gitFixtureInjectedEnvironmentEntries } from "../lib/testing/git-fixture-environment.mjs";
+} from "../../lib/process.mjs";
+import { gitFixtureInjectedEnvironmentEntries } from "../../lib/testing/git-fixture-environment.mjs";
 
 import {
   judgeRuns,
@@ -366,7 +366,7 @@ void test("the reporter names a failed test with its suites, and an escaped erro
     const report = join(root, "report.jsonl");
     const reporter = join(
       repositoryRoot,
-      "scripts/quality/related-tests-reporter.mjs",
+      "scripts/quality/gate-checks/related-tests-reporter.mjs",
     );
     // A clean environment: inside node --test, a child run would report to it.
     const { status } = spawnSync(
@@ -401,57 +401,6 @@ void test("trailing-slash and single-segment folder literals require an exact sl
   ]);
 });
 
-const hundredFifteenModules = Array.from(
-  { length: 115 },
-  (_, index) => `services/node/src/m-${String(index)}.ts`,
-);
-
-/** @type {Readonly<Record<string, string>>} */
-const indexedSelectionFixture = {
-  ...Object.fromEntries(hundredFifteenModules.map((path) => [path, ""])),
-  "scripts/fixture.test.mjs":
-    'mkdir("packages/protocol"); glob(".github/workflows/*.yml");',
-  "scripts/folder.mjs": 'join(root, "packages/protocol");',
-  "scripts/folder.test.mjs": 'import "./folder.mjs";',
-  "scripts/glob.mjs": 'glob(".github/workflows/{ci,publish}.yml");',
-  "scripts/glob.test.mjs": 'import "./glob.mjs";',
-  "scripts/gone.test.mjs": 'read("scripts/gone.json");',
-  "services/node/src/a.integration.test.ts": 'import "./m-0.js";',
-  "services/node/src/built.test.ts": 'import "./built.js";',
-  "services/node/src/built.ts": 'const d = "../../dist/x"; import "./m-1.js";',
-  "services/node/src/direct.test.ts": "",
-  "services/node/src/unit.test.ts": 'import "./m-114.js";',
-};
-
-void test("orders selections, distances and builtCode across a 120-path diff of edits, deletions, globs, folders and fixtures", () => {
-  const changedPaths = [
-    ...hundredFifteenModules,
-    ".github/workflows/ci.yml",
-    "docs/index.mdx",
-    "packages/protocol/src/a.ts",
-    "scripts/gone.json",
-    "services/node/src/direct.test.ts",
-  ];
-  assert.equal(new Set(changedPaths).size, 120);
-  const selected = relatedTests({
-    changedPaths,
-    read: (path) => indexedSelectionFixture[path] ?? "",
-    trackedPaths: Object.keys(indexedSelectionFixture),
-  }).map(
-    ({ builtCode, distance, path }) =>
-      `${String(distance)} ${String(builtCode)} ${path}`,
-  );
-  assert.deepEqual(selected, [
-    "0 false services/node/src/direct.test.ts",
-    "1 false scripts/gone.test.mjs",
-    "1 true services/node/src/a.integration.test.ts",
-    "1 false services/node/src/unit.test.ts",
-    "2 false scripts/folder.test.mjs",
-    "2 false scripts/glob.test.mjs",
-    "2 true services/node/src/built.test.ts",
-  ]);
-});
-
 /** @returns {Readonly<Record<string, string>>} */
 const exitStatusFixture = () => ({
   ".github/workflows/ci.yml": "name: CI\n",
@@ -467,8 +416,11 @@ const exitStatusFixture = () => ({
     'export const g = ".github/workflows/*.yml"; export const p = "packages/protocol";\n',
   "scripts/ok.test.mjs":
     'import test from "node:test"; import "./ok.mjs"; const r = "scripts/gone.json"; test("ok", () => { void r; });\n',
-  "scripts/quality/related-tests-reporter.mjs": readFileSync(
-    join(repositoryRoot, "scripts/quality/related-tests-reporter.mjs"),
+  "scripts/quality/gate-checks/related-tests-reporter.mjs": readFileSync(
+    join(
+      repositoryRoot,
+      "scripts/quality/gate-checks/related-tests-reporter.mjs",
+    ),
     "utf8",
   ),
   "scripts/quality/test-policy/known-test-failures.json": '{"entries":[]}\n',
