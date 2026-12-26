@@ -12,11 +12,11 @@ import * as Schema from "effect/Schema";
 import {
   nativeNoticeHeading,
   verifyReleaseManifest,
-} from "../../../scripts/lib/native-release-artifacts.mjs";
-import { NODE_BUNDLE_FILES } from "../dist/bundle/index.js";
+} from "../../../../scripts/lib/native-release-artifacts.mjs";
+import { NODE_BUNDLE_FILES } from "../../dist/bundle/index.js";
+import { runBoundedProcess } from "../process-tree.mjs";
+import { requirePinnedNodeVersion } from "../runtime-version.mjs";
 
-import { runBoundedProcess } from "./process-tree.mjs";
-import { requirePinnedNodeVersion } from "./runtime-version.mjs";
 import { archiveStartupEvidence } from "./startup-evidence-archive.mjs";
 import {
   localUnqualifiedReferenceClass,
@@ -26,7 +26,7 @@ import {
   validateStartupReference,
 } from "./startup-reference.mjs";
 
-const packageDirectory = fileURLToPath(new URL("../", import.meta.url));
+const packageDirectory = fileURLToPath(new URL("../../", import.meta.url));
 const repositoryDirectory = resolve(packageDirectory, "../..");
 const nodeVersionFile = resolve(repositoryDirectory, ".node-version");
 const cliPackageDirectory = resolve(packageDirectory, "../../apps/cli");

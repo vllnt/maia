@@ -13,7 +13,7 @@ import { basename, resolve } from "node:path";
 import { env, stdout, version } from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
-const packageRoot = fileURLToPath(new URL("../", import.meta.url));
+const packageRoot = fileURLToPath(new URL("../../", import.meta.url));
 const repositoryRoot = resolve(packageRoot, "../..");
 const archiveRoot = resolve(repositoryRoot, ".artifacts/benchmarks");
 const reportPath = resolve(archiveRoot, "git-manager-migration-vitest.json");

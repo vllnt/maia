@@ -8,8 +8,8 @@ import { Effect, Layer, Result, Stream } from "effect";
 import {
   ModelProxyError,
   nodeUpstreamTransport,
-} from "../dist/model-proxy/index.js";
-import { UpstreamTransport } from "../dist/model-proxy/proxy.js";
+} from "../../dist/model-proxy/index.js";
+import { UpstreamTransport } from "../../dist/model-proxy/proxy.js";
 
 import {
   main,
@@ -20,8 +20,8 @@ import {
 } from "./model-proxy-latency.mjs";
 
 /**
- * @typedef {import("../dist/model-proxy/proxy.js").UpstreamRequest} UpstreamRequest
- * @typedef {import("../dist/model-proxy/proxy.js").ProxyResponse} ProxyResponse
+ * @typedef {import("../../dist/model-proxy/proxy.js").UpstreamRequest} UpstreamRequest
+ * @typedef {import("../../dist/model-proxy/proxy.js").ProxyResponse} ProxyResponse
  * @typedef {import("effect").Effect.Effect<ProxyResponse, ModelProxyError, import("effect").Scope.Scope>} Sent
  */
 
