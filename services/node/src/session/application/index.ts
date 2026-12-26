@@ -4,14 +4,14 @@ export {
   scheduleNewSessionActivation,
   scheduleResumedSession,
   type SessionActivationServices,
-} from "./activation.js";
-export { type ReadHeldTasks, showSessionHolding } from "./held.js";
+} from "./activation/index.js";
+export { type ReadHeldTasks, showSessionHolding } from "./observation/index.js";
 export {
   executeSessionMailboxRequest,
   isSessionMailboxRequest,
   type NotifyMessageRecipient,
   type SessionMailboxRequest,
-} from "./mailbox.js";
+} from "./observation/index.js";
 export {
   listSessionsWithAttention,
   observeSessions,
@@ -20,7 +20,7 @@ export {
   sessionListReads,
   type SessionListServices,
   type SessionObserveServices,
-} from "./observe.js";
+} from "./observation/index.js";
 export {
   createSessionRequest,
   endStoppedSessionRuntime,
@@ -32,7 +32,7 @@ export {
   type SessionRequestServices,
   startSessionRequest,
   stopSessionRequest,
-} from "./requests.js";
+} from "./requests/index.js";
 export {
   isSessionTriageRequest,
   triageSessionRequest,

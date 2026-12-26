@@ -12,40 +12,40 @@ import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
-import { defaultHeadroomConfig } from "../../configuration/index.js";
-import type { ExecutorRuntimeService } from "../../harness/conversation/index.js";
-import { executeHoldRequest } from "../../hold/index.js";
-import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import { defaultHeadroomConfig } from "../../../configuration/index.js";
+import type { ExecutorRuntimeService } from "../../../harness/conversation/index.js";
+import { executeHoldRequest } from "../../../hold/index.js";
+import { RepositoryInspector } from "../../../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
   toProtocolError,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
 import {
   CurrentNodeSettings,
   defaultNodeSettings,
-} from "../../settings/index.js";
-import { nodeDatabaseInternals } from "../../storage/database/index.js";
-import { LATEST_SCHEMA_VERSION } from "../../storage/schema/index.js";
-import { grantConnectionToProject } from "../../testing/connection-access.js";
+} from "../../../settings/index.js";
+import { nodeDatabaseInternals } from "../../../storage/database/index.js";
+import { LATEST_SCHEMA_VERSION } from "../../../storage/schema/index.js";
+import { grantConnectionToProject } from "../../../testing/connection-access.js";
 import {
   makeMigratedTestDatabaseFile,
   seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
-} from "../../testing/database.js";
+} from "../../../testing/database.js";
 import {
   steerUnsupported,
   testExecutorRegistry,
-} from "../../testing/fake-runtimes/index.js";
+} from "../../../testing/fake-runtimes/index.js";
 import {
   HostCapacity,
   type HostCapacityFacts,
   HostCapacityUnavailable,
   makeHeadroom,
-} from "../admission/index.js";
-import { readPlacement } from "../storage/index.js";
-import { sessionStartRequestDigest } from "../storage/record/index.js";
+} from "../../admission/index.js";
+import { readPlacement } from "../../storage/index.js";
+import { sessionStartRequestDigest } from "../../storage/record/index.js";
 
 import { executeSessionRequest } from "./requests.js";
 

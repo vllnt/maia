@@ -8,20 +8,20 @@ import { Effect } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
-import type { NodeDatabaseOperations } from "../../storage/database/operations/index.js";
+} from "../../../runtime/errors/index.js";
+import type { NodeDatabaseOperations } from "../../../storage/database/operations/index.js";
 import {
   sessionArchiveResultFromCommand,
   type SessionWorktreeRecord,
-} from "../storage/index.js";
+} from "../../storage/index.js";
 import {
   sessionArchiveRequestDigest,
   sessionLifecycleRequestDigest,
-} from "../storage/record/index.js";
+} from "../../storage/record/index.js";
 import {
   derivedCommandId,
   type SessionWorktreeService,
-} from "../worktree/index.js";
+} from "../../worktree/index.js";
 
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
 

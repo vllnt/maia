@@ -1,7 +1,7 @@
 import type { Session } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import { commitFencedSwitch } from "./switch/fence/index.js";
+import { commitFencedSwitch } from "../switch/fence/index.js";
 import {
   type InPlaceSwitchServices,
   resolveInPlacePlan,
@@ -9,7 +9,7 @@ import {
   type SwitchConfirmResult,
   switchDigest,
   type SwitchTarget,
-} from "./switch/index.js";
+} from "../switch/index.js";
 
 /** Previews an in-place switch without mutating storage. */
 export const previewInPlaceSwitch = Effect.fn("Session.previewInPlaceSwitch")(
@@ -70,7 +70,7 @@ export const confirmInPlaceSwitch = Effect.fn("Session.confirmInPlaceSwitch")(
   },
 );
 
-export { drainRuntimeUnder } from "./switch/fence/index.js";
+export { drainRuntimeUnder } from "../switch/fence/index.js";
 export {
   inPlaceSwitchedTarget,
   type InPlaceSwitchServices,
@@ -80,4 +80,4 @@ export {
   type SwitchedExecutor,
   switchedExecutor,
   type SwitchTarget,
-} from "./switch/index.js";
+} from "../switch/index.js";

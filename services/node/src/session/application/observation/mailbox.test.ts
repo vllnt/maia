@@ -5,15 +5,15 @@ import { SESSION_ROLE_DENIED_ERROR_CODE } from "@maiaos/protocol";
 import { Effect, Semaphore } from "effect";
 import { describe, expect } from "vitest";
 
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   makeMigratedTestDatabase,
   seedSessionTestProject,
-} from "../../testing/database.js";
+} from "../../../testing/database.js";
 import {
   createSessionMailbox,
   makeSessionMailboxDatabaseOperations,
-} from "../storage/mailbox/index.js";
+} from "../../storage/mailbox/index.js";
 
 import { executeSessionMailboxRequest } from "./mailbox.js";
 

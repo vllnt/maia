@@ -7,23 +7,23 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import { RepositoryInspector } from "../../project-workspace/repository/index.js";
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
-import type { ResolvedProfilePaths } from "../../runtime/index.js";
+import { RepositoryInspector } from "../../../project-workspace/repository/index.js";
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
+import type { ResolvedProfilePaths } from "../../../runtime/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
-} from "../../storage/database/index.js";
+} from "../../../storage/database/index.js";
 import {
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
-} from "../../testing/database.js";
-
-import { showSessionWithWorktree } from "./held.js";
+} from "../../../testing/database.js";
 import {
   executeChildSessionRequest,
   executeSessionRequest,
-} from "./requests.js";
+} from "../requests/index.js";
+
+import { showSessionWithWorktree } from "./held.js";
 
 const OPERATOR = {
   actorId: "actor_local_user",

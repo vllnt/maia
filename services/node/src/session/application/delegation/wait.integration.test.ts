@@ -11,11 +11,11 @@ import {
   interactionCliResult,
   interactionTestPlatform,
   runInteractionTestCli,
-} from "../../testing/built-interaction.js";
+} from "../../../testing/built-interaction.js";
 import {
   setUpAsPerson,
   startFakeExecutorNode,
-} from "../../testing/fake-executor-node.js";
+} from "../../../testing/fake-executor-node.js";
 
 type Waited = {
   readonly command: string;

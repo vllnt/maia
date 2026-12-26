@@ -1,13 +1,13 @@
 import { Effect } from "effect";
 
-import { readAutoResumeLimit } from "../../configuration/index.js";
-import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import { readAutoResumeLimit } from "../../../configuration/index.js";
+import type { NodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   type AutoResumeOperation,
   type AutoResumeOutcome,
   type AutoResumeRequest,
   logAutoResumeOutcome,
-} from "../resume/index.js";
+} from "../../resume/index.js";
 
 /**
  * Reads the cap. Call it before the start settles any cut turn, so an invalid
