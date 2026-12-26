@@ -28,7 +28,7 @@ import { formsOf, valueHolds } from "./secret-forms.mjs";
  * (`MAIA_BENCH_RECORD_LOG`) in a private scratch folder. After the
  * verifier, `<story>-<n>.json` holds the runner's record
  * (`MAIA_BENCH_EXPECTED`) and each reply, keyed as the stand-in CLI
- * (`fixtures/bench-stories/fake-maia.sh`) reads them, redacted
+ * (`fixtures/bench-stories/fakes/fake-maia.sh`) reads them, redacted
  * (`redacted`), and the scratch folder goes. A call that prints over
  * `CALL_BYTES`, or would take the log over `TOTAL_BYTES`, fails closed, as
  * does a recording of a secrets run that holds one of its values in any

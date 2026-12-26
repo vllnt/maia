@@ -17,7 +17,7 @@ import {
 /** The stand-in CLI that answers from a folder of replies. */
 const FAKE_MAIA = join(
   dirname(fileURLToPath(import.meta.url)),
-  "../fixtures/bench-stories/fake-maia.sh",
+  "../fixtures/bench-stories/fakes/fake-maia.sh",
 );
 
 /** The fence's refusal, as a restored Node gives it before any approval. */

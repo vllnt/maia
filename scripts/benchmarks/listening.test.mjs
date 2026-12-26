@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { writeProc } from "../fixtures/bench-stories/fake-proc.mjs";
+import { writeProc } from "../fixtures/bench-stories/fakes/fake-proc.mjs";
 
 import { listeningSockets } from "./listening.mjs";
 

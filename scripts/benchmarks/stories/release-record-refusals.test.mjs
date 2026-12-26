@@ -25,7 +25,7 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const verifier = join(here, "verifiers/release-record-refusals.mjs");
-const fake = join(here, "../../fixtures/bench-stories/fake-maia.sh");
+const fake = join(here, "../../fixtures/bench-stories/fakes/fake-maia.sh");
 const scratch = mkdtempSync(join(tmpdir(), "maia-release-record-refusals-"));
 test.after(() => {
   rmSync(scratch, { force: true, recursive: true });

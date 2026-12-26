@@ -506,7 +506,10 @@ void test("a recorded refusal keeps its status, code and message, and shows no v
 });
 
 /** The stand-in CLI the story cases' verifier reads its world through. */
-const FAKE_MAIA = join(root, "scripts/fixtures/bench-stories/fake-maia.sh");
+const FAKE_MAIA = join(
+  root,
+  "scripts/fixtures/bench-stories/fakes/fake-maia.sh",
+);
 
 /**
  * `world` as the stand-in CLI's replies, in a new folder under `folder`.

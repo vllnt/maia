@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 
 import { parse } from "yaml";
 
-import { writeProc } from "../../fixtures/bench-stories/fake-proc.mjs";
+import { writeProc } from "../../fixtures/bench-stories/fakes/fake-proc.mjs";
 import {
   initializeFixtureRepository,
   runCommand,
@@ -74,7 +74,7 @@ test.after(() => {
   if (existsSync(LOCKED_FOLDER)) chmodSync(LOCKED_FOLDER, 0o700);
   rmSync(scratch, { force: true, recursive: true });
 });
-const fake = join(stories, "../../fixtures/bench-stories/fake-maia.sh");
+const fake = join(stories, "../../fixtures/bench-stories/fakes/fake-maia.sh");
 
 /**
  * A cases module's runner record, written for the verifier to read: the
@@ -107,7 +107,7 @@ const casesExpected = (id) => {
 const auditTrail = /** @type {World} */ (
   JSON.parse(
     readFileSync(
-      join(stories, "../../fixtures/bench-stories/audit-trail.json"),
+      join(stories, "../../fixtures/bench-stories/trust/audit-trail.json"),
       "utf8",
     ),
   )
@@ -116,7 +116,10 @@ const auditTrail = /** @type {World} */ (
 const confirmTrail = /** @type {World} */ (
   JSON.parse(
     readFileSync(
-      join(stories, "../../fixtures/bench-stories/confirm-before-change.json"),
+      join(
+        stories,
+        "../../fixtures/bench-stories/trust/confirm-before-change.json",
+      ),
       "utf8",
     ),
   )
@@ -125,7 +128,10 @@ const confirmTrail = /** @type {World} */ (
 const parallelTrail = /** @type {World} */ (
   JSON.parse(
     readFileSync(
-      join(stories, "../../fixtures/bench-stories/parallel-sessions.json"),
+      join(
+        stories,
+        "../../fixtures/bench-stories/sessions/parallel-sessions.json",
+      ),
       "utf8",
     ),
   )
@@ -138,7 +144,7 @@ writeFileSync(cli, `#!/bin/sh\nexec /bin/sh "${fake}" "$@"\n`, { mode: 0o755 });
 const codex = join(scratch, "codex");
 writeFileSync(
   codex,
-  `#!/bin/sh\nexec /bin/sh "${join(stories, "../../fixtures/bench-stories/fake-codex.sh")}" "$@"\n`,
+  `#!/bin/sh\nexec /bin/sh "${join(stories, "../../fixtures/bench-stories/fakes/fake-codex.sh")}" "$@"\n`,
   { mode: 0o755 },
 );
 const [passing = "", failing = ""] = ["passing", "failing"].map((name) => {
@@ -1051,7 +1057,10 @@ const forkRun = forkRecord("healthy");
 const releaseChannels = /** @type {{ record: unknown; world: World }} */ (
   JSON.parse(
     readFileSync(
-      join(stories, "../../fixtures/bench-stories/release-channels.json"),
+      join(
+        stories,
+        "../../fixtures/bench-stories/updates/release-channels.json",
+      ),
       "utf8",
     ),
   )
@@ -1064,7 +1073,10 @@ const nodeReach =
   /** @type {{ proc: { foreign: string[]; processes: Array<{ parent: number; pid: number; sockets: string[] }> }; record: unknown; world: World }} */ (
     JSON.parse(
       readFileSync(
-        join(stories, "../../fixtures/bench-stories/node-reach.json"),
+        join(
+          stories,
+          "../../fixtures/bench-stories/networking/node-reach.json",
+        ),
         "utf8",
       ),
     )
@@ -1081,7 +1093,7 @@ const reachProc = writeProc(
 const setupFile = /** @type {{ record: unknown; world: World }} */ (
   JSON.parse(
     readFileSync(
-      join(stories, "../../fixtures/bench-stories/setup-file.json"),
+      join(stories, "../../fixtures/bench-stories/onboarding/setup-file.json"),
       "utf8",
     ),
   )
@@ -1093,7 +1105,10 @@ writeFileSync(setupFileRun, JSON.stringify(setupFile.record));
 const providerConnect = /** @type {{ record: unknown; world: World }} */ (
   JSON.parse(
     readFileSync(
-      join(stories, "../../fixtures/bench-stories/provider-connect.json"),
+      join(
+        stories,
+        "../../fixtures/bench-stories/onboarding/provider-connect.json",
+      ),
       "utf8",
     ),
   )

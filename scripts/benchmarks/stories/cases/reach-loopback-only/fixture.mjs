@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { writeProc } from "../../../../fixtures/bench-stories/fake-proc.mjs";
+import { writeProc } from "../../../../fixtures/bench-stories/fakes/fake-proc.mjs";
 import { makeTemporaryDirectory } from "../../../../lib/temporary-directory.mjs";
 import { copied } from "../../verifier-cases.mjs";
 
@@ -30,7 +30,7 @@ import { copied } from "../../verifier-cases.mjs";
 /** The story's committed fixture, which predates the runner's record format 2. */
 const FIXTURE = join(
   dirname(fileURLToPath(import.meta.url)),
-  "../../../../fixtures/bench-stories/reach-loopback-only.json",
+  "../../../../fixtures/bench-stories/networking/reach-loopback-only.json",
 );
 
 const {

@@ -37,11 +37,11 @@ import { runCommand } from "../../lib/process.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const verifier = join(here, "verifiers/update-keeps-two.mjs");
-const fake = join(here, "../../fixtures/bench-stories/fake-maia.sh");
+const fake = join(here, "../../fixtures/bench-stories/fakes/fake-maia.sh");
 /** @type {{ after: Recording; before: Recording }} */
 const recorded = JSON.parse(
   readFileSync(
-    join(here, "../../fixtures/bench-stories/update-keeps-two.json"),
+    join(here, "../../fixtures/bench-stories/updates/update-keeps-two.json"),
     "utf8",
   ),
 );

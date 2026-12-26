@@ -12,7 +12,7 @@ import process from "node:process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { writeProc } from "../../fixtures/bench-stories/fake-proc.mjs";
+import { writeProc } from "../../fixtures/bench-stories/fakes/fake-proc.mjs";
 import { runCommand } from "../../lib/process.mjs";
 
 /**
@@ -36,11 +36,11 @@ import { runCommand } from "../../lib/process.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const verifier = join(here, "verifiers/node-reach.mjs");
-const fake = join(here, "../../fixtures/bench-stories/fake-maia.sh");
+const fake = join(here, "../../fixtures/bench-stories/fakes/fake-maia.sh");
 /** @type {{ proc: Proc; record: Run; world: World }} */
 const recorded = JSON.parse(
   readFileSync(
-    join(here, "../../fixtures/bench-stories/node-reach.json"),
+    join(here, "../../fixtures/bench-stories/networking/node-reach.json"),
     "utf8",
   ),
 );

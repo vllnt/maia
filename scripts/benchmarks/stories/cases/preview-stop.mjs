@@ -18,7 +18,7 @@ const stories = join(dirname(fileURLToPath(import.meta.url)), "..");
 /** @type {{ record: Run; world: World }} */
 const recorded = JSON.parse(
   readFileSync(
-    join(stories, "../../fixtures/bench-stories/preview-stop.json"),
+    join(stories, "../../fixtures/bench-stories/sessions/preview-stop.json"),
     "utf8",
   ),
 );

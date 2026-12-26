@@ -37,11 +37,11 @@ import { runCommand } from "../../lib/process.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const verifier = join(here, "verifiers/board-task-text.mjs");
-const fake = join(here, "../../fixtures/bench-stories/fake-maia.sh");
+const fake = join(here, "../../fixtures/bench-stories/fakes/fake-maia.sh");
 /** @type {{ after: Recording; before: Recording }} */
 const recorded = JSON.parse(
   readFileSync(
-    join(here, "../../fixtures/bench-stories/board-task-text.json"),
+    join(here, "../../fixtures/bench-stories/sessions/board-task-text.json"),
     "utf8",
   ),
 );

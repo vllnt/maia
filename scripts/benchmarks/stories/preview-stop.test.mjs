@@ -28,11 +28,11 @@ import { runCommand } from "../../lib/process.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const verifier = join(here, "verifiers/preview-stop.mjs");
-const fake = join(here, "../../fixtures/bench-stories/fake-maia.sh");
+const fake = join(here, "../../fixtures/bench-stories/fakes/fake-maia.sh");
 /** @type {{ record: Run; world: World }} */
 const recorded = JSON.parse(
   readFileSync(
-    join(here, "../../fixtures/bench-stories/preview-stop.json"),
+    join(here, "../../fixtures/bench-stories/sessions/preview-stop.json"),
     "utf8",
   ),
 );
