@@ -5,9 +5,8 @@ import process from "node:process";
 
 import { parse } from "yaml";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-
-import { packageDirectories } from "./package-ownership.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { packageDirectories } from "../package-ownership.mjs";
 
 /**
  * Lean-development defaults: scripts and workflows keep a shared host's memory

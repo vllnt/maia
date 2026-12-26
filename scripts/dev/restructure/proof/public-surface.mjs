@@ -8,7 +8,7 @@ import { parseArgs } from "node:util";
 import ts from "typescript";
 
 import { runRepositoryGit } from "../../../lib/process.mjs";
-import { foldersOf } from "../../../quality/path-references.mjs";
+import { foldersOf } from "../../../quality/gate-checks/path-references.mjs";
 import { isDirectRun, repositoryRoot } from "../../environment.mjs";
 import { resolveSpecifier } from "../rewrite/imports.mjs";
 import { findSpecifiers } from "../rewrite/specifiers.mjs";

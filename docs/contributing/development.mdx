@@ -325,7 +325,7 @@ it.
 
 ### Lean-development check
 
-`pnpm check:static` (so CI too) runs `node scripts/quality/lean-development.mjs`.
+`pnpm check:static` (so CI too) runs `node scripts/quality/gate-checks/lean-development.mjs`.
 It reads every workspace `package.json` script and every workflow `run` and
 `command` value, and prints one line per finding, naming the file, the script
 and the missing default:
@@ -343,7 +343,7 @@ and the missing default:
 | Turborepo         | `turbo.json` keeps `"concurrency": "2"` (or 1).                                                                                           |
 
 A script that needs to differ gets a row in the `exceptions` list of its rule
-in `scripts/quality/lean-development.mjs`: the file, the script and a reason.
+in `scripts/quality/gate-checks/lean-development.mjs`: the file, the script and a reason.
 The check fails a row with no reason, and a row that no longer excuses a
 finding, so the list never goes stale. The colocated test proves each rule on
 temporary repositories.
@@ -540,7 +540,7 @@ Configuration names source paths as plain strings: CI path filters, turbo
 inputs, tsconfig excludes, package scripts, lint globs, baselines and shard
 weights. When a file moves, nothing fails; the filter or glob just stops
 matching. `pnpm check:static` (so CI too) and `pnpm check:changed` run
-`node scripts/quality/path-references.mjs`, which reads every such string in
+`node scripts/quality/gate-checks/path-references.mjs`, which reads every such string in
 CI, JSON, YAML, `*.config.*` and `scripts/` files and fails when it matches
 no tracked file or folder. It reads repository paths
 (`services/node/src/x.ts`, `scripts/lib/x.mjs`), paths relative to the

@@ -213,7 +213,7 @@ export const checks = [
       "never: configuration names source paths as plain strings, which no compiler checks",
     rule: "every source path that configuration, CI and tooling name exists",
     runs: "pre-push; CI static checks",
-    source: "scripts/quality/path-references.mjs",
+    source: "scripts/quality/gate-checks/path-references.mjs",
   }),
   solo({
     ci: "static checks job",

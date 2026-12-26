@@ -133,7 +133,7 @@ void test("only configuration and tooling files are read", () => {
   assert.ok(isScanned("apps/web/next.config.ts"));
   assert.ok(isScanned("services/node/scripts/latency/startup-budget.mjs"));
   assert.ok(!isScanned("services/node/src/pairing/store.ts"));
-  assert.ok(!isScanned("scripts/quality/path-references.test.mjs"));
+  assert.ok(!isScanned("scripts/quality/gate-checks/path-references.test.mjs"));
   assert.ok(!isScanned("scripts/quality/fixtures/case.json"));
   assert.ok(!isScanned("docs/contributing/development.mdx"));
   assert.ok(!isScanned(".gitleaks.toml"));
@@ -196,7 +196,9 @@ void test("a workspace's own tooling tests are rewritten by a move, and only gua
   assert.ok(isScanned("apps/web/scripts/front/one-ui.test.ts"));
   assert.ok(!isScanned("apps/web/scripts/product-copy/spec-boundary.test.ts"));
   assert.ok(isRewritten("apps/web/scripts/product-copy/spec-boundary.test.ts"));
-  assert.ok(!isRewritten("scripts/quality/path-references.test.mjs"));
+  assert.ok(
+    !isRewritten("scripts/quality/gate-checks/path-references.test.mjs"),
+  );
 });
 
 void test("a path into an extension's folder is a source path", () => {
