@@ -53,7 +53,7 @@ export const dependencyCounts = (root, workspaces) =>
     ];
   });
 
-const baselinePath = "scripts/quality/lint-policy-baseline.json";
+const baselinePath = "scripts/quality/lint-policy/lint-policy-baseline.json";
 
 /** The occurrence count of each source-organization entry. @param {Record<string, unknown>} baseline */
 const sourceOrganizationCounts = (baseline) =>

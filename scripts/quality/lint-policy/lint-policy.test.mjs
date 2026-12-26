@@ -12,8 +12,8 @@ import process from "node:process";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 
-import { repositoryRoot } from "../dev/environment.mjs";
-import { runCommand, runIsolatedGit } from "../lib/process.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
+import { runCommand, runIsolatedGit } from "../../lib/process.mjs";
 
 import {
   checkLintPolicy,
@@ -70,7 +70,7 @@ const runPolicyInBoundedChild = (root) => {
 /** @param {string} root */
 const runWorkingPolicyInBoundedChild = (root) => {
   const policyUrl = pathToFileURL(
-    join(repositoryRoot, "scripts", "quality", "lint-policy.mjs"),
+    join(import.meta.dirname, "lint-policy.mjs"),
   ).href;
   const program = [
     `import { checkLintPolicy } from ${JSON.stringify(policyUrl)};`,
