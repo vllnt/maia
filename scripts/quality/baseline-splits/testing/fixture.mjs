@@ -13,7 +13,7 @@ export const fix =
 export const lintPath = "scripts/quality/lint-policy-baseline.json";
 const escapesPath = "scripts/quality/type-escapes-baseline.json";
 export const graphPath = "scripts/quality/dependency-graph-baseline.json";
-export const exclusionsPath = "apps/web/config/playwright.ci-exclusions.json";
+export const exclusionsPath = "apps/web/config/ci-exclusions.json";
 
 export const original = "pkg/src/original.ts";
 export const part = "pkg/src/original-part.ts";

@@ -35,7 +35,7 @@ const graph = covered("dependency-graph-baseline.json");
 const reachable = covered("reachable-files-baseline.json");
 const native = covered("native-gate-baselines.json");
 const escapes = covered("type-escapes-baseline.json");
-const exclusions = covered("playwright.ci-exclusions.json");
+const exclusions = covered("ci-exclusions.json");
 
 /**
  * One format: the base's document, one with an entry added, one with an
@@ -220,7 +220,7 @@ void test("a type import that turns static and closes a static cycle still fails
 });
 
 void test("a test CI leaves out of the web E2E job is never added, and its cause may change", () => {
-  const exclusions = covered("apps/web/config/playwright.ci-exclusions.json");
+  const exclusions = covered("apps/web/config/ci-exclusions.json");
   const entry = { cause: "product", owner: "web app", why: "a reason" };
   const base = { "shell/a.spec.ts": { "a test": entry } };
   const added = { "shell/a.spec.ts": { "a test": entry, "b test": entry } };

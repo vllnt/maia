@@ -24,10 +24,7 @@ const escaped = (text: string) =>
  */
 const CI_EXCLUDED = Object.entries(
   JSON.parse(
-    readFileSync(
-      new URL("config/playwright.ci-exclusions.json", import.meta.url),
-      "utf8",
-    ),
+    readFileSync(new URL("config/ci-exclusions.json", import.meta.url), "utf8"),
   ) as Exclusions,
 ).flatMap(([file, tests]) =>
   Object.entries(tests).flatMap(([title, { projects }]) =>

@@ -86,10 +86,7 @@ export const baselines = [
   },
   { path: "scripts/quality/reachable-files-baseline.json" },
   // The tests CI leaves out of the web E2E job (apps/web/playwright.config.ts).
-  {
-    keysAt: "apps/web/e2e",
-    path: "apps/web/config/playwright.ci-exclusions.json",
-  },
+  { keysAt: "apps/web/e2e", path: "apps/web/config/ci-exclusions.json" },
   { path: "scripts/quality/type-escapes-baseline.json" },
   {
     path: "scripts/quality/native-gate-baselines.json",
