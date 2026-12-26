@@ -1,3 +1,4 @@
+export { readInputMode, runInputTwoPhase } from "./input-two-phase.js";
 export {
   askToConfirm,
   canPrompt,
@@ -6,11 +7,9 @@ export {
   EXIT_CANCELLED,
   peekStdin,
   promptOrRefuse,
-  readInputMode,
   readPipedPreview,
   readTwoPhaseMode,
   requestedTwoPhaseMode,
-  runInputTwoPhase,
   runTwoPhase,
   TWO_PHASE_FLAGS,
   type TwoPhaseMode,

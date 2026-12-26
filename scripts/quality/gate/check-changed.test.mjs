@@ -26,7 +26,7 @@ import {
   parseAcceptances,
 } from "../../metrics/verdict/index.mjs";
 import { localChangedPaths, scopeForPaths } from "../change-scope.mjs";
-import { maximumToolingFiles } from "../related-tests.mjs";
+import { maximumToolingFiles } from "../gate-checks/related-tests.mjs";
 
 import {
   ciOnlySuites,
@@ -309,7 +309,7 @@ void test("a script a package reaches adds the tooling checks to its packages", 
 
 void test("a quality script and a Markdown file plan the tooling checks and no package step", () => {
   const changedPaths = [
-    "scripts/quality/documentation-policy.mjs",
+    "scripts/quality/documentation/documentation-policy.mjs",
     "docs/contributing/development.mdx",
   ];
   const scope = scopeForPaths(repositoryRoot, changedPaths);

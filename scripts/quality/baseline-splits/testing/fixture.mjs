@@ -12,7 +12,8 @@ export const fix =
   "fix the code instead; a baseline never grows (docs/contributing/development.mdx#baselines-never-grow)";
 export const lintPath = "scripts/quality/lint-policy/lint-policy-baseline.json";
 const escapesPath = "scripts/quality/shrink/type-escapes-baseline.json";
-export const graphPath = "scripts/quality/dependency-graph-baseline.json";
+export const graphPath =
+  "scripts/quality/import-graph/dependency-graph-baseline.json";
 export const exclusionsPath = "apps/web/config/ci-exclusions.json";
 
 export const original = "pkg/src/original.ts";

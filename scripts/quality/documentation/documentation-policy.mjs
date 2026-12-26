@@ -13,19 +13,19 @@ import { resolve } from "node:path";
 import process from "node:process";
 import { TextDecoder } from "node:util";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-
-import { checks } from "./arch/architecture-manifest.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { checks } from "../arch/architecture-manifest.mjs";
 import {
   checkGuidePairs,
   checkInstructionBudgets,
   repositoryBudgets,
-} from "./ci-guards/instruction-budget.mjs";
-import { checkPlanningMaterial } from "./ci-guards/planning-material.mjs";
+} from "../ci-guards/instruction-budget.mjs";
+import { checkPlanningMaterial } from "../ci-guards/planning-material.mjs";
+
 import {
   checkArchitecturePageDrift,
   checkDocumentationDrift,
-} from "./documentation/documentation-drift.mjs";
+} from "./documentation-drift.mjs";
 
 const componentContainers = ["apps", "packages", "services"];
 const importantFolders = [
