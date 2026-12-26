@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import type { ProcessResourceLaunchRequest } from "../../../runtime/process/resource/index.js";
+import type { ProcessResourceLaunchRequest } from "../../../../runtime/process/resource/index.js";
 
 import type { TraceEvent } from "./trace.js";
 
