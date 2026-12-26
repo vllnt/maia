@@ -23,10 +23,7 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../../storage/schema/index.js";
-import {
-  grantConnectionToProject,
-  grantTestConnection,
-} from "../../../testing/connection-access.js";
+import { grantConnectionToProject } from "../../../testing/connection-access.js";
 import {
   seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,
@@ -43,6 +40,7 @@ import {
 } from "../requests/index.js";
 
 import { spawnDigest } from "./delegate.js";
+import { GATEWAY_ID, seedGateway } from "./testing/fixture.js";
 
 // Each test opens two Nodes on real SQLite, which a loaded host takes longer than the default 5 s to do.
 vi.setConfig({ testTimeout: 30_000 });
@@ -66,25 +64,6 @@ const inspector = RepositoryInspector.of({
   inspect: () => Effect.die("unexpected inspection"),
   revalidate: () => Effect.void,
 });
-
-/** The gateway account each test Node also holds; a gateway serves any executor the request names. */
-const GATEWAY_ID = "connection_gateway";
-
-const seedGateway = (database: DatabaseSync, projectId: string): void => {
-  database
-    .prepare(
-      `INSERT INTO connections(connection_id, name, executor, config_root_kind,
-        config_root_path, state, max_concurrent_sessions, revision, created_at, updated_at)
-       VALUES (?, 'gateway', 'codex-cli', 'maia-managed', '/accounts/gateway', 'enabled', 4, 1, ?, ?)`,
-    )
-    .run(GATEWAY_ID, sessionTestRecordedAt, sessionTestRecordedAt);
-  database
-    .prepare(
-      "INSERT INTO connection_gateways(connection_id, base_url, created_at) VALUES (?, 'https://gateway.example.com', ?)",
-    )
-    .run(GATEWAY_ID, sessionTestRecordedAt);
-  grantTestConnection(database, GATEWAY_ID, { id: projectId, kind: "project" });
-};
 
 const openDatabase = (
   root: string,
