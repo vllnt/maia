@@ -30,7 +30,7 @@ import {
   applyMigrations,
   LATEST_SCHEMA_VERSION,
 } from "../../storage/schema/index.js";
-import { isPrivateJournalRead } from "../../testing/journal-private-reads.js";
+import { isPrivateJournalRead } from "../../testing/storage/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,

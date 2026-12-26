@@ -21,7 +21,7 @@ import {
   visitDatabase,
   withSidecars,
   writeOrphanedWal,
-} from "../../../testing/database-files.js";
+} from "../../../testing/storage/index.js";
 import {
   LATEST_SCHEMA_VERSION,
   readPragmaNumber,

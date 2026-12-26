@@ -7,7 +7,7 @@ import {
   fileDigestOf,
   setDigestOf,
   skillDigestOf,
-} from "../skills-sync/index.js";
+} from "../../skills-sync/index.js";
 
 /** One skill folder: each file as a path and its text. */
 export type SkillFolder = readonly (readonly [path: string, text: string])[];

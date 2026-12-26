@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 
 import { Effect } from "effect";
 
-import { makePreviewProofs } from "../session/preview-proof/index.js";
-import type { NodeDatabaseResource } from "../storage/database/index.js";
+import { makePreviewProofs } from "../../session/preview-proof/index.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
 
 type KnowledgeOperations = Pick<
   NodeDatabaseResource,

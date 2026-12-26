@@ -13,7 +13,7 @@ import {
   interactionFixture,
   listRequest,
   showRequest,
-} from "../../testing/interaction.js";
+} from "../../testing/storage/index.js";
 
 it.effect("identifier words never become global selectors", () =>
   Effect.gen(function* () {

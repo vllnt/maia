@@ -21,7 +21,7 @@ import type {
 } from "../../session/worktree/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import { makeMemorySecretStore } from "../../testing/access/index.js";
-import { fixtureControlServices } from "../../testing/control-services.js";
+import { fixtureControlServices } from "../../testing/commands/index.js";
 import {
   steerUnsupported,
   testRegistration,

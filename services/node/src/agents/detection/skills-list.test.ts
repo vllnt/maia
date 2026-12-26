@@ -23,7 +23,7 @@ import { afterEach, describe, expect, it as plain } from "vitest";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
 import { SharedReadDenialError } from "../../runtime/process/resource/index.js";
-import { passedVariables } from "../../testing/launcher-environment.js";
+import { passedVariables } from "../../testing/commands/index.js";
 import { PINNED_SKILLS_LIST_OUTPUT } from "../testing/pinned-skills-output.js";
 import { makeSkillsTestManager } from "../testing/skills-manager.js";
 

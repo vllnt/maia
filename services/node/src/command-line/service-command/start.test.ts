@@ -8,14 +8,12 @@ import { expect } from "vitest";
 import {
   cli,
   cliOn,
+  fakeServiceManager,
   fakeSystemd,
   jsonOf,
-} from "../../testing/service-command-cli.js";
-import {
-  fakeServiceManager,
   SERVICE_LABEL,
   serviceWorld,
-} from "../../testing/user-service.js";
+} from "../../testing/commands/index.js";
 
 layer(NodeFileSystem.layer)("maia-node service", (it) => {
   it.effect(

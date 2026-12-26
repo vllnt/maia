@@ -14,7 +14,7 @@ import {
   leavingUntouched,
   scopedConnection,
   scopedDirectory,
-} from "../../../testing/database-files.js";
+} from "../../../testing/storage/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,

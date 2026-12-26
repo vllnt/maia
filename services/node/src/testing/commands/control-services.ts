@@ -1,5 +1,5 @@
-import type { executeLocalControlRequest } from "../application/index.js";
-import type { NodeDatabaseResource } from "../storage/database/index.js";
+import type { executeLocalControlRequest } from "../../application/index.js";
+import type { NodeDatabaseResource } from "../../storage/database/index.js";
 
 type ControlServices = Parameters<typeof executeLocalControlRequest>[0];
 

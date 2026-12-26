@@ -2,8 +2,8 @@ import { dirname } from "node:path";
 
 import { Effect, FileSystem } from "effect";
 
-import { type NodeCliIo, runNodeCli } from "../command-line/index.js";
-import { ProfilePaths } from "../runtime/index.js";
+import { type NodeCliIo, runNodeCli } from "../../command-line/index.js";
+import { ProfilePaths } from "../../runtime/index.js";
 
 import { visitDatabase, writeDatabase } from "./database-files.js";
 

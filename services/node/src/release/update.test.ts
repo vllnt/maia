@@ -8,7 +8,7 @@ import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
 
 import { LATEST_SCHEMA_VERSION } from "../storage/schema/index.js";
-import { migratedTo, writeDatabase } from "../testing/database-files.js";
+import { migratedTo, writeDatabase } from "../testing/storage/index.js";
 import {
   CANARY_2,
   crashingServices,

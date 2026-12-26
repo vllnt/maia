@@ -37,7 +37,7 @@ import {
 } from "../runtime/process/resource/integration-authorization/index.js";
 import { nodeDatabaseInternals } from "../storage/database/index.js";
 import { configureDatabase } from "../storage/schema/index.js";
-import { scopedDirectory } from "../testing/database-files.js";
+import { scopedDirectory } from "../testing/storage/index.js";
 
 import {
   codexIntegrationApplication,

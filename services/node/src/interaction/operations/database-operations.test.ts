@@ -15,7 +15,7 @@ import {
   databaseSnapshot,
   interactionFixture,
   seedInteractionFixtureDatabase,
-} from "../../testing/interaction.js";
+} from "../../testing/storage/index.js";
 import {
   MAX_RETAINED_INTERACTIONS,
   MAX_SESSION_INTERACTIONS,

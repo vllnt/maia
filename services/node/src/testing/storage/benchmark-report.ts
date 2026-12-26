@@ -27,7 +27,7 @@ export const writeBenchmarkReport = (
     const filesystem = yield* FileSystem.FileSystem;
     const directory = join(
       import.meta.dirname,
-      "../../../../.artifacts/benchmarks",
+      "../../../../../.artifacts/benchmarks",
     );
     yield* filesystem.makeDirectory(directory, { recursive: true });
     yield* filesystem.writeFileString(

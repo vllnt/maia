@@ -4,13 +4,14 @@ import { Effect } from "effect";
 import { expect } from "vitest";
 
 import { LATEST_SCHEMA_VERSION } from "../../storage/schema/index.js";
-import { migratedTo, scopedDirectory } from "../../testing/database-files.js";
 import {
+  migratedTo,
   olderSchema,
   prepareProfile,
   run,
+  scopedDirectory,
   VERSION,
-} from "../../testing/state-check-cli.js";
+} from "../../testing/storage/index.js";
 
 layer(NodeFileSystem.layer)("maia-node state check", (it) => {
   it.effect("prints a readable line per profile without --json", () =>
