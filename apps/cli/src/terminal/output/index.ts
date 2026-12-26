@@ -1,14 +1,16 @@
 export {
-  type CliLiveTerminal,
-  type CliOutputAudience,
   type CliTerminalEvent,
   type CliTerminalEventsResult,
+  projectTerminalEventsResult,
+} from "./compact-events.js";
+export {
+  type CliLiveTerminal,
+  type CliOutputAudience,
   type CliTerminalListItem,
   type CliTerminalListResult,
   type CliTerminalReadResult,
   type CliTerminalShowResult,
   type CliTerminalShowTerminal,
-  projectTerminalEventsResult,
   projectTerminalListResult,
   projectTerminalReadResult,
   projectTerminalShowResult,

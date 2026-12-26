@@ -15,9 +15,11 @@ import {
 } from "@maiaos/sdk";
 
 import {
-  projectTerminalChunk,
   projectTerminalEvent,
   projectTerminalEventsResult,
+} from "./compact-events.js";
+import {
+  projectTerminalChunk,
   projectTerminalListItem,
   projectTerminalListResult,
   projectTerminalReadResult,
