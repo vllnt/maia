@@ -23,6 +23,10 @@ import {
   type SessionWorktreeService,
 } from "../../worktree/index.js";
 
+import { codingSessionsUnavailable } from "./operations/index.js";
+
+export { codingSessionsUnavailable } from "./operations/index.js";
+
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
 
 export type SessionArchiveServices = {
@@ -44,12 +48,6 @@ const STOPPABLE_STATES = new Set<Session["state"]>([
   "running",
   "starting",
 ]);
-
-export const codingSessionsUnavailable = () =>
-  makeNodeRuntimeError(
-    "command_not_implemented",
-    "Coding Sessions are not enabled by this node.",
-  );
 
 const conflict = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("storage_conflict", message, true);
