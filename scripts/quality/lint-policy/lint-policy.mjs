@@ -24,7 +24,7 @@ import {
 import { checkTestQuality } from "../../eslint/test-quality/index.mjs";
 import { readStagedFiles } from "../../hooks/staged-files/staged-files.mjs";
 import { runChecked } from "../../lib/process.mjs";
-import { checkDependencyGraph } from "../dependency-graph.mjs";
+import { checkDependencyGraph } from "../import-graph/dependency-graph.mjs";
 import { checkPackageOwnership } from "../import-graph/package-ownership.mjs";
 import { checkReachableFiles } from "../import-graph/reachable-files.mjs";
 

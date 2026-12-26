@@ -6,8 +6,10 @@ import process from "node:process";
 
 import ts from "typescript";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { listSourcePaths } from "../eslint/source-organization/index.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
+import { listSourcePaths } from "../../eslint/source-organization/index.mjs";
+
+import { compare, cyclicComponents } from "./dependency-graph-cycles.mjs";
 
 /**
  * The dependency graph ratchet: the import cycles of production source under
@@ -43,7 +45,8 @@ import { listSourcePaths } from "../eslint/source-organization/index.mjs";
  * @typedef {Readonly<{ diagnostics: ReadonlyArray<string>; graph: Graph }>} Scan
  */
 
-export const baselinePath = "scripts/quality/dependency-graph-baseline.json";
+export const baselinePath =
+  "scripts/quality/import-graph/dependency-graph-baseline.json";
 export const levels = /** @type {const} */ ([
   "static",
   "withLazy",
@@ -202,55 +205,6 @@ const parseSpecifiers = (path, text) => {
   );
   return found;
 };
-
-/**
- * Tarjan's strongly connected components with more than one file or a self
- * edge, each sorted, in sorted order.
- * @param {ReadonlyMap<string, ReadonlyArray<string>>} graph
- * @returns {Array<Array<string>>}
- */
-export const cyclicComponents = (graph) => {
-  /** @type {Map<string, number>} */
-  const order = new Map();
-  /** @type {Map<string, number>} */
-  const low = new Map();
-  /** @type {Array<string>} */
-  const stack = [];
-  /** @type {Array<Array<string>>} */
-  const found = [];
-  /** @param {string} node */
-  const lowOf = (node) => low.get(node) ?? 0;
-  /** @param {string} node */
-  const close = (node) => {
-    const members = stack.splice(stack.lastIndexOf(node)).sort(compare);
-    if (members.length > 1 || (graph.get(node) ?? []).includes(node))
-      found.push(members);
-  };
-  /** @param {string} node */
-  const visit = (node) => {
-    order.set(node, order.size);
-    low.set(node, order.size - 1);
-    stack.push(node);
-    (graph.get(node) ?? [])
-      .filter((target) => graph.has(target))
-      .forEach((target) => {
-        if (!order.has(target)) visit(target);
-        if (stack.includes(target))
-          low.set(node, Math.min(lowOf(node), lowOf(target)));
-      });
-    if (lowOf(node) === order.get(node)) close(node);
-  };
-  [...graph.keys()].sort(compare).forEach((node) => {
-    if (!order.has(node)) visit(node);
-  });
-  return found.sort((a, b) => compare(a[0] ?? "", b[0] ?? ""));
-};
-
-/** Locale-independent order. @param {string} left @param {string} right */
-function compare(left, right) {
-  if (left === right) return 0;
-  return left < right ? -1 : 1;
-}
 
 /** @param {unknown} value @returns {value is Readonly<Record<string, unknown>>} */
 const isRecord = (value) =>
@@ -529,7 +483,7 @@ const covers = (wide, narrow) => {
 const sameComponent = (left, right) =>
   covers(left, right) && covers(right, left);
 
-const hint = `Remove the dependency that closes the cycle; after a shrink run "node scripts/quality/dependency-graph.mjs --prune" and commit ${baselinePath}.`;
+const hint = `Remove the dependency that closes the cycle; after a shrink run "node scripts/quality/import-graph/dependency-graph.mjs --prune" and commit ${baselinePath}.`;
 
 /** @param {string} edge a `<kind> <target>` entry */
 const targetOf = (edge) => edge.slice(edge.indexOf(" ") + 1);
@@ -732,13 +686,13 @@ const recordFindings = (joined, { splitParts: recorded = {} }) => [
     .filter(([part, original]) => recorded[part] !== original)
     .map(
       ([part, original]) =>
-        `${baselinePath}: ${part} joined the cycle of ${original} as a split part and is not recorded in splitParts; run node scripts/quality/dependency-graph.mjs --prune.`,
+        `${baselinePath}: ${part} joined the cycle of ${original} as a split part and is not recorded in splitParts; run node scripts/quality/import-graph/dependency-graph.mjs --prune.`,
     ),
   ...Object.entries(recorded)
     .filter(([part, original]) => joined.get(part) !== original)
     .map(
       ([part, original]) =>
-        `${baselinePath}: the split part ${part} recorded in splitParts no longer joins the cycle of ${original}; run node scripts/quality/dependency-graph.mjs --prune.`,
+        `${baselinePath}: the split part ${part} recorded in splitParts no longer joins the cycle of ${original}; run node scripts/quality/import-graph/dependency-graph.mjs --prune.`,
     ),
 ];
 
@@ -996,3 +950,5 @@ if (isDirectRun(import.meta.url)) {
     process.exitCode = 1;
   }
 }
+
+export { cyclicComponents } from "./dependency-graph-cycles.mjs";

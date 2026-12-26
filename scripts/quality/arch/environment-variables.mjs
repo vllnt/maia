@@ -3,8 +3,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 
-import { WEBHOOK_SECRET_ENV_PREFIX } from "../../packages/protocol/src/webhooks/policy.ts";
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { WEBHOOK_SECRET_ENV_PREFIX } from "../../../packages/protocol/src/webhooks/policy.ts";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
 
 /**
  * Environment variable lint (CFG-1b, CFG-1i): a person runs Maia with no
@@ -144,7 +144,7 @@ export const ENVIRONMENT_VARIABLE_FAMILIES = [WEBHOOK_SECRET_ENV_PREFIX];
 /** @typedef {Readonly<{ name: string; where: string }>} Read */
 /** @typedef {Readonly<{ build?: ReadonlyArray<string>; constant?: ReadonlyArray<string>; internal?: ReadonlyArray<string>; platform?: ReadonlyArray<string>; removed?: ReadonlyArray<string>; test?: ReadonlyArray<string>; user?: ReadonlyArray<string> }>} Registry */
 
-const SELF = "scripts/quality/environment-variables.mjs";
+const SELF = "scripts/quality/arch/environment-variables.mjs";
 const LAUNCHER = "services/node/scripts/bundle/maia-node-launcher.mjs";
 const SOURCE_FOLDERS = ["native", "src", "src-tauri/src"];
 const SKIPPED_FOLDERS = new Set([

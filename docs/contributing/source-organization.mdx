@@ -283,9 +283,9 @@ engine keeps the [Effect-boundary baseline](./effect.mdx#baseline).
 
 ### Dependency graph baseline
 
-`scripts/quality/dependency-graph.mjs` (part of `pnpm lint:policy`, so of
+`scripts/quality/import-graph/dependency-graph.mjs` (part of `pnpm lint:policy`, so of
 `pnpm check:changed` and CI) resolves every import under each workspace `src/`
-to a source file and records, in `scripts/quality/dependency-graph-baseline.json`:
+to a source file and records, in `scripts/quality/import-graph/dependency-graph-baseline.json`:
 exact edges inside recorded cycles and membership by kind; new acyclic edges
 are free; [package ownership](#package-ownership) checks package edges.
 
@@ -303,7 +303,7 @@ The check fails on a cycle that no recorded one covers, on a new edge inside a
 recorded cycle, and on a recorded cycle that changed or is gone. A swap of equal
 size or a reversed edge therefore fails. There is no accept mode: a new cycle is
 removed, never recorded. After you shrink a cycle, run
-`node scripts/quality/dependency-graph.mjs --prune` and commit the smaller
+`node scripts/quality/import-graph/dependency-graph.mjs --prune` and commit the smaller
 file; `--prune` refuses while anything is new or unresolved. To read an entry,
 look at its level first: a `static` cycle can fail at load time, a `withLazy`
 one when the lazy path runs, a `withTypes` one only couples types. A full scan

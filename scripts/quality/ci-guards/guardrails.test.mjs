@@ -8,7 +8,7 @@ import { fileURLToPath, URL } from "node:url";
 import { parse } from "yaml";
 
 import { planGate } from "../gate/check-changed.mjs";
-import { toolsPath } from "../native-gate.mjs";
+import { toolsPath } from "../native-gate/native-gate.mjs";
 
 /**
  * The guardrail map (docs/contributing/development.mdx#guardrail-map): CI is

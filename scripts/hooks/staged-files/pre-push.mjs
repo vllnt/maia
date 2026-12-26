@@ -537,7 +537,7 @@ export const draftStep = (root, base, environment) => {
   return timeStep("Pull request draft", async () => {
     const description = readDraft(resolve(root, file));
     if (typeof description !== "string") return { fix, ...description };
-    const { textFindings } = await import("../../quality/pre-critic.mjs");
+    const { textFindings } = await import("../../quality/gate/pre-critic.mjs");
     const { findings, unverified } = textFindings({
       base,
       description,

@@ -148,7 +148,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/dev/environment.mjs",
-        "$TURBO_ROOT$/scripts/quality/verify-protocol-public-declarations.mjs"
+        "$TURBO_ROOT$/scripts/quality/arch/verify-protocol-public-declarations.mjs"
       ],
       "outputs": ["dist/**"]
     },

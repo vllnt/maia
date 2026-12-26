@@ -53,7 +53,7 @@ const noted = <TResult>(
   return answer;
 };
 
-/** The five operations the SDK's flow composes, on the page's client, with each step's refusal kept. */
+/** The operations the SDK's flow composes, on the page's client, with each step's refusal kept. */
 const observed = (
   client: LocalNodeClient,
   refusals: Refusals,
@@ -64,6 +64,7 @@ const observed = (
       "session.create",
       client.createSession(parameters, options),
     ),
+  getReceipt: (parameters, options) => client.getReceipt(parameters, options),
   listWorkspaces: (parameters, options) =>
     client.listWorkspaces(parameters, options),
   sendTurn: (parameters, options) =>

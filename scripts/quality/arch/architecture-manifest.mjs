@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 
 import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
 import { runCommand } from "../../lib/process.mjs";
-import { gateRunsLocally } from "../native-gate.mjs";
+import { gateRunsLocally } from "../native-gate/native-gate.mjs";
 import { NATIVE_UNAVAILABLE } from "../test-diff.mjs";
 
 /**
@@ -92,7 +92,7 @@ export const checks = [
         owner: tooling,
         removal: atZero,
         rule: "no new import cycles",
-        source: "scripts/quality/dependency-graph.mjs",
+        source: "scripts/quality/import-graph/dependency-graph.mjs",
       },
       {
         id: "maia-effect-baseline",
@@ -159,19 +159,19 @@ export const checks = [
       "--import",
       "./scripts/lib/test-environment.mjs",
       "--test",
-      "scripts/quality/protocol-public-exports.test.mjs",
+      "scripts/quality/arch/protocol-public-exports.test.mjs",
     ],
     id: "protocol-public-exports",
     owner: "protocol maintainers",
     removal: "when the catalog lock covers the public exports",
     rule: "@maiaos/protocol publishes exactly its snapshot of names",
     runs: "pnpm test:tooling; CI test",
-    script: "scripts/quality/protocol-public-exports.test.mjs",
-    source: "scripts/quality/protocol-public-exports.mjs",
+    script: "scripts/quality/arch/protocol-public-exports.test.mjs",
+    source: "scripts/quality/arch/protocol-public-exports.mjs",
   }),
   solo({
     ci: "no CI job",
-    command: ["scripts/quality/native-gate.mjs", "--all"],
+    command: ["scripts/quality/native-gate/native-gate.mjs", "--all"],
     id: "native-gate",
     local: gateRunsLocally(repositoryRoot),
     owner: tooling,
@@ -180,7 +180,7 @@ export const checks = [
     rule: "a package compiled by scriptc has no Node island or blocker, and its dynamic statements and fences only shrink",
     runs: "pnpm native:gate <package>; the native canary's pinned dispatch",
     skip: "nothing has a baseline, or the pinned scriptc is not installed in scripts/quality/native (the gate's first run downloads about 0.8 GB)",
-    source: "scripts/quality/native-gate.mjs",
+    source: "scripts/quality/native-gate/native-gate.mjs",
   }),
   solo({
     ci: "web E2E job",
@@ -221,7 +221,7 @@ export const checks = [
     removal: "never: settings move to config files, and the list only shrinks",
     rule: "every environment variable is declared and read",
     runs: "CI static checks",
-    source: "scripts/quality/environment-variables.mjs",
+    source: "scripts/quality/arch/environment-variables.mjs",
   }),
   solo({
     ci: "static checks job",
@@ -287,7 +287,7 @@ export const checks = [
   }),
   {
     ci: "static checks job",
-    command: ["scripts/quality/documentation-policy.mjs"],
+    command: ["scripts/quality/documentation/documentation-policy.mjs"],
     id: "documentation-policy",
     local: true,
     rules: [
@@ -307,7 +307,7 @@ export const checks = [
       },
     ],
     runs: "pnpm lint:documentation; CI static checks",
-    script: "scripts/quality/documentation-policy.mjs",
+    script: "scripts/quality/documentation/documentation-policy.mjs",
   },
   solo({
     ci: "genericity workflow",

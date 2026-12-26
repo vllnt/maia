@@ -20,7 +20,7 @@ export {
   type TurnRequestServices,
   wakeQueuedTurn,
   wakeSessionQueue,
-} from "./runtime.js";
+} from "./runtime/index.js";
 export { sendTurnRequest } from "./send.js";
-export { steerPreviewRequest } from "./steer.js";
+export { steerPreviewRequest } from "./steer/index.js";
 export { steerConfirmRequest } from "./steer-confirm.js";
