@@ -1,4 +1,4 @@
-import { migrationOneHundredSeventeenSql } from "../v110-v119/index.js";
+import { migrationOneHundredSeventeenSql } from "../../v110-v119/index.js";
 
 /**
  * The integrations version 120 admits and the one Session owner kind each

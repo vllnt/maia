@@ -8,16 +8,16 @@ import { defineConfig } from "@playwright/test";
  */
 export default defineConfig({
   fullyParallel: false,
-  outputDir: "../../.artifacts/playwright/web-primitives",
+  outputDir: "../../../.artifacts/playwright/web-primitives",
   projects: [{ name: "cli" }],
   reporter: [
     ["line"],
     [
-      "./e2e/primitives/report.ts",
-      { outputFile: "../../.artifacts/playwright/primitives-report.json" },
+      "../e2e/primitives/report.ts",
+      { outputFile: "../../../.artifacts/playwright/primitives-report.json" },
     ],
   ],
-  testDir: "./e2e/primitives",
+  testDir: "../e2e/primitives",
   testMatch: "**/*.spec.ts",
   timeout: 300_000,
   workers: 2,
