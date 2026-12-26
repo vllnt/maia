@@ -43,16 +43,16 @@ import {
 } from "../../testing/dummy-session-reader.js";
 import { keptTerminalRecord } from "../../testing/kept-terminal.js";
 import {
-  BUILD_TIMEOUT_MILLISECONDS,
-  buildHelper,
-  type BuiltHelper,
-  describeHost,
-} from "../../testing/linux-native-host.js";
-import {
   profilePaths,
   runGit,
   seedWorkspace,
 } from "../../testing/live-terminal-workspace.js";
+import {
+  BUILD_TIMEOUT_MILLISECONDS,
+  buildHelper,
+  type BuiltHelper,
+  describeHost,
+} from "../../testing/native-host/index.js";
 import {
   keptTerminalDirectory,
   makeKeptTerminalRecords,

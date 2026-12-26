@@ -9,7 +9,7 @@ import {
   noSignal,
   request,
   supportsDarwinHost,
-} from "../../../../../testing/darwin-native-host.js";
+} from "../../../../../testing/native-host/index.js";
 import { NativeProcessHostAdapter } from "../../native-host/index.js";
 
 import { issueInvocationAttachmentLaunchAuthorization } from "./invocation-attachment.js";

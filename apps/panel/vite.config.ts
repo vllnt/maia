@@ -2,7 +2,7 @@ import { isAbsolute, relative, resolve } from "node:path";
 
 import { defineConfig, type Plugin } from "vite";
 
-/** The file `moduleInputs` writes; `services/node/scripts/bundle-panel.mjs` reads it by this name. */
+/** The file `moduleInputs` writes; `services/node/scripts/bundle/bundle-panel.mjs` reads it by this name. */
 const MODULE_INPUTS_FILE = "module-inputs.json";
 
 /**
