@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
 
 import { checkAddHarness, GAPS } from "./add-harness.mjs";
 
@@ -467,7 +467,7 @@ void test("a missing known-gaps file fails and leaves the missing point unexcuse
 const run = (root) =>
   spawnSync(
     process.execPath,
-    [join(repositoryRoot, "scripts/quality/add-harness.mjs"), root],
+    [join(repositoryRoot, "scripts/quality/registry/add-harness.mjs"), root],
     { encoding: "utf8" },
   );
 

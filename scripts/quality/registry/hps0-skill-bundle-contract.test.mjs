@@ -15,7 +15,7 @@ import { join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
-import { repositoryRoot } from "../dev/environment.mjs";
+import { repositoryRoot } from "../../dev/environment.mjs";
 
 import {
   extractSkillCommands,

@@ -4,7 +4,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import process from "node:process";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
 
 /**
  * v3: CLI usages come from the command tree's feature fragments; the CLI's
@@ -307,8 +307,8 @@ const AREA_README_RELATIVE = new Set([
   "services/README.md",
 ]);
 const SCAN_SKIP_RELATIVE = new Set([
-  "scripts/quality/registry-parity.mjs",
-  "scripts/quality/registry-parity.test.mjs",
+  "scripts/quality/registry/registry-parity.mjs",
+  "scripts/quality/registry/registry-parity.test.mjs",
 ]);
 const STALE_SNAPSHOT_PATTERNS = [
   /8f889d9e/u,
@@ -2022,7 +2022,7 @@ const kindRuleFindings = (policy, today) => {
     return temporaryFindings(policy, today);
   if (STRUCTURAL_GAP_KINDS.has(policy.kind)) return structuralFindings(policy);
   return [
-    `is neither temporary (${[...TEMPORARY_GAP_KINDS].join(", ")}) nor structural (${[...STRUCTURAL_GAP_KINDS].join(", ")}): use one of them, or add the kind to one of the two lists in scripts/quality/registry-parity.mjs and`,
+    `is neither temporary (${[...TEMPORARY_GAP_KINDS].join(", ")}) nor structural (${[...STRUCTURAL_GAP_KINDS].join(", ")}): use one of them, or add the kind to one of the two lists in scripts/quality/registry/registry-parity.mjs and`,
   ];
 };
 

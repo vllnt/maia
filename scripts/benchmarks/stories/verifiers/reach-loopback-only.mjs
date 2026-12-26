@@ -47,7 +47,7 @@ import {
  * Every operation the protocol registry marks `loopbackOnly`
  * (every source the registry compiles an operation from, its feature
  * sources and its one-file-per-operation sources, as
- * `scripts/quality/registry-parity.mjs` lists them); the story's test
+ * `scripts/quality/registry/registry-parity.mjs` lists them); the story's test
  * checks this list against them.
  */
 const LOOPBACK_ONLY = [

@@ -1297,7 +1297,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           test -f apps/cli/dist/bin/maia.mjs
-          node --import ./scripts/lib/test-environment.mjs --test --test-concurrency=2 scripts/quality/hps0-skill-bundle-contract.test.mjs
+          node --import ./scripts/lib/test-environment.mjs --test --test-concurrency=2 scripts/quality/registry/hps0-skill-bundle-contract.test.mjs
 
   # The one check a ruleset requires on main. It reports on every event this
   # workflow runs for, and fails unless every job it needs ended success or

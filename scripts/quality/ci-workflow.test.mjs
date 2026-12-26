@@ -2981,7 +2981,7 @@ void test("the metrics job runs the Skill bundle contract against the CLI it bui
   assert.equal(step.if, "${{ !cancelled() }}");
   assert.deepEqual(String(step.run).trim().split("\n"), [
     "test -f apps/cli/dist/bin/maia.mjs",
-    "node --import ./scripts/lib/test-environment.mjs --test --test-concurrency=2 scripts/quality/hps0-skill-bundle-contract.test.mjs",
+    "node --import ./scripts/lib/test-environment.mjs --test --test-concurrency=2 scripts/quality/registry/hps0-skill-bundle-contract.test.mjs",
   ]);
 });
 

@@ -104,7 +104,7 @@ fold, so it guards them with the `MAIA_RELEASE_BUILD` identifier instead.
 
 Every callable operation needs a protocol schema test, an SDK request test
 over a transport, a Node handler test on real SQLite and, where the CLI or SDK
-exposes it, a built-boundary test; `scripts/quality/registry-parity.mjs`
+exposes it, a built-boundary test; `scripts/quality/registry/registry-parity.mjs`
 checks that the registry, SDK and CLI agree. Every request method has a
 feature descriptor in `packages/protocol`, and its `projections` field is the
 one exposure record for the CLI, MCP, Desktop, mobile, voice and Agent
@@ -164,7 +164,7 @@ is doable through the CLI and the SDK, and the reverse.
   plain role name, and an agent tool row whose kind is not in its
   table. It reads today's UTC date, and a test can inject a fixed
   date.
-- `node scripts/quality/registry-parity.mjs --inventory` prints one
+- `node scripts/quality/registry/registry-parity.mjs --inventory` prints one
   `operations` row per operation: its id, SDK method (`call` is the generic
   one), CLI usages, whether a paired client may call it, whether it is
   loopback-only, and the reason and ask of its gap.

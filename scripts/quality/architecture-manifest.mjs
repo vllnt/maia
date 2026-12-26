@@ -142,7 +142,7 @@ export const checks = [
     removal: "when a catalog lock generates every surface and a diff checks it",
     rule: "one operation contract: every surface matches the registry",
     runs: "CI static checks",
-    source: "scripts/quality/registry-parity.mjs",
+    source: "scripts/quality/registry/registry-parity.mjs",
   }),
   solo({
     ci: "static checks job",

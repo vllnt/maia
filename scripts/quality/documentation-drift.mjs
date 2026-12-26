@@ -7,7 +7,7 @@ import {
   parseDesktopConfirmationExemptions,
   parseDesktopReviewedMethods,
   parseProtocolMethods,
-} from "./registry-parity.mjs";
+} from "./registry/registry-parity.mjs";
 
 const desktopReadme = "apps/desktop/README.md";
 const tauriHandlers = "apps/desktop/src-tauri/src/lib.rs";

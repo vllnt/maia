@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 
-import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
 
 /**
  * Add-a-harness check (H7): each registered executor holds every point that
@@ -45,7 +45,7 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
  * excuses: every other scenario then needs its fixture, and a named scenario
  * whose fixture exists fails the entry.
  *
- * Usage: node scripts/quality/add-harness.mjs [root]
+ * Usage: node scripts/quality/registry/add-harness.mjs [root]
  *
  * @typedef {"adapter" | "docs" | "fixtures" | "registry"} Point
  * @typedef {Readonly<{ id: string; points: ReadonlyArray<Point> }>} Executor
@@ -83,7 +83,7 @@ const FIXTURES = `${HARNESS}/replay/fixtures`;
 const SCENARIOS = `${HARNESS}/replay/testing/scenarios.ts`;
 const TEST_EXECUTOR = "services/node/src/testing/echo-executor.ts";
 const DOCS = "docs/executors";
-export const GAPS = "scripts/quality/add-harness-gaps.json";
+export const GAPS = "scripts/quality/registry/add-harness-gaps.json";
 
 /** @param {string} root @param {string} path */
 const readText = (root, path) =>
@@ -227,7 +227,7 @@ const unreadable = (facts) =>
     .filter(([, failed]) => failed)
     .map(
       ([file, , what]) =>
-        `${file}: [unreadable] cannot read ${what}; the check fails closed, so update scripts/quality/add-harness.mjs to the new shape`,
+        `${file}: [unreadable] cannot read ${what}; the check fails closed, so update scripts/quality/registry/add-harness.mjs to the new shape`,
     );
 
 /** The absence of an executor's fixtures for the `lacking` scenarios. @param {string} id @param {ReadonlyArray<string>} lacking @returns {Absence} */
