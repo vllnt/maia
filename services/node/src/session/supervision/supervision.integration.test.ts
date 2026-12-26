@@ -33,11 +33,11 @@ import {
   interactionTestPlatform,
   interactionTestProfile,
   runInteractionTestCli,
-} from "../../testing/built-interaction.js";
+} from "../../testing/binaries/index.js";
 import {
   setUpAsPerson,
   startFakeExecutorNode,
-} from "../../testing/fake-executor-node.js";
+} from "../../testing/executor-node/index.js";
 
 // D-SPAWN on two whole Nodes (P1-21, P1-19): the parent on Node A, its child
 // on Node B, the SDK supervision program and A's own `session.spawn.record`

@@ -21,7 +21,7 @@ import * as Predicate from "effect/Predicate";
 import { afterEach, expect, it } from "vitest";
 
 import { configureDatabase } from "../../storage/schema/index.js";
-import { builtNodeHomeEnvironment } from "../../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../../testing/binaries/index.js";
 
 import {
   claimPreparedExecutionWorktreeOperation,

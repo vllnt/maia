@@ -25,7 +25,7 @@ const needsNoTestHome: Readonly<Record<string, string>> = {
     "feeds invalid arguments that exit before the Node starts",
 };
 
-const sourceDirectory = fileURLToPath(new URL("..", import.meta.url));
+const sourceDirectory = fileURLToPath(new URL("../..", import.meta.url));
 
 describe("built Node test environment", () => {
   it("points the Node at a home whose config.toml turns the compile cache and host headroom admission off", () => {
@@ -65,7 +65,7 @@ describe("built Node test environment", () => {
           ({ path, text }) => !(path in needsNoTestHome) && !passesHelper(text),
         )
         .map(({ path }) => path),
-      "Add builtNodeHomeEnvironment (testing/built-node-environment.ts) to the environment of each built-Node spawn here, or list the file in needsNoTestHome with the reason it needs none.",
+      "Add builtNodeHomeEnvironment (testing/binaries/built-node-environment.ts) to the environment of each built-Node spawn here, or list the file in needsNoTestHome with the reason it needs none.",
     ).toEqual([]);
     expect(
       Object.keys(needsNoTestHome).filter(

@@ -49,7 +49,7 @@ import {
   configureDatabase,
   LATEST_SCHEMA_VERSION,
 } from "../../../storage/schema/index.js";
-import { builtNodeHomeEnvironment } from "../../../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../../../testing/binaries/index.js";
 import { seedSessionTestProject } from "../../../testing/database.js";
 import {
   codexFixtureTarget,

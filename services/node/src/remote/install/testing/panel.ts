@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
 import { afterEach } from "vitest";
 
-import { builtNodeHomeEnvironment } from "../../../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../../../testing/binaries/index.js";
 import { type HostFacts, planInstall } from "../../host/index.js";
 import { supportedFacts } from "../../testing/facts.js";
 import {

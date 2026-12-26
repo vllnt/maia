@@ -468,7 +468,7 @@ the home's own file for `default`): the dev and lab scripts write the Session
 home's, and the test helpers turn the compile cache and host
 headroom admission off. A test that needs a Node's files in one scratch
 folder sets `runtime.root` in that file (`builtNodeHomeEnvironment(home,
-root)` in `services/node/src/testing/built-node-environment.ts`,
+root)` in `services/node/src/testing/binaries/built-node-environment.ts`,
 `runtimeRootHome(root)` in `apps/cli/src/testing/cli.ts`), and the CLI it
 runs gets the same `MAIA_HOME`. Under `MAIA_TEST_MODE=1` the CLI refuses to
 look for a Node when that file sets no `runtime.root`, so no test reaches a

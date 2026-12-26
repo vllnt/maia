@@ -31,7 +31,7 @@ import {
   createTerminal,
   terminalCreateRequestDigest,
 } from "../terminal/storage/index.js";
-import { builtNodeHomeEnvironment } from "../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../testing/binaries/index.js";
 
 const NODE_BIN_PATH = fileURLToPath(
   new URL("../../dist/bin/maia-node.mjs", import.meta.url),

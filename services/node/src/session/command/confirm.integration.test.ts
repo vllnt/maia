@@ -12,17 +12,17 @@ import { Effect, FileSystem } from "effect";
 import { expect } from "vitest";
 
 import type { MakeExecutorRuntimes } from "../../application/index.js";
-import { botClient, personClient } from "../../testing/bot-recipe.js";
 import {
   createInteractionTestRepository,
   interactionCliResult,
   interactionTestPlatform,
   runInteractionTestCli,
-} from "../../testing/built-interaction.js";
+} from "../../testing/binaries/index.js";
+import { botClient, personClient } from "../../testing/bot-recipe.js";
 import {
   grantToProject,
   startFakeExecutorNode,
-} from "../../testing/fake-executor-node.js";
+} from "../../testing/executor-node/index.js";
 import {
   ECHO_EXECUTOR_ID,
   echoRegistration,

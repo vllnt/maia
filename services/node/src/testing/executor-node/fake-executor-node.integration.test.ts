@@ -13,28 +13,28 @@ import {
 import { Clock, Effect, Exit, FileSystem, Schedule, Schema } from "effect";
 import { expect } from "vitest";
 
-import type { MakeExecutorRuntimes } from "../application/index.js";
-import { makeCodexExecutorRuntime } from "../harness/codex/index.js";
-import { WORKER_MCP_SERVER } from "../harness/worker-mcp/index.js";
-import { makeTestProcessResourceManager } from "../runtime/process/resource/index.js";
-
+import type { MakeExecutorRuntimes } from "../../application/index.js";
+import { makeCodexExecutorRuntime } from "../../harness/codex/index.js";
+import { WORKER_MCP_SERVER } from "../../harness/worker-mcp/index.js";
+import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import {
   interactionCliResult,
   interactionTestPlatform,
   runInteractionTestCli,
   runInteractionTestCliWith,
-} from "./built-interaction.js";
-import { workspaceWorkerCli } from "./executor-node/index.js";
+} from "../binaries/index.js";
 import {
   FAKE_EXECUTOR_SLOW_MARKER,
   fakeExecutorAnswer,
   makeFakeExecutorRuntimes,
-} from "./executors/index.js";
+} from "../executors/index.js";
 import {
   FAKE_CODEX_APP_SERVER_SOURCE,
   FAKE_CODEX_HANG_MARKER,
-} from "./fake-codex-app-server.js";
+} from "../fake-runtimes/index.js";
+
 import { setUpAsPerson, startFakeExecutorNode } from "./fake-executor-node.js";
+import { workspaceWorkerCli } from "./index.js";
 
 type TaskItem = {
   readonly line: number;

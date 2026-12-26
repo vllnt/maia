@@ -18,7 +18,7 @@ import {
   runInteractionTestCliWith,
   startInteractionTestNode,
   stopInteractionTestNode,
-} from "../testing/built-interaction.js";
+} from "../testing/binaries/index.js";
 import { freePort, listeningAddresses } from "../testing/processes/index.js";
 
 // D-230, N2: the built CLI runs its suite through the built Node's

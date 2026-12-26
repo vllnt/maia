@@ -14,14 +14,14 @@ import {
   interactionCliResult,
   interactionTestPlatform,
   runInteractionTestCli,
-} from "../../testing/built-interaction.js";
+} from "../../testing/binaries/index.js";
 import { idleHostCapacity } from "../../testing/executor-node/index.js";
-import { makeFakeExecutorRuntimes } from "../../testing/executors/index.js";
 import {
   grantToProject,
   setUpAsPerson,
   startFakeExecutorNode,
-} from "../../testing/fake-executor-node.js";
+} from "../../testing/executor-node/index.js";
+import { makeFakeExecutorRuntimes } from "../../testing/executors/index.js";
 
 type Created = {
   readonly receipt: { readonly aggregateRevision: string };

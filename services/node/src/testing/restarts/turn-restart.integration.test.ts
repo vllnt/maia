@@ -2,7 +2,10 @@ import { it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { describe, expect } from "vitest";
 
-import { CurrentNodeSettings, defaultNodeSettings } from "../settings/index.js";
+import {
+  CurrentNodeSettings,
+  defaultNodeSettings,
+} from "../../settings/index.js";
 
 import {
   killAgentWhileStreaming,

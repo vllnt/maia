@@ -35,14 +35,14 @@ import {
   interactionCliResult,
   interactionTestPlatform,
   runInteractionTestCli,
-} from "../../testing/built-interaction.js";
+} from "../../testing/binaries/index.js";
 import { idleHostCapacity } from "../../testing/executor-node/index.js";
-import { FAKE_EXECUTOR_RUNTIME_NAME } from "../../testing/executors/index.js";
 import {
   setUpAsPerson,
   startFakeExecutorNode,
-} from "../../testing/fake-executor-node.js";
-import { readNodeDatabase } from "../../testing/restart-session.js";
+} from "../../testing/executor-node/index.js";
+import { FAKE_EXECUTOR_RUNTIME_NAME } from "../../testing/executors/index.js";
+import { readNodeDatabase } from "../../testing/restarts/index.js";
 import { holdRun } from "../../testing/test-echo/index.js";
 
 /**

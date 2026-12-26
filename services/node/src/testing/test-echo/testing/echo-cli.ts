@@ -8,8 +8,8 @@ import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import {
   interactionCliResult,
   runInteractionTestCli,
-} from "../../built-interaction.js";
-import { grantToProject } from "../../fake-executor-node.js";
+} from "../../binaries/index.js";
+import { grantToProject } from "../../executor-node/index.js";
 
 export const cli = (root: string, argv: readonly string[]) =>
   Effect.map(runInteractionTestCli(root, argv), interactionCliResult);

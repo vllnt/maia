@@ -26,7 +26,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessHandle } from "effect/process/ChildProcessSpawner";
 import { expect, vi } from "vitest";
 
-import { builtNodeHomeEnvironment } from "../../../../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../../../../testing/binaries/index.js";
 import { NODE_API_MAX_CONNECTIONS } from "../../index.js";
 
 const BUILT_NODE = fileURLToPath(
