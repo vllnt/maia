@@ -44,7 +44,7 @@ const authorizationIdentity = {
     sizeBytes: "104857600",
   },
   interpreterSha256: interpreterDigest,
-  interpreterVersion: "24.22.1",
+  interpreterVersion: "24.24.0",
   ownerKinds: ["pi-rpc-probe", "pi-rpc-session"],
   packageClosureBytes: "1048576",
   packageClosureEntries: 128,
@@ -112,7 +112,7 @@ const planResult = {
         },
         path: "/opt/homebrew/opt/node@24/bin/node",
         sha256: interpreterDigest,
-        version: "24.22.1",
+        version: "24.24.0",
       },
       ownerKinds: ["pi-rpc-probe", "pi-rpc-session"],
       packageClosure: {
@@ -188,6 +188,15 @@ const requests = [
   },
 ] as const;
 
+const storedReleases = ["24.19.0", "24.22.1", "24.24.0"];
+const otherReleases = ["24.18.0", "24.23.0", "24.24.1", "v24.24.0", ""];
+/** Whether an authorization naming this interpreter release decodes. */
+const acceptsRelease = (interpreterVersion: string): boolean =>
+  piRpcIntegrationAuthorizationSchema.safeParse({
+    ...authorization,
+    interpreterVersion,
+  }).success;
+
 describe("Pi RPC integration authorization contract", () => {
   it("accepts only the four target-specific public request shapes", () => {
     expect(
@@ -251,7 +260,7 @@ describe("Pi RPC integration authorization contract", () => {
             ...planResult.plan.target,
             interpreter: {
               ...planResult.plan.target.interpreter,
-              version: "24.18.0",
+              version: "24.22.1",
             },
           },
         },
@@ -371,6 +380,11 @@ describe("Pi RPC integration authorization contract", () => {
         releaseQualified: true,
       }).success,
     ).toBe(false);
+  });
+
+  it("names the stored interpreter release of an authorization", () => {
+    expect(storedReleases.every(acceptsRelease)).toBe(true);
+    expect(otherReleases.some(acceptsRelease)).toBe(false);
   });
 
   it("preserves all Pi results in the local-node success union", () => {

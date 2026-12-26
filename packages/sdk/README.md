@@ -11,7 +11,7 @@ observe events.
 
 ## Requirements
 
-- Node.js 24.22.1.
+- Node.js 24.24.0.
 - A running Maia Node on the same machine. See the
   [quick start](https://github.com/vllnt/maia#quick-start).
 

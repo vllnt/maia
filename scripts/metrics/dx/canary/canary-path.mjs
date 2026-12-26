@@ -184,14 +184,18 @@ export const leftOut = Object.freeze({
   ["build: Put the macOS terminal screen sidecar in the Node package"]: noMac,
   ["build: Put the web archive's digest in the Node package"]: web,
   ["build: Record the digests of the web archive"]: web,
+  ["build: Remove group and other write access from Node.js"]: runtime,
   ["build: Report the digest of the digest list as a job output"]:
     "a job output for the publish job, and nothing is published",
   ["build: Write the machine-readable references"]: references,
   ["darwin-host: Compile the helper"]: noMac,
   ["darwin-host: Compile the terminal screen sidecar"]: noMac,
+  ["darwin-host: Remove group and other write access from Node.js"]: runtime,
+  ["linux-host: Remove group and other write access from Node.js"]: runtime,
   ["test-linux: Check the tarballs against the build's digests"]:
     "one host packs and installs the same files, so no download needs a check",
   ["test-linux: Give the Node.js runtime private permissions"]: runtime,
+  ["test-linux: Remove group and other write access from Node.js"]: runtime,
 });
 
 const unpublished = "nothing is published, so no registry holds the canary";

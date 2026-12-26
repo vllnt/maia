@@ -64,7 +64,7 @@ const validateInterpreterKind = (
       "storage_failed",
       "The Pi RPC interpreter architecture is unsupported.",
     );
-  if (artifact.interpreterVersion !== "24.22.1")
+  if (artifact.interpreterVersion !== "24.24.0")
     throw makeNodeRuntimeError(
       "storage_failed",
       "The Pi RPC interpreter version is unsupported.",

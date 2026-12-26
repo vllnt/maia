@@ -556,7 +556,7 @@ const approvePiRpcOnNodeA = (database: DatabaseSync) => {
         interpreterIdentity: { device: 19, inode: 20, sizeBytes: 1000 },
         interpreterPath: "/node-a/bin/node",
         interpreterSha256: sha("node"),
-        interpreterVersion: "24.22.1",
+        interpreterVersion: "24.24.0",
         manifestBytes: Buffer.byteLength(manifest),
         packageManifestSha256: sha("package"),
         packageName: "@earendil-works/pi-coding-agent",

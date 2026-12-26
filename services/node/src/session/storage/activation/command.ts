@@ -10,23 +10,21 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { commandReceiptFromPersisted } from "../../../command-receipt/storage/index.js";
 import {
   makeNodeRuntimeError,
   makeSaturatedError,
   NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
 import {
   advanceSignedSqliteInteger,
   commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
-} from "../../storage/journal/index.js";
-import { markSessionActivity } from "../activity/index.js";
-import { sessionRuntimePolicy } from "../runtime/index.js";
-
-import type { SessionPiProviderSelection } from "./activation-record.js";
+} from "../../../storage/journal/index.js";
+import { markSessionActivity } from "../../activity/index.js";
+import { sessionRuntimePolicy } from "../../runtime/index.js";
 import {
   insertSessionExecutorBinding,
   makeInPlaceSwitchOps,
@@ -37,12 +35,12 @@ import {
   selectExecutorConnection,
   type SessionEffort,
   withEffort,
-} from "./executor/index.js";
+} from "../executor/index.js";
 import {
   projectPersistedSession,
   projectStoredSession,
   type StoredSession,
-} from "./projection/index.js";
+} from "../projection/index.js";
 import {
   clearSessionUsageLimit,
   inTransaction,
@@ -56,9 +54,11 @@ import {
   sessionRuntimeProfile,
   statementWithBigInts,
   updateSessionState,
-} from "./record/index.js";
+} from "../record/index.js";
+import { requireNotArchived } from "../worktree/index.js";
+
+import type { SessionPiProviderSelection } from "./record.js";
 import { notePendingHandoff } from "./restart-handoff.js";
-import { requireNotArchived } from "./worktree/index.js";
 
 type StartSessionInput = {
   readonly actorId: string;

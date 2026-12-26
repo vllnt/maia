@@ -62,7 +62,7 @@ const runOwnCli = () => {
 if (isDirectRun(import.meta.url)) {
   try {
     if (!supportsNodeVersion(process.versions.node)) {
-      throw new Error("Node 24.22.1 is required.");
+      throw new Error("Node 24.24.0 is required.");
     }
     const root = resolveDevelopmentRoot({
       cwd: process.cwd(),

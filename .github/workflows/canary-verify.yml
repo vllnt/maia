@@ -72,6 +72,9 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      - name: Remove group and other write access from Node.js
+        run: n="$(realpath "$(type -P node)")" && [[ $n == "${RUNNER_TOOL_CACHE:?}"/?*/bin/node ]] && chmod -R go-w "${n%/bin/node}"
+        timeout-minutes: 1
       # The stories need the root's own packages alone.
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts --filter .
