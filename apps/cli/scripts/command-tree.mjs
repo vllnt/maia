@@ -12,7 +12,7 @@ import { optionOccurrences } from "../../../scripts/quality/cli/cli-grammar.mjs"
  * each row in `GENERATED_ROWS`, the usage comes from the operation's input
  * schema in the `.lock.json` files under `packages/protocol/catalog` and the CLI settings
  * below. Every other line stays as written, availability included: the
- * node operation registry owns it and `src/command-tree/tree.test.ts`
+ * node operation registry owns it and `src/command-tree/tree/tree.test.ts`
  * checks it. It reads committed files alone, so it runs before any build.
  *
  * Usage: command-tree.mjs --check | --write
