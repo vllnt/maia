@@ -13,7 +13,7 @@ import {
   formatMerged,
   listEach,
   writeMerged,
-} from "../../address-space/index.js";
+} from "../../../address-space/index.js";
 import {
   cell,
   CliArgumentError,
@@ -29,14 +29,13 @@ import {
   requirePositionals,
   writeNodeResult,
   writeSuccess,
-} from "../../command-line/index.js";
-import { runEditorOpen } from "../../editor/index.js";
-import { freshnessOf } from "../../fleet/index.js";
-import type { CliNodeEffect } from "../../local-node/index.js";
-import { writeSessionResult } from "../output/index.js";
-
-import { defaultsHint, readExecutorKind } from "./create/index.js";
-import { requireSessionOption } from "./inbox.js";
+} from "../../../command-line/index.js";
+import { runEditorOpen } from "../../../editor/index.js";
+import { freshnessOf } from "../../../fleet/index.js";
+import type { CliNodeEffect } from "../../../local-node/index.js";
+import { writeSessionResult } from "../../output/index.js";
+import { defaultsHint, readExecutorKind } from "../create/index.js";
+import { requireSessionOption } from "../inbox/index.js";
 
 const readSessionEventPageSize = (value: string | undefined): number => {
   if (value === undefined) return 20;

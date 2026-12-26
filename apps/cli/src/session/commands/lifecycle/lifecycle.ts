@@ -19,10 +19,10 @@ import {
   readWaitTimeoutSeconds,
   requirePositionals,
   writeNodeResult,
-} from "../../command-line/index.js";
-import { changeAtRevision } from "../../local-node/index.js";
-import type { StartSessionInput } from "../client/index.js";
-import { formatSessionShow, writeSessionResult } from "../output/index.js";
+} from "../../../command-line/index.js";
+import { changeAtRevision } from "../../../local-node/index.js";
+import type { StartSessionInput } from "../../client/index.js";
+import { formatSessionShow, writeSessionResult } from "../../output/index.js";
 
 const EXIT_DEADLINE = 74;
 

@@ -10,7 +10,7 @@ import {
   formatMerged,
   listEach,
   writeMerged,
-} from "../../address-space/index.js";
+} from "../../../address-space/index.js";
 import {
   CliArgumentError,
   type CommandContext,
@@ -24,10 +24,13 @@ import {
   readPageSize,
   requireOneLabelPerOption,
   requirePositionals,
-} from "../../command-line/index.js";
-import type { CliNodeResult } from "../../local-node/index.js";
-import type { ListSessionsInput } from "../client/index.js";
-import { formatMergedSessions, writeSessionResult } from "../output/index.js";
+} from "../../../command-line/index.js";
+import type { CliNodeResult } from "../../../local-node/index.js";
+import type { ListSessionsInput } from "../../client/index.js";
+import {
+  formatMergedSessions,
+  writeSessionResult,
+} from "../../output/index.js";
 import {
   hitCells,
   NO_MATCH,
@@ -35,7 +38,7 @@ import {
   searchOn,
   type SessionSearchPage,
   writeSearch,
-} from "../search/index.js";
+} from "../../search/index.js";
 
 /** `--settled [--idle-for <duration>]`; an idle time alone has nothing to apply to. */
 const readSettled = ({
