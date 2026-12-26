@@ -11,8 +11,8 @@ import {
 } from "../baseline-splits/baseline-splits.mjs";
 import { checkPolicyCarry } from "../baseline-splits/policy-carry.mjs";
 import { runGit } from "../change-scope.mjs";
+import { isCalendarDate } from "../dependency-graph.mjs";
 import { checkFolderGrowth } from "../folder-growth/folder-growth.mjs";
-import { isCalendarDate } from "../import-graph/dependency-graph.mjs";
 import { comparisonBase } from "../known-test-failures.mjs";
 
 /**
@@ -81,7 +81,7 @@ export const baselines = [
     byTarget: "cycles › withTypes",
     // Split parts may join a recorded cycle until the size sprint ends.
     opens: { section: "splitParts", until: "pureSplitsJoinCyclesUntil" },
-    path: "scripts/quality/import-graph/dependency-graph-baseline.json",
+    path: "scripts/quality/dependency-graph-baseline.json",
   },
   { path: "scripts/quality/import-graph/reachable-files-baseline.json" },
   // The tests CI leaves out of the web E2E job (apps/web/config/playwright.config.ts).

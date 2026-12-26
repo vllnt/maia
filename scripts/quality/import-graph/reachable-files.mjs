@@ -6,8 +6,7 @@ import process from "node:process";
 import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
 import { listSourcePaths } from "../../eslint/source-organization/index.mjs";
 import { runChecked } from "../../lib/process.mjs";
-
-import { readSpecifiers } from "./dependency-graph.mjs";
+import { readSpecifiers } from "../dependency-graph.mjs";
 
 /**
  * Production reachability: every non-test source file of a checked workspace

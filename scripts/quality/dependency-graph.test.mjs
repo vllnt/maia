@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { repositoryRoot } from "../../dev/environment.mjs";
-import { makeTemporaryDirectory } from "../../lib/temporary-directory.mjs";
+import { repositoryRoot } from "../dev/environment.mjs";
+import { makeTemporaryDirectory } from "../lib/temporary-directory.mjs";
 
 import {
   allowsSplits,
@@ -391,8 +391,7 @@ void test("a cycle that loses a member shrinks but cannot grow", () => {
   );
 });
 
-const fullPrune =
-  "run node scripts/quality/import-graph/dependency-graph.mjs --prune.";
+const fullPrune = "run node scripts/quality/dependency-graph.mjs --prune.";
 const d = "services/node/src/beta/d.ts";
 const partIndex = "services/node/src/alpha/a/index.ts";
 const part = "services/node/src/alpha/a/part.ts";

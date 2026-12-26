@@ -6,8 +6,8 @@ import process from "node:process";
 
 import ts from "typescript";
 
-import { isDirectRun, repositoryRoot } from "../../dev/environment.mjs";
-import { listSourcePaths } from "../../eslint/source-organization/index.mjs";
+import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { listSourcePaths } from "../eslint/source-organization/index.mjs";
 
 /**
  * The dependency graph ratchet: the import cycles of production source under
@@ -43,8 +43,7 @@ import { listSourcePaths } from "../../eslint/source-organization/index.mjs";
  * @typedef {Readonly<{ diagnostics: ReadonlyArray<string>; graph: Graph }>} Scan
  */
 
-export const baselinePath =
-  "scripts/quality/import-graph/dependency-graph-baseline.json";
+export const baselinePath = "scripts/quality/dependency-graph-baseline.json";
 export const levels = /** @type {const} */ ([
   "static",
   "withLazy",
@@ -530,7 +529,7 @@ const covers = (wide, narrow) => {
 const sameComponent = (left, right) =>
   covers(left, right) && covers(right, left);
 
-const hint = `Remove the dependency that closes the cycle; after a shrink run "node scripts/quality/import-graph/dependency-graph.mjs --prune" and commit ${baselinePath}.`;
+const hint = `Remove the dependency that closes the cycle; after a shrink run "node scripts/quality/dependency-graph.mjs --prune" and commit ${baselinePath}.`;
 
 /** @param {string} edge a `<kind> <target>` entry */
 const targetOf = (edge) => edge.slice(edge.indexOf(" ") + 1);
@@ -733,13 +732,13 @@ const recordFindings = (joined, { splitParts: recorded = {} }) => [
     .filter(([part, original]) => recorded[part] !== original)
     .map(
       ([part, original]) =>
-        `${baselinePath}: ${part} joined the cycle of ${original} as a split part and is not recorded in splitParts; run node scripts/quality/import-graph/dependency-graph.mjs --prune.`,
+        `${baselinePath}: ${part} joined the cycle of ${original} as a split part and is not recorded in splitParts; run node scripts/quality/dependency-graph.mjs --prune.`,
     ),
   ...Object.entries(recorded)
     .filter(([part, original]) => joined.get(part) !== original)
     .map(
       ([part, original]) =>
-        `${baselinePath}: the split part ${part} recorded in splitParts no longer joins the cycle of ${original}; run node scripts/quality/import-graph/dependency-graph.mjs --prune.`,
+        `${baselinePath}: the split part ${part} recorded in splitParts no longer joins the cycle of ${original}; run node scripts/quality/dependency-graph.mjs --prune.`,
     ),
 ];
 
