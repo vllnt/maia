@@ -46,8 +46,9 @@ extensions statically; nothing loads at runtime.
 3. Add one line to `SHELL_EXTENSIONS` in
    `apps/web/src/extensions/registry.ts`:
    `extensionOf(manifest, { "views/<view>.json": view })`, importing the
-   manifest and each view from `@maiaos/extensions`. `extensionOf` keeps
-   only the views the manifest declares.
+   manifest and each view by the subpaths step 2 exports, for example
+   `@maiaos/extensions/<publisher>/<name>/extension.json`. `extensionOf`
+   keeps only the views the manifest declares.
 4. Run all five focused checks below, the web tests included; each must
    pass. The web registry test, `apps/web/src/extensions/registry.test.ts`,
    fails until the registry lists exactly the folders under `extensions/`.
@@ -66,8 +67,9 @@ extensions statically; nothing loads at runtime.
      `<i>gone</i>`, rather than `<b>board</b>`.
    - `apps/web/src/preview-shell/rail/agent-row/org-nav.test.tsx`, "shows while
      the Board extension is active": expect no `>Tasks</span>`.
-3. Run the focused checks. With the Board off, the Tasks page and each
-   task's address show "Nothing here", and the rail drops its Tasks row.
+3. Run the focused checks. With the Board off, the Tasks page, each
+   task's address and each task's drawer show "Nothing here", and the
+   rail drops its Tasks row.
    The Node keeps every task:
    `maia board tasks list --workspace <workspace-id>` lists them as
    before, and the shell's read of `board.task.list` returns the same
