@@ -7,7 +7,7 @@ import {
   configureDatabase,
   readPragmaNumber,
   readSchemaTag,
-} from "../../schema/index.js";
+} from "../../../schema/index.js";
 
 const now = "2026-12-01T12:00:00.000Z";
 const sha = "a".repeat(64);

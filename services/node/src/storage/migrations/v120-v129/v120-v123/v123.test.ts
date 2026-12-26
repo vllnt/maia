@@ -2,24 +2,24 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import { readSession } from "../../../session/storage/index.js";
+import { readSession } from "../../../../session/storage/index.js";
 import {
   claimNextQueuedTurn,
   failTurn,
   markTurnRunning,
   sendTurn,
   turnSendRequestDigest,
-} from "../../../session/turn/storage/index.js";
+} from "../../../../session/turn/storage/index.js";
 import {
   seedSessionTestWorkspace,
   seedTriggersTableSql,
-} from "../../../testing/database.js";
+} from "../../../../testing/database.js";
 import {
   addSessionBindingSequenceSql,
   addSessionExecutorSettingsSql,
-} from "../../../testing/legacy-session.js";
-import { makeReadySession } from "../../../testing/ready-session.js";
-import { applyMigrations, configureDatabase } from "../../schema/index.js";
+} from "../../../../testing/legacy-session.js";
+import { makeReadySession } from "../../../../testing/ready-session.js";
+import { applyMigrations, configureDatabase } from "../../../schema/index.js";
 import {
   migrationOneHundredFortyFourSql,
   migrationOneHundredFortyNineSql,
@@ -27,10 +27,9 @@ import {
   migrationOneHundredFortySevenSql,
   migrationOneHundredFortySixSql,
   migrationOneHundredFortySql,
-} from "../v140-v149/index.js";
-import { migrationOneHundredFiftyThreeSql } from "../v150-v159/index.js";
-
-import { migrationOneHundredTwentyEightSql } from "./v128.js";
+} from "../../v140-v149/index.js";
+import { migrationOneHundredFiftyThreeSql } from "../../v150-v159/index.js";
+import { migrationOneHundredTwentyEightSql } from "../v127-v129/index.js";
 
 /** This migration's number; the schema it upgrades is one below. */
 const VERSION = 123;
