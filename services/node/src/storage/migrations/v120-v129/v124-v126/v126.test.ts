@@ -2,32 +2,31 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { openApproval } from "../../../approval/index.js";
-import { readSession } from "../../../session/storage/index.js";
+import { openApproval } from "../../../../approval/index.js";
+import { readSession } from "../../../../session/storage/index.js";
 import {
   sendTurn,
   turnSendRequestDigest,
-} from "../../../session/turn/storage/index.js";
+} from "../../../../session/turn/storage/index.js";
 import {
   seedSessionTestWorkspace,
   seedTriggersTableSql,
-} from "../../../testing/database.js";
+} from "../../../../testing/database.js";
 import {
   addSessionBindingSequenceSql,
   addSessionExecutorSettingsSql,
-} from "../../../testing/legacy-session.js";
-import { makeReadySession } from "../../../testing/ready-session.js";
-import { applyMigrations, configureDatabase } from "../../schema/index.js";
+} from "../../../../testing/legacy-session.js";
+import { makeReadySession } from "../../../../testing/ready-session.js";
+import { applyMigrations, configureDatabase } from "../../../schema/index.js";
 import {
   migrationOneHundredFortyFourSql,
   migrationOneHundredFortyNineSql,
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySevenSql,
   migrationOneHundredFortySql,
-} from "../v140-v149/index.js";
-import { migrationOneHundredFiftyThreeSql } from "../v150-v159/index.js";
-
-import { migrationOneHundredTwentyEightSql } from "./v128.js";
+} from "../../v140-v149/index.js";
+import { migrationOneHundredFiftyThreeSql } from "../../v150-v159/index.js";
+import { migrationOneHundredTwentyEightSql } from "../v127-v129/index.js";
 
 // A hang guard: each test migrates a fresh store through every migration,
 // up to 1.5 s idle, as the schema migration tests do.
