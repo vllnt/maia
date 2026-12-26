@@ -29,7 +29,7 @@ import {
 const repository = fileURLToPath(new URL("../../..", import.meta.url));
 const script = fileURLToPath(new URL("command-tree.mjs", import.meta.url));
 const TREE = "apps/cli/src/board/tree/tree.ts";
-const LOCK = "packages/protocol/catalog/board.lock.json";
+const LOCK = "packages/protocol/catalog/shard-01/board.lock.json";
 
 const LIST_USAGE =
   "board tasks list [--workspace <workspace-id>] [--session <session-id>] [--project <project-id>] [--in-project <project-id>] [--path <path>] [--state <state>] [--label <key=value>...] [--limit <1..100>] [--after <cursor>] [--as <agent>]";
