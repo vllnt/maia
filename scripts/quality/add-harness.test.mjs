@@ -183,7 +183,7 @@ void test("a missing fixture names the scenario and how to record it", () => {
   ]).findings;
   assert.equal(
     finding,
-    `${fixtures}/alpha-cli: [fixtures] alpha-cli: no fixture for the simple, steer scenarios; record them with node services/node/scripts/record-harness-fixtures.mjs alpha-cli`,
+    `${fixtures}/alpha-cli: [fixtures] alpha-cli: no fixture for the simple, steer scenarios; record them with node services/node/scripts/harness/record-harness-fixtures.mjs alpha-cli`,
   );
 });
 
@@ -355,7 +355,7 @@ void test("a gap that names its scenarios excuses those and no other fixture", (
       ...data,
     ]).findings,
     [
-      `${fixtures}/alpha-cli: [fixtures] alpha-cli: no fixture for the simple scenario; record them with node services/node/scripts/record-harness-fixtures.mjs alpha-cli`,
+      `${fixtures}/alpha-cli: [fixtures] alpha-cli: no fixture for the simple scenario; record them with node services/node/scripts/harness/record-harness-fixtures.mjs alpha-cli`,
     ],
   );
 });
@@ -491,6 +491,6 @@ void test("deleting one fixture makes the command exit 1 naming the executor and
   assert.equal(result.status, 1);
   assert.equal(
     result.stderr,
-    `${fixtures}/test-echo: [fixtures] test-echo: no fixture for the steer scenario; record them with node services/node/scripts/record-harness-fixtures.mjs test-echo\n`,
+    `${fixtures}/test-echo: [fixtures] test-echo: no fixture for the steer scenario; record them with node services/node/scripts/harness/record-harness-fixtures.mjs test-echo\n`,
   );
 });

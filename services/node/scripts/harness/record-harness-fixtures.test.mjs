@@ -13,7 +13,8 @@ import process from "node:process";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { NEUTRAL_HOSTNAME } from "./harness-fixture-scan.mjs";
+import { NEUTRAL_HOSTNAME } from "../harness-fixture-scan.mjs";
+
 import {
   cleanEnvironment,
   VENDOR_COMMANDS,

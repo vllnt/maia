@@ -1,4 +1,4 @@
-import { WeightedShardSequencer } from "./scripts/test-shard-sequencer.mjs";
+import { WeightedShardSequencer } from "./scripts/shards/test-shard-sequencer.mjs";
 
 export default {
   test: {

@@ -32,7 +32,7 @@ the content policy `default-src 'self'` holds. Every path is relative, so the
 Node can serve the folder under any prefix.
 
 The build also writes `module-inputs.json`, the source files it bundled. The
-Node's build (`services/node/scripts/bundle-panel.mjs`) copies `index.html` and
+Node's build (`services/node/scripts/bundle/bundle-panel.mjs`) copies `index.html` and
 `assets/` beside its bundle and reads that list, so the packages the panel
 bundles appear in `maia-node.NOTICES.txt` and `maia-node.cdx.json`; a bundled
 package without a license or notice fails the Node's build. A release build

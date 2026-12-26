@@ -6,7 +6,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { env } from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
-const packageDirectory = fileURLToPath(new URL("../", import.meta.url));
+const packageDirectory = fileURLToPath(new URL("../../", import.meta.url));
 const repositoryRoot = resolve(packageDirectory, "../..");
 const sourcePaths = [
   resolve(packageDirectory, "native/process-host/common.c"),

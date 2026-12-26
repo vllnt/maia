@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, expect, test } from "vitest";
 
-import { buildStandaloneExecutable } from "../../../scripts/lib/standalone-executable.mjs";
+import { buildStandaloneExecutable } from "../../../../scripts/lib/standalone-executable.mjs";
 
 import { bundlePanel } from "./bundle-panel.mjs";
 
@@ -146,7 +146,7 @@ const buildNodeWithPanelPackage = (withNotice) => {
     displayName: "Node Test",
     embeddedVersionIdentifier: "NODE_TEST_VERSION",
     entryPoint: "src/bin.ts",
-    generatorPath: "services/node/scripts/bundle-panel.test.mjs",
+    generatorPath: "services/node/scripts/bundle/bundle-panel.test.mjs",
     packageDirectory: root,
     repositoryRoot: root,
   });

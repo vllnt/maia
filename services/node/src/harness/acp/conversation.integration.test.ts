@@ -25,7 +25,7 @@ import { openAcpConversation } from "./conversation.js";
 import { makeAcpExecutorRegistration } from "./executor-runtime.js";
 
 const STUB = fileURLToPath(
-  new URL("../../../scripts/acp-stub-agent.mjs", import.meta.url),
+  new URL("../../../scripts/harness/acp-stub-agent.mjs", import.meta.url),
 );
 
 let directory = "";
