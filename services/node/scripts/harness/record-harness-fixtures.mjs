@@ -13,9 +13,8 @@ import { delimiter, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
-import { isDirectRun } from "../../../scripts/dev/environment.mjs";
-
-import { NEUTRAL_HOSTNAME } from "./harness-fixture-scan.mjs";
+import { isDirectRun } from "../../../../scripts/dev/environment.mjs";
+import { NEUTRAL_HOSTNAME } from "../harness-fixture-scan.mjs";
 
 /**
  * Records the harness replay fixtures (H3) of the named executors, then
@@ -31,11 +30,11 @@ import { NEUTRAL_HOSTNAME } from "./harness-fixture-scan.mjs";
  * recording must replay to itself, with no process, before the recorder
  * writes the file.
  *
- * Usage: node services/node/scripts/record-harness-fixtures.mjs [executor-id ...]
+ * Usage: node services/node/scripts/harness/record-harness-fixtures.mjs [executor-id ...]
  * With no id it records the test executor.
  */
 
-const serviceRoot = fileURLToPath(new URL("..", import.meta.url));
+const serviceRoot = fileURLToPath(new URL("../../", import.meta.url));
 const recorder = "src/harness/replay/capture/testing/record.test.ts";
 const vitest = join(serviceRoot, "node_modules/vitest/vitest.mjs");
 
@@ -51,7 +50,7 @@ export const VENDOR_COMMANDS =
 /** The official `pi` this checkout pins, through the agent package that depends on it. */
 const piEntry = fileURLToPath(
   new URL(
-    "../../../packages/agent/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
+    "../../../../packages/agent/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
     import.meta.url,
   ),
 );

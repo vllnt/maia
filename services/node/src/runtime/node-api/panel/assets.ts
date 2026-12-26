@@ -116,7 +116,7 @@ const testPanelDirectory =
 /**
  * The `panel/` folder beside the executable at `moduleUrl`, when it holds a
  * page: the Node's build copies the panel there
- * (`services/node/scripts/bundle-panel.mjs`), because `@maiaos/panel` is
+ * (`services/node/scripts/bundle/bundle-panel.mjs`), because `@maiaos/panel` is
  * private and never installed with the Node.
  */
 const bundledPanelDirectory = (moduleUrl: string) =>

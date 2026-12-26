@@ -14,8 +14,8 @@ import {
   verifyReleaseManifest,
 } from "../../../../scripts/lib/native-release-artifacts.mjs";
 import { NODE_BUNDLE_FILES } from "../../dist/bundle/index.js";
-import { runBoundedProcess } from "../process-tree.mjs";
-import { requirePinnedNodeVersion } from "../runtime-version.mjs";
+import { requirePinnedNodeVersion } from "../bundle/runtime-version.mjs";
+import { runBoundedProcess } from "../process-host/process-tree.mjs";
 
 import { archiveStartupEvidence } from "./startup-evidence-archive.mjs";
 import {
