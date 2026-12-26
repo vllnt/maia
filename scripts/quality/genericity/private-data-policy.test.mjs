@@ -461,7 +461,7 @@ mock.module(process.env.POLICY_URL, {
 const base = new URL("./", process.env.POLICY_URL);
 const { runGenericity } = await import(new URL("genericity.mjs", base).href);
 const { outgoingProblems } = await import(
-  new URL("public-check/outgoing.mjs", base).href
+  new URL("../public-check/outgoing.mjs", base).href
 );
 const { assertPublicMarkdown } = await import(
   new URL("../../release/npm-packages.mjs", base).href
