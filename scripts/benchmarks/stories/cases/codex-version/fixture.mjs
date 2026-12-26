@@ -6,7 +6,7 @@ import { copied } from "../../verifier-cases.mjs";
 
 /**
  * The codex-version verifier's cases. Its record and world
- * (`scripts/fixtures/bench-stories/codex-version.json`) are what a
+ * (`scripts/fixtures/bench-stories/onboarding/codex-version.json`) are what a
  * `canary-verify` run of `codex-version` with recording on took from
  * 0.1.0-canary.441, the first canary with #610, redacted as the recorder
  * redacts. The failures change the fields the verifier reads and no other,
@@ -33,7 +33,7 @@ const { record: healthy, world } =
       readFileSync(
         join(
           dirname(fileURLToPath(import.meta.url)),
-          "../../../../fixtures/bench-stories/codex-version.json",
+          "../../../../fixtures/bench-stories/onboarding/codex-version.json",
         ),
         "utf8",
       ),

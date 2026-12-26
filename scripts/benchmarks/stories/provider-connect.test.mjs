@@ -47,7 +47,7 @@ const fake = join(here, "../../fixtures/bench-stories/fake-maia.sh");
 /** @type {{ record: Run; world: World }} */
 const recorded = JSON.parse(
   readFileSync(
-    join(here, "../../fixtures/bench-stories/provider-connect.json"),
+    join(here, "../../fixtures/bench-stories/onboarding/provider-connect.json"),
     "utf8",
   ),
 );

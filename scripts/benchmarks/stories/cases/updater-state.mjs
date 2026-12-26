@@ -24,7 +24,7 @@ const { before587, record: healthy } =
       readFileSync(
         join(
           dirname(fileURLToPath(import.meta.url)),
-          "../../../fixtures/bench-stories/updater-state.json",
+          "../../../fixtures/bench-stories/updates/updater-state.json",
         ),
         "utf8",
       ),

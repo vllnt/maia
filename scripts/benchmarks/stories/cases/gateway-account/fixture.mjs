@@ -6,7 +6,7 @@ import { copied } from "../../verifier-cases.mjs";
 
 /**
  * The gateway-account verifier's cases. Its record and world
- * (`scripts/fixtures/bench-stories/gateway-account.json`) are what a
+ * (`scripts/fixtures/bench-stories/onboarding/gateway-account.json`) are what a
  * `canary-verify` run with recording on took from a published canary.
  * The failures change the fields the verifier reads and no other, and
  * take the Connection ID and command IDs from the record, so they hold on
@@ -29,7 +29,7 @@ const { record: healthy, world } =
       readFileSync(
         join(
           dirname(fileURLToPath(import.meta.url)),
-          "../../../../fixtures/bench-stories/gateway-account.json",
+          "../../../../fixtures/bench-stories/onboarding/gateway-account.json",
         ),
         "utf8",
       ),
