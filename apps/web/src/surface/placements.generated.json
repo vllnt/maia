@@ -80,7 +80,7 @@
     "node.pairing.show": ["shell-data/assemble/settings.ts"],
     "node.reach.show": ["shell-data/assemble/settings.ts"],
     "node.remote.list": [
-      "host/context/shell-page.ts",
+      "host/context/page-parts.ts",
       "shell-data/machines/reads.ts",
       "shell-data/onboarding/reads/reads.ts",
       "shell-data/picker/sources.ts"
@@ -109,7 +109,7 @@
     "node.update.rollback.confirm": ["updater/commands/commands.ts"],
     "node.update.rollback.preview": ["updater/commands/commands.ts"],
     "node.update.show": ["updater/release/follow.ts"],
-    "node.update.status": ["host/context/shell-page.ts"],
+    "node.update.status": ["host/context/page-parts.ts"],
     "pr.link": ["shell-data/review/programs.ts"],
     "pr.merge.confirm": ["shell-data/review/merge.ts"],
     "pr.merge.preview": ["shell-data/review/merge.ts"],
