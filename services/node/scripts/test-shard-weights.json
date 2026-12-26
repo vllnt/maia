@@ -208,7 +208,7 @@
   "src/session/testing/built-session-node.test.ts": 8.9,
   "src/session/turn/application/application.test.ts": 15.9,
   "src/session/turn/application/requests/queue.test.ts": 2.1,
-  "src/session/turn/storage/interrupt.test.ts": 5.6,
+  "src/session/turn/storage/lifecycle/interrupt.test.ts": 5.6,
   "src/session/turn/storage/storage.test.ts": 3,
   "src/session/worktree/checkout/checkout.integration.test.ts": 13.8,
   "src/session/worktree/context/index.integration.test.ts": 12.8,

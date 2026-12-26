@@ -13,7 +13,7 @@ import {
   type KillRestartRoot,
   startProductNode,
 } from "./kill-restart.js";
-import { describeContained, reason } from "./linux-native-host.js";
+import { describeContained, reason } from "./native-host/index.js";
 
 /**
  * The Linux twin of the macOS host's test after its Node dies, for the whole

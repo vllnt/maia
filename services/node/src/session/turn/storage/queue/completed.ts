@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Schema } from "effect";
 
-import { HANDOFF_FROM_SQL } from "../../handoff/index.js";
+import { HANDOFF_FROM_SQL } from "../../../handoff/index.js";
 
 /** Where a turn list ends: through a turn, or before it. */
 export type TurnListEnd =

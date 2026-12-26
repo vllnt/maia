@@ -30,7 +30,7 @@ import {
   describeContained,
   describeRefused,
   reason,
-} from "../../testing/linux-native-host.js";
+} from "../../testing/native-host/index.js";
 
 import { makeSkillsListService } from "./skills-list.js";
 

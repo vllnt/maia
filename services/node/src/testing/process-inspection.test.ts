@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { execFilePromise } from "./darwin-native-host.js";
+import { execFilePromise } from "./native-host/index.js";
 import {
   InspectionFailure,
   makePs,

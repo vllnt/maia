@@ -3,22 +3,24 @@ import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { registerHooks } from "node:module";
-import { join } from "node:path";
+import { dirname, join, posix } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
+import * as lockLayout from "./catalog-shards/catalog-shards.mjs";
+
 /**
- * The catalog lock: one `packages/protocol/catalog/<domain>.lock.json` per
- * feature of the operation registry. Each entry records an operation's
- * risk, scope, surfaces, the protocol version it entered the lock under and
+ * The catalog lock: one `packages/protocol/catalog/shard-NN/<domain>.lock.json`
+ * per feature of the operation registry, ten to a folder. Each entry records
+ * an operation's risk, scope, surfaces, the protocol version it entered the
+ * lock under and
  * the digests of its input, output and error JSON Schema, which
  * `packages/protocol/src/feature/testing/catalog.ts` exports from Effect
  * Schema. The shard keeps those schemas, so `--check` compares structure:
@@ -41,7 +43,6 @@ export const catalogDirectory = join(
   repositoryRoot,
   "packages/protocol/catalog",
 );
-const lockSuffix = ".lock.json";
 export const manifestName = "manifest.json";
 /** A subtree this long that repeats within a shard goes to `schemas` once. */
 const sharedSubtreeLength = 40;
@@ -635,7 +636,7 @@ const expanderOf = (shard) => {
  * @param {Shard} shard @returns {ReadonlyMap<string, JsonObject>}
  */
 const expandShard = (shard) => {
-  const name = `${shard.domain}${lockSuffix}`;
+  const name = `${shard.domain}${lockLayout.lockSuffix}`;
   checkHeader(shard, name);
   const { expand, reached } = expanderOf(shard);
   const digests = new Set(
@@ -787,12 +788,13 @@ const textDigestOf = (text) =>
  * @param {ReadonlyArray<Shard>} shards @returns {Lock}
  */
 export const serializeLock = (shards) => {
+  const placed = lockLayout.placementOf(shards.map(({ domain }) => domain));
   const files = shards
     .map((shard) => ({
-      name: `${shard.domain}${lockSuffix}`,
+      name: placed(shard.domain),
       text: shardText(shard),
     }))
-    .toSorted((left, right) => left.name.localeCompare(right.name));
+    .toSorted((left, right) => lockLayout.inOrder(left.name, right.name));
   const manifest = {
     schemaVersion: CATALOG_LOCK_SCHEMA_VERSION,
     shards: Object.fromEntries(
@@ -803,32 +805,29 @@ export const serializeLock = (shards) => {
 };
 
 /** @param {string} directory @returns {Lock} */
-export const readLock = (directory) => {
-  const names = existsSync(directory) ? readdirSync(directory) : [];
-  return {
-    files: names
-      .filter((name) => name.endsWith(lockSuffix))
-      .toSorted()
-      .map((name) => ({
-        name,
-        text: readFileSync(join(directory, name), "utf8"),
-      })),
-    manifest: names.includes(manifestName)
-      ? readFileSync(join(directory, manifestName), "utf8")
-      : undefined,
-  };
-};
+export const readLock = (directory) => ({
+  files: lockLayout.lockNamesOf(directory).map((name) => ({
+    name,
+    text: readFileSync(join(directory, name), "utf8"),
+  })),
+  manifest: existsSync(join(directory, manifestName))
+    ? readFileSync(join(directory, manifestName), "utf8")
+    : undefined,
+});
 
 /** @param {string} directory @param {Lock} lock */
 const writeLock = (directory, { files, manifest }) => {
   mkdirSync(directory, { recursive: true });
   const names = new Set(files.map(({ name }) => name));
-  readdirSync(directory)
-    .filter((name) => name.endsWith(lockSuffix) && !names.has(name))
+  lockLayout
+    .lockNamesOf(directory)
+    .filter((name) => !names.has(name))
     .forEach((name) => {
       rmSync(join(directory, name));
     });
+  lockLayout.pruneEmptyFolders(directory);
   files.forEach(({ name, text }) => {
+    mkdirSync(dirname(join(directory, name)), { recursive: true });
     writeFileSync(join(directory, name), text);
   });
   writeFileSync(join(directory, manifestName), manifest ?? "");
@@ -868,7 +867,7 @@ const readShard = ({ name, text }, expected) => {
       ],
     };
   const shard = /** @type {Shard} */ (JSON.parse(text));
-  const domain = name.slice(0, -lockSuffix.length);
+  const domain = posix.basename(name, lockLayout.lockSuffix);
   return {
     problems: [
       ...(shard.domain === domain

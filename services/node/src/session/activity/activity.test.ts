@@ -127,62 +127,62 @@ const UNMARKED_WRITERS = new Map<string, string>([
     "the archived_at column",
   ],
   [
-    "session/turn/storage/interrupt.ts#updateFailedTurnRow",
+    "session/turn/storage/lifecycle/interrupt.ts#updateFailedTurnRow",
     "helper:updateSessionRevision",
   ],
   [
-    "session/turn/storage/interrupt.ts#updateInterruptedTurnRow",
+    "session/turn/storage/lifecycle/interrupt.ts#updateInterruptedTurnRow",
     "helper:updateSessionRevision",
   ],
   [
-    "session/turn/storage/interrupt.ts#updateSteeredTurnRow",
+    "session/turn/storage/lifecycle/interrupt.ts#updateSteeredTurnRow",
     "helper:updateSessionRevision",
   ],
   [
-    "session/turn/storage/lifecycle.ts#interruptTurn",
+    "session/turn/storage/lifecycle/lifecycle.ts#interruptTurn",
     "helper:updateSessionRevision",
   ],
   [
-    "session/turn/storage/lifecycle.ts#recordTurnCompaction",
+    "session/turn/storage/lifecycle/lifecycle.ts#recordTurnCompaction",
     "helper:updateSessionRevision",
   ],
   [
-    "session/turn/storage/lifecycle.ts#requeueCutTurn",
+    "session/turn/storage/lifecycle/lifecycle.ts#requeueCutTurn",
     "helper:updateSessionRevision",
   ],
   [
-    "session/turn/storage/lifecycle.ts#rewriteResumeText",
+    "session/turn/storage/lifecycle/lifecycle.ts#rewriteResumeText",
     "the resume_text column",
   ],
   [
-    "session/turn/storage/lifecycle.ts#setDispatching",
+    "session/turn/storage/lifecycle/lifecycle.ts#setDispatching",
     "helper:updateSessionRevision",
   ],
   [
-    "session/turn/storage/lifecycle.ts#setRunning",
+    "session/turn/storage/lifecycle/lifecycle.ts#setRunning",
     "helper:updateSessionRevision",
   ],
   [
-    "session/turn/storage/lifecycle.ts#updateCompletedTurn",
+    "session/turn/storage/lifecycle/lifecycle.ts#updateCompletedTurn",
     "helper:updateSessionRevision",
   ],
   [
-    "session/turn/storage/lifecycle.ts#updateFailedTurn",
+    "session/turn/storage/lifecycle/lifecycle.ts#updateFailedTurn",
     "helper:updateSessionRevision",
   ],
   [
-    "session/turn/storage/queue-order.ts#moveTurnToQueueFront",
+    "session/turn/storage/lifecycle/queue-order.ts#moveTurnToQueueFront",
     "the sequence column",
   ],
   [
-    "session/turn/storage/queue.ts#reviseQueuedTurn",
+    "session/turn/storage/queue/queue.ts#reviseQueuedTurn",
     "the input_text and revision columns",
   ],
   [
-    "session/turn/storage/send.ts#advanceSessionRevision",
+    "session/turn/storage/queue/send.ts#advanceSessionRevision",
     "the revision column",
   ],
-  ["session/turn/storage/send.ts#titleFromFirstTurn", "the title column"],
+  ["session/turn/storage/queue/send.ts#titleFromFirstTurn", "the title column"],
 ]);
 
 type Declarations = ReturnType<typeof declarationsOf>;
@@ -317,7 +317,7 @@ describe("session activity coverage", () => {
   });
 
   it("accepts a helper only when a runner calls it, it marks, and the writer reaches that runner", () => {
-    const path = "session/turn/storage/lifecycle.ts";
+    const path = "session/turn/storage/lifecycle/lifecycle.ts";
     const flagged = [`${path}#interruptTurn`];
     expect(unmarkedIn(path, lifecycleText())).toEqual([]);
     expect(unmarkedIn(path, lifecycleText({ callback: false }))).toEqual(

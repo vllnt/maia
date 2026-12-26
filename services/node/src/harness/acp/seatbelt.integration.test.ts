@@ -19,8 +19,8 @@ import {
   launchBody,
   request,
   supportsDarwinHost,
-} from "../../testing/darwin-native-host.js";
-import { waitFor } from "../../testing/fixture-wait.js";
+  waitFor,
+} from "../../testing/native-host/index.js";
 
 import { acpDarwinSeatbelt } from "./seatbelt.js";
 
