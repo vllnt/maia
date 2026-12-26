@@ -11,7 +11,7 @@ import { fetchGitHubJson, repositoryApiUrl } from "../lib/github/api.mjs";
 import { runCommand, runRepositoryGit } from "../lib/process.mjs";
 import { isGreenCiRun } from "../release/publish/release-plan.mjs";
 
-import { nativeProgramRoots } from "./native-programs.mjs";
+import { nativeProgramRoots } from "./native-gate/native-programs.mjs";
 
 /**
  * Decides which workspace packages a change can affect, so CI and the local

@@ -104,7 +104,7 @@ fold, so it guards them with the `MAIA_RELEASE_BUILD` identifier instead.
 
 Every callable operation needs a protocol schema test, an SDK request test
 over a transport, a Node handler test on real SQLite and, where the CLI or SDK
-exposes it, a built-boundary test; `scripts/quality/registry-parity.mjs`
+exposes it, a built-boundary test; `scripts/quality/registry/registry-parity.mjs`
 checks that the registry, SDK and CLI agree. Every request method has a
 feature descriptor in `packages/protocol`, and its `projections` field is the
 one exposure record for the CLI, MCP, Desktop, mobile, voice and Agent
@@ -164,7 +164,7 @@ is doable through the CLI and the SDK, and the reverse.
   plain role name, and an agent tool row whose kind is not in its
   table. It reads today's UTC date, and a test can inject a fixed
   date.
-- `node scripts/quality/registry-parity.mjs --inventory` prints one
+- `node scripts/quality/registry/registry-parity.mjs --inventory` prints one
   `operations` row per operation: its id, SDK method (`call` is the generic
   one), CLI usages, whether a paired client may call it, whether it is
   loopback-only, and the reason and ask of its gap.
@@ -413,7 +413,7 @@ every stage and still reports its failure, as a warning; through its expiry
 day that failure does not fail the run. A quarantine buys time to fix the
 test, never a pass for anything else in the run.
 
-Add one entry to `scripts/quality/test-quarantine.json`, which holds
+Add one entry to `scripts/quality/test-policy/test-quarantine.json`, which holds
 `{ "entries": [] }` when nothing is quarantined:
 
 | Field         | Value                                                                |
@@ -440,11 +440,11 @@ test, the failure, the owner, the fix row and the expiry, and reports the
 test as passed. The Linux process host checks
 (`run-linux-host-checks.sh`) name a failed scenario `<build> <scenario>`, for
 example `maia-process-host-sanitized vendor-limits`, and read the names that
-still hold with `node scripts/quality/test-quarantine.mjs --active <file>`. A
+still hold with `node scripts/quality/test-policy/test-quarantine.mjs --active <file>`. A
 package that runs `node:test` has no quarantine, and the check rejects an entry
 for it; fix a flaky test there.
 
-`node scripts/quality/test-quarantine.mjs` checks the file. It runs in
+`node scripts/quality/test-policy/test-quarantine.mjs` checks the file. It runs in
 `pnpm check:static`, so CI runs it, and in `pnpm check:changed`, so the
 pre-push hook runs it. It fails on a malformed entry, on a file whose runner has no quarantine, on a test the file
 no longer holds, and on an entry that `expires` before today (UTC), naming the

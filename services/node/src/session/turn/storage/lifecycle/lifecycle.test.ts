@@ -6,7 +6,7 @@ import { inImmediateTransaction } from "../../../../storage/transaction/index.js
 import {
   grantTestConnection,
   seedTestConnection,
-} from "../../../../testing/connection-access.js";
+} from "../../../../testing/access/index.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestPrimaryCheckout,

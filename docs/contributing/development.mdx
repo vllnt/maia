@@ -325,7 +325,7 @@ it.
 
 ### Lean-development check
 
-`pnpm check:static` (so CI too) runs `node scripts/quality/lean-development.mjs`.
+`pnpm check:static` (so CI too) runs `node scripts/quality/gate-checks/lean-development.mjs`.
 It reads every workspace `package.json` script and every workflow `run` and
 `command` value, and prints one line per finding, naming the file, the script
 and the missing default:
@@ -343,7 +343,7 @@ and the missing default:
 | Turborepo         | `turbo.json` keeps `"concurrency": "2"` (or 1).                                                                                           |
 
 A script that needs to differ gets a row in the `exceptions` list of its rule
-in `scripts/quality/lean-development.mjs`: the file, the script and a reason.
+in `scripts/quality/gate-checks/lean-development.mjs`: the file, the script and a reason.
 The check fails a row with no reason, and a row that no longer excuses a
 finding, so the list never goes stale. The colocated test proves each rule on
 temporary repositories.
@@ -351,7 +351,7 @@ temporary repositories.
 ### Documentation contract
 
 `pnpm check:static` (so CI too) and `pnpm check:changed` run
-`scripts/quality/documentation-contract.mjs`; `pnpm lint:documentation-contract`
+`scripts/quality/documentation/documentation-contract.mjs`; `pnpm lint:documentation-contract`
 runs it alone. It checks what the external docs site imports from `docs/` at a
 release tag: pages at `docs/index.mdx` and `docs/<section>/<slug>.mdx` with
 frontmatter, plain MDX (no import, export, HTML, JSX or `{` expression outside
@@ -365,10 +365,10 @@ when `llms.txt` at the root, the index of the docs for AI tools, differs from
 what `docs/nav.json`, the pages' titles and descriptions, the status paragraph
 of `docs/index.mdx` and the README's repository map give: a pull request that
 adds, renames or re-describes a docs page, or changes a row of that map, runs
-`node scripts/quality/llms-files.mjs` and commits `llms.txt`. The
+`node scripts/quality/documentation/llms-files.mjs` and commits `llms.txt`. The
 repository commits the index alone. The index followed by the text of every
 page is produced on demand, at a path you name:
-`node scripts/quality/llms-files.mjs --full <path>`. A finding names
+`node scripts/quality/documentation/llms-files.mjs --full <path>`. A finding names
 the file, the line and the rule, and the comment at the top of the script
 states the whole contract. The genericity check scans `docs/` for
 deployment-specific and third-party names.
@@ -477,10 +477,10 @@ real Node, and a test-mode Node with a root runs its test process runtime.
 ### Add-a-harness check
 
 `pnpm check:static` (so CI too) and `pnpm check:changed` run
-`node scripts/quality/add-harness.mjs`. It fails when a registered executor
+`node scripts/quality/registry/add-harness.mjs`. It fails when a registered executor
 misses its adapter, registry entry, replay fixtures or docs page, and prints one
 line per missing point that names the executor and the point. A point that is
-missing today sits in `scripts/quality/add-harness-gaps.json` with the row that
+missing today sits in `scripts/quality/registry/add-harness-gaps.json` with the row that
 closes it, and the check prints each open gap on every run. The
 [add-a-harness guide](./add-a-harness.mdx) lists the points and the
 list's rules.
@@ -540,7 +540,7 @@ Configuration names source paths as plain strings: CI path filters, turbo
 inputs, tsconfig excludes, package scripts, lint globs, baselines and shard
 weights. When a file moves, nothing fails; the filter or glob just stops
 matching. `pnpm check:static` (so CI too) and `pnpm check:changed` run
-`node scripts/quality/path-references.mjs`, which reads every such string in
+`node scripts/quality/gate-checks/path-references.mjs`, which reads every such string in
 CI, JSON, YAML, `*.config.*` and `scripts/` files and fails when it matches
 no tracked file or folder. It reads repository paths
 (`services/node/src/x.ts`, `scripts/lib/x.mjs`), paths relative to the
@@ -769,7 +769,7 @@ So the pin is scoped:
   which ignores `effect` and `@effect/*` above 4.0.0. An ignore applies only
   to the entry that declares it, and the root entry reads the root
   workspace, which excludes them, so the rest of the repository still gets
-  Effect updates. `scripts/quality/native-programs.test.mjs` checks the pin,
+  Effect updates. `scripts/quality/native-gate/native-programs.test.mjs` checks the pin,
   the exclusion, the imports and both Dependabot entries.
 - The native programs receive no Effect fix released after 4.0.0. Effect's
   security advisories are watched; a fix that applies to them is backported
@@ -808,7 +808,7 @@ gate unchanged:
 `pnpm native:gate @maiaos/model-proxy-prototype` gate the two native
 programs on what their default build does, whatever Node islands scriptc's
 report names (owner decision, 11 Dec 2026). The gate code is
-`scripts/quality/native-outcome.mjs`. A run fails unless:
+`scripts/quality/native-gate/native-outcome.mjs`. A run fails unless:
 
 1. No libnode pack is resolvable: no `@scriptc/libnode-*` package, installed
    or in pnpm's store, in a `node_modules` folder of the program, of
@@ -827,7 +827,7 @@ report names (owner decision, 11 Dec 2026). The gate code is
    platforms are not supported.
 5. The executable prints what Node prints. The gate runs it and the same
    entry on Node 24 (`--experimental-transform-types`, with
-   `scripts/quality/native-node-reference.mjs` resolving `./x.js` imports
+   `scripts/quality/native-gate/native-node-reference.mjs` resolving `./x.js` imports
    to their `.ts` files), from the program's folder, with the program's
    fixed input in `fixtures/outcome/` and an environment that holds only
    `PATH=""`. Standard output must match byte for byte, and the exit code
@@ -873,7 +873,7 @@ Dec 2026 (Effect 4.0.0, scriptc 0.5.2, clang 21, Linux x64):
 #### Native canary
 
 `.github/workflows/native-canary.yml` runs `node
-scripts/quality/native-canary.mjs` once a week and when a person starts it.
+scripts/quality/native-gate/native-canary.mjs` once a week and when a person starts it.
 A person who starts it with `pinned` set runs the pinned build instead:
 `pnpm native:programs`, then `pnpm native:gate --all`, from the frozen
 lockfiles on a hosted runner, failing on any failure. It proves the gate on
@@ -1246,14 +1246,14 @@ directory that predates the hand-over (for example a bare clone's leftover
   them all. The tests run with two Vitest workers and take no host lock, so
   two pushes at once on a loaded host each take longer, not one after the
   other.
-- **Known host failures:** `scripts/quality/known-test-failures.json` lists
+- **Known host failures:** `scripts/quality/test-policy/known-test-failures.json` lists
   the tests that fail on one kind of host and pass in CI. Each entry names
   the test (`<file> > <name>`), the host (a `process.platform` value such as
   `darwin`), the reason and the work item that fixes it. A listed test
   that fails on its host prints as known and does not stop the push; any
   other failure does, and so does a failure no test names (an error outside
   any test or in a hook, a crash, or a runner over its 10-minute limit),
-  even beside a known one. `node scripts/quality/known-test-failures.mjs`, which
+  even beside a known one. `node scripts/quality/test-policy/known-test-failures.mjs`, which
   `pnpm check:static` and the quick checks run, fails on an entry the base
   does not list: the list only shrinks, so fix a new host failure instead.
   CI's static checks compare with the pull request's base, the merge

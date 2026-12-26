@@ -790,7 +790,7 @@ const shipInstallRules = ({ install, nodes, updates }) => {
 
 /**
  * The ship result of the commit `sha`, read from the result file of the
- * upgrade suite's ship case (`services/node/src/testing/ship-result.ts`): that
+ * upgrade suite's ship case (`services/node/src/testing/update/ship-result.ts`): that
  * commit's clean build on at least 2 Nodes, each with a live Session before
  * the update, with counts that add up and an updater run that took time.
  * @param {unknown} result @param {string} sha @returns {ShipResult | undefined}

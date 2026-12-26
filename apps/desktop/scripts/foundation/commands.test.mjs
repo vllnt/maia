@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import test from "node:test";
 
-import { parseDesktopReviewedMethods } from "../../../../scripts/quality/registry-parity.mjs";
+import { parseDesktopReviewedMethods } from "../../../../scripts/quality/registry/registry-parity.mjs";
 
 import {
   desktopRoot,

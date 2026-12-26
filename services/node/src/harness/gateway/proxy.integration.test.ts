@@ -47,7 +47,7 @@ import { gatewayKeyRef } from "../../secret-store/index.js";
 import {
   type FakeGateway,
   startFakeGateway,
-} from "../../testing/fake-gateway.js";
+} from "../../testing/network/index.js";
 
 import {
   GATEWAY_PROXY_RESTARTS,

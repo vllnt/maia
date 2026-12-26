@@ -3,7 +3,7 @@ import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { expect } from "vitest";
 
-import { grantConnectionToProject } from "../../../testing/connection-access.js";
+import { grantConnectionToProject } from "../../../testing/access/index.js";
 import { parseHandoff } from "../../handoff/index.js";
 import { executeSessionRequest } from "../index.js";
 

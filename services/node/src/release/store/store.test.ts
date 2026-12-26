@@ -9,14 +9,14 @@ import {
   faultyFileSystem,
   type FileSystemFault,
 } from "../../testing/faulty-file-system.js";
-import { flushLedger } from "../../testing/flush-ledger-file-system.js";
 import {
   CANARY_2,
+  flushLedger,
   NIGHTLY_1,
   NIGHTLY_2,
   platformLayer,
   seeded,
-} from "../../testing/release-fixture.js";
+} from "../../testing/update/index.js";
 import {
   encodeSelection,
   layoutOf,

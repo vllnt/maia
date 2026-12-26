@@ -14,7 +14,7 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import { gatewayKeyRef } from "../../secret-store/index.js";
-import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
+import { makeMemorySecretStore } from "../../testing/access/index.js";
 import type { GatewayProxy, GatewayProxyRequest } from "../gateway/index.js";
 
 const upstreamLayers = Layer.mergeAll(

@@ -7,7 +7,7 @@ import { it } from "@effect/vitest";
 import { Effect, FileSystem } from "effect";
 import { describe, expect, vi } from "vitest";
 
-import { grantConnectionToProject } from "../../testing/connection-access.js";
+import { grantConnectionToProject } from "../../testing/access/index.js";
 import { sessionGrantFixture } from "../../testing/session-grants.js";
 import { executeDiscoveryRequest, sdkClaudeSessionStore } from "../index.js";
 import { codexThread, writeClaudeSession } from "../testing/fixtures.js";

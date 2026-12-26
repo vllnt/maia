@@ -53,7 +53,7 @@ describe("frame", () => {
   });
 });
 
-// The native gate's fixed input (scripts/quality/native-outcome.mjs): a
+// The native gate's fixed input (scripts/quality/native-gate/native-outcome.mjs): a
 // LAUNCH the host prepares, then a second LAUNCH out of order, which fails
 // the connection. Neither reads a clock, so Node and the executable print the
 // same bytes.

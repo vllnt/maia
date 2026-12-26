@@ -10,7 +10,7 @@ import {
   runningInstallIn,
   spawnerWithoutProcessList,
   stopProcess,
-} from "../../testing/release-fixture.js";
+} from "../../testing/update/index.js";
 import { runProcess } from "../base/index.js";
 
 import { requireNoLivePnpm, runPnpm, runPnpmInstall } from "./pnpm.js";

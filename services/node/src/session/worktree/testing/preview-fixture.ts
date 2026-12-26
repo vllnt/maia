@@ -11,7 +11,7 @@ import {
 import {
   smallBrowserMemory,
   testBrowserNetwork,
-} from "../../../testing/browser.js";
+} from "../../../testing/network/index.js";
 import { executeSessionRequest } from "../../application/index.js";
 
 import {

@@ -22,7 +22,7 @@ import { Effect, Fiber, FileSystem, Layer, PlatformError } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect } from "vitest";
 
-import { fakeSource } from "../../../testing/release-fixture.js";
+import { fakeSource } from "../../../testing/update/index.js";
 import { platformLayer } from "../../testing/host.js";
 import type { UpdaterConfig } from "../config/index.js";
 import {

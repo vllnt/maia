@@ -141,7 +141,7 @@ export const checks = [
     removal: "when a catalog lock generates every surface and a diff checks it",
     rule: "one operation contract: every surface matches the registry",
     runs: "CI static checks",
-    source: "scripts/quality/registry-parity.mjs",
+    source: "scripts/quality/registry/registry-parity.mjs",
   }),
   solo({
     ci: "static checks job",
@@ -212,7 +212,7 @@ export const checks = [
       "never: configuration names source paths as plain strings, which no compiler checks",
     rule: "every source path that configuration, CI and tooling name exists",
     runs: "pre-push; CI static checks",
-    source: "scripts/quality/path-references.mjs",
+    source: "scripts/quality/gate-checks/path-references.mjs",
   }),
   solo({
     ci: "static checks job",
@@ -249,7 +249,7 @@ export const checks = [
     removal: "when one expiry list covers every kind of temporary code",
     rule: "a quarantined test has an owner and expires",
     runs: "CI static checks",
-    source: "scripts/quality/test-quarantine.mjs",
+    source: "scripts/quality/test-policy/test-quarantine.mjs",
   }),
   solo({
     ci: "growth job",
@@ -283,7 +283,7 @@ export const checks = [
     removal: "when the docs site no longer imports docs/ from this repository",
     rule: "docs/ follows the layout the docs site imports",
     runs: "pre-push; CI static checks",
-    source: "scripts/quality/documentation-contract.mjs",
+    source: "scripts/quality/documentation/documentation-contract.mjs",
   }),
   {
     ci: "static checks job",
@@ -296,7 +296,7 @@ export const checks = [
         owner: documentation,
         removal: "never: extend it to AGENTS.md",
         rule: "counts and lists in docs match the code; the architecture page names the published packages and the checks below",
-        source: "scripts/quality/documentation-drift.mjs",
+        source: "scripts/quality/documentation/documentation-drift.mjs",
       },
       {
         id: "instruction-budget",

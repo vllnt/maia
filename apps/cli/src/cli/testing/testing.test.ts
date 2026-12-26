@@ -100,7 +100,7 @@ void test("the contributor-command pattern finds a workspace script and passes w
     "run pnpm --filter @maiaos/cli test",
     "npm run build",
     "npx tsx tool.ts",
-    "node scripts/quality/registry-parity.mjs --inventory",
+    "node scripts/quality/registry/registry-parity.mjs --inventory",
   ].forEach((text) => {
     assert.match(text, CONTRIBUTOR_COMMAND);
   });
