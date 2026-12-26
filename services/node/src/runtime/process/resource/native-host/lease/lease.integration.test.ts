@@ -27,7 +27,7 @@ import {
   buildHelper,
   type BuiltHelper,
   describeHost,
-} from "../../../../../testing/linux-native-host.js";
+} from "../../../../../testing/native-host/index.js";
 import type { NodeRuntimeError } from "../../../../errors/index.js";
 import type { RegisteredProcessResourceLaunchRequest } from "../../contract/index.js";
 import type { DarwinVouchedTargetExpectation } from "../../launch/index.js";

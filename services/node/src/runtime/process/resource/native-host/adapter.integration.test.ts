@@ -11,12 +11,12 @@ import {
   fixture,
   noSignal,
   pidExists,
+  readPids,
   request,
   supportsDarwinHost,
   terminalTargetLayer,
   terminalTargetRequest,
-} from "../../../../testing/darwin-native-host.js";
-import { readPids } from "../../../../testing/fixture-wait.js";
+} from "../../../../testing/native-host/index.js";
 
 import { NativeProcessHostAdapter } from "./index.js";
 

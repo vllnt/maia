@@ -5,7 +5,7 @@ import { Clock, Effect } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../runtime/index.js";
+} from "../../runtime/index.js";
 
 export const fixturePollInterval = "25 millis";
 export const fixtureWaitMilliseconds = 5000;
