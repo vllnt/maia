@@ -21,6 +21,8 @@ import { runRepositoryGit } from "../../lib/process.mjs";
 import { findMetric, suites } from "../catalog/index.mjs";
 import { decodeSnapshot } from "../snapshot/index.mjs";
 
+import { comparedBranch } from "./branch.mjs";
+
 /**
  * Where snapshots live. Locally: `.artifacts/metrics/<sha>.json` (ignored by
  * Git). In CI: each passing push to main uploads its snapshot as the
@@ -334,17 +336,6 @@ const firstVerified = async (candidates, verify) => {
   if (first === undefined) return;
   return (await verify(first)) ? first : firstVerified(rest, verify);
 };
-
-/**
- * The branch whose passing pushes make the baseline: the base branch of a
- * pull request (GitHub sets the variable empty elsewhere), else the branch
- * itself.
- * @param {Readonly<NodeJS.ProcessEnv>} environment
- */
-const comparedBranch = (environment) =>
-  [environment.GITHUB_BASE_REF, environment.GITHUB_REF_NAME].find(
-    (name) => name !== undefined && name !== "",
-  ) ?? "";
 
 /** @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; fetchJson: FetchJson; runId: string; token: string }>} input */
 const fetchRun = ({ environment, fetchJson, runId, token }) =>
