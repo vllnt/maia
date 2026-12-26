@@ -99,7 +99,7 @@ describe("the declared-command guard (D-327, D-340)", () => {
   });
 });
 
-const SOURCE_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+const SOURCE_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 
 const sources = (directory: string): readonly string[] =>
   readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -122,7 +122,7 @@ describe("who builds checked turn text", () => {
   it("casts to CheckedTurnText in the guard alone", () => {
     expect(
       filesMatching(/\bas\s+(?:unknown\s+as\s+)?CheckedTurnText\b/u),
-    ).toEqual(["session/turn/storage/checked-text.ts"]);
+    ).toEqual(["session/turn/storage/record/checked-text.ts"]);
   });
 
   it("queues a confirmed command line from session.command.* alone", () => {
