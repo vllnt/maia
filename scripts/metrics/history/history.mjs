@@ -335,16 +335,27 @@ const firstVerified = async (candidates, verify) => {
   return (await verify(first)) ? first : firstVerified(rest, verify);
 };
 
+/** A merge group's queue branch: `gh-readonly-queue/<base>/pr-<n>-<sha>`. */
+const queueBranchPattern = /^gh-readonly-queue\/(.+)\/pr-\d+-[0-9a-f]{40}$/u;
+
 /**
  * The branch whose passing pushes make the baseline: the base branch of a
- * pull request (GitHub sets the variable empty elsewhere), else the branch
- * itself.
+ * pull request (GitHub sets the variable empty elsewhere) or of a merge
+ * group (named in its queue branch), else the branch itself.
  * @param {Readonly<NodeJS.ProcessEnv>} environment
  */
-const comparedBranch = (environment) =>
-  [environment.GITHUB_BASE_REF, environment.GITHUB_REF_NAME].find(
-    (name) => name !== undefined && name !== "",
-  ) ?? "";
+const comparedBranch = (environment) => {
+  const reference = environment.GITHUB_REF_NAME ?? "";
+  const queueBase =
+    environment.GITHUB_EVENT_NAME === "merge_group"
+      ? queueBranchPattern.exec(reference)?.[1]
+      : undefined;
+  return (
+    [environment.GITHUB_BASE_REF, queueBase, reference].find(
+      (name) => name !== undefined && name !== "",
+    ) ?? ""
+  );
+};
 
 /** @param {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; fetchJson: FetchJson; runId: string; token: string }>} input */
 const fetchRun = ({ environment, fetchJson, runId, token }) =>
