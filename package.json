@@ -68,7 +68,7 @@
     "format:check": "prettier --check --ignore-unknown \"*.{cjs,cts,js,json,jsonc,md,mjs,mts,ts,tsx,txt,yaml,yml}\" \".github/**/*\" \"scripts/**/*\" \"docs/**/*\" \"{apps,extensions,packages,services}/**/*\"",
     "lint": "pnpm lint:policy && pnpm lint:documentation && pnpm lint:documentation-contract && pnpm lint:changelog && eslint scripts --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content && turbo run lint",
     "lint:changelog": "node scripts/release/notes/changelog.mjs check",
-    "lint:documentation": "node scripts/quality/documentation-policy.mjs",
+    "lint:documentation": "node scripts/quality/documentation/documentation-policy.mjs",
     "lint:documentation-contract": "node scripts/quality/documentation/documentation-contract.mjs",
     "lint:policy": "node scripts/quality/lint-policy/lint-policy.mjs",
     "test": "pnpm test:tooling && turbo run test",

@@ -268,7 +268,7 @@ const qualityScript = (root, script, name) => ({
 
 const policyScripts = [
   ["lint-policy/lint-policy.mjs", "lint policy"],
-  ["documentation-policy.mjs", "documentation policy"],
+  ["documentation/documentation-policy.mjs", "documentation policy"],
   ["documentation/documentation-contract.mjs", "documentation contract"],
   ["registry/registry-parity.mjs", "registry parity"],
   ["cli/cli-grammar.mjs", "cli grammar"],

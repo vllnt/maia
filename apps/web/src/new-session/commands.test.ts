@@ -8,7 +8,6 @@ import {
   fakePage,
   listed,
   type Sent,
-  sessionRecord,
   succeeded,
 } from "../testing/fake-page";
 
@@ -22,79 +21,23 @@ import {
   sessionMayExist,
   type Step,
 } from "./form";
-
-const AT = "2026-11-23T08:00:00.000Z";
-
-const workspace = (
-  id: string,
-  kind: "git-worktree" | "local-main",
-  state = "ready",
-) => ({
-  createdAt: AT,
-  id,
-  kind,
-  name: id,
-  projectId: "project_one",
-  revision: "1",
-  schemaVersion: 1,
-  state,
-  updatedAt: AT,
-});
-
-const receipt = (commandId: unknown, method: string, target: string) => ({
-  actorId: "actor_panel",
-  aggregateRevision: "1",
-  commandId,
-  createdAt: AT,
-  eventCursor: "1",
-  method,
-  receiptId: `receipt_${String(commandId)}`,
-  schemaVersion: 1,
-  state: "succeeded",
-  target: { id: target, type: method.startsWith("turn") ? "turn" : "session" },
-  updatedAt: AT,
-});
-
-const payloadOf = (sent: Sent): object =>
-  Reflect.get(JSON.parse(sent.body), "payload") as object;
-const methodOf = (sent: Sent): string =>
-  String(Reflect.get(payloadOf(sent), "method"));
-const parametersOf = (sent: Sent): Record<string, unknown> =>
-  Reflect.get(payloadOf(sent), "parameters") as Record<string, unknown>;
-
-type Refusal = {
-  readonly code: string;
-  readonly message: string;
-  readonly status: number;
-};
-
-const NOT_REGISTERED: Refusal = {
-  code: "command_not_implemented",
-  message: "The harness-a executor is not registered on this node.",
-  status: 404,
-};
-
-/** A Session of the fake Node in a state, with the failure a failed one records. */
-const session = (id: string, revision: string, state: string) =>
-  sessionRecord(id, {
-    ...(state === "failed"
-      ? {
-          failure: {
-            code: "worker_start_failed",
-            message: "The executor would not start.",
-          },
-        }
-      : {}),
-    revision,
-    state,
-    workspaceId: "workspace_main",
-  });
+import {
+  AT,
+  methodOf,
+  NOT_REGISTERED,
+  parametersOf,
+  receipt,
+  type Refusal,
+  session,
+  workspace,
+} from "./testing/records";
 
 /**
  * A Node in memory behind the page's fetch. It keeps the idempotency of the
  * real one: a `session.create` command it already answered returns the same
- * Session. A started Session runs at its first `session.show`, or fails under
- * `failing`. Each method refuses once per entry queued in `refusals`.
+ * Session, and `receipt.get` finds the receipt of each turn it took. A started
+ * Session runs at its first `session.show`, or fails under `failing`. Each
+ * method refuses once per entry queued in `refusals`.
  */
 const makeNode = (
   workspaces: readonly object[] = [
@@ -104,10 +47,25 @@ const makeNode = (
   ],
 ) => {
   const sessions = new Map<string, string>();
-  const turns = new Set<string>();
+  const turns = new Map<string, object>();
   const refusals = new Map<string, Refusal[]>();
   const settings = { failing: false };
   const answers: Record<string, (sent: Sent) => Response> = {
+    ["receipt.get"]: (sent) => {
+      const { commandId } = parametersOf(sent);
+      const turn = turns.get(String(commandId));
+      return turn === undefined
+        ? failedWith(
+            sent,
+            { code: "resource_not_found", message: "No receipt." },
+            404,
+          )
+        : succeeded(sent, {
+            method: "receipt.get",
+            receipt: receipt(commandId, "turn.send", "turn_one"),
+            result: turn,
+          });
+    },
     ["session.create"]: (sent) => {
       const { commandId } = parametersOf(sent);
       const known = sessions.get(String(commandId));
@@ -140,22 +98,23 @@ const makeNode = (
     },
     ["turn.send"]: (sent) => {
       const { commandId, input, sessionId } = parametersOf(sent);
-      turns.add(String(commandId));
+      const turn = {
+        createdAt: AT,
+        id: "turn_one",
+        input,
+        revision: "1",
+        schemaVersion: 1,
+        sessionId,
+        sessionRevision: "4",
+        state: "queued",
+        updatedAt: AT,
+      };
+      turns.set(String(commandId), turn);
       return succeeded(sent, {
         delivery: "new",
         method: "turn.send",
         receipt: receipt(commandId, "turn.send", "turn_one"),
-        turn: {
-          createdAt: AT,
-          id: "turn_one",
-          input,
-          revision: "1",
-          schemaVersion: 1,
-          sessionId,
-          sessionRevision: "4",
-          state: "queued",
-          updatedAt: AT,
-        },
+        turn,
       });
     },
     ["workspace.list"]: (sent) => listed(sent, "workspace.list", workspaces),
