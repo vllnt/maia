@@ -13,13 +13,13 @@ import {
   type DictationLocale,
   type DictationOrigin,
   dictationStatus,
-  makeDictation,
   MAX_DICTATION_TEXT_BYTES,
   nextDictationLocale,
   placeResult,
   transition,
   unavailableDictationEngine,
 } from "./dictation.js";
+import { makeDictation } from "./service.js";
 
 const origin = (
   draft: string,

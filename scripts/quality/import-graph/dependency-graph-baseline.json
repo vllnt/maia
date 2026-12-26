@@ -2,6 +2,12 @@
   "schemaVersion": 2,
   "pureSplitsJoinCyclesUntil": "2027-01-31",
   "splitParts": {
+    "apps/cli/src/orchestration/commands/core.ts": "apps/cli/src/orchestration/commands.ts",
+    "apps/cli/src/orchestration/commands/dispatch.ts": "apps/cli/src/orchestration/commands.ts",
+    "apps/cli/src/orchestration/commands/index.ts": "apps/cli/src/orchestration/commands.ts",
+    "apps/cli/src/routine/commands/core.ts": "apps/cli/src/routine/commands.ts",
+    "apps/cli/src/routine/commands/index.ts": "apps/cli/src/routine/commands.ts",
+    "apps/cli/src/routine/commands/previewed.ts": "apps/cli/src/routine/commands.ts",
     "apps/cli/src/session/approval/commands/answer.ts": "apps/cli/src/session/approval/commands.ts",
     "apps/cli/src/session/approval/commands/core.ts": "apps/cli/src/session/approval/commands.ts",
     "apps/cli/src/session/approval/commands/decision.ts": "apps/cli/src/session/approval/commands.ts",

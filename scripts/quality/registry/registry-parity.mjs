@@ -40,6 +40,7 @@ const SOURCE_PATHS = {
   compactRunList: "apps/cli/src/orchestration/output/compact-run-list.ts",
   compactStatus: "apps/cli/src/status/output/compact.ts",
   compactTerminal: "apps/cli/src/terminal/output/compact-list.ts",
+  compactTerminalEvents: "apps/cli/src/terminal/output/compact-events.ts",
   contract: "packages/protocol/src/local-node/contract.ts",
   desktopBridge: "apps/desktop/src-tauri/src/node/node_methods.rs",
   githubContract: "packages/protocol/src/github/contract.ts",
@@ -194,14 +195,6 @@ export const listOperationSourcePaths = (root) =>
 export const listSdkSourcePaths = (root) =>
   listProductionSources(root, SDK_SOURCE_DIRECTORY);
 
-const EXPECTED_COMPACT_FILES = [
-  SOURCE_PATHS.compactReceipt,
-  SOURCE_PATHS.compactAggregate,
-  SOURCE_PATHS.compactRunList,
-  SOURCE_PATHS.compactStatus,
-  SOURCE_PATHS.compactTerminal,
-];
-
 const COMPACT_EXPORTS = {
   [SOURCE_PATHS.compactAggregate]: [
     "projectDispatchSettleResult",
@@ -216,12 +209,14 @@ const COMPACT_EXPORTS = {
   [SOURCE_PATHS.compactRunList]: ["projectRunListResult"],
   [SOURCE_PATHS.compactStatus]: ["projectStatusResult"],
   [SOURCE_PATHS.compactTerminal]: [
-    "projectTerminalEventsResult",
     "projectTerminalListResult",
     "projectTerminalReadResult",
     "projectTerminalShowResult",
   ],
+  [SOURCE_PATHS.compactTerminalEvents]: ["projectTerminalEventsResult"],
 };
+
+const EXPECTED_COMPACT_FILES = Object.keys(COMPACT_EXPORTS);
 
 const COMPACT_METHODS = new Set([
   "node.status",

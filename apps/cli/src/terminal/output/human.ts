@@ -11,9 +11,11 @@ import {
 import type { CliNodeResult } from "../../local-node/index.js";
 
 import type {
-  CliOutputAudience,
   CliTerminalEvent,
   CliTerminalEventsResult,
+} from "./compact-events.js";
+import type {
+  CliOutputAudience,
   CliTerminalListItem,
   CliTerminalListResult,
   CliTerminalReadResult,
