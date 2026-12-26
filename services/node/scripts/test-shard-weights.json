@@ -244,6 +244,7 @@
   "src/storage/database/open/open.test.ts": 6.3,
   "src/storage/database/open/sqlite.test.ts": 1,
   "src/storage/database/restore/snapshot-restore.test.ts": 47,
+  "src/storage/database/session/session.test.ts": 1,
   "src/storage/database/session/turn-lifecycle.test.ts": 1,
   "src/storage/journal/journal.integration.test.ts": 23.6,
   "src/storage/journal/journal.test.ts": 20.4,
