@@ -1,4 +1,8 @@
 export {
+  WorkerChannelError,
+  type WorkerOperationPort,
+} from "./operation-channel.js";
+export {
   encodeManagedPiWorkerCommand,
   MANAGED_PI_WORKER_MAX_HISTORY_BYTES,
   MANAGED_PI_WORKER_MAX_HISTORY_INPUT_BYTES,

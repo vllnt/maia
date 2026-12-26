@@ -17,11 +17,8 @@ import { constVoid } from "effect/Function";
 
 import { withSelfApprovingProject } from "../testing/self-approving-project.js";
 
-import {
-  parseAgentOptions,
-  resolveAgentPrompt,
-  runMaiaAgent,
-} from "./runner.js";
+import { parseAgentOptions, resolveAgentPrompt } from "./options.js";
+import { runMaiaAgent } from "./runner.js";
 
 ["skill", "extension"].forEach((noun) => {
   void test(`${noun} digest prints the Skill digest without starting a session (SEC-2c)`, () =>
