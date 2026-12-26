@@ -41,15 +41,13 @@ import {
 } from "../../usage-limit/index.js";
 import {
   insertInitialActivation,
-  requireStartCapacity,
-} from "../activation/index.js";
-export { makeSessionInPlaceSwitch } from "../activation/index.js";
-import {
   readSessionActivation,
+  requireStartCapacity,
   risingUpdatedAtSql,
   type SessionPiProviderSelection,
   type SessionRuntimeActivation,
 } from "../activation/index.js";
+export { makeSessionInPlaceSwitch } from "../activation/index.js";
 import {
   projectPersistedSession,
   projectStoredSession,
