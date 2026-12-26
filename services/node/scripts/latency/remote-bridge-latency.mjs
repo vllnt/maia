@@ -11,8 +11,8 @@ import { Clock, Console, Effect, Layer } from "effect";
 import {
   RemoteCommand,
   sshRemoteCommand,
-} from "../dist/remote/command/index.js";
-import { renderBridgeScript } from "../dist/remote/host/index.js";
+} from "../../dist/remote/command/index.js";
+import { renderBridgeScript } from "../../dist/remote/host/index.js";
 
 /**
  * Measures request latency over the SSH stdio bridge, one request at a time:

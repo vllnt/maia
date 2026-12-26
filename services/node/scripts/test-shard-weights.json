@@ -1,5 +1,5 @@
 {
-  "scripts/model-proxy-latency.test.mjs": 3.3,
+  "scripts/latency/model-proxy-latency.test.mjs": 3.3,
   "src/admin-monitor/admin-monitor.integration.test.ts": 4.4,
   "src/admin-monitor/service/service.test.ts": 2.3,
   "src/agent/agent.integration.test.ts": 10.4,

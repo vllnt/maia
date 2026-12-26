@@ -21,16 +21,16 @@ import { Console, Effect, FileSystem, Layer, Redacted, Result } from "effect";
 import * as Dns from "effect/net/Dns";
 import * as NetAddress from "effect/net/NetAddress";
 
-import { isDirectRun } from "../../../scripts/dev/environment.mjs";
-import { makeGatewayFileSecretStore } from "../dist/connection/index.js";
+import { isDirectRun } from "../../../../scripts/dev/environment.mjs";
+import { makeGatewayFileSecretStore } from "../../dist/connection/index.js";
 import {
   nodeLoopbackListener,
   nodeUpstreamTransport,
   serveModelProxy,
-} from "../dist/model-proxy/index.js";
-import { UpstreamTransport } from "../dist/model-proxy/proxy.js";
-import { gatewayKeyRef } from "../dist/secret-store/index.js";
-import { issue } from "../src/testing/x509.ts";
+} from "../../dist/model-proxy/index.js";
+import { UpstreamTransport } from "../../dist/model-proxy/proxy.js";
+import { gatewayKeyRef } from "../../dist/secret-store/index.js";
+import { issue } from "../../src/testing/x509.ts";
 
 /**
  * Added latency of the model proxy per streamed request. One process runs a
@@ -321,7 +321,7 @@ const loopbackUpstream = (transport, port, delayMs) =>
     Effect.gen(function* () {
       const inner = yield* UpstreamTransport;
       return {
-        /** @param {import("../dist/model-proxy/proxy.js").UpstreamRequest} request */
+        /** @param {import("../../dist/model-proxy/proxy.js").UpstreamRequest} request */
         send: (request) => {
           const url = new URL(request.url);
           url.port = String(port);
